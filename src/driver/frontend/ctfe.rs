@@ -163,12 +163,7 @@ impl Executor {
                     .plan
                     .order
                     .iter()
-                    .map(|id| {
-                        (
-                            &self.plan.targets[id.0].module_name,
-                            &self.modules[&id.0],
-                        )
-                    })
+                    .map(|id| (&self.plan.targets[id.0].module_name, &self.modules[&id.0]))
                     .collect();
                 // Ordinary helper bodies affect the result and call policy.
                 mlc_builder::artifacts::semantic_hash(&modules)
@@ -341,16 +336,10 @@ impl Executor {
         let library = directory.path().join(platform.library());
         compiler.emit_o3(ir, &object).map_err(|e| e.to_string())?;
         let current = std::env::current_exe().map_err(|e| e.to_string())?;
-        let root = if current
+        let worker = worker_path(&current)?;
+        let root = worker
             .parent()
-            .unwrap()
-            .file_name()
-            .is_some_and(|s| s == "deps")
-        {
-            current.parent().unwrap().parent().unwrap()
-        } else {
-            current.parent().unwrap()
-        };
+            .ok_or("CTFE worker has no parent directory")?;
         platform.link(root, &object, &library, host)?;
         let schema = directory.path().join("layout.json");
         let result = directory.path().join("result.json");
@@ -360,7 +349,6 @@ impl Executor {
             serde_json::to_vec(expected).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
-        let worker = root.join(format!("mlc-build{}", std::env::consts::EXE_SUFFIX));
         let started = std::time::Instant::now();
         let value = read_worker_result(&result, || {
             if started.elapsed() >= self.max_time {
@@ -369,7 +357,10 @@ impl Executor {
                     self.max_time.as_secs_f64()
                 ));
             }
-            let sink = std::fs::OpenOptions::new().create(true).append(true).open(&transcript)
+            let sink = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&transcript)
                 .map_err(|e| e.to_string())?;
             let stderr = sink.try_clone().map_err(|e| e.to_string())?;
             let mut child = Command::new(&worker)
@@ -404,7 +395,8 @@ impl Executor {
                 return Err(format!("Constant worker failed ({status})"));
             }
             Ok(())
-        }).and_then(|value| {
+        })
+        .and_then(|value| {
             entry.publish(directory.path(), platform.object())?;
             Ok(value)
         });
@@ -752,9 +744,11 @@ extern "C" fn worker_output(text: *const u8, len: u64, newline: i32) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static REMAINING: AtomicUsize = AtomicUsize::new(64 * 1024);
     let wanted = len.saturating_add(u64::from(newline != 0));
-    let available = REMAINING.try_update(Ordering::Relaxed, Ordering::Relaxed, |budget| {
-        Some(budget.saturating_sub(wanted.min(budget as u64) as usize))
-    }).unwrap_or_default();
+    let available = REMAINING
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |budget| {
+            Some(budget.saturating_sub(wanted.min(budget as u64) as usize))
+        })
+        .unwrap_or_default();
     let written = len.min(available as u64) as usize;
     let mut output = std::io::stdout().lock();
     if written != 0 {
@@ -950,3 +944,38 @@ fn binary_operator(operator: &mlc_syntax::operators::Operator) -> Result<&'stati
     })
 }
 
+fn worker_path(executable: &Path) -> Result<PathBuf, String> {
+    let name = format!("mlc-build{}", std::env::consts::EXE_SUFFIX);
+    executable
+        .parent()
+        .into_iter()
+        .flat_map(Path::ancestors)
+        .map(|root| root.join(&name))
+        .find(|path| path.is_file())
+        .ok_or_else(|| {
+            format!(
+                "CTFE worker not found beside {} or its build directory ancestors",
+                executable.display()
+            )
+        })
+}
+
+#[cfg(test)]
+mod worker_path_tests {
+    use super::*;
+    #[test]
+    fn finds_workers_in_installations_and_both_cargo_test_layouts() {
+        let root = tempfile::tempdir().unwrap();
+        let worker = root
+            .path()
+            .join(format!("mlc-build{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&worker, []).unwrap();
+        for path in [
+            "mlc-build-test.exe",
+            "deps/mlc-build-test.exe",
+            "build/mlc/hash/out/mlc-build-test.exe",
+        ] {
+            assert_eq!(worker_path(&root.path().join(path)).unwrap(), worker);
+        }
+    }
+}

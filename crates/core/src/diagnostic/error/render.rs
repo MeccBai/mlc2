@@ -31,12 +31,7 @@ fn diagnostic_with_color(
     let line = source[..start].bytes().filter(|b| *b == b'\n').count() + 1;
     let line_start = source[..start].rfind('\n').map_or(0, |n| n + 1);
     let column = source[line_start..start].chars().count() + 1;
-    // Canonical Windows paths are useful internally, not as a display prefix.
-    let file = if let Some(file) = file.strip_prefix(r"\\?\UNC\") {
-        format!(r"\\{file}")
-    } else {
-        file.strip_prefix(r"\\?\").unwrap_or(file).to_owned()
-    };
+    let file = crate::diagnostic::display_paths(file);
     format!(
         "{}: {message}\n  --> {file}:{line}:{column}\n{}",
         label.color(color).bold(),

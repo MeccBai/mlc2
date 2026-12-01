@@ -782,6 +782,7 @@ fn source_signature(symbol: &TempFuncSymbol, text: &str) -> String {
 pub fn diagnostic_report(report: &Report, path: &Path, text: &str) -> Value {
     let mut items = vec![];
     for d in &report.diagnostics {
+        let message = mlc_core::diagnostic::display_paths(&d.message);
         let (range, related) = if let Some(source) = &d.source {
             if positions::uri(Path::new(&source.file)) == positions::uri(path) {
                 (
@@ -792,14 +793,14 @@ pub fn diagnostic_report(report: &Report, path: &Path, text: &str) -> Value {
                 (
                     positions::range(text, 0, 0),
                     Some(
-                        json!([{"location":{"uri":positions::uri(Path::new(&source.file)),"range":positions::range(&source.text,source.span.start,source.span.end)},"message":d.message}]),
+                        json!([{"location":{"uri":positions::uri(Path::new(&source.file)),"range":positions::range(&source.text,source.span.start,source.span.end)},"message":message}]),
                     ),
                 )
             }
         } else {
             (positions::range(text, 0, 0), None)
         };
-        let mut item = json!({"range":range,"severity":if d.severity==mlc_core::diagnostic::Severity::Error{1}else{2},"source":"mlc","message":d.message});
+        let mut item = json!({"range":range,"severity":if d.severity==mlc_core::diagnostic::Severity::Error{1}else{2},"source":"mlc","message":message});
         if let Some(related) = related {
             item["relatedInformation"] = related;
         }

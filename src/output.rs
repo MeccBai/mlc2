@@ -133,10 +133,10 @@ pub fn finish(command: &str, result: Result<i32, Report>) -> i32 {
         .diagnostics
         .iter()
         .map(|d| {
-            let mut value = json!({"severity":d.severity.name(),"message":d.message});
+            let mut value = json!({"severity":d.severity.name(),"message":mlc_core::diagnostic::display_paths(&d.message)});
             if let Some(source) = &d.source {
                 let (line, column) = d.position().unwrap();
-                value["file"] = json!(source.file);
+                value["file"] = json!(mlc_core::diagnostic::display_paths(&source.file));
                 value["span"] = json!({"start":source.span.start,"end":source.span.end});
                 value["line"] = json!(line);
                 value["column"] = json!(column);

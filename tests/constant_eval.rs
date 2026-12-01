@@ -108,30 +108,47 @@ func main()->i32 { const result=value(); return result; }
     let (root, silent) = compile(source, HOST);
     success(&silent);
     assert!(!String::from_utf8_lossy(&silent.stdout).contains("CTFE-hello"));
-    let visible = invoke_cached(root.path(), &["ll", "main.m2", "--triplet", HOST, "--ctfe-out"]);
+    let visible = invoke_cached(
+        root.path(),
+        &["ll", "main.m2", "--triplet", HOST, "--ctfe-out"],
+    );
     success(&visible);
     assert!(String::from_utf8_lossy(&visible.stdout).contains("CTFE-hello"));
 }
 
 #[test]
 fn ctfe_rejects_ffi_in_a_reachable_helper() {
-    let (_, output) = compile("#[c_abi]# func foreign()->i32{return 1;}func helper()->i32{return foreign();}const func value()->i32{return helper();}func main()->i32{const x=value();return x;}", HOST);
+    let (_, output) = compile(
+        "#[c_abi]# func foreign()->i32{return 1;}func helper()->i32{return foreign();}const func value()->i32{return helper();}func main()->i32{const x=value();return x;}",
+        HOST,
+    );
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
-    assert!(error.contains("cannot call C functions") && error.contains("helper") && error.contains("foreign"), "{error}");
+    assert!(
+        error.contains("cannot call C functions")
+            && error.contains("helper")
+            && error.contains("foreign"),
+        "{error}"
+    );
 }
 
 #[test]
 fn ctfe_failure_prints_output_without_flag() {
-    let (_, output) = compile(r#"
+    let (_, output) = compile(
+        r#"
 import std::ctfe;
 const func value()->i32 { std::ctfe::println!("before failed CTFE"); return todo(); }
 func main()->i32 { const x=value(); return x; }
-"#, HOST);
+"#,
+        HOST,
+    );
     assert!(!output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stdout.lines().any(|line| line == "before failed CTFE"), "{stdout}\n{stderr}");
+    assert!(
+        stdout.lines().any(|line| line == "before failed CTFE"),
+        "{stdout}\n{stderr}"
+    );
 }
 #[test]
 fn cross_compilation_allows_scalar_results_from_local_pointer_operations() {
@@ -319,7 +336,7 @@ fn persistent_constant_cache_skips_codegen_linking_and_worker_on_hits() {
     let record: toml::Value =
         toml::from_str(&fs::read_to_string(entry.join("cache.toml")).unwrap()).unwrap();
     assert_eq!(record["temp_ast_hash"].as_str().unwrap().len(), 64);
-    assert_eq!(record["optimization"].as_str(), Some("O3"));
+    assert_eq!(record["optimization"].as_str(), Some("O3-debug"));
     let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
     for name in ["constant.dll", "result.json", "cache.toml"] {
         fs::OpenOptions::new()
@@ -352,7 +369,8 @@ fn persistent_constant_cache_skips_codegen_linking_and_worker_on_hits() {
     fs::write(root.path().join("main.m2"), &source).unwrap();
     success(&invoke_cached(root.path(), &["ll", "main.m2"]));
     assert_eq!(cache_directories(root.path()).len(), 2);
-    assert_eq!(
+    // The cache now fingerprints the whole module, including the new call.
+    assert_ne!(
         fs::metadata(entry.join("cache.toml"))
             .unwrap()
             .modified()
@@ -464,9 +482,9 @@ fn reference_const_calls_do_not_fall_back_to_runtime() {
 }
 
 #[test]
-fn ctfe_cache_is_shared_across_all_profiles_and_optimization_overrides() {
+fn ctfe_cache_tracks_debug_semantics_and_ignores_optimization_overrides() {
     let (root, output) = compile(
-        "const func twice(x:i32)->i32{return x*2;}func main()->i32{const result=twice(21);return result;}",
+        "import std::host;const func answer()->i32{if(std::host::is_debug()){return 42;}return 43;}func main()->i32{const result=answer();return result;}",
         HOST,
     );
     success(&output);
@@ -482,29 +500,41 @@ fn ctfe_cache_is_shared_across_all_profiles_and_optimization_overrides() {
             .set_modified(old)
             .unwrap();
     }
-    let times = ["constant.dll", "result.json", "cache.toml"]
-        .map(|name| fs::metadata(entry.join(name)).unwrap().modified().unwrap());
-    for flag in [
-        "--debug",
-        "--release",
-        "--rel-with-info",
-        "--default",
-        "--no-optimize",
-        "--optimize",
-    ] {
+    let times = || {
+        ["constant.dll", "result.json", "cache.toml"]
+            .map(|name| fs::metadata(entry.join(name)).unwrap().modified().unwrap())
+    };
+    let debug_times = times();
+    for flag in ["--debug", "--default", "--no-optimize", "--optimize"] {
         success(&invoke_cached(root.path(), &["ll", "main.m2", flag]));
         assert_eq!(cache_directories(root.path()), entries);
-        assert_eq!(
-            times,
-            ["constant.dll", "result.json", "cache.toml"].map(|name| fs::metadata(
-                entry.join(name)
-            )
-            .unwrap()
-            .modified()
-            .unwrap()),
-            "{flag}"
-        );
+        assert_eq!(debug_times, times(), "{flag}");
     }
+    assert!(ir(&root, HOST).contains("i32 42"));
+    success(&invoke_cached(root.path(), &["ll", "main.m2", "--release"]));
+    let release_ir = fs::read_to_string(
+        root.path()
+            .join("build/ll/release")
+            .join(HOST)
+            .join("main.ll"),
+    )
+    .unwrap();
+    assert!(release_ir.contains("i32 43"), "{release_ir}");
+    let record: toml::Value =
+        toml::from_str(&fs::read_to_string(entry.join("cache.toml")).unwrap()).unwrap();
+    assert_eq!(record["optimization"].as_str(), Some("O3-release"));
+    assert_ne!(debug_times, times());
+    let release_times = times();
+    for args in [
+        vec!["ll", "main.m2", "--release"],
+        vec!["ll", "main.m2", "--rel-with-info"],
+        vec!["ll", "main.m2", "--release", "--no-optimize"],
+    ] {
+        success(&invoke_cached(root.path(), &args));
+        assert_eq!(release_times, times(), "{args:?}");
+    }
+    success(&invoke_cached(root.path(), &["ll", "main.m2", "--default"]));
+    assert!(ir(&root, HOST).contains("i32 42"));
     assert!(
         !root
             .path()

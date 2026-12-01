@@ -482,3 +482,23 @@ fn implicit_self_receivers_are_parameters_at_declarations_and_references() {
         text.find("self").unwrap() as u64
     );
 }
+
+#[test]
+fn missing_import_diagnostics_hide_windows_extended_path_prefixes() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.m2");
+    fs::write(&path, "import std2;func main(){}").unwrap();
+    let mut client = Client::new();
+    let report = client.request(
+        "textDocument/diagnostic",
+        json!({"textDocument":{"uri":uri(&path)}}),
+    );
+    let message = report["items"][0]["message"].as_str().unwrap();
+    assert!(message.contains("import std2 not found"), "{report}");
+    assert!(message.contains("Expected paths:"), "{report}");
+    assert!(!message.contains(r"\\?\"), "{report}");
+    assert!(
+        message.contains("std2.m2") && message.contains("std2.sym"),
+        "{report}"
+    );
+}

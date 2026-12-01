@@ -4,3 +4,6 @@ pub mod warning;
 
 pub mod report;
 pub use report::{Diagnostic, Report, Severity};
+
+mod paths;
+pub use paths::display_paths;

@@ -69,19 +69,20 @@ impl Diagnostic {
         ))
     }
     pub fn render(&self) -> String {
+        let message = super::display_paths(&self.message);
         if let Some(source) = &self.source {
             match self.severity {
                 Severity::Error => super::error::render_diagnostic(
                     &source.file,
                     &source.text,
                     source.span.clone(),
-                    &self.message,
+                    &message,
                 ),
                 Severity::Warning => super::error::render_warning(
                     &source.file,
                     &source.text,
                     source.span.clone(),
-                    &self.message,
+                    &message,
                 ),
             }
         } else {
@@ -90,7 +91,7 @@ impl Diagnostic {
                 Severity::Error => "error".red().bold(),
                 Severity::Warning => "warning".yellow().bold(),
             };
-            format!("{label}: {}", self.message)
+            format!("{label}: {message}")
         }
     }
 }
