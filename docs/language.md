@@ -727,11 +727,18 @@ C ABI 函数不允许泛型，参数中不能出现非 C ABI Unit（包含经 Re
 普通 `import` 不直接读取 `.h` 或声明 TOML。源码中不允许无 body 的 C ABI 函数声明，
 但允许带 body 的 C ABI 定义。
 
-## 22. 尚未提供的语法与边界
+## 22. 宏与编译期求值
+
+`macro func name!(..., args: std::macro::Args<Constraint>)` 声明宏函数，`macro for` 按参数包展开。定义模块需显式导入 `std::macro`。示例、可见性和展开规则见 [宏函数](macros.md)。
+
+`macro<T> func dump!(self)` 声明类型绑定宏。使用 `pub Point::func dump(self) = dump!<Point>();` 生成普通接口方法，也可以用 `macro unit` 集中声明多条绑定。类型绑定宏可在展开时查询 Unit 字段并检查字段类型的约束。见 [类型绑定宏](macros.md#类型绑定宏)。
+
+`const func` 可以在常量表达式中执行用户代码，支持循环、递归和泛型，并可直接调用有函数体的普通函数。编译器沿调用链检查 C FFI、间接调用和对运行期全局变量的访问限制。编译期输出可用 `std::ctfe::print!` 和 `std::ctfe::println!`。
+
+## 23. 尚未提供的语法与边界
 
 不提供 lambda / 捕获闭包、继承、any、async / await、异常语法、用户手写析构、
-文本宏预处理、函数重载或可变长度数组对象。支持受限的 `macro func`，不等同于 C 预处理器。
-不提供一般意义的编译期用户函数执行；当前常量展开主要覆盖受支持的常量运算。
+文本宏预处理、函数重载或可变长度数组对象。
 RAII 不是 GC，Ref 不是完整安全指针；指针索引和 C 可变参数仍需调用者处理，分配失败会直接终止程序。
 标准库已有 String、format!、print!、println!、Display 和内存接口，以及部分 C 库声明；
 不承诺完整 C 标准库、平台 SDK 或成熟标准库覆盖。

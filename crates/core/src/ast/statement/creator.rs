@@ -36,16 +36,45 @@ impl Statement {
         symbols: &mut dyn Resolution,
         context: &mut StatementContext,
     ) -> Vec<Self> {
+        if config.is_poisoned() {
+            return Vec::new();
+        }
         let mut statements = Vec::new();
         let mut spans = Vec::new();
+        let mut failed = false;
         for statement in scope.statements {
-            if config.is_poisoned() {
-                break;
+            if let TempStmt::MacroAssert { field, value, requirement, expansion } = statement.0 {
+                let expression = Expression::new(config, value, symbols, Some(context));
+                if !expression.is_poisoned() {
+                    let ty = expression.type_inference(config, symbols);
+                    if !ty.is_empty() {
+                        let generic = crate::ast::generic::GenericRequire::find(config, &requirement, symbols);
+                        let reason = match generic {
+                            Some(index) => index.first_failure(ty, symbols).map(|(rule, reason)| format!("{rule}: {reason}")),
+                            None => Some(format!("unknown constraint {}", requirement.segments.join("::"))),
+                        };
+                        if let Some(reason) = reason {
+                            config.submit_error(
+                                CompileError::IllegalUse(IllegalUseError::MacroConstraint {
+                                    field,
+                                    ty: ty.format(symbols),
+                                    requirement: requirement.segments.join("::"),
+                                    reason,
+                                    expansion,
+                                }),
+                                statement.1,
+                            );
+                        }
+                    }
+                }
+                failed |= config.take_poison();
+                continue;
             }
             spans.push(statement.1);
             statements.push(Self::new(config, statement, symbols, Some(context)));
+            failed |= config.take_poison();
         }
-        if context.frames().len() == 1 && !config.is_poisoned() {
+        if context.frames().len() == 1 {
             let params = match context.belong() {
                 EnumBool::False(index) if !index.is_empty() => {
                     symbols.get_function_regular(*index).params.clone()
@@ -65,14 +94,29 @@ impl Statement {
                 }
                 _ => None,
             };
+            let receiver = match context.belong() {
+                EnumBool::True(index) if !index.is_empty() => {
+                    symbols.get_interface_regular(*index).receiver_type
+                }
+                _ => None,
+            };
+            if !failed {
+                super::escape::check(&statements, result, &params, receiver, config, symbols);
+                failed |= config.take_poison();
+            }
             for (statement, span) in statements.iter().zip(spans.iter().copied()) {
+                let before = context.resources.clone();
                 context
                     .resources
                     .statement(statement, result, config, symbols, span);
-                if config.is_poisoned() {
-                    break;
+                if config.take_poison() {
+                    context.resources = before;
+                    failed = true;
                 }
             }
+        }
+        if failed {
+            config.propagate_poison();
         }
         if config.statement_locations() {
             statements
@@ -117,8 +161,12 @@ impl Statement {
             ),
             TempStmt::Variable(temp_var) => {
                 let span = temp_var.name_span;
+                let name = temp_var.name.clone();
                 let variable = Variable::new(config, temp_var, symbols, context.as_deref_mut());
                 if variable.is_poisoned() {
+                    if let Some(context) = context {
+                        context.remember_failed_binding(name, span);
+                    }
                     return Self::Poison;
                 }
                 if let Some(context) = context {
@@ -128,7 +176,7 @@ impl Statement {
                 }
                 Statement::VariableDecl(variable)
             }
-            TempStmt::MacroFor { .. } => {
+            TempStmt::MacroFor { .. } | TempStmt::MacroAssert { .. } => {
                 config.submit_error(
                     CompileError::IllegalUse(IllegalUseError::MacroExpansionRequired),
                     span,

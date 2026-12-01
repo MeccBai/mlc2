@@ -63,6 +63,19 @@ pub fn info(message: String) {
         println!("{message}");
     }
 }
+pub fn ctfe_output(bytes: &[u8]) {
+    if bytes.is_empty() {
+        return;
+    }
+    if enabled() {
+        STATE.lock().unwrap().messages.push(String::from_utf8_lossy(bytes).into_owned());
+    } else {
+        use std::io::Write;
+        let mut stdout = std::io::stdout().lock();
+        let _ = stdout.write_all(bytes).and_then(|()| stdout.flush());
+    }
+}
+
 pub fn diagnostic(diagnostic: Diagnostic) {
     let mut state = STATE.lock().unwrap();
     if !state.diagnostics.iter().any(|d| {

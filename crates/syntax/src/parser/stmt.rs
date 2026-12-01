@@ -135,11 +135,11 @@ where
             .ignore_then(keyword(Token::For))
             .ignore_then(spanned_ident())
             .then_ignore(keyword(Token::In))
-            .then(spanned_ident())
+            .then(expression.clone())
             .then(scope.clone())
-            .map(|((binding, pack), scope)| Statement::MacroFor {
+            .map(|((binding, sequence), scope)| Statement::MacroFor {
                 binding,
-                pack,
+                sequence,
                 scope,
             });
 

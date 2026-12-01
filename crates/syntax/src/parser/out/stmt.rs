@@ -22,9 +22,15 @@ pub enum TempForBinding {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "data")]
 pub enum TempStmt {
+    MacroAssert {
+        field: String,
+        value: Spanned<TempExpr>,
+        requirement: super::TempPath,
+        expansion: String,
+    },
     MacroFor {
         binding: Spanned<String>,
-        pack: Spanned<String>,
+        sequence: Spanned<TempExpr>,
         scope: TempScope,
     },
     VariantMatch {

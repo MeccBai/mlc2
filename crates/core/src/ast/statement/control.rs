@@ -1,11 +1,12 @@
-use crate::ast::symbols::Resolution;
+
 
 use super::{IfStatement, MatchPattern, MatchStatement, Statement, WhileStatement};
 use crate::ast::{
-    TypeIndex,
+    self, TypeIndex,
     arena::FuncIndex,
     config::Config,
     expression::{Expression, InitialList},
+    symbols::{self, Resolution},
     symbols::{EnumBool, StatementContext, SymbolTable},
     types::{CompileType, ValueType},
 };
@@ -29,7 +30,7 @@ fn matches_enum_value(pattern: &Expression, value: &Expression) -> bool {
 
 pub(super) fn child_context(
     context: Option<&StatementContext>,
-    kind: crate::ast::symbols::SupperScopeType,
+    kind: symbols::SupperScopeType,
 ) -> StatementContext {
     let mut child = context
         .cloned()

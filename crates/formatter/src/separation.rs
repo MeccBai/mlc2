@@ -23,8 +23,11 @@ pub(super) fn gaps(lexed: &Lexed, module: &TempModule) -> Vec<usize> {
         let blank_lines = match previous {
             TempGlobalStmt::Func(_)
             | TempGlobalStmt::Interface(_)
-            | TempGlobalStmt::MacroFunc(_) => 2,
-            TempGlobalStmt::Unit(_) | TempGlobalStmt::Generic(_) => 1,
+            | TempGlobalStmt::MacroFunc(_)
+            | TempGlobalStmt::MacroBinding(_) => 2,
+            TempGlobalStmt::Unit(_) | TempGlobalStmt::Generic(_) | TempGlobalStmt::MacroUnit(_) => {
+                1
+            }
             _ if category.is_some() && category != directive(next) => group_count.min(2),
             _ => 0,
         };

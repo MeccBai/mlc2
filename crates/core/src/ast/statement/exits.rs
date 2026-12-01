@@ -1,6 +1,6 @@
 use super::{ReturnStatement, Statement};
-use crate::ast::symbols::Resolution;
 use crate::ast::{
+    symbols::Resolution,
     config::Config,
     expression::Expression,
     symbols::{EnumBool, StatementContext, SymbolTable},

@@ -4,7 +4,7 @@ use super::{
 };
 use crate::ast::{
     arena::TypeIndex,
-    attribute::FuncAttibute,
+    attribute::FuncAttribute,
     function::{FuncSymbol, InterfaceSymbol},
     symbols::PackageSymbolTable,
     types::CompileType,
@@ -110,7 +110,7 @@ impl LlvmFunc {
     fn new(
         name: &str,
         generics: &[String],
-        attributes: &HashSet<FuncAttibute>,
+        attributes: &HashSet<FuncAttribute>,
         params: &[(TypeIndex, String)],
         returns: Option<TypeIndex>,
         receiver: Option<TypeIndex>,
@@ -119,7 +119,7 @@ impl LlvmFunc {
         if !generics.is_empty() {
             return Err(DeclarationError::GenericFunction);
         }
-        let c_abi = attributes.contains(&FuncAttibute::Cabi);
+        let c_abi = attributes.contains(&FuncAttribute::Cabi);
         let mut result = Self {
             name: if c_abi {
                 name.rsplit("::").next().unwrap_or(name).into()

@@ -9,6 +9,7 @@ use crate::ast::{
 
 #[derive(Debug)]
 pub struct PackageSymbolTable {
+    pub ctfe_worker: bool,
     pub(super) arenas: ArenaStore<SymbolTable>,
     pub(super) names: std::collections::HashMap<String, FileId>,
     pub(super) configs: std::collections::HashMap<FileId, Config>,
@@ -27,6 +28,7 @@ impl Default for PackageSymbolTable {
 impl PackageSymbolTable {
     pub fn new() -> Self {
         Self {
+            ctfe_worker: false,
             arenas: ArenaStore::new(),
             names: std::collections::HashMap::new(),
             configs: std::collections::HashMap::new(),

@@ -37,6 +37,9 @@ pub struct Cli {
     /// Emit one JSON result instead of human-readable output.
     #[arg(long, global = true)]
     pub json: bool,
+    /// Show output from successful compile-time evaluations.
+    #[arg(long, global = true)]
+    pub ctfe_out: bool,
     /// Build without optimization or debugging information.
     #[arg(long = "default", global = true, conflicts_with_all = ["debug", "release", "rel_with_info"])]
     pub default_mode: bool,

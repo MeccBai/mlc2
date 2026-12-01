@@ -6,6 +6,24 @@ use crate::ast::{
 };
 use std::rc::Rc;
 
+#[test]
+fn ordinary_units_reject_recursive_value_layouts_without_use_sites() {
+    use crate::diagnostic::error::{CompileError, IllegalUseError};
+    for (source, closing_unit) in [
+        ("unit K { item:K; };", "K"),
+        ("unit K { item:One; }; unit One { item:K; };", "One"),
+        ("unit K { item:[K:1]; };", "K"),
+    ] {
+        let ast = invalid_semantics(source);
+        let start = source.find(&format!("unit {closing_unit} {{")).unwrap() + "unit ".len();
+        assert!(ast.config.error_handle().errors.contains(&ErrorInfo::new(
+            CompileError::IllegalUse(IllegalUseError::RecursiveUnitLayout),
+            (start..start + closing_unit.len()).into(),
+        )));
+    }
+    valid("unit K { item:One; }; unit One { item:$K; };");
+}
+
 fn concrete_signature(source: &str, expected: &str) -> AnalyzedAst {
     let ast = valid(source);
     let instance = ast.symbols.function_instances.values().next().unwrap();

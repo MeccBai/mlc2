@@ -27,7 +27,7 @@ use crate::diagnostic::error::{CompileError, IllegalUseError, ResolveError};
 
 use crate::parser::out::{
     Spanned, TempCallee, TempExpr,
-    TempExpr::{Array, Binary, Call, Group, Init, Literal, MacroCall, Member, Path, Unary},
+    TempExpr::{Array, Binary, Call, Group, Init, Literal, MacroCall, MacroMember, Member, Path, Unary},
     TempLiteralKind,
     TempLiteralKind::{Boolean, Float, Integer, Null},
 };
@@ -61,7 +61,7 @@ impl Expression {
                             .any(|attribute| {
                                 matches!(
                                     attribute,
-                                    crate::ast::attribute::FuncAttibute::Interrupt(_)
+                                    crate::ast::attribute::FuncAttribute::Interrupt(_)
                                 )
                             }),
                         EnumBool::True(index) => symbols
@@ -71,7 +71,7 @@ impl Expression {
                             .any(|attribute| {
                                 matches!(
                                     attribute,
-                                    crate::ast::attribute::FuncAttibute::Interrupt(_)
+                                    crate::ast::attribute::FuncAttribute::Interrupt(_)
                                 )
                             }),
                     }
@@ -166,6 +166,10 @@ impl Expression {
 
                 let error = match symbols.resolve_path(config, &path, context) {
                     Some(PathSymbol::Variable(variable)) => {
+                        if variable.is_poisoned() {
+                            config.propagate_poison();
+                            return Self::Poison(span);
+                        }
                         variable.read_count.set(variable.read_count.get() + 1);
                         return Self::VarValueE(variable, span);
                     }
@@ -366,7 +370,7 @@ impl Expression {
                     span,
                 )
             }
-            MacroCall { .. } => {
+            MacroCall { .. } | MacroMember { .. } => {
                 config.submit_error(
                     CompileError::IllegalUse(IllegalUseError::MacroExpansionRequired),
                     span,

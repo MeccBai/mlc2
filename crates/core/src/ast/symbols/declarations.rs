@@ -1,4 +1,7 @@
+use mlc_syntax::parser::out;
+
 use super::SymbolTable;
+use crate::ast;
 use crate::ast::{Config, symbol_name::SymbolName};
 use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::parser::out::{Spanned, TempGlobalStmt, TempType};
@@ -32,9 +35,9 @@ impl SymbolTable {
                         v.symbol.name_span,
                     )
                 }
-                TempGlobalStmt::Import(_) | TempGlobalStmt::MacroFunc(_) => continue,
+                TempGlobalStmt::Import(_) | TempGlobalStmt::MacroFunc(_) | TempGlobalStmt::MacroBinding(_) | TempGlobalStmt::MacroUnit(_) => continue,
             };
-            if crate::ast::builtins::lookup(name.rsplit("::").next().unwrap_or(&name)).is_some() {
+            if ast::builtins::lookup(name.rsplit("::").next().unwrap_or(&name)).is_some() {
                 config.submit_error(
                     CompileError::IllegalUse(IllegalUseError::DuplicateSymbol { name }),
                     span,
@@ -100,7 +103,7 @@ impl SymbolTable {
                 } else {
                     target
                 };
-                if using.visibility == crate::parser::out::TempVisibility::Export {
+                if using.visibility == out::TempVisibility::Export {
                     self.exported_usings.insert(name.clone());
                 }
                 self.usings.insert(name, target);

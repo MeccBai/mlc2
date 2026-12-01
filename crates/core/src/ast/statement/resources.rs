@@ -145,7 +145,10 @@ impl ResourceState {
                     // previous value before storing the independently owned replacement.
                     if matches!(
                         &*assign.variable,
-                        Expression::UnaryExprE(UnaryExpr::Access(Access::Member { .. }), ..)
+                        Expression::UnaryExprE(
+                            UnaryExpr::Access(Access::Member { .. } | Access::Index { .. }),
+                            ..
+                        )
                     ) {
                         let owners = self.owner_names(&assign.variable);
                         if self
@@ -319,6 +322,25 @@ impl ResourceState {
             return;
         }
         let transfer = expected.is_some_and(|ty| ty.has_res(symbols));
+        if transfer
+            && matches!(
+                expr,
+                Expression::UnaryExprE(UnaryExpr::Access(Access::Index { .. }), ..)
+            )
+        {
+            let owners = self.owner_names(expr);
+            if !expr.assignable(config, symbols)
+                || self
+                    .borrows
+                    .values()
+                    .any(|borrowed| !borrowed.is_disjoint(&owners))
+            {
+                Self::error(config, IllegalUseError::UnsupportedResourceOperation, span);
+                return;
+            }
+            self.expression(expr, None, config, symbols, span);
+            return;
+        }
         if transfer
             && matches!(
                 expr,

@@ -58,6 +58,17 @@ impl TypeInfer<'_> {
                 );
                 return None;
             }
+            if expected.is_integer(symbols) && found.is_integer(symbols) {
+                if !TypeInfer::new(config, symbols).check(
+                    argument,
+                    *expected,
+                    super::CheckMode::Argument,
+                    span,
+                ) {
+                    return None;
+                }
+                continue;
+            }
             if let Err(error) = infer(*expected, found, &mut bindings, generic_map, symbols) {
                 config.submit_error(CompileError::IllegalUse(error), span);
                 return None;

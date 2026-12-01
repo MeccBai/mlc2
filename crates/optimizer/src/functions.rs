@@ -58,7 +58,7 @@ pub(crate) fn eliminate(
                     || symbol.exported
                     || symbol
                         .attributes
-                        .contains(&crate::ast::attribute::FuncAttibute::Cabi)
+                        .contains(&crate::ast::attribute::FuncAttribute::Cabi)
                     || symbol.name == "main"
                     || symbol.name.ends_with("::main")
                     || symbol.name.ends_with("::deconstruct")

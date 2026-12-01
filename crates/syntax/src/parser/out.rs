@@ -1,7 +1,7 @@
 pub mod expr;
 pub mod func;
 mod macro_func;
-pub use macro_func::TempMacroFunc;
+pub use macro_func::{TempMacroBinding, TempMacroFunc, TempMacroReceiver, TempMacroUnit};
 pub mod stmt;
 pub mod types;
 
@@ -295,6 +295,8 @@ impl TempVar {
 #[serde(tag = "kind", content = "data")]
 pub enum TempGlobalStmt {
     MacroFunc(TempMacroFunc),
+    MacroBinding(TempMacroBinding),
+    MacroUnit(TempMacroUnit),
     Unit(TempUnit),
     Func(TempFunc),
     Interface(TempInterface),
@@ -309,6 +311,8 @@ impl TempGlobalStmt {
     pub fn dump(&self) -> String {
         match self {
             Self::MacroFunc(function) => format!("Macro function: {}!", function.name),
+            Self::MacroBinding(binding) => format!("Macro binding: {}", binding.symbol.name),
+            Self::MacroUnit(unit) => format!("Macro unit: {}", unit.name),
             Self::Unit(unit) => unit.dump(),
             Self::Func(function) => function.dump(),
             Self::Interface(interface) => interface.dump(),

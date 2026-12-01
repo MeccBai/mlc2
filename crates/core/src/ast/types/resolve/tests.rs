@@ -44,7 +44,7 @@ fn resource_identity_is_distinct_and_dereferencing_does_not_transfer_ownership()
     assert!(resource.is_resource(&symbols));
     assert!(!plain.is_resource(&symbols));
     assert_eq!(resource.format(&symbols), "res $$mut i32");
-    assert_eq!(resource.size(&symbols), plain.size(&symbols));
+    assert_eq!(resource.size(&symbols), 2 * plain.size(&symbols));
     assert!(!resource.type_check(false, &plain, &symbols));
     assert!(plain.type_check(false, &resource, &symbols));
     let child = resource.deref(&mut symbols).unwrap();

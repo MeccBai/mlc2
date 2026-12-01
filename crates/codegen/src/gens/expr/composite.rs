@@ -173,7 +173,7 @@ impl Expander<'_> {
                 fail("Checked expression has inconsistent lowering types");
             };
             let base = reference.base;
-            self.load(&mut operand.value);
+            self.reference_pointer(&mut operand.value);
             operand.value.ty = if reference.deref_reference().is_some() {
                 LlvmType::Ptr
             } else if reference.level == 1 {

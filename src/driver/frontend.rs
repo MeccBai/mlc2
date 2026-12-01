@@ -90,6 +90,7 @@ pub fn generate_with_config(
         &HashMap::new(),
         None,
         std::time::Duration::from_secs(3),
+        false,
         None,
     )
     .map_err(|report| report.to_string())
@@ -111,6 +112,7 @@ pub fn generate_with_module_configs(
     >,
     cache_root: Option<std::path::PathBuf>,
     ctfe_max_time: std::time::Duration,
+    ctfe_out: bool,
     embedded_compiler: Option<&mlc_builder::llvm::IrCompiler>,
 ) -> Result<Generated, Report> {
     let cache_root = cache_root.unwrap_or_else(|| {
@@ -153,7 +155,13 @@ pub fn generate_with_module_configs(
         };
         parsed_modules.insert(id.0, module);
     }
-    macros::expand(plan, &mut parsed_modules)?;
+    // Expansion can fail partway through a module. Keep the original
+    // declarations available for independent semantic diagnostics in that case.
+    let original_modules = parsed_modules.clone();
+    let macro_error = macros::expand(plan, &mut parsed_modules).err();
+    if macro_error.is_some() {
+        parsed_modules = original_modules;
+    }
     let _constant_executor =
         mlc_core::constant_eval::install(std::rc::Rc::new(ctfe::Executor::new(
             plan.clone(),
@@ -163,6 +171,7 @@ pub fn generate_with_module_configs(
             cache_root,
             ctfe_max_time,
             release_build,
+            ctfe_out,
         )));
     for id in &plan.order {
         let target = &plan.targets[id.0];
@@ -208,8 +217,16 @@ pub fn generate_with_module_configs(
         );
         let mut ast = AbstractSyntaxTree::new(config, module);
         ast.export(&mut package);
-        checked(&ast)?;
+        if let Err(mut error) = checked(&ast) {
+            if let Some(macro_error) = macro_error {
+                error.diagnostics.insert(0, Diagnostic::error(macro_error));
+            }
+            return Err(error);
+        }
         asts.push((*id, ast));
+    }
+    if let Some(error) = macro_error {
+        return Err(error.into());
     }
     for (id, ast) in &mut asts {
         if matches!(plan.targets[id.0].input, TargetInput::Source { .. }) {

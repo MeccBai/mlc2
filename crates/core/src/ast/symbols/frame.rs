@@ -166,6 +166,16 @@ impl StatementContext {
         true
     }
 
+    pub(crate) fn remember_failed_binding(&mut self, name: String, span: Span) {
+        if self.resolve(&name).is_none() {
+            let mut variable = Variable::poison();
+            let binding = Rc::get_mut(&mut variable).expect("new poison binding");
+            binding.name = name;
+            binding.declaration_span = span;
+            let _ = self.frames.last_mut().expect("root frame").declare(variable);
+        }
+    }
+
     fn check_insert(&self, config: &mut Config, variable: &Variable, span: Span) -> bool {
         if config.is_poisoned() || variable.is_poisoned() {
             return false;

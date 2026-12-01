@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet('debug', 'release')][string]$Profile = 'debug',
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$BinariesOnly
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -99,6 +100,14 @@ function Publish-File([string]$Source, [string]$Destination) {
 }
 $programs = @('mlc.exe', 'mlc-build.exe', 'mlc-fmt.exe', 'mlc-lsp.exe')
 foreach ($program in $programs) { Require-File (Join-Path $artifactRoot $program) | Out-Null }
+if ($BinariesOnly) {
+    [IO.Directory]::CreateDirectory($installationRoot) | Out-Null
+    foreach ($program in $programs) {
+        Publish-File (Join-Path $artifactRoot $program) (Join-Path $installationRoot $program)
+    }
+    Write-Host "Copied $Profile executables to $installationRoot"
+    return
+}
 $sourceCatalogue = Require-File (Join-Path $repositoryRoot 'packages/packages.toml')
 $destinationCatalogue = Join-Path $installationRoot 'packages/packages.toml'
 $sourceRecords = Read-PackageRecords $sourceCatalogue

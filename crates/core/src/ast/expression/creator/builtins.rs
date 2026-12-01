@@ -1,6 +1,6 @@
 use crate::ast::{
     TypeIndex,
-    attribute::FuncAttibute,
+    attribute::FuncAttribute,
     builtins::Builtin,
     config::Config,
     expression::{Expression, FuncCall, InitialList},
@@ -117,7 +117,7 @@ impl Expression {
                     ret_type: Some(ty),
                     generics: vec![],
                     generic_map: HashMap::new(),
-                    attributes: HashSet::from([FuncAttibute::Builtin(kind)]),
+                    attributes: HashSet::from([FuncAttribute::Builtin(kind)]),
                     exported: false,
                 },
             );
@@ -156,7 +156,7 @@ impl Expression {
             symbols.get_base(DataType::Integer, 8, false)
         } else if kind == Builtin::StrLen {
             symbols.get_base(DataType::Integer, 64, false)
-        } else if kind == Builtin::StrFromParts {
+        } else if matches!(kind, Builtin::StrFromParts | Builtin::CtfePrint | Builtin::CtfePrintln) {
             symbols.local_type("str").expect("native str type")
         } else {
             target
@@ -219,10 +219,10 @@ impl Expression {
             Builtin::ConstCStr | Builtin::StrAsPtr => {
                 matches!(symbols.get_type(source).unqualified(), CompileType::Str)
             }
-            Builtin::StrLen | Builtin::StrFirstByte => {
+            Builtin::StrLen | Builtin::StrFirstByte | Builtin::CtfePrint | Builtin::CtfePrintln => {
                 matches!(symbols.get_type(source).unqualified(), CompileType::Str)
             }
-            Builtin::Alloc => source.is_integer(symbols),
+            Builtin::Alloc | Builtin::ZeroAlloc => source.is_integer(symbols),
             Builtin::Address | Builtin::StrFromParts => true,
             Builtin::Cast => matches!(
                 (
@@ -244,8 +244,8 @@ impl Expression {
         if !valid {
             return Self::invalid_builtin(config, definition.name, span);
         }
-        if kind == Builtin::Alloc {
-            if target.has_res(symbols) {
+        if matches!(kind, Builtin::Alloc | Builtin::ZeroAlloc) {
+            if kind == Builtin::Alloc && target.has_res(symbols) {
                 config.submit_error(
                     CompileError::IllegalUse(IllegalUseError::ResourceAggregateUnsupported),
                     span,
@@ -276,7 +276,7 @@ impl Expression {
                     .get_base(DataType::Integer, 8, true)
                     .make_ref(symbols, false),
             ),
-            Builtin::Alloc => {
+            Builtin::Alloc | Builtin::ZeroAlloc => {
                 let reference = crate::ast::types::RefType::new(target, 1, true).owned();
                 let name = reference.format(symbols);
                 Some(
@@ -288,7 +288,7 @@ impl Expression {
             }
             Builtin::Cast => Some(target.with_immutability(false, symbols)),
             Builtin::Address => Some(target.make_ref(symbols, true)),
-            Builtin::Dealloc => None,
+            Builtin::Dealloc | Builtin::CtfePrint | Builtin::CtfePrintln => None,
         };
         let name = crate::ast::symbol_name::SymbolName::builtin(
             definition.name,
@@ -307,7 +307,7 @@ impl Expression {
                 ret_type: result,
                 generics: Vec::new(),
                 generic_map: HashMap::new(),
-                attributes: HashSet::from([FuncAttibute::Builtin(kind)]),
+                attributes: HashSet::from([FuncAttribute::Builtin(kind)]),
                 exported: false,
             },
         );

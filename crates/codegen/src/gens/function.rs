@@ -446,11 +446,7 @@ impl<'a> FunctionGenerator<'a> {
                     ..
                 } if name == super::memory::MEMSET
                     || name == super::memory::MEMCPY
-                    || name == "malloc"
-                    || name == "free"
-                    || name == "abort"
-                    || name == "puts"
-                    || name == "exit" =>
+                    || super::memory::RUNTIME_DECLARATIONS.contains_key(name.as_str()) =>
                 {
                     Some(name.clone())
                 }

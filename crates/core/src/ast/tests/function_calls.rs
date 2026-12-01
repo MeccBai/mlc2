@@ -2,6 +2,11 @@ use super::*;
 use crate::diagnostic::error::IllegalUseError;
 
 valid_case!(
+    integer_literal_matches_unsigned_parameter,
+    "func index(i:u64) {} func main() { index(0); }"
+);
+
+valid_case!(
     zero_argument_function,
     "func run() {} func main() { run(); }"
 );

@@ -9,6 +9,25 @@ impl GenericIndex {
         config: &mut Config,
         span: Span,
     ) -> bool {
+        if let Some((requirement, reason)) = self.first_failure(param, symbols) {
+            config.submit_error(
+                CompileError::IllegalUse(IllegalUseError::RequirementUnmet {
+                    ty: param.format(symbols),
+                    requirement,
+                    reason,
+                }),
+                span,
+            );
+            return false;
+        }
+        true
+    }
+
+    pub(crate) fn first_failure(
+        self,
+        param: TypeIndex,
+        symbols: &dyn Resolution,
+    ) -> Option<(String, String)> {
         let generic = symbols.get_generic(self);
         for constraint in &generic.requires {
             let (rule, reason) = match constraint {
@@ -74,17 +93,9 @@ impl GenericIndex {
                 }
                 _ => continue,
             };
-            config.submit_error(
-                CompileError::IllegalUse(IllegalUseError::RequirementUnmet {
-                    ty: param.format(symbols),
-                    requirement: rule,
-                    reason,
-                }),
-                span,
-            );
-            return false;
+            return Some((rule, reason));
         }
-        true
+        None
     }
 }
 

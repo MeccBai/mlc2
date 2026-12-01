@@ -4,6 +4,19 @@ use super::{
     instruction::{Instruction, IrValue, LlvmType, TypedValue},
 };
 use std::fmt::Write;
+use std::{collections::HashMap, sync::LazyLock};
+
+pub(super) static RUNTIME_DECLARATIONS: LazyLock<HashMap<&'static str, &'static str>> =
+    LazyLock::new(|| {
+        HashMap::from([
+            ("malloc", "declare ptr @malloc(i{bits})"),
+            ("calloc", "declare ptr @calloc(i{bits}, i{bits})"),
+            ("free", "declare void @free(ptr)"),
+            ("puts", "declare i32 @puts(ptr)"),
+            ("exit", "declare void @exit(i32) noreturn"),
+            ("abort", "declare void @abort() noreturn nounwind"),
+        ])
+    });
 
 pub(super) const MEMSET: &str = "llvm.memset.p0.i64";
 pub(super) const MEMCPY: &str = "llvm.memcpy.p0.p0.i64";
@@ -66,28 +79,10 @@ impl IrGenerator {
             }
         }
         for name in intrinsics {
-            if name == "malloc"
-                || name == "free"
-                || name == "abort"
-                || name == "puts"
-                || name == "exit"
-            {
+            if let Some(template) = RUNTIME_DECLARATIONS.get(name.as_str()) {
                 if self.remember_symbol(name.clone()) {
-                    let malloc = format!(
-                        "declare ptr @malloc(i{})",
-                        crate::ast::types::TypeLookup::target_layout(package).ptr_size * 8
-                    );
-                    let declaration = if name == "malloc" {
-                        &malloc
-                    } else if name == "free" {
-                        "declare void @free(ptr)"
-                    } else if name == "puts" {
-                        "declare i32 @puts(ptr)"
-                    } else if name == "exit" {
-                        "declare void @exit(i32) noreturn"
-                    } else {
-                        "declare void @abort() noreturn nounwind"
-                    };
+                    let bits = crate::ast::types::TypeLookup::target_layout(package).ptr_size * 8;
+                    let declaration = template.replace("{bits}", &bits.to_string());
                     let start = self.defines.len();
                     writeln!(self.defines, "{declaration}").expect("String write");
                     self.declarations

@@ -1,4 +1,4 @@
-use super::{FuncAttibute, UnitAttribute};
+use super::{FuncAttribute, UnitAttribute};
 use crate::ast::symbols::Resolution;
 use crate::ast::{Config, TypeIndex, symbols::SymbolTable, types::CompileType};
 use crate::diagnostic::error::{CAbiError, CompileError, IllegalUseError};
@@ -11,23 +11,23 @@ pub(crate) fn reject(config: &mut Config, error: CAbiError, span: Span) {
 
 pub(crate) fn callable(
     config: &mut Config,
-    attributes: &HashSet<FuncAttibute>,
+    attributes: &HashSet<FuncAttribute>,
     generic: bool,
     span: Span,
 ) {
-    if generic && attributes.contains(&FuncAttibute::Cabi) {
+    if generic && attributes.contains(&FuncAttribute::Cabi) {
         reject(config, CAbiError::GenericFunction, span);
     }
 }
 
 pub(crate) fn parameters(
     config: &mut Config,
-    attributes: &HashSet<FuncAttibute>,
+    attributes: &HashSet<FuncAttribute>,
     params: &[(TypeIndex, String)],
     symbols: &dyn Resolution,
     span: Span,
 ) {
-    if config.is_poisoned() || !attributes.contains(&FuncAttibute::Cabi) {
+    if config.is_poisoned() || !attributes.contains(&FuncAttribute::Cabi) {
         return;
     }
     if params

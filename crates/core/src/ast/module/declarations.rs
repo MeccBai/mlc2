@@ -72,8 +72,9 @@ pub(super) fn parse(
             }
             match index {
                 EnumBool::True(unit_index) => {
-                    let (unit, _span) = UnitType::finalize(&mut config, temp, &mut symbols);
+                    let (unit, span) = UnitType::finalize(&mut config, temp, &mut symbols);
                     symbols.local_mut().types.set(&unit_index, Unit(unit));
+                    UnitType::check_layout(unit_index, config, symbols, span);
                 }
                 EnumBool::False(unit_index) => {
                     let (unit, _span) = UnitType::finalize(&mut config, temp, &mut symbols);
@@ -82,7 +83,9 @@ pub(super) fn parse(
             }
         });
 
-    crate::ast::types::unit_type::prepare_deconstructs(symbols);
+    if !config.is_poisoned() {
+        crate::ast::types::unit_type::prepare_deconstructs(symbols);
+    }
 
     let temp_funcs = funcs
         .into_iter()

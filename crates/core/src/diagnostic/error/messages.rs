@@ -74,7 +74,9 @@ impl fmt::Display for IllegalUseError {
             InvalidStringOperation => "this operation is unavailable for str; use str::len or str::as_ptr explicitly",
             InvalidFunctionPointerOperation => "Function pointers support calling, copying and borrowing, not arithmetic or value matching",
             FunctionPointerRequiresInitializer => "Every function pointer array element must be initialized; null function pointers are not supported",
+            ReferenceReturnWithoutSource => "Returning a reference requires a reference parameter or a call that returns a reference",
             ReservedDeconstruct => "Unit deconstruct is generated automatically and cannot be defined by the user",
+            RecursiveUnitLayout => "Recursive by-value Unit layout has no finite size; use a reference to break the cycle",
             ConstantEvaluation { reason } => return write!(f, "Compile-time evaluation: {reason}"),
             NonConstantMatchCase => "Match case values must be compile-time constants",
             NonExhaustiveEnumMatch { missing } => {
@@ -122,6 +124,9 @@ impl fmt::Display for IllegalUseError {
             InvalidDereference => "Only reference types can be dereferenced",
             UnsupportedGenericCall => "Unsupported generic call",
             MacroExpansionRequired => "Macro syntax must be expanded before runtime semantic analysis",
+            MacroConstraint { field, ty, requirement, reason, expansion } => return write!(f,
+                "Macro field {field} of type {ty} does not satisfy {requirement}: {reason} (expanded from {expansion})"
+            ),
             IllegalVisibility => "This visibility modifier is not allowed on this declaration",
             CannotInferType => "Cannot infer the expression type",
             VariableMustBeInitialized => "Variable declarations require an initializer",

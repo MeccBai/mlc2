@@ -7,9 +7,9 @@ use std::{
     sync::LazyLock,
 };
 
-static FUNC_ATTRIBUTE_MAP: LazyLock<HashMap<&'static str, FuncAttibute>> = LazyLock::new(|| {
+static FUNC_ATTRIBUTE_MAP: LazyLock<HashMap<&'static str, FuncAttribute>> = LazyLock::new(|| {
     let mut m = HashMap::new();
-    m.insert("c_abi", FuncAttibute::Cabi);
+    m.insert("c_abi", FuncAttribute::Cabi);
     m
 });
 
@@ -20,7 +20,7 @@ static UNIT_ATTRIBUTE_MAP: LazyLock<HashMap<&'static str, UnitAttribute>> = Lazy
 });
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
-pub enum FuncAttibute {
+pub enum FuncAttribute {
     Empty,
     Cabi,
     Interrupt(String),
@@ -32,15 +32,30 @@ pub enum UnitAttribute {
     Cabi,
 }
 
-impl FuncAttibute {
-    pub fn parse(config: &mut Config, names: Vec<String>, span: Span) -> HashSet<Self> {
-        names
-            .into_iter()
-            .map(|name| Self::new(config, &name, span))
-            .filter(|attribute| *attribute != Self::Empty)
-            .collect()
-    }
-    pub fn new(config: &mut Config, name: &str, span: Span) -> Self {
+pub trait Attribute {
+    fn new(config: &mut Config, name: &str, span: Span) -> Self;
+
+    fn empty() -> Self;
+
+    fn parse(config: &mut Config, names: Vec<String>, span: Span) -> HashSet<Self>
+    where
+        Self: Sized;
+}
+
+fn attribute_parse<T: Attribute + PartialEq + Eq + std::hash::Hash>(
+    config: &mut Config,
+    names: Vec<String>,
+    span: Span,
+) -> HashSet<T> {
+    names
+        .into_iter()
+        .map(|name| T::new(config, &name, span))
+        .filter(|attribute| *attribute != T::empty())
+        .collect()
+}
+
+impl Attribute for FuncAttribute {
+    fn new(config: &mut Config, name: &str, span: Span) -> Self {
         if let Some(handler) = name
             .strip_prefix("interrupt(")
             .and_then(|s| s.strip_suffix(')'))
@@ -51,21 +66,21 @@ impl FuncAttibute {
             Some(attr) => attr.clone(),
             None => {
                 config.submit_warning(Warning::AttributeNotFound, span);
-                FuncAttibute::Empty
+                FuncAttribute::Empty
             }
         }
     }
+    fn empty() -> Self {
+        Self::Empty
+    }
+
+    fn parse(config: &mut Config, names: Vec<String>, span: Span) -> HashSet<Self> {
+        attribute_parse::<Self>(config, names, span)
+    }
 }
 
-impl UnitAttribute {
-    pub fn parse(config: &mut Config, names: Vec<String>, span: Span) -> HashSet<Self> {
-        names
-            .into_iter()
-            .map(|name| Self::new(config, &name, span))
-            .filter(|attribute| *attribute != Self::Empty)
-            .collect()
-    }
-    pub fn new(config: &mut Config, name: &str, span: Span) -> Self {
+impl Attribute for UnitAttribute {
+    fn new(config: &mut Config, name: &str, span: Span) -> Self {
         match UNIT_ATTRIBUTE_MAP.get(name) {
             Some(attr) => attr.clone(),
             None => {
@@ -73,6 +88,17 @@ impl UnitAttribute {
                 UnitAttribute::Empty
             }
         }
+    }
+    fn empty() -> Self {
+        Self::Empty
+    }
+
+    fn parse(config: &mut Config, names: Vec<String>, span: Span) -> HashSet<Self> {
+        names
+            .into_iter()
+            .map(|name| Self::new(config, &name, span))
+            .filter(|attribute| *attribute != Self::Empty)
+            .collect()
     }
 }
 

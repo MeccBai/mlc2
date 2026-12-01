@@ -1,11 +1,34 @@
-use super::{Span, Spanned, TempParam, TempScope, TempType, TempVisibility};
+use super::{
+    Span, Spanned, TempInterfaceSymbol, TempParam, TempPath, TempScope, TempType, TempVisibility,
+};
 /// A compile-time function declaration, independent of runtime functions/interfaces.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempMacroFunc {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver: Option<TempMacroReceiver>,
     pub visibility: TempVisibility,
     pub name: String,
     pub name_span: Span,
     pub params: Vec<TempParam>,
     pub return_type: Option<Spanned<TempType>>,
     pub body: TempScope,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TempMacroReceiver {
+    pub type_parameter: String,
+    pub mutable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TempMacroBinding {
+    pub symbol: TempInterfaceSymbol,
+    pub macro_name: TempPath,
+    pub receiver_type: Spanned<TempType>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TempMacroUnit {
+    pub name: String,
+    pub bindings: Vec<Spanned<TempMacroBinding>>,
 }

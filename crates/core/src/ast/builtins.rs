@@ -1,10 +1,17 @@
 //! Compiler-owned callable identities; these are not external function symbols.
+
+use crate::ast::{self, attribute, expression, function, symbols, types};
+use mlc_syntax::parser::out;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Builtin {
+    CtfePrint,
+    CtfePrintln,
     Todo,
     HostOs,
     IsDebug,
     Alloc,
+    ZeroAlloc,
     Address,
     Cast,
     Dealloc,
@@ -30,6 +37,8 @@ pub struct BuiltinDefinition {
 }
 
 pub const FUNCTIONS: &[BuiltinDefinition] = &[
+    BuiltinDefinition { name: "std::ctfe::__print", kind: Builtin::CtfePrint, type_arguments: 0, arguments: 1 },
+    BuiltinDefinition { name: "std::ctfe::__println", kind: Builtin::CtfePrintln, type_arguments: 0, arguments: 1 },
     BuiltinDefinition {
         name: "std::host::is_debug",
         kind: Builtin::IsDebug,
@@ -127,6 +136,12 @@ pub const FUNCTIONS: &[BuiltinDefinition] = &[
         arguments: 1,
     },
     BuiltinDefinition {
+        name: "std::mem::zero_alloc",
+        kind: Builtin::ZeroAlloc,
+        type_arguments: 1,
+        arguments: 1,
+    },
+    BuiltinDefinition {
         name: "cast",
         kind: Builtin::Cast,
         type_arguments: 1,
@@ -147,8 +162,8 @@ pub const FUNCTIONS: &[BuiltinDefinition] = &[
 ];
 
 impl Builtin {
-    pub fn bit_operator(self) -> Option<crate::ast::expression::operators::Operator> {
-        use crate::ast::expression::operators::Operator;
+    pub fn bit_operator(self) -> Option<expression::operators::Operator> {
+        use expression::operators::Operator;
         Some(match self {
             Self::BitAnd => Operator::BitAnd,
             Self::BitXor => Operator::BitXor,
@@ -168,6 +183,8 @@ pub fn module_builtin(module: &str, name: &str) -> Option<Builtin> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuiltinModule {
+    Ctfe,
+    Macro,
     Bit,
     Mem,
     Host,
@@ -182,6 +199,8 @@ impl BuiltinModule {
             ("std", "bit") => Some(Self::Bit),
             ("std", "mem") => Some(Self::Mem),
             ("std", "host") => Some(Self::Host),
+            ("std", "macro") => Some(Self::Macro),
+            ("std", "ctfe") => Some(Self::Ctfe),
             _ => None,
         }
     }
@@ -191,6 +210,8 @@ impl BuiltinModule {
             Self::Bit => "std::bit",
             Self::Mem => "std::mem",
             Self::Host => "std::host",
+            Self::Macro => "std::macro",
+            Self::Ctfe => "std::ctfe",
         }
     }
 
@@ -228,7 +249,7 @@ impl BuiltinModule {
         let mut declarations = Vec::new();
         if self == Self::Host {
             declarations.push((
-                TempGlobalStmt::Enum(crate::parser::out::TempEnum {
+                TempGlobalStmt::Enum(out::TempEnum {
                     visibility: TempVisibility::Export,
                     name: "System".into(),
                     name_span: span,
@@ -249,9 +270,12 @@ impl BuiltinModule {
                 return None;
             }
             let (parameters, return_type) = match definition.kind {
+                Builtin::CtfePrint | Builtin::CtfePrintln => (vec![("text", ty("str"))], None),
                 Builtin::HostOs => (vec![], Some(ty("System"))),
                 Builtin::IsDebug => (vec![], Some(ty("bool"))),
-                Builtin::Alloc => (vec![("count", ty("u64"))], Some(resource())),
+                Builtin::Alloc | Builtin::ZeroAlloc => {
+                    (vec![("count", ty("u64"))], Some(resource()))
+                }
                 Builtin::Dealloc => (vec![("pointer", resource())], None),
                 Builtin::Address => (vec![("address", ty("u64"))], Some(reference())),
                 // The call checker handles scalar types and width-dependent results.
@@ -263,7 +287,7 @@ impl BuiltinModule {
             Some((
                 TempGlobalStmt::Func(TempFunc {
                     symbol: TempFuncSymbol {
-                        constant: self != Self::Mem,
+                        constant: !matches!(self, Self::Mem | Self::Ctfe),
                         visibility: TempVisibility::Export,
                         name: name.into(),
                         name_span: span,
@@ -300,19 +324,19 @@ pub fn lookup(name: &str) -> Option<&'static BuiltinDefinition> {
     FUNCTIONS.iter().find(|definition| definition.name == name)
 }
 
-impl crate::ast::function::FuncSymbol {
+impl function::FuncSymbol {
     pub fn builtin(&self) -> Option<Builtin> {
         self.attributes
             .iter()
             .find_map(|attribute| match attribute {
-                crate::ast::attribute::FuncAttibute::Builtin(kind) => Some(*kind),
+                attribute::FuncAttribute::Builtin(kind) => Some(*kind),
                 _ => None,
             })
     }
 }
 
-impl crate::ast::expression::FuncCall {
-    pub(crate) fn is_const(&self, symbols: &dyn crate::ast::symbols::Resolution) -> bool {
+impl expression::FuncCall {
+    pub(crate) fn is_const(&self, symbols: &dyn symbols::Resolution) -> bool {
         crate::TypeInfer::call_is_constant(self, symbols)
     }
 }
@@ -320,8 +344,8 @@ impl crate::ast::expression::FuncCall {
 /// Constant-only intrinsics lower directly to typed literals, never call symbols.
 pub(crate) fn numeric_constant(
     path: &[String],
-) -> Option<(crate::ast::types::base_type::DataType, usize, bool, String)> {
-    use crate::ast::types::base_type::DataType;
+) -> Option<(types::base_type::DataType, usize, bool, String)> {
+    use types::base_type::DataType;
     let (ty, operation) = match path {
         [ty, operation] => (ty, operation),
         [namespace, ty, operation] if namespace == "std" => (ty, operation),
@@ -380,23 +404,23 @@ pub(crate) fn numeric_constant(
     Some((DataType::Float, bits, true, value.to_string()))
 }
 
-impl crate::ast::expression::Expression {
-    pub fn is_todo(&self, symbols: &dyn crate::ast::symbols::Resolution) -> bool {
-        matches!(self, Self::FuncCallE(call, ..) if call.callee.is_none() && matches!(call.func,crate::ast::symbols::EnumBool::False(i) if symbols.get_function_regular(i).builtin()==Some(Builtin::Todo)))
+impl expression::Expression {
+    pub fn is_todo(&self, symbols: &dyn symbols::Resolution) -> bool {
+        matches!(self, Self::FuncCallE(call, ..) if call.callee.is_none() && matches!(call.func,symbols::EnumBool::False(i) if symbols.get_function_regular(i).builtin()==Some(Builtin::Todo)))
     }
 }
 
-impl crate::ast::expression::Expression {
+impl expression::Expression {
     pub(crate) fn contextual_todo(
         &self,
-        target: crate::ast::TypeIndex,
-        symbols: &mut dyn crate::ast::symbols::Resolution,
+        target: ast::TypeIndex,
+        symbols: &mut dyn symbols::Resolution,
     ) -> bool {
         if !self.is_todo(symbols) {
             return false;
         }
         if let Self::FuncCallE(call, ..) = self {
-            if let crate::ast::symbols::EnumBool::False(index) = call.func {
+            if let symbols::EnumBool::False(index) = call.func {
                 symbols.local_mut().functions.get_mut(index).ret_type = Some(target);
             }
         }
@@ -404,9 +428,9 @@ impl crate::ast::expression::Expression {
     }
 }
 
-impl crate::ast::expression::Expression {
-    pub fn contains_todo(&self, symbols: &dyn crate::ast::symbols::Resolution) -> bool {
-        use crate::ast::expression::{Access, Expression as E, InitialList, UnaryExpr};
+impl expression::Expression {
+    pub fn contains_todo(&self, symbols: &dyn symbols::Resolution) -> bool {
+        use expression::{Access, Expression as E, InitialList, UnaryExpr};
         if self.is_todo(symbols) {
             return true;
         }

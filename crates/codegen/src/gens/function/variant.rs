@@ -64,7 +64,10 @@ impl FunctionGenerator<'_> {
                 .branches
                 .iter()
                 .zip(&labels)
-                .map(|((tag, _, _), label)| (IrValue::Integer(*tag as i128), label.clone()))
+                .map(|((index, _, _), label)| {
+                    let tag = mlc_core::ast::types::UnionType::tag_for_index(*index);
+                    (IrValue::Integer(tag), label.clone())
+                })
                 .collect(),
         });
         self.terminated = true;

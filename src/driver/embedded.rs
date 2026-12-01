@@ -136,6 +136,7 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &Project) -> Result<i32, Repo
             &HashMap::new(),
             Some(staging.path().join("ctfe")),
             std::time::Duration::from_secs(3),
+            cli.ctfe_out,
             Some(&compiler),
         )?;
         if let Some(board) = &board {

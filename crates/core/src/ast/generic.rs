@@ -1,19 +1,21 @@
-use crate::ast::symbols::Resolution;
 use crate::visibility::TempVisibilityExt;
 
 use crate::ast::arena::{
     ArenaIndex, FuncArena, FuncIndex, GenericArena, GenericIndex, InterfaceArena, InterfaceIndex,
     NamedArena,
 };
-use crate::ast::generic;
-use crate::ast::symbol_name::SymbolName;
-use crate::ast::types::CompileType::{Base, Enum};
-use crate::ast::types::{CompileType, UnitType, resolve_type_with_bindings};
+
 use crate::ast::{
-    TypeIndex,
+    TypeIndex, config,
     config::Config,
+    function, generic,
+    symbol_name::SymbolName,
+    symbols::Resolution,
     symbols::{EnumBool, SymbolTable},
+    types::CompileType::{Base, Enum},
+    types::{CompileType, UnitType, resolve_type_with_bindings},
 };
+
 use crate::diagnostic::error::{CompileError, ConstraintError, IllegalUseError, ResolveError};
 use crate::parser::Scope;
 use crate::parser::out::{Span, TempConstraints, TempGeneric, TempInterfaceSymbol, TempPath};
@@ -234,7 +236,7 @@ impl GenericRequire {
         symbols: &mut dyn Resolution,
     ) -> (Self, Span) {
         let name_span = prototype.name_span;
-        let (names, indices, types) = crate::ast::function::bindings::generics(
+        let (names, indices, types) = function::bindings::generics(
             config,
             "require",
             &prototype.name,
@@ -333,10 +335,10 @@ pub struct GenericTable {
 
 impl GenericTable {
     pub fn new() -> Self {
-        Self::for_file(crate::ast::config::FileId::new(0))
+        Self::for_file(config::FileId::new(0))
     }
 
-    pub fn for_file(file_id: crate::ast::config::FileId) -> Self {
+    pub fn for_file(file_id: config::FileId) -> Self {
         Self {
             requires: GenericArena::for_file(file_id),
             units: UnitArena::for_file(file_id),
@@ -381,7 +383,7 @@ impl TypeIndex {
         config: &mut Config,
         params: &HashMap<GenericIndex, TypeIndex>,
         symbols: &mut dyn Resolution,
-        actives: Option<&crate::ast::function::InstantiationActives>,
+        actives: Option<&function::InstantiationActives>,
         span: Span,
     ) -> Option<TypeIndex> {
         if config.is_poisoned() {

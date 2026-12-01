@@ -55,7 +55,7 @@ impl Expander<'_> {
                 0,
                 TypedValue {
                     ty: LlvmType::Int(32),
-                    value: IrValue::Integer(tag as i128),
+                    value: IrValue::Integer(mlc_core::ast::types::UnionType::tag_for_index(tag)),
                 },
             ),
             (

@@ -272,10 +272,7 @@ fn function_constant_flag_survives_lowering_and_generic_instantiation() {
 
 #[test]
 fn constant_check_validates_existing_function_bodies() {
-    for source in [
-        "func runtime()->i32{return 1;}func bad()->i32{return runtime();}",
-        "global var shared=1;func bad()->i32{return shared;}",
-    ] {
+    for source in ["global var shared=1;func bad()->i32{return shared;}"] {
         let mut ast = compile(source);
         let index = ast
             .symbols

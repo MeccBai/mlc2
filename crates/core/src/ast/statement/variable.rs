@@ -1,25 +1,22 @@
 use mlc_syntax::parser::out;
 
 use crate::ast::{
-    expression,
+    self, expression,
     symbols::{Resolution, StatementContext},
     types,
 };
-use crate::diagnostic::{error, warning};
+use crate::diagnostic::{error, error::IllegalUseError, warning};
 use std::{collections::HashMap, rc::Rc};
 
-use crate::{
-    ast::{
-        arena::TypeIndex,
-        config::Config,
-        expression::Expression,
-        statement::Variable,
-        symbols::{EnumBool, SymbolTable},
-        types::{ValueType, resolve_type},
-    },
-    diagnostic::error::IllegalUseError,
-    parser::out::TempVar,
+use crate::ast::{
+    arena::TypeIndex,
+    config::Config,
+    expression::Expression,
+    statement::Variable,
+    symbols::{EnumBool, SymbolTable},
+    types::{ValueType, resolve_type},
 };
+use crate::parser::out::TempVar;
 
 impl Variable {
     pub fn is_poisoned(&self) -> bool {
@@ -250,7 +247,7 @@ impl Variable {
             return Self::poison();
         }
         if let Some(index) = &config.semantic {
-            index.borrow_mut().push(crate::ast::semantic::Occurrence {
+            index.borrow_mut().push(ast::semantic::Occurrence {
                 symbol: None,
                 span: temp_var.name_span,
                 ty: format!(
@@ -259,7 +256,7 @@ impl Variable {
                     if mutable_str && !ty.is_immutable(symbols) {
                         "mut str".into()
                     } else {
-                        crate::ast::semantic::display_type(ty, symbols)
+                        ast::semantic::display_type(ty, symbols)
                     }
                 ),
                 kind: "variable",

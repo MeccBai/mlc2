@@ -89,7 +89,7 @@ fn invalid_semantics(source: &str) -> AnalyzedAst {
     assert_eq!(
         ast.config.error_handle().errors.len(),
         1,
-        "fail-fast must submit exactly one diagnostic:\n{source}"
+        "expected exactly one diagnostic for this fixture:\n{source}"
     );
     ast
 }

@@ -167,7 +167,7 @@ impl Expander<'_> {
                         CompileType::Ref(_)
                     )
                 {
-                    self.load(&mut value);
+                    self.reference_pointer(&mut value);
                     value.in_reg = false;
                     value.ty = IrGenerator::type_lowering(owner, self.symbols);
                 }
@@ -198,7 +198,7 @@ impl Expander<'_> {
                 );
                 let mut base = self.expression(base).value;
                 if is_reference {
-                    self.load(&mut base);
+                    self.reference_pointer(&mut base);
                     base.in_reg = false;
                 } else {
                     self.address(&mut base);

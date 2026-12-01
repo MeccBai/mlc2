@@ -398,6 +398,7 @@ fn build(
             |name| output_root.join("ctfe/.targets").join(name),
         )),
         paths.ctfe_max_time,
+        cli.ctfe_out,
         None,
     )?;
     if matches!(cli.command, Commands::Ll { .. }) {

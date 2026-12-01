@@ -9,6 +9,11 @@ pub struct UnionType {
 }
 
 impl UnionType {
+    /// Tag zero represents storage with no active candidate.
+    pub fn tag_for_index(index: usize) -> i128 {
+        index as i128 + 1
+    }
+
     pub fn validate(&self, config: &mut Config, symbols: &dyn Resolution, span: Span) {
         let mut seen = std::collections::HashSet::new();
         for candidate in &self.candidates {

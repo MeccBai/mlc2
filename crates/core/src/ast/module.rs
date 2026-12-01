@@ -1,14 +1,17 @@
 use super::{ExportTable, Function, ImportModule};
-use crate::ast::{
-    arena::{self, FuncIndex},
-    config::Config,
-    symbols::{EnumBool, PackageSymbolTable, SymbolTable, export},
-};
 use crate::diagnostic::error::CompileError;
-use crate::parser::out::{
-    TempEnum, TempFunc, TempGeneric, TempInterface, TempUnit, TempUsing, TempVar,
+use crate::parser::{
+    self, TempGlobalStmt, TempModule,
+    out::{TempEnum, TempFunc, TempGeneric, TempInterface, TempUnit, TempUsing, TempVar},
 };
-use crate::parser::{self, TempGlobalStmt, TempModule};
+use crate::{
+    ast::{
+        arena::{self, FuncIndex},
+        config::Config,
+        symbols::{self, EnumBool, PackageSymbolTable, SymbolTable, export},
+    },
+    diagnostic::error,
+};
 use std::collections::HashSet;
 mod analysis;
 mod declarations;
@@ -129,10 +132,10 @@ impl AbstractSyntaxTree {
         let table = export::collect(&self.config, package, &self.exported_types);
         if let Err(error) = package.concat(table.clone()) {
             let error = match error {
-                crate::ast::symbols::ConcatError::DuplicateSymbol(name) => {
-                    crate::diagnostic::error::IllegalUseError::DuplicateSymbol { name }
+                symbols::ConcatError::DuplicateSymbol(name) => {
+                    error::IllegalUseError::DuplicateSymbol { name }
                 }
-                _ => crate::diagnostic::error::IllegalUseError::InvalidExportTable,
+                _ => error::IllegalUseError::InvalidExportTable,
             };
             self.config
                 .submit_error(CompileError::IllegalUse(error), (0..0).into());

@@ -10,7 +10,7 @@ export unit<T> Vec {
 
 export Vec<T>::func new() -> Vec<T> {
     const initial_capacity: u64 = 1;
-    var data: res = std::mem::alloc<T>(initial_capacity);
+    var data: res = std::mem::zero_alloc<T>(initial_capacity);
     return Vec<T>{data, 0, initial_capacity};
 }
 
@@ -25,7 +25,7 @@ api Vec<T>::func push(mut self, value: T) {
             c_std::lib::abort();
         }
         val capacity = self->capacity * two;
-        var data: res = std::mem::alloc<T>(capacity);
+        var data: res = std::mem::zero_alloc<T>(capacity);
         var i: u64 = 0;
         while (i < self->length) {
             data[i] = self->data[i];
@@ -44,11 +44,18 @@ func check_index(index: u64, length: u64) {
     }
 }
 
-api Vec<T>::func get(self, index: u64) -> T {
+api Vec<T>::func get(self, index: u64) -> $T {
     if (std::host::is_debug()) {
         check_index(index, self->length);
     }
-    return self->data[index];
+    return @self->data[index];
+}
+
+api Vec<T>::func get_mut(mut self, index: u64) -> $mut T {
+    if (std::host::is_debug()) {
+        check_index(index, self->length);
+    }
+    return @mut self->data[index];
 }
 
 api Vec<T>::func set(mut self, index: u64, value: T) {

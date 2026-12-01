@@ -73,7 +73,7 @@ fn attribute_groups_resolve_known_enums_and_warn_for_unknown_names() {
     let index = ast.symbols.functions.get_by_name(&"main".into()).unwrap();
     assert_eq!(
         ast.symbols.functions.get(index).attributes,
-        std::collections::HashSet::from([crate::ast::attribute::FuncAttibute::Cabi])
+        std::collections::HashSet::from([crate::ast::attribute::FuncAttribute::Cabi])
     );
     assert!(!ast.config.warning_handle().warnings.is_empty());
     assert!(!ast.config.is_poisoned());
@@ -105,7 +105,7 @@ fn unit_and_interface_attributes_are_typed_sets() {
         .unwrap();
     assert_eq!(
         ast.symbols.interfaces.get(interface).attributes,
-        std::collections::HashSet::from([crate::ast::attribute::FuncAttibute::Cabi])
+        std::collections::HashSet::from([crate::ast::attribute::FuncAttribute::Cabi])
     );
     assert!(!ast.config.warning_handle().warnings.is_empty());
 }

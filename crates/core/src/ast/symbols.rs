@@ -5,14 +5,21 @@ use super::arena::{FuncArena, FuncIndex, GenericIndex, TypeArena, TypeIndex};
 use super::config::Config;
 use super::function::FuncBody;
 use super::generic::GenericRequire;
-use crate::ast::arena::{self, InterfaceArena, InterfaceIndex, get_ident};
-use crate::ast::function::{FuncSymbol, Interface, InterfaceSymbol};
-use crate::ast::generic::GenericTable;
-use crate::ast::statement::Variable;
-use crate::ast::types::CompileType::{Base, Enum, List, Ref, Unit};
-use crate::ast::types::{BaseType, CompileType, EnumType, UnitType, base_type::DataType};
-use crate::diagnostic::error::{CompileError, ErrorHandle, ResolveError};
-use crate::diagnostic::ice::ice;
+
+use crate::ast;
+use crate::ast::{
+    arena::{self, InterfaceArena, InterfaceIndex, get_ident},
+    function::{FuncSymbol, Interface, InterfaceSymbol},
+    generic::GenericTable,
+    statement::Variable,
+    types::CompileType::{Base, Enum, List, Ref, Unit},
+    types::{BaseType, CompileType, EnumType, UnitType, base_type::DataType},
+};
+
+use crate::diagnostic::{
+    error::{CompileError, ErrorHandle, ResolveError},
+    ice::ice,
+};
 use crate::parser::out::{
     TempEnum, TempFunc, TempGeneric, TempInterface, TempUnit, TempUsing, TempVar,
 };
@@ -39,10 +46,10 @@ impl SymbolTable {
         self.declaration_spans.get(name).copied()
     }
     pub fn new() -> Self {
-        Self::for_file(crate::ast::config::FileId::new(0))
+        Self::for_file(ast::config::FileId::new(0))
     }
 
-    pub fn for_file(file_id: crate::ast::config::FileId) -> Self {
+    pub fn for_file(file_id: ast::config::FileId) -> Self {
         let (types, view) = TypeArena::new_for_file(file_id);
         Self {
             types,

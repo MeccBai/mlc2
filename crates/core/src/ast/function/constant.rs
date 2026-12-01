@@ -49,20 +49,17 @@ pub(crate) fn validate_call(
     symbols: &dyn Resolution,
     span: Span,
 ) -> Result<(), Failure> {
-    if let EnumBool::False(index) = call.func {
-        if symbols
-            .get_function_regular(index)
-            .attributes
-            .contains(&crate::ast::attribute::FuncAttibute::Cabi)
-        {
-            return Err(("const functions cannot call C functions".into(), span));
-        }
+    use crate::ast::attribute::FuncAttribute;
+    let attributes = match call.func {
+        EnumBool::False(index) => &symbols.get_function_regular(index).attributes,
+        EnumBool::True(index) => &symbols.get_interface_regular(index).attributes,
+    };
+    if attributes.contains(&FuncAttribute::Cabi) {
+        return Err(("const functions cannot call C functions".into(), span));
     }
-    let allowed = call.callee.is_none()
-        && matches!(call.func,EnumBool::False(i) if {let f=symbols.get_function_regular(i);f.constant||f.builtin().is_some()});
-    if !allowed {
+    if call.callee.is_some() {
         return Err((
-            "const functions can only call const functions; indirect calls are not allowed".into(),
+            "const functions cannot make indirect calls".into(),
             span,
         ));
     }

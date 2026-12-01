@@ -289,7 +289,7 @@ fn variadic_marker_is_not_lowered_as_a_type() {
 fn c_abi_uses_original_name_and_does_not_use_internal_aggregate_abi() {
     let (package, small, large, _) = setup();
     let mut func = symbol(vec![small], Some(small));
-    func.attributes.insert(FuncAttibute::Cabi);
+    func.attributes.insert(FuncAttribute::Cabi);
     assert_eq!(LlvmFunc::function(&func, &package).unwrap().name, "test");
     func.params[0].0 = large;
     assert_eq!(

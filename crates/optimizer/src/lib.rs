@@ -8,6 +8,11 @@ pub mod passes;
 #[cfg(test)]
 mod tests;
 mod walk;
+
+/// Inspect the expression tree without changing the caller's AST.
+pub fn visit_expressions(body: &[mlc_core::ast::statement::Statement], mut visit: impl FnMut(&mlc_core::ast::expression::Expression)) {
+    walk::expressions(&mut body.to_vec(), &mut |expression| visit(expression));
+}
 pub use config::OptimizeConfig;
 use passes::{AstPass, ConstantFolding, DeadCodeElimination, UnusedVariableElimination};
 

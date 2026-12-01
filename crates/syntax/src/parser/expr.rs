@@ -12,6 +12,7 @@ use super::{
 enum Postfix {
     Call(Vec<Spanned<Expr>>),
     Member(bool, Spanned<String>),
+    MacroMember(bool, Spanned<String>),
     Index(Spanned<Expr>),
 }
 
@@ -243,12 +244,25 @@ where
             .delimited_by(keyword(Token::LParen), keyword(Token::RParen))
             .map(Postfix::Call);
 
-        let member = choice((
+        let replace_member = super::macros::ident("std")
+            .then_ignore(operator(Token::ColonColon))
+            .then_ignore(keyword(Token::Macro))
+            .then_ignore(operator(Token::ColonColon))
+            .then_ignore(super::macros::ident("replace"))
+            .ignore_then(
+                spanned_ident().delimited_by(keyword(Token::LParen), keyword(Token::RParen)),
+            );
+        let access = choice((
             operator(Token::Dot).to(false),
             operator(Token::Arrow).to(true),
-        ))
-        .then(spanned_ident())
-        .map(|(access, name)| Postfix::Member(access, name));
+        ));
+        let member = access
+            .clone()
+            .then(replace_member)
+            .map(|(access, binding)| Postfix::MacroMember(access, binding))
+            .or(access
+                .then(spanned_ident())
+                .map(|(access, name)| Postfix::Member(access, name)));
 
         let index = nested
             .clone()
@@ -268,6 +282,11 @@ where
                         indirect,
                         name,
                         name_span,
+                    },
+                    Postfix::MacroMember(indirect, binding) => Expr::MacroMember {
+                        base: Box::new(base),
+                        indirect,
+                        binding,
                     },
                     Postfix::Index(index) => Expr::Binary {
                         operands: vec![base, index],

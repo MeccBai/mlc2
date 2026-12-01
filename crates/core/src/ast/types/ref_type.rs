@@ -78,7 +78,7 @@ impl RefType {
     }
 
     pub fn size(&self, arena: &(impl types::TypeLookup + ?Sized)) -> usize {
-        arena.target_layout().ptr_size
+        arena.target_layout().ptr_size * if self.ownership { 2 } else { 1 }
     }
     pub fn align(&self, arena: &(impl types::TypeLookup + ?Sized)) -> usize {
         arena.target_layout().ptr_align

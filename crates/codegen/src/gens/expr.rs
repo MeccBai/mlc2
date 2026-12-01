@@ -91,36 +91,44 @@ impl Expander<'_> {
                 }
             }
         }
-        if expected.is_some_and(|ty| ty.has_res(self.symbols)) {
-            if let Expression::VarValueE(variable, ..) = expr {
-                let mut value = self.expression(expr);
-                let pointer = self.load(&mut value.value);
-                let slot = self
-                    .bindings
-                    .get(&variable.name)
-                    .unwrap_or_else(|| fail("Missing resource storage"))
-                    .reg
-                    .unwrap();
-                value.value.code.push(Instruction::Store {
-                    pointer: IrValue::Reg(slot),
-                    value: TypedValue {
-                        ty: value.value.ty.clone(),
-                        value: IrValue::ZeroInitializer,
-                    },
-                    align: None,
-                });
-                value.value.reg = match pointer {
-                    IrValue::Reg(reg) => Some(reg),
-                    _ => fail("Resource load must produce a register"),
-                };
-                value.value.in_reg = true;
-                return value;
-            }
+        if expected.is_some_and(|ty| ty.has_res(self.symbols))
+            && matches!(
+                expr,
+                Expression::VarValueE(..)
+                    | Expression::UnaryExprE(
+                        UnaryExpr::Access(mlc_core::ast::expression::Access::Index { .. }),
+                        ..
+                    )
+            )
+            && self
+                .expression_type(expr)
+                .is_some_and(|ty| ty.has_res(self.symbols))
+        {
+            let mut moved = self.expression(expr);
+            let slot = self.address(&mut moved.value);
+            self.load(&mut moved.value);
+            // Clear the entire source, including tags and nested owning fields.
+            moved.value.code.push(Instruction::Store {
+                pointer: slot,
+                value: TypedValue {
+                    ty: moved.value.ty.clone(),
+                    value: IrValue::ZeroInitializer,
+                },
+                align: None,
+            });
+            return moved;
         }
         if let Expression::InitListE(list, ..) = expr {
             self.initializer_expected(list, expected)
         } else if let Some(target) = expected {
-            self.expression(&expr.clone().normalize_initializer(target, self.symbols))
+            let mut value =
+                self.expression(&expr.clone().normalize_initializer(target, self.symbols));
+            if target.is_ref(self.symbols) && !target.has_res(self.symbols)
+                && self.expression_type(expr).is_some_and(|ty| matches!(self.symbols.get_type(ty).unqualified(), CompileType::Ref(r) if r.ownership))
+            {
+                self.reference_pointer(&mut value.value);
+            }
+            value
         } else {
             self.expression(expr)
         }
@@ -131,6 +139,25 @@ impl Expander<'_> {
             .checked_add(1)
             .unwrap_or_else(|| fail("LLVM register identity space exhausted"));
         reg
+    }
+
+    fn reference_pointer(&mut self, value: &mut LlvmValue) -> IrValue {
+        let operand = self.load(value);
+        if matches!(value.ty, LlvmType::Struct(_)) {
+            let target = self.allocate();
+            value.code.push(Instruction::ExtractValue {
+                target,
+                aggregate: TypedValue {
+                    ty: value.ty.clone(),
+                    value: operand,
+                },
+                index: 0,
+            });
+            value.ty = LlvmType::Ptr;
+            value.reg = Some(target);
+            return IrValue::Reg(target);
+        }
+        operand
     }
 
     fn signed(&self, ty: TypeIndex) -> bool {

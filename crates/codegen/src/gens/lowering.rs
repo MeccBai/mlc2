@@ -58,7 +58,13 @@ impl IrGenerator {
             }
             Base(base) => Self::base_lowering(base),
             Enum(enumeration) => Self::enum_lowering(enumeration, symbols),
-            Ref(ref_ty) => LlvmType::Ptr,
+            Ref(ref_ty) if ref_ty.ownership => LlvmType::Struct(vec![
+                LlvmType::Ptr,
+                LlvmType::Int(
+                    (mlc_core::ast::types::TypeLookup::target_layout(symbols).ptr_size * 8) as u32,
+                ),
+            ]),
+            Ref(_) => LlvmType::Ptr,
             crate::ast::types::CompileType::Function(_) => LlvmType::Ptr,
             List(list) => Self::list_lowering(list, symbols),
             Unit(unit) => Self::unit_lowering(unit, symbols),

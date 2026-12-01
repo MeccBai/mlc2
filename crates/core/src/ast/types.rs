@@ -23,16 +23,18 @@ mod resolve;
 pub use lookup::{TypeLookup, TypeStorage};
 pub use resolve::{TypeContext, resolve_type, resolve_type_with_bindings};
 
-use crate::ast::arena::get_ident;
-use crate::ast::config::Config;
-use crate::ast::symbol_name::SymbolName;
-use crate::ast::types::CompileType::{Base, Enum, Generic, List, Ref, Unit};
 use crate::ast::{
     GenericIndex, TypeArena, TypeIndex,
+    arena::get_ident,
+    config::Config,
+    symbol_name::SymbolName,
     symbols::{EnumBool, SymbolTable},
+    types::CompileType::{Base, Enum, Generic, List, Ref, Unit},
 };
-use crate::diagnostic::error::{CompileError, ResolveError};
-use crate::diagnostic::ice::ice;
+use crate::diagnostic::{
+    error::{CompileError, ResolveError},
+    ice::ice,
+};
 use crate::parser::out::{Spanned, TempType};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -3,6 +3,38 @@ mod support;
 use mlc_builder::llvm::IrCompiler;
 use mlc_manifest::Target;
 use std::{fs, process::Command};
+
+#[test]
+fn argument_error_does_not_hide_an_independent_resource_error() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("main.m2"), r#"
+import std;
+import std::mem;
+func make(value:i32) -> i32 { return value; }
+func consume(value:i32) {}
+func main() {
+    for i in std::range(0, 10) {
+        val invalid = make();
+        consume(invalid);
+    }
+    var resource:res = std::mem::alloc<i32>(1);
+    std::mem::dealloc<i32>(resource);
+    resource[0] = 1;
+}
+"#).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
+        .current_dir(root.path())
+        .args(["ll", "main.m2"])
+        .env("MLC", support::library())
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(error.contains("Argument count does not match"), "{error}");
+    assert!(error.contains("has been moved or destroyed"), "{error}");
+    assert!(error.contains("2 errors generated."), "{error}");
+}
+
 #[test]
 fn resource_errors_are_reported_before_generation() {
     let root = tempfile::tempdir().unwrap();
@@ -86,6 +118,15 @@ func main() -> i32 {
     }
     var replaced:res $mut i32 = std::mem::alloc<i32>(1);
     replaced = std::mem::alloc<i32>(2);
+    var nested:res = std::mem::zero_alloc<res $mut i32>(3);
+    var element:res = std::mem::alloc<i32>(1);
+    element[0] = 42;
+    nested[0] = element;
+    var other:res = std::mem::alloc<i32>(1);
+    nested[2] = other;
+    var taken:res = nested[0];
+    if (taken[0] != 42) { return 1; }
+    std::mem::dealloc<res $mut i32>(nested);
     return sum-30;
 }
 "#;

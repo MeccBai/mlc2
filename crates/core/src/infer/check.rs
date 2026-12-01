@@ -36,7 +36,22 @@ impl TypeInfer<'_> {
         }
         let accepted = if mode == super::CheckMode::Argument {
             let actual = self.type_of(expression);
-            !actual.is_empty() && target.type_check(false, &actual, self.symbols)
+            let integer_argument = !actual.is_empty()
+                && actual.is_integer(self.symbols)
+                && target.is_integer(self.symbols);
+            let can_promote = integer_argument
+                && target.size(self.symbols) >= actual.size(self.symbols);
+            if integer_argument {
+                self.check_constant_range(expression, target, expression.span());
+                if self.config.is_poisoned() {
+                    return false;
+                }
+            }
+            !actual.is_empty()
+                && (target.type_check(false, &actual, self.symbols)
+                    || can_promote
+                        && matches!(self.normalize(expression.clone(), target),
+                            Expression::ConstValueE(value, ..) if value.ty == target))
         } else if mode == super::CheckMode::Initialization {
             let constant = self.constant(expression.clone());
             self.compatible(&constant, target)

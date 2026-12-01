@@ -18,10 +18,11 @@ func main() {
 
 All three macros accept a native `str` pattern followed by values satisfying
 `std::fmt::Display`. Patterns support `{}` placeholders and `{{` / `}}` literal
-braces. Placeholder counts are checked during compilation. Literal patterns and
-local/global `str` bindings are supported. `str` is native and requires no
+braces. Placeholder counts are checked during compilation. The pattern must
+resolve to a string literal during macro expansion. `str` is native and requires no
 standard-library import; see [Native str](str.md). Width, precision, and named
-placeholders are not implemented.
+placeholders are not implemented. See [macro functions](macros.md) for custom
+macros and argument packs.
 
 `format!` returns `std::String`. `print!` writes without a trailing newline;
 `println!` appends a newline, and `println!()` writes an empty line. Both output

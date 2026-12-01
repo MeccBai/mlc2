@@ -39,6 +39,55 @@ fn success(result: &Output) {
         String::from_utf8_lossy(&result.stderr)
     );
 }
+
+#[test]
+fn vec_accepts_resource_elements_and_compiles_growth() {
+    let (_, result) = compile(r#"
+import std;
+import std::mem;
+unit Boxed { pub p:res $mut i32; };
+func main() -> i32 {
+    var items = std::Vec<Boxed>::new();
+    items.push(Boxed{std::mem::alloc<i32>(1)});
+    items.push(Boxed{std::mem::alloc<i32>(1)});
+    val first = items.get(0);
+    val second = items.get_mut(1);
+    for $item in items.iter() {
+        val value = $(item->p);
+    }
+    for $mut item in items.iter_mut() {
+        $(item->p) = 42;
+    }
+    return 0;
+}
+"#, false);
+    success(&result);
+}
+#[test]
+fn macro_failure_reports_independent_unit_layout_error() {
+    let (_, result) = compile(
+        r#"import std;
+unit K { one:One; };
+unit One { k:K; };
+func main() { std::println!("hello", 10); }"#,
+        false,
+    );
+    assert!(!result.status.success());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("0 placeholders but 1 arguments"), "{stderr}");
+    assert!(stderr.contains("Recursive by-value Unit layout"), "{stderr}");
+}
+
+#[test]
+fn compiler_macro_module_requires_explicit_import() {
+    let source = "import std; macro func test!(args:std::macro::Args<std::fmt::Display>) {} func main() { test!(1); }";
+    let (_, result) = compile(source, false);
+    assert!(!result.status.success());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("requires `import std::macro;`"), "{stderr}");
+    success(&compile(&format!("import std::macro; {source}"), false).1);
+}
+
 #[test]
 fn iterator_loops_support_values_references_mutation_and_range_edges() {
     let source = r#"
@@ -316,7 +365,7 @@ fn native_str_rejects_immutable_assignment_and_implicit_pointers() {
         r#"func dynamic()->str{return "hello";}func main(){const text:str=dynamic();}"#,
         r#"func dynamic()->str{return "hello";}func main(){var text:const str=dynamic();}"#,
         r#"func main(){var text:mut str="a";text=7;}"#,
-        r#"import std;macro func custom!(pattern:str,args:std::macro::Args<std::fmt::Display>){std::println!("ok");}func dynamic()->str{return "x";}func main(){custom!(dynamic());}"#,
+        r#"import std;import std::macro;macro func custom!(pattern:str,args:std::macro::Args<std::fmt::Display>){std::println!("ok");}func dynamic()->str{return "x";}func main(){custom!(dynamic());}"#,
     ] {
         let (_, result) = compile(source, false);
         assert!(!result.status.success(), "unexpectedly accepted: {source}");
@@ -334,6 +383,7 @@ import std;
 import c_std::io;
 using Text=str;
 global val global_pattern:str="{}:{}";
+import std::macro;
 macro func line!(pattern:str,args:std::macro::Args<std::fmt::Display>) {
     std::println!(pattern);
 }
@@ -543,7 +593,7 @@ func main() -> i32 {
     if (sum != 132) {
         return 2;
     }
-    return values.get(zero) + values.get(one) - 44;
+    return $(values.get(zero)) + $(values.get(one)) - 44;
 }
 "#;
     success(&compile(source, true).1);

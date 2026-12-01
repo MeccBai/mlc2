@@ -217,7 +217,7 @@ impl Library {
             Err("Unsupported constant-library host OS".into())
         }
     }
-    pub unsafe fn entry(&self) -> Result<unsafe extern "C" fn(*mut u8), String> {
+    pub unsafe fn entry(&self) -> Result<unsafe extern "C" fn(*mut u8, extern "C" fn(*const u8, u64, i32)), String> {
         #[cfg(windows)]
         let address =
             unsafe { native::GetProcAddress(self.0, c"__mlc_ctfe_entry".as_ptr().cast()) };
@@ -229,7 +229,7 @@ impl Library {
             return Err("Constant entry export is missing".into());
         }
         Ok(unsafe {
-            std::mem::transmute::<*mut std::ffi::c_void, unsafe extern "C" fn(*mut u8)>(address)
+            std::mem::transmute::<*mut std::ffi::c_void, unsafe extern "C" fn(*mut u8, extern "C" fn(*const u8, u64, i32))>(address)
         })
     }
 }

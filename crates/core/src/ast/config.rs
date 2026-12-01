@@ -1,6 +1,8 @@
 use crate::ast::symbol_name::SymbolName;
-use crate::diagnostic::error::ErrorHandle;
-use crate::diagnostic::warning::WarningHandle;
+use crate::diagnostic::{
+    error::{self, ErrorHandle},
+    warning::{self, WarningHandle},
+};
 use crate::parser::out::Span;
 use std::rc::Rc;
 
@@ -157,7 +159,7 @@ impl Config {
         &self.current_file
     }
 
-    pub fn submit_error(&mut self, error: crate::diagnostic::error::CompileError, span: Span) {
+    pub fn submit_error(&mut self, error: error::CompileError, span: Span) {
         if self.poisoned {
             return;
         }
@@ -165,13 +167,21 @@ impl Config {
         self.poisoned = true;
     }
 
-    pub fn submit_warning(&mut self, warning: crate::diagnostic::warning::Warning, span: Span) {
+    pub fn submit_warning(&mut self, warning: warning::Warning, span: Span) {
         self.warning_h.submit_warning(warning, span);
     }
 
-    /// Semantic parsing stops after the first diagnostic; recovery belongs to the token parser.
+    /// The current semantic operation cannot continue safely.
     pub fn is_poisoned(&self) -> bool {
         self.poisoned
+    }
+
+    pub(crate) fn take_poison(&mut self) -> bool {
+        std::mem::take(&mut self.poisoned)
+    }
+
+    pub(crate) fn propagate_poison(&mut self) {
+        self.poisoned = true;
     }
 
     pub fn error_handle(&self) -> &ErrorHandle {

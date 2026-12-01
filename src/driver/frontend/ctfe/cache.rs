@@ -28,6 +28,7 @@ struct Record {
     fingerprint: Fingerprint,
     library_hash: String,
     result_hash: String,
+    output_hash: String,
 }
 pub(super) struct Entry {
     directory: PathBuf,
@@ -40,7 +41,7 @@ impl Entry {
             fingerprint,
         }
     }
-    pub fn load(&self) -> Option<Value> {
+    pub fn load(&self) -> Option<(Value, Vec<u8>)> {
         let record: Record =
             toml::from_str(&fs::read_to_string(self.directory.join("cache.toml")).ok()?).ok()?;
         if record.fingerprint != self.fingerprint {
@@ -48,12 +49,14 @@ impl Entry {
         }
         let library = fs::read(self.directory.join(&self.fingerprint.library_file)).ok()?;
         let result = fs::read(self.directory.join("result.json")).ok()?;
+        let output = fs::read(self.directory.join("worker.log")).ok()?;
         if content_hash(&library) != record.library_hash
             || content_hash(&result) != record.result_hash
+            || content_hash(&output) != record.output_hash
         {
             return None;
         }
-        serde_json::from_slice(&result).ok()
+        Some((serde_json::from_slice(&result).ok()?, output))
     }
     pub fn staging(&self) -> Result<tempfile::TempDir, String> {
         fs::create_dir_all(&self.directory).map_err(|e| e.to_string())?;
@@ -66,16 +69,19 @@ impl Entry {
         let library =
             fs::read(staging.join(&self.fingerprint.library_file)).map_err(|e| e.to_string())?;
         let result = fs::read(staging.join("result.json")).map_err(|e| e.to_string())?;
+        let output = fs::read(staging.join("worker.log")).map_err(|e| e.to_string())?;
         let record = Record {
             fingerprint: self.fingerprint.clone(),
             library_hash: content_hash(&library),
             result_hash: content_hash(&result),
+            output_hash: content_hash(&output),
         };
         atomic(
             &self.directory.join(&self.fingerprint.library_file),
             &library,
         )?;
         atomic(&self.directory.join("result.json"), &result)?;
+        atomic(&self.directory.join("worker.log"), &output)?;
         for file in [object, "layout.json"] {
             atomic(
                 &self.directory.join(file),

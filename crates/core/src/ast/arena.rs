@@ -1,7 +1,9 @@
-use crate::ast::config::FileId;
-use crate::ast::function::{FuncSymbol, InterfaceSymbol};
-use crate::ast::generic::GenericRequire;
-use crate::ast::types::CompileType;
+use crate::ast::{
+    config::{self, FileId},
+    function::{FuncSymbol, InterfaceSymbol},
+    generic::GenericRequire,
+    types::CompileType,
+};
 use std::collections::HashMap;
 use std::fmt;
 use std::marker::PhantomData;
@@ -69,7 +71,7 @@ impl<T> ArenaIndex<T> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NamedArena<T> {
-    pub layout: crate::ast::config::TargetLayout,
+    pub layout: config::TargetLayout,
     file_id: FileId,
     values: Vec<T>,
     by_name: HashMap<Ident, ArenaIndex<T>>,

@@ -22,8 +22,8 @@ fn known_attributes_are_deduplicated_and_unknown_attributes_are_not_stored() {
     let span = (2..7).into();
     let names = vec!["c_abi".into(), "c_abi".into(), "unknown".into()];
     assert_eq!(
-        FuncAttibute::parse(&mut config, names.clone(), span),
-        HashSet::from([FuncAttibute::Cabi])
+        FuncAttribute::parse(&mut config, names.clone(), span),
+        HashSet::from([FuncAttribute::Cabi])
     );
     assert_eq!(
         UnitAttribute::parse(&mut config, names, span),
@@ -42,7 +42,7 @@ fn known_attributes_are_deduplicated_and_unknown_attributes_are_not_stored() {
 #[test]
 fn warnings_at_different_positions_remain_distinct() {
     let mut config = config();
-    FuncAttibute::new(&mut config, "unknown", (1..2).into());
+    FuncAttribute::new(&mut config, "unknown", (1..2).into());
     UnitAttribute::new(&mut config, "unknown", (3..4).into());
     assert_eq!(config.warning_handle().warnings.len(), 2);
 }

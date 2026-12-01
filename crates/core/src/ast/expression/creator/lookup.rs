@@ -183,6 +183,10 @@ impl Expression {
             Some(PathSymbol::GenericParameter(_)) => {
                 CompileError::IllegalUse(IllegalUseError::TypeUsedAsValue)
             }
+            Some(PathSymbol::Variable(variable)) if variable.is_poisoned() => {
+                config.propagate_poison();
+                return None;
+            }
             Some(PathSymbol::Variable(_) | PathSymbol::EnumValue(_)) => {
                 CompileError::IllegalUse(IllegalUseError::SymbolNotCallable)
             }

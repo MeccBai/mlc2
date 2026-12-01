@@ -1,6 +1,6 @@
 //! Linkage naming is a lowering concern; semantic arena keys remain unchanged.
 use mlc_builder::plan::BuildPlan;
-use mlc_core::ast::{attribute::FuncAttibute, config::FileId, symbols::PackageSymbolTable};
+use mlc_core::ast::{attribute::FuncAttribute, config::FileId, symbols::PackageSymbolTable};
 
 pub(super) fn qualify(
     package: &mut PackageSymbolTable,
@@ -25,7 +25,7 @@ pub(super) fn qualify(
                         .attributes
                         .iter()
                         .filter_map(|attribute| match attribute {
-                            FuncAttibute::Interrupt(name) => Some(name.clone()),
+                            FuncAttribute::Interrupt(name) => Some(name.clone()),
                             _ => None,
                         });
                 if let Some(name) = interrupts.next() {
@@ -42,10 +42,10 @@ pub(super) fn qualify(
                         return Err(format!("Duplicate interrupt handler symbol: {name}"));
                     }
                     symbol.name = name;
-                    symbol.attributes.insert(FuncAttibute::Cabi);
+                    symbol.attributes.insert(FuncAttribute::Cabi);
                 }
             }
-            if !symbol.attributes.contains(&FuncAttibute::Cabi) {
+            if !symbol.attributes.contains(&FuncAttribute::Cabi) {
                 symbol.name = qualified(&target.module_name, &symbol.name);
             }
         }
@@ -56,7 +56,7 @@ pub(super) fn qualify(
             .collect();
         for index in interfaces {
             let symbol = file.interfaces.get_mut(index);
-            if !symbol.attributes.contains(&FuncAttibute::Cabi) {
+            if !symbol.attributes.contains(&FuncAttribute::Cabi) {
                 symbol.name = qualified(&target.module_name, &symbol.name);
             }
         }

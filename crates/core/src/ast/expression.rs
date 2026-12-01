@@ -8,17 +8,18 @@ mod range_check;
 
 use std::rc::Rc;
 
-use crate::ast::arena::{InterfaceIndex, get_ident};
-use crate::ast::config::Config;
-use crate::ast::statement::Variable;
-use crate::ast::types::CompileType::{self, List};
-use crate::ast::types::ListType;
-use crate::ast::types::ValueType;
-use crate::ast::types::base_type::DataType;
 use crate::ast::{
     FuncIndex, TypeIndex,
+    arena::{InterfaceIndex, get_ident},
+    config::Config,
+    statement::Variable,
     symbols::{EnumBool, SymbolTable},
+    types::CompileType::{self, List},
+    types::ListType,
+    types::ValueType,
+    types::base_type::DataType,
 };
+
 use crate::diagnostic::ice::ice;
 use crate::parser::out::TempLiteralKind;
 

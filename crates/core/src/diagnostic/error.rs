@@ -40,6 +40,7 @@ pub enum ResolveError {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum IllegalUseError {
+    ReferenceReturnWithoutSource,
     ConstantEvaluation {
         reason: String,
     },
@@ -84,6 +85,7 @@ pub enum IllegalUseError {
     CyclicUsing,
     UnsupportedUsingTarget,
     ReservedDeconstruct,
+    RecursiveUnitLayout,
     InvalidUnion {
         reason: String,
     },
@@ -118,6 +120,7 @@ pub enum IllegalUseError {
     InvalidDereference,
     UnsupportedGenericCall,
     MacroExpansionRequired,
+    MacroConstraint { field: String, ty: String, requirement: String, reason: String, expansion: String },
     IllegalVisibility,
     CannotInferType,
     VariableMustBeInitialized,

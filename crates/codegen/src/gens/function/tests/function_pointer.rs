@@ -27,5 +27,5 @@ fn indirect_calls_reuse_hidden_return_and_resource_parameter_abis() {
         "function-pointer-abi",
     );
     assert!(ir.contains("call void %r"));
-    assert!(ir.contains("store ptr zeroinitializer"));
+    assert!(ir.contains("store { ptr, i64 } zeroinitializer"));
 }

@@ -40,12 +40,12 @@ impl Statement {
         });
         let mut calls = Vec::new();
         let mut methods = Vec::new();
-        for (name, mutable_self) in [
-            ("get_clone", false),
-            ("has_next", false),
-            ("to_next", true),
-            ("get_ref", false),
-        ] {
+        let accessor = if mode == TempForBinding::Clone {
+            "get_clone"
+        } else {
+            "get_ref"
+        };
+        for (name, mutable_self) in [(accessor, false), ("has_next", false), ("to_next", true)] {
             let Some((index, generic)) = Expression::associated_candidate(owner, name, symbols)
             else {
                 let reason = if name == "get_clone" {
@@ -100,27 +100,38 @@ impl Statement {
                 span,
             ));
         }
-        let [clone, condition, advance, borrow]: [Expression; 4] =
-            calls.try_into().expect("four iterator methods");
-        let element = clone.type_inference(config, symbols);
-        if element.is_empty() {
-            return invalid_iterator(config, mode, "missing get_clone() -> T", span);
-        }
-        let mutable = mode == TempForBinding::MutRef;
-        let reference = element.make_ref(symbols, mutable);
-        let mutable_reference = element.make_ref(symbols, true);
-        let boolean = symbols.get_base(DataType::Boolean, 8, true);
-        let returned_ref = borrow.type_inference(config, symbols);
-        let required_ref = if !mutable && returned_ref == mutable_reference {
-            mutable_reference
-        } else {
-            reference
+        let [value, condition, advance]: [Expression; 3] =
+            calls.try_into().expect("three iterator methods");
+        let returned = value.type_inference(config, symbols);
+        let element_type = match mode {
+            TempForBinding::Clone if !returned.is_empty() => returned,
+            TempForBinding::Clone => {
+                return invalid_iterator(config, mode, "missing get_clone() -> T", span);
+            }
+            _ => {
+                if returned.is_empty()
+                    || !matches!(
+                        symbols.get_type(returned).unqualified(),
+                        CompileType::Ref(reference) if !reference.ownership
+                            && (mode != TempForBinding::MutRef || reference.mut_base)
+                    )
+                {
+                    return invalid_iterator(
+                        config,
+                        mode,
+                        "get_ref() must return a compatible reference",
+                        span,
+                    );
+                }
+                let base = returned.deref(symbols).expect("non-owning reference");
+                base.make_ref(symbols, mode == TempForBinding::MutRef)
+            }
         };
+        let boolean = symbols.get_base(DataType::Boolean, 8, true);
         for ((name, returned, mutable_self), index) in [
-            ("get_clone", Some(element), false),
+            (accessor, Some(returned), false),
             ("has_next", Some(boolean), false),
             ("to_next", None, true),
-            ("get_ref", Some(required_ref), false),
         ]
         .into_iter()
         .zip(methods)
@@ -137,11 +148,6 @@ impl Statement {
                 return invalid_iterator(config, mode, &format!("{name}: {reason}"), span);
             }
         }
-        let (value, element_type) = if mode == TempForBinding::Clone {
-            (clone, element)
-        } else {
-            (borrow, reference)
-        };
         let element = Rc::new(Variable {
             constant: false,
             read_count: Default::default(),

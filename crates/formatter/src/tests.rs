@@ -44,6 +44,13 @@ fn fixed_indentation_and_spacing() {
 }
 
 #[test]
+fn formats_type_bound_macros_and_macro_units() {
+    let output = stable("macro<T> func dump!(self){}macro unit DumpAble{pub func dump(self)=dump!<Point>();};");
+    assert!(output.contains("macro<T> func dump!(self)"), "{output}");
+    assert!(output.contains("pub func dump(self) = dump!<Point>();"), "{output}");
+}
+
+#[test]
 fn comments_keep_their_token_gaps() {
     let source = "// 文件头\r\nfunc main(){// entry\r\nvar a=1; // trailing\r\n/* before */ a = a /* middle */ + 1;\r\n// empty tail\r\n}\r\n// EOF";
     let output = stable(source);

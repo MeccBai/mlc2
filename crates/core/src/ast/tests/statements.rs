@@ -6,6 +6,16 @@ use crate::ast::{
 use crate::diagnostic::error::IllegalUseError;
 
 #[test]
+fn borrowed_returns_require_a_reference_parameter_or_call() {
+    assert_error(
+        "func bad()->$i32 { var x=1; return @x; }",
+        "@x",
+        CompileError::IllegalUse(IllegalUseError::ReferenceReturnWithoutSource),
+    );
+    valid("func pass(p:$i32)->$i32 { return p; } func use_call()->$i8 { return const_c_str(\"x\"); }");
+}
+
+#[test]
 fn assignment_left_sides_retain_variables_members_indices_and_dereferences() {
     let ast = valid(
         "unit Point { pub x:i32; }; func main() { var a = 1; a = 2; var point = Point{1}; point.x = 3; var array = [1,2]; array[0] = 4; var p = @mut a; $p = 5; }",

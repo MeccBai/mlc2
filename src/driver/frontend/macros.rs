@@ -3,6 +3,11 @@ use super::*;
 use mlc_core::parser::out::*;
 use std::collections::{HashMap, HashSet};
 
+#[path = "macros/bindings.rs"]
+mod bindings;
+#[path = "macros/reflection.rs"]
+mod reflection;
+
 #[derive(Clone)]
 struct Definition {
     owner: usize,
@@ -16,6 +21,7 @@ struct Expander<'a> {
     generated: Vec<(usize, TempGlobalStmt)>,
     serial: usize,
     calls: Vec<MacroCallInfo>,
+    reflection: Option<reflection::Reflection>,
 }
 fn path(name: &str) -> TempPath {
     TempPath {
@@ -57,6 +63,7 @@ pub(super) fn expand_indexed(
         generated: vec![],
         serial: 0,
         calls: vec![],
+        reflection: None,
     };
     for target in &plan.targets {
         for (item, _) in &modules[&target.id.0] {
@@ -128,6 +135,7 @@ pub(super) fn expand_indexed(
         }
         modules.insert(id.0, module);
     }
+    ex.bind_interfaces(modules)?;
     for (id, item) in ex.generated {
         modules.get_mut(&id).unwrap().push((item, (0..0).into()));
     }
@@ -164,7 +172,10 @@ impl Expander<'_> {
         depth: usize,
     ) -> Result<(), String> {
         let mut constants = constants.clone();
-        for (statement, _) in &mut scope.statements {
+        for (statement, span) in &mut scope.statements {
+            if self.reflect_statement(statement, *span, owner, &constants, depth)? {
+                continue;
+            }
             match statement {
                 TempStmt::Variable(v) => {
                     self.expression(&mut v.initializer, owner, &constants, depth)?;
@@ -226,6 +237,7 @@ impl Expander<'_> {
                 TempStmt::MacroFor { .. } => {
                     return Err("macro for is only valid inside a macro function".into());
                 }
+                TempStmt::MacroAssert { .. } => {}
                 _ => {}
             }
         }
@@ -277,6 +289,7 @@ impl Expander<'_> {
         if depth > 64 {
             return Err("Macro expansion exceeded 64 nested calls".into());
         }
+        self.reflect_expression(node)?;
         let span = node.1;
         match &mut node.0 {
             TempExpr::Group(v) | TempExpr::Unary { value: v, .. } => {
@@ -305,6 +318,17 @@ impl Expander<'_> {
                     self.expression(arg, owner, constants, depth + 1)?;
                 }
                 let mut name = call.segments.join("::");
+                if matches!(name.as_str(), "std::ctfe::print" | "std::ctfe::println") {
+                    if args.len() != 1 {
+                        return Err(format!("{name}! expects one str argument"));
+                    }
+                    let native = if name.ends_with("println") { "std::ctfe::__println" } else { "std::ctfe::__print" };
+                    node.0 = TempExpr::Call {
+                        callee: TempCallee::Expr(Box::new(expr(native, span))),
+                        args: std::mem::take(args),
+                    };
+                    return Ok(());
+                }
                 let mut bridge_owner = None;
                 if call.segments.len() == 1 {
                     name = format!("{}::{name}", self.plan.targets[owner].module_name);
@@ -331,6 +355,9 @@ impl Expander<'_> {
                     .get(&name)
                     .cloned()
                     .ok_or_else(|| format!("Unknown macro {name}!"))?;
+                if def.value.receiver.is_some() {
+                    return Err(format!("Type-bound macro {name}! requires an interface binding"));
+                }
                 if def.owner != owner
                     && (def.value.visibility != TempVisibility::Export
                         || !self.visible[&owner].contains(&def.owner))
@@ -353,6 +380,12 @@ impl Expander<'_> {
                 };
                 if base.segments.join("::") != "std::macro::Args" || requirements.len() != 1 {
                     return Err("Macro pack must have type std::macro::Args<Requirement>".into());
+                }
+                if !self.plan.targets[def.owner].requires.iter().any(|id| {
+                    matches!(self.plan.targets[id.0].input,
+                        TargetInput::Builtin(mlc_core::ast::builtins::BuiltinModule::Macro))
+                }) {
+                    return Err(format!("Macro {name}! requires `import std::macro;` in its defining module"));
                 }
                 let TempType::Path(requirement) = &requirements[0].0 else {
                     return Err("Args requires a named generic requirement".into());
@@ -502,7 +535,10 @@ impl Expander<'_> {
                         }
                     })
                     .collect();
-                self.scope(&mut body, def.owner, &helper_constants, depth + 1)?;
+                let reflection = self.reflection.take();
+                let result = self.scope(&mut body, def.owner, &helper_constants, depth + 1);
+                self.reflection = reflection;
+                result?;
                 let function = TempFunc {
                     symbol: TempFuncSymbol {
                         constant: false,
@@ -591,7 +627,8 @@ fn substitute_expr(node: &mut Spanned<TempExpr>, names: &HashMap<String, String>
         }
         TempExpr::Group(v)
         | TempExpr::Unary { value: v, .. }
-        | TempExpr::Member { base: v, .. } => substitute_expr(v, names),
+        | TempExpr::Member { base: v, .. }
+        | TempExpr::MacroMember { base: v, .. } => substitute_expr(v, names),
         TempExpr::Binary { operands, .. }
         | TempExpr::Array(operands)
         | TempExpr::Init {
@@ -681,11 +718,15 @@ fn unroll(
         match statement {
             TempStmt::MacroFor {
                 binding,
-                pack: source,
+                sequence,
                 scope: body,
             } => {
-                if source.0 != pack {
-                    return Err(format!("Unknown macro argument pack {}", source.0));
+                let mut source = &sequence.0;
+                while let TempExpr::Group(inner) = source {
+                    source = &inner.0;
+                }
+                if !matches!(source, TempExpr::Path(path) if path.segments.len() == 1 && path.segments[0] == pack) {
+                    return Err(format!("macro for requires a compile-time sequence, found {}", source.dump()));
                 }
                 for i in start..end {
                     let mut expanded = body.clone();

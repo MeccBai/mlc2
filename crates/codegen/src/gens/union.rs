@@ -54,7 +54,9 @@ impl IrGenerator {
                 .iter()
                 .map(|member| {
                     (
-                        IrValue::Integer(member.index as i128),
+                        IrValue::Integer(mlc_core::ast::types::UnionType::tag_for_index(
+                            member.index,
+                        )),
                         format!("destroy.{}", member.index),
                     )
                 })

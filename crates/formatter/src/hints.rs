@@ -17,7 +17,7 @@ impl<'a> Hints<'a> {
             lexed,
             roles: HashMap::new(),
         };
-        for (item, _) in module {
+        for (item, span) in module {
             match item {
                 TempGlobalStmt::Func(f) => {
                     this.signature(
@@ -37,6 +37,9 @@ impl<'a> Hints<'a> {
                     }
                 }
                 TempGlobalStmt::MacroFunc(f) => {
+                    if f.receiver.is_some() {
+                        this.within(span.start, f.name_span.start, Token::LAngle, Style::Vertical);
+                    }
                     this.signature(f.name_span, &[], &f.params, f.return_type.as_ref());
                     this.scope(&f.body);
                 }
@@ -58,10 +61,22 @@ impl<'a> Hints<'a> {
                         }
                     }
                 }
+                TempGlobalStmt::MacroBinding(binding) => this.macro_binding(binding),
+                TempGlobalStmt::MacroUnit(unit) => {
+                    for (binding, _) in &unit.bindings {
+                        this.macro_binding(binding);
+                    }
+                }
                 TempGlobalStmt::Enum(_) | TempGlobalStmt::Import(_) => (),
             }
         }
         this.roles
+    }
+
+    fn macro_binding(&mut self, binding: &TempMacroBinding) {
+        self.interface(&binding.symbol);
+        self.before(binding.receiver_type.1.start, Token::LAngle, Style::Vertical);
+        self.ty(&binding.receiver_type);
     }
 
     fn after(&mut self, offset: usize, kind: Token, style: Style) {
@@ -220,7 +235,7 @@ impl<'a> Hints<'a> {
                     self.expr(value);
                 }
             }
-            TempExpr::Member { base, .. } => self.expr(base),
+            TempExpr::Member { base, .. } | TempExpr::MacroMember { base, .. } => self.expr(base),
             TempExpr::Literal { .. } | TempExpr::Path(_) => (),
         }
     }
@@ -276,8 +291,12 @@ impl<'a> Hints<'a> {
                         self.scope(scope);
                     }
                 }
-                TempStmt::Anonymous(scope) | TempStmt::MacroFor { scope, .. } => self.scope(scope),
-                TempStmt::Continue | TempStmt::Break | TempStmt::Return(None) => (),
+                TempStmt::Anonymous(scope) => self.scope(scope),
+                TempStmt::MacroFor { sequence, scope, .. } => {
+                    self.expr(sequence);
+                    self.scope(scope);
+                }
+                TempStmt::Continue | TempStmt::Break | TempStmt::Return(None) | TempStmt::MacroAssert { .. } => (),
             }
         }
     }

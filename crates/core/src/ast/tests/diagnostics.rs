@@ -11,11 +11,24 @@ fn unknown_type_reports_original_source_location() {
 }
 
 #[test]
-fn unknown_variable_stops_following_statements_without_panicking() {
-    assert_error(
-        "func main() { var a = missing; var b:i32 = true; var c = also_missing; }",
-        "missing",
-        CompileError::Resolve(ResolveError::UnknownVariable),
+fn failed_local_suppresses_dependent_errors_but_allows_independent_statements() {
+    let source = "func main() { var a = missing; var dependent = a; var b:i32 = true; var c = also_missing; }";
+    let ast = build(source);
+    let errors = ast.config.error_handle();
+    assert!(ast.config.is_poisoned());
+    assert_eq!(errors.errors.len(), 3);
+    let report = errors.diagnostics(source);
+    assert_eq!(
+        report
+            .iter()
+            .filter(|error| error.message == "Unknown variable")
+            .count(),
+        2
+    );
+    assert!(
+        report
+            .iter()
+            .any(|error| error.message.starts_with("Type mismatch"))
     );
 }
 

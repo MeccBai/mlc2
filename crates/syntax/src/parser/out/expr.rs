@@ -77,6 +77,11 @@ pub enum TempExpr {
         values: Vec<Spanned<TempExpr>>,
     },
     Array(Vec<Spanned<TempExpr>>),
+    MacroMember {
+        base: Box<Spanned<TempExpr>>,
+        indirect: bool,
+        binding: Spanned<String>,
+    },
 }
 
 impl TempExpr {
@@ -119,6 +124,18 @@ impl TempExpr {
             } => {
                 let access = if *indirect { "->" } else { "." };
                 format!("{}{access}{name}", base.0.dump())
+            }
+            Self::MacroMember {
+                base,
+                indirect,
+                binding,
+            } => {
+                let access = if *indirect { "->" } else { "." };
+                format!(
+                    "{}{access}std::macro::replace({})",
+                    base.0.dump(),
+                    binding.0
+                )
             }
             Self::Init { target, values } => format!(
                 "{}{{{}}}",

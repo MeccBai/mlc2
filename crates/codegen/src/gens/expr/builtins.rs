@@ -10,6 +10,57 @@ impl Expander<'_> {
         arguments: &[Expression],
     ) -> Lowered {
         let argument = &arguments[0];
+        if matches!(kind, Builtin::CtfePrint | Builtin::CtfePrintln) {
+            let mut text = self.expression(argument).value;
+            if self.symbols.ctfe_worker {
+                let operand = self.load(&mut text);
+                let aggregate = TypedValue { ty: text.ty.clone(), value: operand };
+                let pointer = self.allocate();
+                let length = self.allocate();
+                text.code.extend([
+                    Instruction::ExtractValue { target: pointer, aggregate: aggregate.clone(), index: 0 },
+                    Instruction::ExtractValue { target: length, aggregate, index: 1 },
+                    Instruction::Call {
+                        target: None,
+                        func: IrValue::Global("__mlc_ctfe_output".into()),
+                        return_type: LlvmType::Void,
+                        args: vec![
+                            TypedValue { ty: LlvmType::Ptr, value: IrValue::Reg(pointer) },
+                            TypedValue { ty: LlvmType::Int(64), value: IrValue::Reg(length) },
+                            TypedValue { ty: LlvmType::Int(32), value: IrValue::Integer(i128::from(kind == Builtin::CtfePrintln)) },
+                        ],
+                        variadic_params: None,
+                    },
+                ]);
+            }
+            return Lowered {
+                signed: false,
+                value: LlvmValue { code: text.code, ty: LlvmType::Void, reg: None, in_reg: true },
+            };
+        }
+        if kind == Builtin::Dealloc {
+            let resource = symbol.params[0].0;
+            let mut value = self.expression_expected(argument, Some(resource)).value;
+            let IrValue::Reg(slot) = self.address(&mut value) else {
+                unreachable!()
+            };
+            IrGenerator::append_drop(
+                resource,
+                slot,
+                &mut self.next,
+                &mut value.code,
+                self.symbols,
+            );
+            return Lowered {
+                signed: false,
+                value: LlvmValue {
+                    code: value.code,
+                    ty: LlvmType::Void,
+                    reg: None,
+                    in_reg: true,
+                },
+            };
+        }
         if kind == Builtin::StrFirstByte {
             return self.str_first_byte(argument);
         }
@@ -96,14 +147,18 @@ impl Expander<'_> {
         }
         // Literals have a default frontend i32 type. Explicit casts must not
         // truncate large literals to that default before converting to their target.
-        let mut input = if matches!(kind, Builtin::Dealloc | Builtin::Address) {
+        let mut input = if kind == Builtin::Address {
             self.expression_expected(argument, Some(symbol.params[0].0))
         } else if let Expression::ConstValueE(value, ..) = argument {
             if let Ok(integer) = value.value.parse::<i128>() {
                 if value.ty.is_integer(self.symbols)
                     && (integer < i32::MIN as i128 || integer > i32::MAX as i128)
                 {
-                    let width = if kind == Builtin::Alloc { 64 } else { 128 };
+                    let width = if matches!(kind, Builtin::Alloc | Builtin::ZeroAlloc) {
+                        64
+                    } else {
+                        128
+                    };
                     let target = self.allocate();
                     Lowered {
                         value: LlvmValue {
@@ -209,28 +264,8 @@ impl Expander<'_> {
                 input.signed = signed;
                 input
             }
-            Builtin::Dealloc => {
-                input.value.code.push(Instruction::Call {
-                    target: None,
-                    func: IrValue::Global("free".into()),
-                    return_type: LlvmType::Void,
-                    args: vec![TypedValue {
-                        ty: LlvmType::Ptr,
-                        value: operand,
-                    }],
-                    variadic_params: None,
-                });
-                Lowered {
-                    value: LlvmValue {
-                        code: input.value.code,
-                        ty: LlvmType::Void,
-                        reg: None,
-                        in_reg: true,
-                    },
-                    signed: false,
-                }
-            }
-            Builtin::Alloc => {
+            Builtin::Dealloc | Builtin::CtfePrint | Builtin::CtfePrintln => unreachable!(),
+            Builtin::Alloc | Builtin::ZeroAlloc => {
                 let result = symbol
                     .ret_type
                     .unwrap_or_else(|| fail("Missing allocation type"));
@@ -343,17 +378,30 @@ impl Expander<'_> {
                         target: bytes,
                         op: Operator::Mul,
                         ty: LlvmType::Int(bits),
-                        lhs: count,
+                        lhs: count.clone(),
                         rhs: IrValue::Integer(size as i128),
                     },
                     Instruction::Call {
                         target: Some(result),
-                        func: IrValue::Global("malloc".into()),
+                        func: IrValue::Global(
+                            if kind == Builtin::ZeroAlloc {
+                                "calloc"
+                            } else {
+                                "malloc"
+                            }
+                            .into(),
+                        ),
                         return_type: LlvmType::Ptr,
-                        args: vec![TypedValue {
+                        args: [TypedValue {
                             ty: LlvmType::Int(bits),
                             value: IrValue::Reg(bytes),
-                        }],
+                        }]
+                        .into_iter()
+                        .chain((kind == Builtin::ZeroAlloc).then_some(TypedValue {
+                            ty: LlvmType::Int(bits),
+                            value: IrValue::Integer(1),
+                        }))
+                        .collect(),
                         variadic_params: None,
                     },
                     Instruction::Compare {
@@ -381,11 +429,40 @@ impl Expander<'_> {
                     Instruction::Unreachable,
                     Instruction::BasicBlock { label: end },
                 ]);
+                let ty = LlvmType::Struct(vec![LlvmType::Ptr, LlvmType::Int(bits)]);
+                let with_pointer = self.allocate();
+                let resource = self.allocate();
+                input.value.code.extend([
+                    Instruction::InsertValue {
+                        target: with_pointer,
+                        aggregate: TypedValue {
+                            ty: ty.clone(),
+                            value: IrValue::ZeroInitializer,
+                        },
+                        value: TypedValue {
+                            ty: LlvmType::Ptr,
+                            value: IrValue::Reg(result),
+                        },
+                        index: 0,
+                    },
+                    Instruction::InsertValue {
+                        target: resource,
+                        aggregate: TypedValue {
+                            ty: ty.clone(),
+                            value: IrValue::Reg(with_pointer),
+                        },
+                        value: TypedValue {
+                            ty: LlvmType::Int(bits),
+                            value: count,
+                        },
+                        index: 1,
+                    },
+                ]);
                 Lowered {
                     value: LlvmValue {
                         code: input.value.code,
-                        ty: LlvmType::Ptr,
-                        reg: Some(result),
+                        ty,
+                        reg: Some(resource),
                         in_reg: true,
                     },
                     signed: false,

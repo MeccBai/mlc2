@@ -1,6 +1,26 @@
 use super::*;
 
 #[test]
+fn moving_a_resource_union_clears_its_original_slot() {
+    let ir = emit(
+        "union Value[i32,res $mut i32]; func take(x:Value)->Value { return x; }",
+        "move-union-zero",
+    );
+    let (load, slot) = ir
+        .lines()
+        .find_map(|line| {
+            let (load, slot) = line.trim().split_once(", ptr ")?;
+            (load.contains(" = load ") && load.contains("Value")).then_some((load, slot))
+        })
+        .expect("load of the source Union");
+    let ty = load.split_once(" = load ").unwrap().1;
+    assert!(
+        ir.contains(&format!("store {ty} zeroinitializer, ptr {slot}")),
+        "{ir}"
+    );
+}
+
+#[test]
 fn generated_unit_destructors_are_recursive_public_and_emitted_once() {
     let ir = emit(
         "unit Inner { p:res $mut i32; }; unit Outer { inner:Inner; }; func consume(x:Outer) {} func f(p:res $mut i32) { var x = Outer{Inner{p}}; consume(x); }",

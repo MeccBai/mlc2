@@ -1,8 +1,11 @@
+use mlc_syntax::parser::out;
+
 use crate::ast::TypeIndex;
 use crate::ast::expression::{Expression, FuncCall};
 use std::rc::Rc;
 mod compound;
 mod control;
+mod escape;
 pub mod creator;
 mod exits;
 mod iterator;
@@ -17,7 +20,7 @@ pub struct Variable {
     pub constant: bool,
     /// Source references, excluding scope bookkeeping and constant folding.
     pub read_count: std::cell::Cell<usize>,
-    pub declaration_span: crate::parser::out::Span,
+    pub declaration_span: out::Span,
     pub name: String,
     pub var_type: TypeIndex,
     pub init_val: Box<Expression>,
@@ -75,7 +78,7 @@ pub struct AnonymousBlock {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Statement {
     /// A source statement boundary retained for debug builds only.
-    SourcePosition(crate::parser::out::Span),
+    SourcePosition(out::Span),
     VariantMatch(VariantMatch),
     VariableDecl(Rc<Variable>),
     Assignment(Assignment),

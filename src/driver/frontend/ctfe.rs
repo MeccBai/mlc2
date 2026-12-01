@@ -1,6 +1,7 @@
 //! Host-native constant execution through shared libraries and workers.
 mod cache;
 mod platform;
+mod reachable;
 use super::*;
 use mlc_codegen::gens::instruction::IrValue;
 use mlc_core::{
@@ -116,6 +117,7 @@ pub(super) struct Executor {
     cache_root: PathBuf,
     max_time: std::time::Duration,
     release_build: bool,
+    show_output: bool,
     temp_ast_hash: OnceCell<Result<String, String>>,
     compiler_hash: OnceCell<Result<String, String>>,
     running: Cell<bool>,
@@ -130,6 +132,7 @@ impl Executor {
         cache_root: PathBuf,
         max_time: std::time::Duration,
         release_build: bool,
+        show_output: bool,
     ) -> Self {
         Self {
             plan,
@@ -139,6 +142,7 @@ impl Executor {
             cache_root,
             max_time,
             release_build,
+            show_output,
             temp_ast_hash: OnceCell::new(),
             compiler_hash: OnceCell::new(),
             running: Cell::new(false),
@@ -162,10 +166,11 @@ impl Executor {
                     .map(|id| {
                         (
                             &self.plan.targets[id.0].module_name,
-                            native_module(&self.modules[&id.0]),
+                            &self.modules[&id.0],
                         )
                     })
                     .collect();
+                // Ordinary helper bodies affect the result and call policy.
                 mlc_builder::artifacts::semantic_hash(&modules)
             })
             .as_ref()
@@ -190,7 +195,7 @@ impl Executor {
             source,
         ))?;
         let fingerprint = cache::Fingerprint {
-            version: 2,
+            version: 3,
             compiler_build: mlc_manifest::BUILD_NUMBER,
             compiler_hash,
             temp_ast_hash,
@@ -214,7 +219,10 @@ impl Executor {
         let host = mlc_builder::paths::HOST_TRIPLET;
         let platform = platform::HostOs::current()?;
         let entry = self.cache_entry(owner, &source, expected, platform.library())?;
-        if let Some(value) = entry.load() {
+        if let Some((value, output)) = entry.load() {
+            if self.show_output {
+                crate::output::ctfe_output(&output);
+            }
             return Ok(value);
         }
         let compiler =
@@ -226,10 +234,11 @@ impl Executor {
             return Err(format!("Cannot construct constant entry: {errors:?}"));
         }
         let mut package = PackageSymbolTable::new();
+        package.ctfe_worker = true;
         let mut asts = Vec::new();
         for id in &self.plan.order {
             let target = &self.plan.targets[id.0];
-            let mut module = native_module(&self.modules[&id.0]);
+            let mut module = self.modules[&id.0].clone();
             if id.0 == owner {
                 module.extend(wrapper.clone().unwrap());
             }
@@ -304,29 +313,18 @@ impl Executor {
                 optimized: true,
             },
         );
-        let mut seen = std::collections::HashSet::new();
-        for ast in asts {
-            for function in ast.body {
-                let key = match &function {
-                    Function::Func(f) => format!("f{:?}", f.symbol),
-                    Function::Interface(f) => format!("i{:?}", f.symbol),
-                };
-                if seen.insert(key) {
-                    generator.generate(&package, function);
-                }
-            }
-        }
-        for (_, file) in package.arenas().iter() {
-            for function in file.function_instances.values() {
-                if seen.insert(format!("f{:?}", function.symbol)) {
-                    generator.generate(&package, Function::Func(function.clone()));
-                }
-            }
+        for function in reachable::collect(wrapper_index, asts, &package)? {
+            generator.generate(&package, function);
         }
         let mut ir = generator.finish().map_err(|e| format!("{e:?}"))?;
         let name = IrValue::Global(abi.name().into());
         ir.push_str(&format!(
-            "\ndefine {}void @__mlc_ctfe_entry(ptr %out) {{\nentry:\n",
+            "\n@__mlc_ctfe_output_callback = internal global ptr null\n\
+             define internal void @__mlc_ctfe_output(ptr %text, i64 %len, i32 %newline) {{\nentry:\n\
+             %callback = load ptr, ptr @__mlc_ctfe_output_callback\n\
+             call void %callback(ptr %text, i64 %len, i32 %newline)\nret void\n}}\n\
+             define {}void @__mlc_ctfe_entry(ptr %out, ptr %callback) {{\nentry:\n\
+             store ptr %callback, ptr @__mlc_ctfe_output_callback\n",
             platform.export_attribute()
         ));
         if !abi.result().hidden.is_empty() {
@@ -356,6 +354,7 @@ impl Executor {
         platform.link(root, &object, &library, host)?;
         let schema = directory.path().join("layout.json");
         let result = directory.path().join("result.json");
+        let transcript = directory.path().join("worker.log");
         std::fs::write(
             &schema,
             serde_json::to_vec(expected).map_err(|e| e.to_string())?,
@@ -370,14 +369,17 @@ impl Executor {
                     self.max_time.as_secs_f64()
                 ));
             }
+            let sink = std::fs::OpenOptions::new().create(true).append(true).open(&transcript)
+                .map_err(|e| e.to_string())?;
+            let stderr = sink.try_clone().map_err(|e| e.to_string())?;
             let mut child = Command::new(&worker)
                 .arg("__mlc_ctfe_worker")
                 .arg(&library)
                 .arg(&schema)
                 .arg(&result)
                 .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::piped())
+                .stdout(sink)
+                .stderr(stderr)
                 .spawn()
                 .map_err(|e| format!("Cannot launch {}: {e}", worker.display()))?;
             loop {
@@ -397,18 +399,25 @@ impl Executor {
                         .min(self.max_time.saturating_sub(started.elapsed())),
                 );
             }
-            let output = child.wait_with_output().map_err(|e| e.to_string())?;
-            if !output.status.success() {
-                return Err(format!(
-                    "Constant worker failed ({}): {}",
-                    output.status,
-                    String::from_utf8_lossy(&output.stderr)
-                ));
+            let status = child.wait().map_err(|e| e.to_string())?;
+            if !status.success() {
+                return Err(format!("Constant worker failed ({status})"));
             }
             Ok(())
-        })?;
-        entry.publish(directory.path(), platform.object())?;
-        Ok(value)
+        }).and_then(|value| {
+            entry.publish(directory.path(), platform.object())?;
+            Ok(value)
+        });
+        if self.show_output || value.is_err() {
+            use std::io::Read;
+            if let Ok(file) = std::fs::File::open(&transcript) {
+                let mut output = Vec::new();
+                if file.take(64 * 1024).read_to_end(&mut output).is_ok() && !output.is_empty() {
+                    crate::output::ctfe_output(&output);
+                }
+            }
+        }
+        value
     }
 }
 fn read_worker_result(
@@ -729,13 +738,32 @@ pub(crate) fn worker() -> Result<(), String> {
     let mut output = vec![0u128; layout.size().div_ceil(16).max(1)];
     let value = unsafe {
         let function = library.entry()?;
-        function(output.as_mut_ptr().cast());
+        function(output.as_mut_ptr().cast(), worker_output);
         read(&layout, output.as_ptr().cast())
     };
     // Copy library-backed strings before unloading the library.
     let encoded = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
     std::fs::write(&args[2], encoded).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+extern "C" fn worker_output(text: *const u8, len: u64, newline: i32) {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static REMAINING: AtomicUsize = AtomicUsize::new(64 * 1024);
+    let wanted = len.saturating_add(u64::from(newline != 0));
+    let available = REMAINING.try_update(Ordering::Relaxed, Ordering::Relaxed, |budget| {
+        Some(budget.saturating_sub(wanted.min(budget as u64) as usize))
+    }).unwrap_or_default();
+    let written = len.min(available as u64) as usize;
+    let mut output = std::io::stdout().lock();
+    if written != 0 {
+        let _ = output.write_all(unsafe { std::slice::from_raw_parts(text, written) });
+    }
+    if newline != 0 && written < available {
+        let _ = output.write_all(b"\n");
+    }
+    let _ = output.flush();
 }
 
 unsafe fn read(layout: &Layout, data: *const u8) -> Value {
@@ -922,18 +950,3 @@ fn binary_operator(operator: &mlc_syntax::operators::Operator) -> Result<&'stati
     })
 }
 
-fn native_module(module: &TempModule) -> TempModule {
-    let mut module = module.clone();
-    module.retain_mut(|(item, _)| {
-        match item {
-            TempGlobalStmt::Variable(v) if v.value_type != mlc_syntax::ValueType::Constant => {
-                return false;
-            }
-            TempGlobalStmt::Func(f) if !f.symbol.constant => f.body = None,
-            TempGlobalStmt::Interface(f) => f.body = None,
-            _ => (),
-        }
-        true
-    });
-    module
-}

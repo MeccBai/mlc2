@@ -1,4 +1,4 @@
-use crate::ast::types::base_type::DataType;
+use crate::ast::{self, GenericIndex, types::base_type::DataType};
 
 pub struct SymbolName;
 
@@ -9,7 +9,7 @@ impl SymbolName {
     pub fn deconstruct(symbol_name: &str) -> String {
         Self::member(symbol_name, "deconstruct")
     }
-    pub fn global_initializer(file: crate::ast::config::FileId) -> String {
+    pub fn global_initializer(file: ast::config::FileId) -> String {
         format!(".mlc.init.{}", file.index())
     }
 
@@ -68,7 +68,7 @@ impl SymbolName {
         format!("\0{kind}::{}", Self::member(owner, param))
     }
 
-    pub fn generic_type(index: crate::ast::GenericIndex) -> String {
+    pub fn generic_type(index: ast::GenericIndex) -> String {
         format!("\0generic:{index:?}")
     }
 

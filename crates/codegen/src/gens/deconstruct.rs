@@ -7,6 +7,8 @@ use crate::ast::{
     symbols::PackageSymbolTable,
     types::{CompileType, UnitType},
 };
+#[path = "deconstruct/resource.rs"]
+mod resource;
 
 impl IrGenerator {
     pub(super) fn append_drop(
@@ -18,6 +20,7 @@ impl IrGenerator {
     ) {
         match package.get_type(ty).unqualified() {
             CompileType::Ref(reference) if reference.ownership => {
+                let resource_type = Self::type_lowering(ty, package);
                 let pointer = *next;
                 *next += 1;
                 code.push(Instruction::Load {
@@ -26,6 +29,35 @@ impl IrGenerator {
                     pointer: IrValue::Reg(slot),
                     align: None,
                 });
+                let present = *next;
+                *next += 1;
+                let drop = format!("resource.{pointer}.drop");
+                let end = format!("resource.{pointer}.end");
+                code.extend([
+                    Instruction::Compare {
+                        target: present,
+                        condition: super::instruction::Condition::Ne,
+                        ty: LlvmType::Ptr,
+                        lhs: IrValue::Reg(pointer),
+                        rhs: IrValue::Null,
+                    },
+                    Instruction::ConditionalBranch {
+                        condition: IrValue::Reg(present),
+                        then_label: drop.clone(),
+                        else_label: end.clone(),
+                    },
+                    Instruction::BasicBlock { label: drop },
+                ]);
+                if reference.level == 1 && reference.base.has_res(package) {
+                    Self::drop_resource_elements(
+                        reference.base,
+                        slot,
+                        pointer,
+                        next,
+                        code,
+                        package,
+                    );
+                }
                 code.push(Instruction::Call {
                     target: None,
                     func: IrValue::Global("free".into()),
@@ -39,11 +71,15 @@ impl IrGenerator {
                 code.push(Instruction::Store {
                     pointer: IrValue::Reg(slot),
                     value: TypedValue {
-                        ty: LlvmType::Ptr,
-                        value: IrValue::Null,
+                        ty: resource_type,
+                        value: IrValue::ZeroInitializer,
                     },
                     align: None,
                 });
+                code.extend([
+                    Instruction::Branch { label: end.clone() },
+                    Instruction::BasicBlock { label: end },
+                ]);
             }
             CompileType::Unit(unit) => {
                 if let Some(body) = &unit.deconstruct {

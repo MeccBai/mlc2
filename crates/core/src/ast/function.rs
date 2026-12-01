@@ -3,7 +3,7 @@ use crate::visibility::TempVisibilityExt;
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::arena::{FuncIndex, InterfaceIndex, get_ident};
-use crate::ast::attribute::{self, FuncAttibute, validate};
+use crate::ast::attribute::{self, validate, Attribute, FuncAttribute};
 use crate::ast::symbol_name::SymbolName;
 use crate::ast::types::resolve_type;
 use crate::ast::{Config, GenericIndex, TypeIndex, builtins};
@@ -37,7 +37,7 @@ pub struct FuncSymbol {
     pub ret_type: Option<TypeIndex>,
     pub generics: Vec<String>,
     pub generic_map: HashMap<String, GenericIndex>,
-    pub attributes: HashSet<FuncAttibute>,
+    pub attributes: HashSet<FuncAttribute>,
     pub exported: bool,
 }
 
@@ -58,7 +58,7 @@ pub struct InterfaceSymbol {
     pub owner: TypeIndex,
     /// Implicit, non-owning first parameter. The owner remains the lookup key.
     pub receiver_type: Option<TypeIndex>,
-    pub attributes: HashSet<FuncAttibute>,
+    pub attributes: HashSet<FuncAttribute>,
     pub generics: Vec<String>,
     pub generic_map: HashMap<String, GenericIndex>,
     pub name: String,
@@ -77,11 +77,11 @@ impl FuncSymbol {
         symbols: &mut dyn Resolution,
     ) -> (Self, Span) {
         let name_span = prototype.name_span;
-        let mut attributes = FuncAttibute::parse(config, prototype.attributes, name_span);
+        let mut attributes = FuncAttribute::parse(config, prototype.attributes, name_span);
         if prototype.visibility == TempVisibility::Export
             && attributes
                 .iter()
-                .any(|attribute| matches!(attribute, FuncAttibute::Interrupt(_)))
+                .any(|attribute| matches!(attribute, FuncAttribute::Interrupt(_)))
         {
             config.submit_error(
                 CompileError::IllegalUse(
@@ -94,7 +94,7 @@ impl FuncSymbol {
             .builtin_module
             .and_then(|module| builtins::module_builtin(module.name(), &prototype.name))
         {
-            attributes.insert(FuncAttibute::Builtin(kind));
+            attributes.insert(FuncAttribute::Builtin(kind));
         }
         validate::callable(
             config,
@@ -176,7 +176,7 @@ impl InterfaceSymbol {
         symbols: &mut dyn Resolution,
     ) -> (Self, Span) {
         let name_span = prototype.name_span;
-        let attributes = FuncAttibute::parse(config, prototype.attributes, name_span);
+        let attributes = FuncAttribute::parse(config, prototype.attributes, name_span);
         attribute::validate::callable(
             config,
             &attributes,
@@ -223,7 +223,7 @@ impl InterfaceSymbol {
         if exported
             && attributes
                 .iter()
-                .any(|attribute| matches!(attribute, FuncAttibute::Interrupt(_)))
+                .any(|attribute| matches!(attribute, FuncAttribute::Interrupt(_)))
         {
             config.submit_error(
                 CompileError::IllegalUse(

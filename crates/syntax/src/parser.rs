@@ -3,6 +3,7 @@ mod expr;
 mod func;
 mod generic;
 mod glob;
+mod macros;
 pub mod out;
 mod split;
 mod stmt;

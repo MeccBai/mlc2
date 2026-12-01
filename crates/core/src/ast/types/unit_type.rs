@@ -1,5 +1,5 @@
 use crate::ast::arena::get_ident;
-use crate::ast::attribute::UnitAttribute;
+use crate::ast::attribute::{Attribute, UnitAttribute};
 use crate::ast::config::Config;
 use crate::ast::function::bindings;
 use crate::ast::generic::GenericRequire;
@@ -139,6 +139,48 @@ impl UnitType {
 
     pub fn format(&self) -> String {
         self.name.clone()
+    }
+
+    pub(crate) fn check_layout(
+        root: crate::ast::TypeIndex,
+        config: &mut Config,
+        symbols: &dyn Resolution,
+        span: Span,
+    ) {
+        fn visit(
+            ty: crate::ast::TypeIndex,
+            symbols: &dyn Resolution,
+            active: &mut HashMap<crate::ast::TypeIndex, bool>,
+        ) -> bool {
+            if ty.is_empty() {
+                return false;
+            }
+            if let Some(visiting) = active.get(&ty) {
+                return *visiting;
+            }
+            active.insert(ty, true);
+            let cyclic = match symbols.get_type(ty).unqualified() {
+                super::CompileType::Unit(unit) => unit
+                    .members
+                    .iter()
+                    .any(|member| visit(member.member_type, symbols, active)),
+                super::CompileType::List(list) => visit(list.element_type, symbols, active),
+                _ => false,
+            };
+            active.insert(ty, false);
+            cyclic
+        }
+
+        // Forward declarations are placeholders until published. The declaration
+        // that closes a cycle sees every edge, so do not reuse visited states.
+        if !config.is_poisoned() && visit(root, symbols, &mut HashMap::new()) {
+            config.submit_error(
+                crate::diagnostic::error::CompileError::IllegalUse(
+                    crate::diagnostic::error::IllegalUseError::RecursiveUnitLayout,
+                ),
+                span,
+            );
+        }
     }
 
     pub fn size(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> usize {

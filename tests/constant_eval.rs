@@ -64,11 +64,11 @@ fn local_pointers_are_unrestricted() {
     assert!(!String::from_utf8_lossy(&output.stderr).contains("uses pointers"));
 }
 #[test]
-fn constant_functions_reject_nonconstant_calls_and_runtime_globals() {
+fn constant_functions_reject_runtime_globals() {
     for (source, message) in [
         (
-            "func runtime()->i32{return 1;}const func bad()->i32{return runtime();}func main()->i32{const x=bad();return x;}",
-            "only call const functions",
+            "global var shared=1;func helper()->i32{return shared;}const func bad()->i32{return helper();}func main()->i32{const x=bad();return x;}",
+            "cannot access global var or val bindings",
         ),
         (
             "global var shared=1;const func bad()->i32{return shared;}func main()->i32{const x=bad();return x;}",
@@ -95,6 +95,43 @@ fn constant_functions_reject_nonconstant_calls_and_runtime_globals() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+}
+
+#[test]
+fn ctfe_walks_ordinary_helpers_and_replays_opt_in_output() {
+    let source = r#"
+import std::ctfe;
+func helper(x:i32)->i32 { std::ctfe::print!("CTFE-"); std::ctfe::println!("hello"); return x+1; }
+const func value()->i32 { return helper(41); }
+func main()->i32 { const result=value(); return result; }
+"#;
+    let (root, silent) = compile(source, HOST);
+    success(&silent);
+    assert!(!String::from_utf8_lossy(&silent.stdout).contains("CTFE-hello"));
+    let visible = invoke_cached(root.path(), &["ll", "main.m2", "--triplet", HOST, "--ctfe-out"]);
+    success(&visible);
+    assert!(String::from_utf8_lossy(&visible.stdout).contains("CTFE-hello"));
+}
+
+#[test]
+fn ctfe_rejects_ffi_in_a_reachable_helper() {
+    let (_, output) = compile("#[c_abi]# func foreign()->i32{return 1;}func helper()->i32{return foreign();}const func value()->i32{return helper();}func main()->i32{const x=value();return x;}", HOST);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("cannot call C functions") && error.contains("helper") && error.contains("foreign"), "{error}");
+}
+
+#[test]
+fn ctfe_failure_prints_output_without_flag() {
+    let (_, output) = compile(r#"
+import std::ctfe;
+const func value()->i32 { std::ctfe::println!("before failed CTFE"); return todo(); }
+func main()->i32 { const x=value(); return x; }
+"#, HOST);
+    assert!(!output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stdout.lines().any(|line| line == "before failed CTFE"), "{stdout}\n{stderr}");
 }
 #[test]
 fn cross_compilation_allows_scalar_results_from_local_pointer_operations() {
