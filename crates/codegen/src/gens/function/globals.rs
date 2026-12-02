@@ -7,9 +7,11 @@ impl<'a> FunctionGenerator<'a> {
     pub(in crate::gens) fn globals(
         file: FileId,
         package: &'a PackageSymbolTable,
+        strings: &super::super::memory::StringPool,
     ) -> GeneratedFunction {
         let name = SymbolName::global_initializer(file);
         let mut generator = Self::new(LlvmFunc::initializer(name), package);
+        generator.strings = strings.clone();
         let symbols = package
             .file(file)
             .unwrap_or_else(|| fail("Missing global initialization arena"));

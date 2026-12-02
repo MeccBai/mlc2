@@ -1,5 +1,5 @@
 import std::bit;
-import std::macro;
+import std::meta;
 import c_std::runtime;
 import c_std::lib;
 import c_std::io;
@@ -81,14 +81,41 @@ pub FormatWriter::func finalize(mut self) {
 }
 
 
+const func check_format(pattern: str, expected: u64) -> bool {
+    val data = str::as_ptr(pattern);
+    val length = str::len(pattern);
+    var index: u64 = 0;
+    var count: u64 = 0;
+    while (index < length) {
+        val byte = data[index];
+        if (byte == cast<i8>("{".first_byte()) || byte == cast<i8>("}".first_byte())) {
+            index += 1;
+            if (index >= length) {
+                return false;
+            }
+            val next = data[index];
+            if (byte == cast<i8>("{".first_byte()) && next == cast<i8>("}".first_byte())) {
+                count += 1;
+            } else {
+                if (byte != next) {
+                    return false;
+                }
+            }
+        }
+        index += 1;
+    }
+    return count == expected;
+}
+
+
 export macro func format!(
     pattern: str,
-    args: std::macro::Args<std::fmt::Display>
-) -> String {
+    args: std::meta::Args<std::fmt::Display>
+) -> String pre check_format(pattern, args.count) {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
-        macro for arg in args {
+        static for arg in args {
             writer.format(arg);
         }
         writer.finalize();
@@ -188,14 +215,14 @@ func floating(value: f64) -> String {
         @mut decimal_point,
         @mut sign
     ) != 0) {
-        c_std::lib::abort();
+        std::builtin::abort();
     }
     var count: u64 = 0;
     while (count < 17 && digits[count] != cast<i8>("\0".first_byte())) {
         count = count + 1;
     }
     if (count == 0) {
-        c_std::lib::abort();
+        std::builtin::abort();
     }
     while (count > 1 && digits[count - 1] == cast<i8>("0".first_byte())) {
         count = count - 1;
@@ -372,12 +399,12 @@ func write(text: str) {
 
 export macro func print!(
     pattern: str,
-    args: std::macro::Args<std::fmt::Display>
-) {
+    args: std::meta::Args<std::fmt::Display>
+) pre check_format(pattern, args.count) {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
-        macro for arg in args {
+        static for arg in args {
             writer.format(arg);
         }
         writer.finalize();
@@ -388,12 +415,12 @@ export macro func print!(
 
 export macro func println!(
     pattern: str,
-    args: std::macro::Args<std::fmt::Display>
-) {
+    args: std::meta::Args<std::fmt::Display>
+) pre check_format(pattern, args.count) {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
-        macro for arg in args {
+        static for arg in args {
             writer.format(arg);
         }
         writer.finalize();
@@ -405,4 +432,18 @@ export macro func println!(
 
 api str::func format(self) -> String {
     return String::from($self);
+}
+
+
+// Re-exported as std::builtin::panic; the compiler supplies the caller location.
+export macro func __panic!(pattern: str, args: std::meta::Args<std::fmt::Display>) pre check_format(pattern, args.count) {
+    var output = String::with_capacity(str::len(pattern) + 32);
+    anonymous {
+        var writer = FormatWriter::new(pattern, @mut output);
+        static for arg in args {
+            writer.format(arg);
+        }
+        writer.finalize();
+    }
+    std::builtin::__panic(output.view(), __mlc_panic_location);
 }

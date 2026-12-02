@@ -91,6 +91,7 @@ pub fn expression(config: &mut Config, value: &Expression, symbols: &mut dyn Res
                     (&f.params, Some((i.file_id(), f.span)), 0)
                 }
                 EnumBool::True(i) => {
+                    occurrence.kind = "method";
                     let f = symbols.get_interface(i, false);
                     occurrence.symbol = Some(f.name.clone());
                     occurrence.ty = function_signature(

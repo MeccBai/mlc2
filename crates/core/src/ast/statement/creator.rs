@@ -13,6 +13,107 @@ use crate::diagnostic::error::IllegalUseError;
 use crate::parser::out::{Spanned, TempStmt};
 
 impl Statement {
+    fn check_precondition(
+        config: &mut Config,
+        value: Spanned<crate::parser::out::TempExpr>,
+        symbols: &mut dyn Resolution,
+        context: &mut StatementContext,
+        function: bool,
+    ) -> Option<Self> {
+        let span = value.1;
+        let expression = Expression::new(config, value.clone(), symbols, Some(context));
+        if expression.is_poisoned() {
+            return None;
+        }
+        let fail = |config: &mut Config, reason: &str| {
+            config.submit_error(
+                CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
+                    reason: reason.into(),
+                }),
+                span,
+            )
+        };
+        let Expression::FuncCallE(call, _) = &expression else {
+            fail(config, "pre requires a call to a const func returning bool");
+            return None;
+        };
+        if !matches!(call.func, EnumBool::False(index) if call.callee.is_none() && symbols.get_function_regular(index).constant)
+        {
+            fail(config, "pre requires a call to a const func returning bool");
+            return None;
+        }
+        let ty = expression.type_inference(config, symbols);
+        if ty.is_empty()
+            || !matches!(symbols.get_type(ty).unqualified(), types::CompileType::Base(base) if base.data_type() == types::base_type::DataType::Boolean)
+        {
+            fail(config, "pre requires a const func returning bool");
+            return None;
+        }
+        if function {
+            if !config.ctfe_worker {
+                return None;
+            }
+            use crate::parser::out::{TempCallee, TempExpr, TempLiteralKind, TempPath, TempScope};
+            let literal = |text: String| {
+                (
+                    TempExpr::Literal {
+                        kind: TempLiteralKind::String,
+                        text: serde_json::to_string(&text).expect("string literal"),
+                    },
+                    span,
+                )
+            };
+            let reason = (
+                TempExpr::Call {
+                    callee: TempCallee::Expr(Box::new((
+                        TempExpr::Path(TempPath {
+                            segments: ["std", "builtin", "__panic"].map(str::to_owned).to_vec(),
+                        }),
+                        span,
+                    ))),
+                    args: vec![
+                        literal("precondition returned false".into()),
+                        literal(config.current_file().into()),
+                    ],
+                },
+                span,
+            );
+            return Some(Self::new(
+                config,
+                (
+                    TempStmt::If {
+                        condition: (
+                            TempExpr::Unary {
+                                op: mlc_syntax::operators::Operator::LogicalNot,
+                                value: Box::new(value),
+                            },
+                            span,
+                        ),
+                        then_scope: TempScope {
+                            statements: vec![(TempStmt::Expression(reason), span)],
+                        },
+                        else_scope: None,
+                    },
+                    span,
+                ),
+                symbols,
+                Some(context),
+            ));
+        }
+        if !expression.is_const(symbols) {
+            fail(config, "pre arguments must be compile-time constants");
+            return None;
+        }
+        let previous = std::mem::replace(&mut config.evaluating_precondition, true);
+        let result = expression.const_fold(config, symbols);
+        config.evaluating_precondition = previous;
+        if let Expression::ConstValueE(value, _) = result {
+            if value.value == "false" || value.value == "0" {
+                fail(config, "precondition returned false");
+            }
+        }
+        None
+    }
     pub fn new(
         config: &mut Config,
         prototype: Spanned<TempStmt>,
@@ -43,15 +144,40 @@ impl Statement {
         let mut spans = Vec::new();
         let mut failed = false;
         for statement in scope.statements {
-            if let TempStmt::MacroAssert { field, value, requirement, expansion } = statement.0 {
+            if let TempStmt::Precheck { value, function } = statement.0 {
+                if let Some(check) =
+                    Self::check_precondition(config, value, symbols, context, function)
+                {
+                    spans.push(statement.1);
+                    statements.push(check);
+                }
+                failed |= config.take_poison();
+                continue;
+            }
+            if let TempStmt::MacroAssert {
+                field,
+                value,
+                requirement,
+                expansion,
+            } = statement.0
+            {
                 let expression = Expression::new(config, value, symbols, Some(context));
                 if !expression.is_poisoned() {
                     let ty = expression.type_inference(config, symbols);
                     if !ty.is_empty() {
-                        let generic = crate::ast::generic::GenericRequire::find(config, &requirement, symbols);
+                        let generic = crate::ast::generic::GenericRequire::find(
+                            config,
+                            &requirement,
+                            symbols,
+                        );
                         let reason = match generic {
-                            Some(index) => index.first_failure(ty, symbols).map(|(rule, reason)| format!("{rule}: {reason}")),
-                            None => Some(format!("unknown constraint {}", requirement.segments.join("::"))),
+                            Some(index) => index
+                                .first_failure(ty, symbols)
+                                .map(|(rule, reason)| format!("{rule}: {reason}")),
+                            None => Some(format!(
+                                "unknown constraint {}",
+                                requirement.segments.join("::")
+                            )),
                         };
                         if let Some(reason) = reason {
                             config.submit_error(
@@ -176,7 +302,9 @@ impl Statement {
                 }
                 Statement::VariableDecl(variable)
             }
-            TempStmt::MacroFor { .. } | TempStmt::MacroAssert { .. } => {
+            TempStmt::MacroFor { .. }
+            | TempStmt::MacroAssert { .. }
+            | TempStmt::Precheck { .. } => {
                 config.submit_error(
                     CompileError::IllegalUse(IllegalUseError::MacroExpansionRequired),
                     span,

@@ -42,6 +42,35 @@ pub struct BuildPlan {
 }
 
 impl BuildPlan {
+    pub fn macro_context(&self) -> mlc_core::macros::MacroContext<'_> {
+        use mlc_core::macros::{MacroContext, MacroTarget, TargetInput as MacroInput};
+        MacroContext {
+            targets: self
+                .targets
+                .iter()
+                .map(|target| MacroTarget {
+                    id: target.id.0,
+                    module_name: &target.module_name,
+                    file: &target.file,
+                    input: match &target.input {
+                        TargetInput::Source { text, lines, .. } => {
+                            MacroInput::Source { text, lines }
+                        }
+                        TargetInput::Declaration(_) => MacroInput::Declaration,
+                        TargetInput::Builtin(module) => MacroInput::Builtin(*module),
+                    },
+                    requires: target.requires.iter().map(|id| id.0).collect(),
+                    visible_imports: self
+                        .visible_imports(target.id)
+                        .into_iter()
+                        .map(|id| id.0)
+                        .collect(),
+                })
+                .collect(),
+            order: self.order.iter().map(|id| id.0).collect(),
+        }
+    }
+
     pub fn visible_imports(&self, id: TargetIndex) -> std::collections::HashSet<TargetIndex> {
         let mut visible = std::collections::HashSet::new();
         let mut pending = self.targets[id.0].requires.clone();

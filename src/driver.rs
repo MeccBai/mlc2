@@ -174,17 +174,12 @@ fn run_inner(cli: Cli, progress: &Progress) -> Result<i32, Report> {
                     .output()
                     .map_err(|e| format!("Cannot run {}: {e}", artifact.display()))?;
                 crate::output::program(&output);
-                return output
-                    .status
-                    .code()
-                    .ok_or_else(|| "Program terminated without an exit code".into());
+                return Ok(crate::output::program_status(output.status));
             }
             let status = std::process::Command::new(&artifact)
                 .status()
                 .map_err(|e| format!("Cannot run {}: {e}", artifact.display()))?;
-            return status
-                .code()
-                .ok_or_else(|| "Program terminated without an exit code".into());
+            return Ok(crate::output::program_status(status));
         }
     }
     Ok(0)

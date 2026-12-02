@@ -11,6 +11,8 @@ pub struct TempMacroFunc {
     pub name_span: Span,
     pub params: Vec<TempParam>,
     pub return_type: Option<Spanned<TempType>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre: Option<Spanned<super::TempExpr>>,
     pub body: TempScope,
 }
 

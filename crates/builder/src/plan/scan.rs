@@ -180,7 +180,7 @@ impl Scanner<'_> {
                 .map(|paths| paths.cached_declaration_roots(&import.path().join("::")))
                 .unwrap_or_default();
             let builtin = BuiltinModule::for_import(import.path());
-            let local = if builtin.is_some() && !matches!(builtin, Some(BuiltinModule::Macro | BuiltinModule::Ctfe)) {
+            let local = if builtin.is_some() && !matches!(builtin, Some(BuiltinModule::Meta | BuiltinModule::Ctfe)) {
                 let roots = self
                     .paths
                     .map(|paths| paths.project_root.as_path())

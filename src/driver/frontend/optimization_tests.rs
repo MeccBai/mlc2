@@ -137,13 +137,13 @@ fn host_os_is_a_constant_and_optimized_matches_keep_only_the_host_arm() {
     std::fs::write(
         &entry,
         r#"
-        import std::host;
+        import std::builtin;
         func main() -> i32 {
-            const system: std::host::System = std::host::host_os();
+            const system: std::builtin::System = std::builtin::host_os();
             match (system) {
-                std::host::System::Windows => { return 11; },
-                std::host::System::Linux => { return 22; },
-                std::host::System::Macos => { return 33; },
+                std::builtin::System::Windows => { return 11; },
+                std::builtin::System::Linux => { return 22; },
+                std::builtin::System::Macos => { return 33; },
             }
         }
     "#,

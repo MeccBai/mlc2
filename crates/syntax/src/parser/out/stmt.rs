@@ -22,6 +22,10 @@ pub enum TempForBinding {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "data")]
 pub enum TempStmt {
+    Precheck {
+        value: Spanned<TempExpr>,
+        function: bool,
+    },
     MacroAssert {
         field: String,
         value: Spanned<TempExpr>,

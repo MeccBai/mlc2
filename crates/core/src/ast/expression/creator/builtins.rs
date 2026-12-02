@@ -33,6 +33,64 @@ impl Expression {
             );
             return Self::Poison(span);
         }
+        if matches!(kind, Builtin::Abort | Builtin::Panic) {
+            let str_type = symbols.local_type("str").expect("native str");
+            let mut values: Vec<_> = args
+                .into_iter()
+                .map(|arg| Self::new(config, arg, symbols, context).const_fold(config, symbols))
+                .collect();
+            if config.is_poisoned() {
+                return Self::Poison(span);
+            }
+            for value in &values {
+                let ty = value.type_inference(config, symbols);
+                if ty.is_empty() || !matches!(symbols.get_type(ty).unqualified(), CompileType::Str)
+                {
+                    return Self::invalid_builtin(config, definition.name, span);
+                }
+            }
+            if kind == Builtin::Abort {
+                let source = std::fs::read_to_string(config.current_file()).unwrap_or_default();
+                let file = crate::diagnostic::display_paths(config.current_file());
+                let position = crate::lexer::LineTable::new(&source).span_start(span);
+                let location = position
+                    .map(|p| format!("{file}:{}:{}", p.line, p.column))
+                    .unwrap_or_else(|| file.into_owned());
+                values.push(Self::InitListE(InitialList::from_string(location), span));
+            }
+            let name = format!(
+                "__mlc_terminal_{kind:?}_{:?}_{}",
+                context.map(|c| c.belong()),
+                span.start
+            );
+            let index = symbols.local_mut().functions.insert(
+                name.clone(),
+                FuncSymbol {
+                    constant: false,
+                    span,
+                    name,
+                    params: values
+                        .iter()
+                        .enumerate()
+                        .map(|(i, _)| (str_type, format!("arg{i}")))
+                        .collect(),
+                    ret_type: None,
+                    generics: vec![],
+                    generic_map: HashMap::new(),
+                    attributes: HashSet::from([FuncAttribute::Builtin(kind)]),
+                    exported: false,
+                },
+            );
+            return Self::FuncCallE(
+                FuncCall {
+                    pipeline: false,
+                    callee: None,
+                    func: EnumBool::False(index),
+                    args: values,
+                },
+                span,
+            );
+        }
         // Type-only intrinsic: resolve layout now and leave no callable symbol in the AST.
         if kind == Builtin::Size {
             if target.is_empty() || symbols.get_type(target).is_generic(symbols) {
@@ -156,7 +214,10 @@ impl Expression {
             symbols.get_base(DataType::Integer, 8, false)
         } else if kind == Builtin::StrLen {
             symbols.get_base(DataType::Integer, 64, false)
-        } else if matches!(kind, Builtin::StrFromParts | Builtin::CtfePrint | Builtin::CtfePrintln) {
+        } else if matches!(
+            kind,
+            Builtin::StrFromParts | Builtin::CtfePrint | Builtin::CtfePrintln
+        ) {
             symbols.local_type("str").expect("native str type")
         } else {
             target
@@ -209,6 +270,8 @@ impl Expression {
             Builtin::IsDebug
             | Builtin::HostOs
             | Builtin::Todo
+            | Builtin::Abort
+            | Builtin::Panic
             | Builtin::Size
             | Builtin::BitAnd
             | Builtin::BitXor
@@ -259,6 +322,7 @@ impl Expression {
             }
         }
         let result = match kind {
+            Builtin::Abort | Builtin::Panic => unreachable!(),
             Builtin::IsDebug
             | Builtin::HostOs
             | Builtin::Todo

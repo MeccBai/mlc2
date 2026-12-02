@@ -24,7 +24,6 @@ pub(crate) mod ctfe;
 mod enum_tests;
 #[cfg(test)]
 mod examples_tests;
-mod macros;
 mod names;
 #[cfg(test)]
 mod optimization_tests;
@@ -158,7 +157,7 @@ pub fn generate_with_module_configs(
     // Expansion can fail partway through a module. Keep the original
     // declarations available for independent semantic diagnostics in that case.
     let original_modules = parsed_modules.clone();
-    let macro_error = macros::expand(plan, &mut parsed_modules).err();
+    let macro_error = mlc_core::macros::expand(&plan.macro_context(), &mut parsed_modules).err();
     if macro_error.is_some() {
         parsed_modules = original_modules;
     }
@@ -198,6 +197,9 @@ pub fn generate_with_module_configs(
         );
         config.set_target_layout(target_layout);
         config.release_build = release_build;
+        if target.module_name == "std::builtin" {
+            config.builtin_module = Some(mlc_core::ast::builtins::BuiltinModule::Builtin);
+        }
         if let TargetInput::Builtin(module) = target.input {
             config.builtin_module = Some(module);
         }

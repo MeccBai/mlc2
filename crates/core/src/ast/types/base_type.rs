@@ -55,7 +55,7 @@ impl BaseType {
         self.name()
     }
 
-    fn new(data_type: DataType, signed: bool, bits: usize) -> CompileType {
+    pub(crate) fn new(data_type: DataType, signed: bool, bits: usize) -> CompileType {
         CompileType::Base(Self {
             data_type,
             signed,

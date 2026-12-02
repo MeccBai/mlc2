@@ -22,6 +22,7 @@ pub const LEGEND: &[&str] = &[
     "comment",
     "operator",
     "typeParameter",
+    "macro",
 ];
 fn read(reader: &mut impl BufRead) -> Result<Option<Value>, String> {
     let mut length = None;

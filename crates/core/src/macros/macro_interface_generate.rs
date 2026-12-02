@@ -1,8 +1,9 @@
+//! Generate concrete interfaces from type-bound macros.
 use super::reflection::Reflection;
 use super::*;
 
 impl Expander<'_> {
-    pub(super) fn bind_interfaces(
+    pub(super) fn macro_interface_generate(
         &mut self,
         modules: &mut HashMap<usize, TempModule>,
     ) -> Result<(), String> {
@@ -11,19 +12,19 @@ impl Expander<'_> {
             .targets
             .iter()
             .flat_map(|target| {
-                modules[&target.id.0]
+                modules[&target.id]
                     .iter()
                     .filter_map(move |(item, _)| match item {
                         TempGlobalStmt::Unit(unit) => Some((
                             format!("{}::{}", target.module_name, unit.name),
-                            (target.id.0, unit.clone()),
+                            (target.id, unit.clone()),
                         )),
                         _ => None,
                     })
             })
             .collect();
         for id in &self.plan.order {
-            let module = modules.get_mut(&id.0).unwrap();
+            let module = modules.get_mut(id).unwrap();
             let mut lowered = Vec::with_capacity(module.len());
             let mut groups = HashSet::new();
             for (item, span) in std::mem::take(module) {
@@ -42,8 +43,8 @@ impl Expander<'_> {
                 };
                 for (binding, span) in bindings {
                     let interface = self
-                        .bind(binding, id.0, span, &units)
-                        .map_err(|error| format!("{error}\n  at {}", self.location(id.0, span)))?;
+                        .bind(binding, *id, span, &units)
+                        .map_err(|error| format!("{error}\n  at {}", self.location(*id, span)))?;
                     lowered.push((TempGlobalStmt::Interface(interface), span));
                 }
             }
@@ -94,12 +95,12 @@ impl Expander<'_> {
         }
         if !self.plan.targets[def.owner].requires.iter().any(|id| {
             matches!(
-                self.plan.targets[id.0].input,
-                TargetInput::Builtin(mlc_core::ast::builtins::BuiltinModule::Macro)
+                self.plan.targets[*id].input,
+                TargetInput::Builtin(crate::ast::builtins::BuiltinModule::Meta)
             )
         }) {
             return Err(format!(
-                "Macro {name}! requires `import std::macro;` in its defining module"
+                "Macro {name}! requires `import std::meta;` in its defining module"
             ));
         }
         let receiver = def
@@ -159,12 +160,9 @@ impl Expander<'_> {
             type_parameter: receiver.type_parameter.clone(),
             receiver_type: binding.receiver_type,
             type_name,
-            fields: unit.filter(|(_, unit)| !unit.is_union).map(|(_, unit)| {
-                unit.members
-                    .iter()
-                    .map(|field| field.name.clone())
-                    .collect()
-            }),
+            fields: unit
+                .filter(|(_, unit)| !unit.is_union)
+                .map(|(_, unit)| unit.members.iter().cloned().map(std::rc::Rc::new).collect()),
             members: HashMap::new(),
             binding_span: span,
         };
@@ -189,7 +187,22 @@ impl Expander<'_> {
                 symbol.name
             ));
         }
+        if self.signatures_only {
+            return Ok(TempInterface { symbol, body: None });
+        }
         let mut body = def.value.body;
+        if let Some(value) = def.value.pre {
+            body.statements.insert(
+                0,
+                (
+                    TempStmt::Precheck {
+                        value,
+                        function: false,
+                    },
+                    span,
+                ),
+            );
+        }
         let parameters = macro_params
             .into_iter()
             .zip(&symbol.params)

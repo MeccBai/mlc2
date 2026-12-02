@@ -142,7 +142,7 @@ impl Expander<'_> {
         {
             let mut bytes = value.as_bytes().to_vec();
             bytes.push(0);
-            let name = memory::string_name(&bytes);
+            let name = self.strings.name(&bytes);
             let pointer = self.allocate();
             let aggregate = self.allocate();
             let result = self.allocate();
@@ -199,7 +199,7 @@ impl Expander<'_> {
         }
         // Explicit byte-array destinations retain their existing copy semantics.
         let bytes = value.as_bytes().to_vec();
-        let name = memory::string_name(&bytes);
+        let name = self.strings.name(&bytes);
         let length = expected
             .map(|ty| match self.symbols.get_type(ty).unqualified() {
                 CompileType::List(array) => array.length,

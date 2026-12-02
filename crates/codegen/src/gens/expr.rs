@@ -29,6 +29,7 @@ struct Lowered {
 }
 
 struct Expander<'a> {
+    strings: &'a super::memory::StringPool,
     current_span: mlc_core::parser::out::Span,
     next: usize,
     symbols: &'a PackageSymbolTable,
@@ -46,6 +47,7 @@ impl IrGenerator {
             next: 0,
             symbols,
             bindings: &bindings,
+            strings: &super::memory::StringPool::default(),
         }
         .expression_type(expr)
     }
@@ -56,7 +58,14 @@ impl IrGenerator {
         symbols: &PackageSymbolTable,
         bindings: &ExpressionBindings,
     ) -> (usize, LlvmValue) {
-        Self::expression_expand_expected(start_reg, expr, symbols, bindings, None)
+        Self::expression_expand_expected(
+            start_reg,
+            expr,
+            symbols,
+            bindings,
+            None,
+            &super::memory::StringPool::default(),
+        )
     }
 
     pub(super) fn expression_expand_expected(
@@ -65,12 +74,14 @@ impl IrGenerator {
         symbols: &PackageSymbolTable,
         bindings: &ExpressionBindings,
         expected: Option<TypeIndex>,
+        strings: &super::memory::StringPool,
     ) -> (usize, LlvmValue) {
         let mut expander = Expander {
             current_span: (0..0).into(),
             next: start_reg,
             symbols,
             bindings,
+            strings,
         };
         let result = expander.expression_expected(expr, expected);
         (expander.next, result.value)

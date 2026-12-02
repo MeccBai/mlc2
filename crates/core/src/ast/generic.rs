@@ -392,6 +392,7 @@ impl TypeIndex {
         let value = self.is_immutable(symbols);
         let ty = symbols.get_type(self).unqualified().clone();
         match ty {
+            CompileType::MacroType(_) => panic!("Macro metadata reached runtime generic matching"),
             CompileType::Str | Base(_) | Enum(_) => Some(self),
             CompileType::Function(function) if !function.is_generic(symbols) => Some(self),
             CompileType::Function(function) => function

@@ -131,7 +131,7 @@ where
                 branches,
             });
 
-        let macro_for = keyword(Token::Macro)
+        let macro_for = keyword(Token::Static)
             .ignore_then(keyword(Token::For))
             .ignore_then(spanned_ident())
             .then_ignore(keyword(Token::In))

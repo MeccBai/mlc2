@@ -210,7 +210,13 @@ impl Executor {
         };
         Ok(cache::Entry::new(&self.cache_root, fingerprint))
     }
-    fn execute(&self, owner: usize, source: String, expected: &Layout) -> Result<Value, String> {
+    fn execute(
+        &self,
+        owner: usize,
+        source: String,
+        expected: &Layout,
+        precondition: bool,
+    ) -> Result<Value, String> {
         let host = mlc_builder::paths::HOST_TRIPLET;
         let platform = platform::HostOs::current()?;
         let entry = self.cache_entry(owner, &source, expected, platform.library())?;
@@ -231,7 +237,26 @@ impl Executor {
         let mut package = PackageSymbolTable::new();
         package.ctfe_worker = true;
         let mut asts = Vec::new();
+        let mut needed = std::collections::HashSet::new();
+        if precondition {
+            let mut pending = vec![mlc_builder::plan::TargetIndex(owner)];
+            while let Some(id) = pending.pop() {
+                if needed.insert(id) {
+                    let target = &self.plan.targets[id.0];
+                    pending.extend(
+                        target
+                            .requires
+                            .iter()
+                            .chain(&target.reexports)
+                            .copied(),
+                    );
+                }
+            }
+        }
         for id in &self.plan.order {
+            if precondition && !needed.contains(id) {
+                continue;
+            }
             let target = &self.plan.targets[id.0];
             let mut module = self.modules[&id.0].clone();
             if id.0 == owner {
@@ -247,7 +272,11 @@ impl Executor {
                 WarningHandle::new(file),
             );
             config.set_target_layout(host_layout);
+            config.ctfe_worker = true;
             config.release_build = self.release_build;
+            if target.module_name == "std::builtin" {
+                config.builtin_module = Some(ast::builtins::BuiltinModule::Builtin);
+            }
             if let mlc_builder::plan::TargetInput::Builtin(module) = target.input {
                 config.builtin_module = Some(module);
             }
@@ -344,6 +373,7 @@ impl Executor {
         let schema = directory.path().join("layout.json");
         let result = directory.path().join("result.json");
         let transcript = directory.path().join("worker.log");
+        let error_transcript = directory.path().join("worker.err");
         std::fs::write(
             &schema,
             serde_json::to_vec(expected).map_err(|e| e.to_string())?,
@@ -362,7 +392,11 @@ impl Executor {
                 .append(true)
                 .open(&transcript)
                 .map_err(|e| e.to_string())?;
-            let stderr = sink.try_clone().map_err(|e| e.to_string())?;
+            let stderr = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&error_transcript)
+                .map_err(|e| e.to_string())?;
             let mut child = Command::new(&worker)
                 .arg("__mlc_ctfe_worker")
                 .arg(&library)
@@ -392,7 +426,20 @@ impl Executor {
             }
             let status = child.wait().map_err(|e| e.to_string())?;
             if !status.success() {
-                return Err(format!("Constant worker failed ({status})"));
+                let reason = std::fs::read(&error_transcript)
+                    .ok()
+                    .map(|bytes| {
+                        String::from_utf8_lossy(&bytes[..bytes.len().min(64 * 1024)]).into_owned()
+                    })
+                    .unwrap_or_default();
+                return Err(format!(
+                    "Constant worker failed ({status}){}",
+                    if reason.is_empty() {
+                        String::new()
+                    } else {
+                        format!(":\n{reason}")
+                    }
+                ));
             }
             Ok(())
         })
@@ -517,7 +564,12 @@ impl mlc_core::constant_eval::Executor for Executor {
         let value = if let Some(value) = cached {
             value
         } else {
-            let value = self.execute(index.file_id().index(), source, &layout)?;
+            let value = self.execute(
+                index.file_id().index(),
+                source,
+                &layout,
+                config.evaluating_precondition,
+            )?;
             self.cache.borrow_mut().insert(key, value.clone());
             value
         };

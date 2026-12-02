@@ -8,10 +8,12 @@ pub(super) fn qualify(
     embedded: bool,
 ) -> Result<(), String> {
     let mut handlers = std::collections::HashSet::new();
+    let allow_missing = package.ctfe_worker;
     for target in &plan.targets {
-        let file = package
-            .file_mut(FileId::new(target.id.0))
-            .expect("analyzed file");
+        let Some(file) = package.file_mut(FileId::new(target.id.0)) else {
+            assert!(allow_missing, "analyzed file");
+            continue;
+        };
         let functions: Vec<_> = file
             .functions
             .entries()

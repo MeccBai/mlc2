@@ -12,7 +12,7 @@ func main() {
     var message = format!("value = {}", 42);
     print!("value = {}", 42);
     println!("; ready = {}", true);
-    println!();
+    println!("");
 }
 ```
 
@@ -25,7 +25,7 @@ placeholders are not implemented. See [macro functions](macros.md) for custom
 macros and argument packs.
 
 `format!` returns `std::String`. `print!` writes without a trailing newline;
-`println!` appends a newline, and `println!()` writes an empty line. Both output
+`println!` appends a newline, and `println!("")` writes an empty line. Both output
 macros have no return value. Each argument is evaluated once; arguments follow the
 ordinary function parameter ownership rules.
 

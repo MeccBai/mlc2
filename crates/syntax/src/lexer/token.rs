@@ -6,6 +6,10 @@ mod display;
 pub enum Token {
     #[token("macro")]
     Macro,
+    #[token("static")]
+    Static,
+    #[token("pre")]
+    Pre,
     #[token("union")]
     Union,
     #[regex(r"//[^\r\n]*", allow_greedy = true)]

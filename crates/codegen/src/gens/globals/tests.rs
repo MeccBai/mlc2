@@ -119,3 +119,18 @@ fn empty_file_needs_no_initializer() {
     assert!(initializers.is_empty());
     assert!(!ir.contains(".mlc.init"));
 }
+
+#[test]
+fn literal_numbers_are_shared_and_deduplicated_across_globals_and_functions() {
+    let (ir, _) = generate(
+        r#"global val text:str="same";func first()->str{return "same";}func second()->str{return "different";}func main(){var a=first();var b=second();}"#,
+    );
+    let names: Vec<_> = ir
+        .lines()
+        .filter(|line| line.contains("private unnamed_addr constant"))
+        .map(|line| line.split('"').nth(1).unwrap())
+        .collect();
+    assert_eq!(names, [".mlc.str.0", ".mlc.str.1"]);
+    assert_eq!(ir.matches(r#"c"\73\61\6D\65\00""#).count(), 1);
+    verify(ir, "literal-numbers");
+}

@@ -9,25 +9,48 @@ impl Expander<'_> {
         symbol: &FuncSymbol,
         arguments: &[Expression],
     ) -> Lowered {
+        if matches!(kind, Builtin::Abort | Builtin::Panic) {
+            return self.terminate(kind, arguments);
+        }
         let argument = &arguments[0];
         if matches!(kind, Builtin::CtfePrint | Builtin::CtfePrintln) {
             let mut text = self.expression(argument).value;
             if self.symbols.ctfe_worker {
                 let operand = self.load(&mut text);
-                let aggregate = TypedValue { ty: text.ty.clone(), value: operand };
+                let aggregate = TypedValue {
+                    ty: text.ty.clone(),
+                    value: operand,
+                };
                 let pointer = self.allocate();
                 let length = self.allocate();
                 text.code.extend([
-                    Instruction::ExtractValue { target: pointer, aggregate: aggregate.clone(), index: 0 },
-                    Instruction::ExtractValue { target: length, aggregate, index: 1 },
+                    Instruction::ExtractValue {
+                        target: pointer,
+                        aggregate: aggregate.clone(),
+                        index: 0,
+                    },
+                    Instruction::ExtractValue {
+                        target: length,
+                        aggregate,
+                        index: 1,
+                    },
                     Instruction::Call {
                         target: None,
                         func: IrValue::Global("__mlc_ctfe_output".into()),
                         return_type: LlvmType::Void,
                         args: vec![
-                            TypedValue { ty: LlvmType::Ptr, value: IrValue::Reg(pointer) },
-                            TypedValue { ty: LlvmType::Int(64), value: IrValue::Reg(length) },
-                            TypedValue { ty: LlvmType::Int(32), value: IrValue::Integer(i128::from(kind == Builtin::CtfePrintln)) },
+                            TypedValue {
+                                ty: LlvmType::Ptr,
+                                value: IrValue::Reg(pointer),
+                            },
+                            TypedValue {
+                                ty: LlvmType::Int(64),
+                                value: IrValue::Reg(length),
+                            },
+                            TypedValue {
+                                ty: LlvmType::Int(32),
+                                value: IrValue::Integer(i128::from(kind == Builtin::CtfePrintln)),
+                            },
                         ],
                         variadic_params: None,
                     },
@@ -35,7 +58,12 @@ impl Expander<'_> {
             }
             return Lowered {
                 signed: false,
-                value: LlvmValue { code: text.code, ty: LlvmType::Void, reg: None, in_reg: true },
+                value: LlvmValue {
+                    code: text.code,
+                    ty: LlvmType::Void,
+                    reg: None,
+                    in_reg: true,
+                },
             };
         }
         if kind == Builtin::Dealloc {
@@ -206,6 +234,8 @@ impl Expander<'_> {
             Builtin::IsDebug
             | Builtin::HostOs
             | Builtin::Todo
+            | Builtin::Abort
+            | Builtin::Panic
             | Builtin::Size
             | Builtin::BitAnd
             | Builtin::BitXor
@@ -544,13 +574,126 @@ impl Expander<'_> {
         }
     }
 
+    fn terminate(&mut self, kind: Builtin, arguments: &[Expression]) -> Lowered {
+        let mut code = Vec::new();
+        // Evaluate the reason once before writing the diagnostic.
+        let message = if kind == Builtin::Panic {
+            let mut text = self.expression(&arguments[0]).value;
+            let value = self.load(&mut text);
+            code.extend(text.code);
+            Some(TypedValue { ty: text.ty, value })
+        } else {
+            None
+        };
+        let location = if kind == Builtin::Abort {
+            &arguments[0]
+        } else {
+            &arguments[1]
+        };
+        let mut location = self.expression(location).value;
+        let location_value = self.load(&mut location);
+        code.extend(location.code);
+        self.write_stderr(
+            &mut code,
+            TypedValue {
+                ty: location.ty,
+                value: location_value,
+            },
+        );
+        let text = if kind == Builtin::Abort {
+            ": abort\n"
+        } else {
+            ": panic: "
+        };
+        let literal = Expression::InitListE(
+            crate::ast::expression::InitialList::from_string(text.into()),
+            self.current_span,
+        );
+        let mut prefix = self.expression(&literal).value;
+        let prefix_value = self.load(&mut prefix);
+        code.extend(prefix.code);
+        self.write_stderr(
+            &mut code,
+            TypedValue {
+                ty: prefix.ty,
+                value: prefix_value,
+            },
+        );
+        if let Some(message) = message {
+            self.write_stderr(&mut code, message);
+            let literal = Expression::InitListE(
+                crate::ast::expression::InitialList::from_string("\n".into()),
+                self.current_span,
+            );
+            let mut newline = self.expression(&literal).value;
+            let value = self.load(&mut newline);
+            code.extend(newline.code);
+            self.write_stderr(
+                &mut code,
+                TypedValue {
+                    ty: newline.ty,
+                    value,
+                },
+            );
+        }
+        code.push(Instruction::Call {
+            target: None,
+            func: IrValue::Global("exit".into()),
+            return_type: LlvmType::Void,
+            args: vec![TypedValue {
+                ty: LlvmType::Int(32),
+                value: IrValue::Integer(-1),
+            }],
+            variadic_params: None,
+        });
+        Lowered {
+            signed: false,
+            value: LlvmValue {
+                code,
+                ty: LlvmType::Void,
+                reg: None,
+                in_reg: true,
+            },
+        }
+    }
+    fn write_stderr(&mut self, code: &mut Vec<Instruction>, aggregate: TypedValue) {
+        let pointer = self.allocate();
+        let length = self.allocate();
+        code.push(Instruction::ExtractValue {
+            target: pointer,
+            aggregate: aggregate.clone(),
+            index: 0,
+        });
+        code.push(Instruction::ExtractValue {
+            target: length,
+            aggregate,
+            index: 1,
+        });
+        code.push(Instruction::Call {
+            target: None,
+            func: IrValue::Global("__mlc_write_stderr".into()),
+            return_type: LlvmType::Void,
+            args: vec![
+                TypedValue {
+                    ty: LlvmType::Ptr,
+                    value: IrValue::Reg(pointer),
+                },
+                TypedValue {
+                    ty: LlvmType::Int(64),
+                    value: IrValue::Reg(length),
+                },
+            ],
+            variadic_params: None,
+        });
+    }
+
     pub(super) fn todo(&mut self, argument: &Expression, expected: Option<TypeIndex>) -> Lowered {
         let Expression::InitListE(InitialList::String { value: message }, ..) = argument else {
             unreachable!()
         };
         let mut bytes = message.as_bytes().to_vec();
         bytes.push(0);
-        let name = super::super::memory::string_name(&bytes);
+        let name = self.strings.name(&bytes);
         let ty = expected
             .map(|t| IrGenerator::type_lowering(t, self.symbols))
             .unwrap_or(LlvmType::Int(32));

@@ -12,7 +12,7 @@ use super::{
 enum Postfix {
     Call(Vec<Spanned<Expr>>),
     Member(bool, Spanned<String>),
-    MacroMember(bool, Spanned<String>),
+    MacroMember(bool, Box<Spanned<Expr>>),
     Index(Spanned<Expr>),
 }
 
@@ -246,11 +246,11 @@ where
 
         let replace_member = super::macros::ident("std")
             .then_ignore(operator(Token::ColonColon))
-            .then_ignore(keyword(Token::Macro))
+            .then_ignore(super::macros::ident("meta"))
             .then_ignore(operator(Token::ColonColon))
             .then_ignore(super::macros::ident("replace"))
             .ignore_then(
-                spanned_ident().delimited_by(keyword(Token::LParen), keyword(Token::RParen)),
+                nested.clone().delimited_by(keyword(Token::LParen), keyword(Token::RParen)).map(Box::new),
             );
         let access = choice((
             operator(Token::Dot).to(false),

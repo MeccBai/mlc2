@@ -80,7 +80,7 @@ pub enum TempExpr {
     MacroMember {
         base: Box<Spanned<TempExpr>>,
         indirect: bool,
-        binding: Spanned<String>,
+        binding: Box<Spanned<TempExpr>>,
     },
 }
 
@@ -132,9 +132,9 @@ impl TempExpr {
             } => {
                 let access = if *indirect { "->" } else { "." };
                 format!(
-                    "{}{access}std::macro::replace({})",
+                    "{}{access}std::meta::replace({})",
                     base.0.dump(),
-                    binding.0
+                    binding.0.dump()
                 )
             }
             Self::Init { target, values } => format!(

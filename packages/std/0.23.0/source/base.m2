@@ -1,4 +1,3 @@
-import c_std::lib;
 import std::mem;
 
 
@@ -22,7 +21,7 @@ api String::func new() -> String {
 // Public capacity counts usable bytes, excluding the trailing NUL.
 api String::func with_capacity(capacity: u64) -> String {
     if (capacity == u64::max()) {
-        c_std::lib::abort();
+        std::builtin::abort();
     }
     val allocated = capacity + 1;
     var data: res = std::mem::alloc<i8>(allocated);
@@ -85,7 +84,7 @@ api String::func append(mut self, value: str) {
     val source = str::as_ptr(value);
     const maximum: u64 = u64::max();
     if (length >= maximum - self -> length) {
-        c_std::lib::abort();
+        std::builtin::abort();
     }
     val required = self -> length + length + 1;
     if (required > self -> capacity) {
@@ -124,9 +123,15 @@ api String::func append(mut self, value: str) {
 }
 
 
+// Append an owned string, consuming it after copying its bytes.
+api String::func concat(mut self, value: String) {
+    self->append(value.view());
+}
+
+
 api String::func push_byte(mut self, value: i8) {
     if (self -> length > u64::max() - 2) {
-        c_std::lib::abort();
+        std::builtin::abort();
     }
     self -> reserve(self -> length + 2);
     self -> data[self -> length] = value;
@@ -139,7 +144,7 @@ api String::func from(value: str) -> String {
     val length = str::len(value);
     val source = str::as_ptr(value);
     if (length == u64::max()) {
-        c_std::lib::abort();
+        std::builtin::abort();
     }
     val capacity = length + 1;
     var data: res = std::mem::alloc<i8>(capacity);

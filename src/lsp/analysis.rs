@@ -23,9 +23,6 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
 };
-#[allow(unused_imports)]
-#[path = "../driver/frontend/macros.rs"]
-mod macros;
 #[derive(Clone)]
 struct Declaration {
     file: usize,
@@ -40,6 +37,7 @@ struct File {
     module: String,
     params: Vec<(Span, TempParam)>,
     generics: Vec<(Span, TempGenericParam)>,
+    reflected: Vec<(Span, Spanned<String>)>,
 }
 pub struct Snapshot {
     stamps: Vec<(PathBuf, std::time::SystemTime, u64)>,
@@ -129,6 +127,7 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
         };
         let mut params = vec![];
         let mut generics = vec![];
+        let mut reflected = Vec::new();
         let mut receivers = vec![];
         for (item, span) in &module {
             match item {
@@ -211,16 +210,54 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
                     );
                     params.extend(f.symbol.params.iter().cloned().map(|p| (*span, p)));
                 }
-                TempGlobalStmt::MacroFunc(f) => {
+                TempGlobalStmt::Generic(g) => {
                     declaration(
                         &mut declarations,
                         id.0,
                         &target.module_name,
-                        &f.name,
+                        &g.name,
+                        g.name_span,
+                        "type",
+                    );
+                    generics.extend(g.parameters.iter().cloned().map(|p| (*span, p)));
+                }
+                TempGlobalStmt::MacroFunc(f) => {
+                    mlc_core::macros::reflection_bindings(&f.body, &mut reflected);
+                    if let Some(receiver) = &f.receiver {
+                        receivers.push((*span, f.name_span));
+                        generics.push((
+                            *span,
+                            TempGenericParam {
+                                name: receiver.type_parameter.clone(),
+                                name_span: f.name_span,
+                                constraint: None,
+                                constraint_args: vec![],
+                            },
+                        ));
+                    }
+                    declaration(
+                        &mut declarations,
+                        id.0,
+                        &target.module_name,
+                        &format!("{}!", f.name),
                         f.name_span,
-                        "function",
+                        "macro",
                     );
                     params.extend(f.params.iter().cloned().map(|p| (*span, p)));
+                }
+                TempGlobalStmt::MacroBinding(b) => {
+                    declaration(
+                        &mut declarations,
+                        id.0,
+                        &target.module_name,
+                        &b.symbol.name,
+                        b.symbol.name_span,
+                        "method",
+                    );
+                    if b.symbol.has_self {
+                        receivers.push((*span, b.symbol.name_span));
+                    }
+                    params.extend(b.symbol.params.iter().cloned().map(|p| (*span, p)));
                 }
                 TempGlobalStmt::Using(u) => {
                     declaration(
@@ -275,11 +312,13 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
                 module: target.module_name.clone(),
                 params,
                 generics,
+                reflected,
             },
         );
         parsed_modules.insert(id.0, module);
     }
-    let macro_calls = macros::expand_indexed(&plan, &mut parsed_modules)?;
+    let macro_calls =
+        mlc_core::macros::expand_indexed(&plan.macro_context(), &mut parsed_modules, true)?;
     let mut diagnostics = vec![];
     let mut package = PackageSymbolTable::new();
     let mut asts = vec![];
@@ -297,6 +336,9 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
             WarningHandle::new(file.path.to_string_lossy().into()),
         );
         config.set_target_layout(layout);
+        if target.module_name == "std::builtin" {
+            config.builtin_module = Some(mlc_core::ast::builtins::BuiltinModule::Builtin);
+        }
         config.release_build = paths.mode.optimized();
         if let TargetInput::Builtin(module) = target.input {
             config.builtin_module = Some(module);
@@ -353,11 +395,49 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
                 symbol: None,
                 span: call.span,
                 ty: call.signature,
-                kind: "function",
+                kind: "macro",
                 definition: Some((FileId::new(call.definition.0), call.definition.1)),
                 parameters: call.parameters,
             },
         );
+    }
+    for (&id, file) in &files {
+        for (index, (token, span)) in file.lexed.tokens.iter().enumerate() {
+            let binding = |name: &str| {
+                file.reflected.iter().rev().find(|(scope, binding)| {
+                    binding.0 == name && binding.1.start <= span.start && span.end <= scope.end
+                })
+            };
+            let name = token.to_string();
+            let info = if index >= 2
+                && file.lexed.tokens[index - 1].0.to_string() == "."
+                && binding(&file.lexed.tokens[index - 2].0.to_string()).is_some()
+            {
+                match name.as_str() {
+                    "type" => Some(("std::meta::Type", "property", None)),
+                    "name" => Some(("std::meta::Name", "property", None)),
+                    _ => None,
+                }
+            } else {
+                binding(&name).map(|(_, binding)| {
+                    (
+                        "std::meta::Arg",
+                        "variable",
+                        Some((FileId::new(id), binding.1)),
+                    )
+                })
+            };
+            if let Some((ty, kind, definition)) = info {
+                occurrences.entry(id).or_default().push(Occurrence {
+                    symbol: None,
+                    span: *span,
+                    ty: ty.into(),
+                    kind,
+                    definition,
+                    parameters: vec![],
+                });
+            }
+        }
     }
     let stamps = plan
         .targets
@@ -415,10 +495,16 @@ impl Snapshot {
         {
             start -= 2;
         }
-        let name = tokens[start..=index]
+        let mut name = tokens[start..=index]
             .iter()
             .map(|t| t.0.to_string())
             .collect::<String>();
+        if tokens
+            .get(index + 1)
+            .is_some_and(|t| t.0.to_string() == "!")
+        {
+            name.push('!');
+        }
         self.declarations
             .get(&format!("{}::{name}", file.module))
             .or_else(|| self.declarations.get(&name))
@@ -540,37 +626,44 @@ impl Snapshot {
         if method == "textDocument/definition" {
             return self.definition(index, occurrence).unwrap_or(Value::Null);
         }
-        let ty = occurrence
-            .map(|o| {
-                if matches!(o.kind, "variable" | "parameter") {
-                    if let Some((file, span)) = o.definition {
-                        if let Some(declaration) =
-                            self.occurrences.get(&file.index()).and_then(|items| {
-                                items.iter().find(|d| {
-                                    d.span == span
-                                        && d.kind == "variable"
-                                        && d.definition == Some((file, span))
-                                })
-                            })
-                        {
-                            return declaration.ty.clone();
-                        }
-                    }
-                }
-                o.ty.clone()
-            })
+        let ty = self
+            .reflection_signature(index)
+            .map(str::to_owned)
             .or_else(|| {
-                file.params
-                    .iter()
-                    .find(|(_, p)| {
-                        p.name_span.start <= token.1.start && p.name_span.end >= token.1.end
+                occurrence
+                    .map(|o| {
+                        if matches!(o.kind, "variable" | "parameter") {
+                            if let Some((file, span)) = o.definition {
+                                if let Some(declaration) =
+                                    self.occurrences.get(&file.index()).and_then(|items| {
+                                        items.iter().find(|d| {
+                                            d.span == span
+                                                && d.kind == "variable"
+                                                && d.definition == Some((file, span))
+                                        })
+                                    })
+                                {
+                                    return declaration.ty.clone();
+                                }
+                            }
+                        }
+                        o.ty.clone()
                     })
-                    .and_then(|(_, p)| p.ty.as_ref())
-                    .map(|(_, span)| {
-                        mlc_core::ast::semantic::short_name(&file.text[span.start..span.end])
+                    .or_else(|| {
+                        file.params
+                            .iter()
+                            .find(|(_, p)| {
+                                p.name_span.start <= token.1.start && p.name_span.end >= token.1.end
+                            })
+                            .and_then(|(_, p)| p.ty.as_ref())
+                            .map(|(_, span)| {
+                                mlc_core::ast::semantic::short_name(
+                                    &file.text[span.start..span.end],
+                                )
+                            })
                     })
-            })
-            .or_else(|| self.named(index).map(|d| d.ty.clone()));
+                    .or_else(|| self.named(index).map(|d| d.ty.clone()))
+            });
         ty.map(|ty|json!({"contents":{"kind":"plaintext","value":ty},"range":positions::range(&file.text,token.1.start,token.1.end)})).unwrap_or(Value::Null)
     }
     fn alias_kind(&self, name: &str) -> Option<&'static str> {
@@ -587,10 +680,23 @@ impl Snapshot {
                     target.clone()
                 };
             } else {
-                return self.declarations.get(&name).map(|d| d.kind);
+                return self
+                    .declarations
+                    .get(&name)
+                    .map(|d| d.kind)
+                    .or_else(|| self.declarations.get(&format!("{name}!")).map(|d| d.kind));
             }
         }
         None
+    }
+    fn reflection_signature(&self, index: usize) -> Option<&'static str> {
+        let tokens = &self.files[&self.file].lexed.tokens;
+        let start = index.checked_sub(4)?;
+        let path: String = tokens[start..=index]
+            .iter()
+            .map(|t| t.0.to_string())
+            .collect();
+        mlc_core::macros::reflection_signature(&path)
     }
     fn identifier_kind(&self, index: usize) -> &'static str {
         let file = &self.files[&self.file];
@@ -634,6 +740,24 @@ impl Snapshot {
             }
             return d.kind;
         }
+        let tokens = &file.lexed.tokens;
+        if self.reflection_signature(index).is_some() {
+            return "function";
+        }
+        if tokens
+            .get(index + 1)
+            .is_some_and(|t| t.0.to_string() == "!")
+        {
+            return "macro";
+        }
+        if index > 0
+            && matches!(tokens[index - 1].0.to_string().as_str(), "." | "->")
+            && tokens
+                .get(index + 1)
+                .is_some_and(|t| t.0.to_string() == "(")
+        {
+            return "method";
+        }
         if matches!(
             name.as_str(),
             "i8" | "i16"
@@ -667,7 +791,14 @@ impl Snapshot {
             if o.span == *span
                 || matches!(
                     o.kind,
-                    "function" | "method" | "type" | "class" | "enum" | "enumMember" | "property"
+                    "function"
+                        | "macro"
+                        | "method"
+                        | "type"
+                        | "class"
+                        | "enum"
+                        | "enumMember"
+                        | "property"
                 )
             {
                 return o.kind;

@@ -190,7 +190,13 @@ impl Expression {
             return Self::new_indirect_call(config, callee, args, span, symbols, context);
         }
         if let TempExpr::Path(path) = &callee.0 {
-            if path.segments.len() == 1 || path.segments.first().is_some_and(|part| part == "str") {
+            if path.segments.len() == 1
+                || path.segments.first().is_some_and(|part| part == "str")
+                || matches!(
+                    path.segments.join("::").as_str(),
+                    "std::builtin::abort" | "std::builtin::__panic"
+                )
+            {
                 if let Some(definition) = crate::ast::builtins::lookup(&path.segments.join("::")) {
                     if definition.type_arguments != 0 {
                         config.submit_error(

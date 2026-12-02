@@ -502,3 +502,44 @@ fn missing_import_diagnostics_hide_windows_extended_path_prefixes() {
         "{report}"
     );
 }
+
+#[test]
+fn reflection_macro_binding_indexes_signature_without_expanding_body() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.m2");
+    let text = "import std::fmt; import std::meta; unit Point{pub x:i32;}; macro<T> func impl_read!(self)->i32{static for member in std::meta::members_of<T>(){std::meta::assert(member.type,std::fmt::Display);self->std::meta::replace(member.name);}return 0;} pub Point::func read(self)->i32=impl_read!<Point>(); func main()->i32{var p=Point{1};return p.read();}";
+    fs::write(&path, text).unwrap();
+    let uri = uri(&path);
+    let mut client = Client::new();
+    let result = client.request(
+        "textDocument/semanticTokens/full",
+        json!({"textDocument":{"uri":uri}}),
+    );
+    let mut column = 0;
+    let tokens: std::collections::HashMap<_, _> = result["data"]
+        .as_array()
+        .unwrap()
+        .chunks_exact(5)
+        .map(|entry| {
+            column += entry[1].as_u64().unwrap() as usize;
+            (column, entry[3].as_u64().unwrap())
+        })
+        .collect();
+    for (needle, kind) in [
+        ("T> func", 15),
+        ("impl_read!(self)", 16),
+        ("self)->i32{static", 8),
+        ("members_of<T>", 5),
+        ("assert(member", 5),
+        ("Display);", 1),
+        ("replace(member", 5),
+        ("impl_read!<Point>", 16),
+        ("read();", 6),
+    ] {
+        assert_eq!(
+            tokens.get(&text.find(needle).unwrap()),
+            Some(&kind),
+            "{needle}: {result}"
+        );
+    }
+}

@@ -8,3 +8,5 @@ pub mod visibility;
 pub use mlc_syntax::{lexer, parser};
 
 pub mod constant_eval;
+
+pub mod macros;

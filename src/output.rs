@@ -68,7 +68,11 @@ pub fn ctfe_output(bytes: &[u8]) {
         return;
     }
     if enabled() {
-        STATE.lock().unwrap().messages.push(String::from_utf8_lossy(bytes).into_owned());
+        STATE
+            .lock()
+            .unwrap()
+            .messages
+            .push(String::from_utf8_lossy(bytes).into_owned());
     } else {
         use std::io::Write;
         let mut stdout = std::io::stdout().lock();
@@ -105,6 +109,31 @@ pub fn program(output: &std::process::Output) {
     STATE.lock().unwrap().run = Some(
         json!({"stdout":String::from_utf8_lossy(&output.stdout),"stderr":String::from_utf8_lossy(&output.stderr),"exit_code":output.status.code()}),
     );
+}
+/// Report unsuccessful execution without replacing the child's exit code.
+pub fn program_status(status: std::process::ExitStatus) -> i32 {
+    if let Some(code) = status.code() {
+        if !status.success() {
+            diagnostic(Diagnostic::error(format!(
+                "Program exited unsuccessfully with exit code {code}"
+            )));
+        }
+        return code;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            diagnostic(Diagnostic::error(format!(
+                "Program terminated by signal {signal}"
+            )));
+            return 128 + signal;
+        }
+    }
+    diagnostic(Diagnostic::error(format!(
+        "Program terminated abnormally ({status})"
+    )));
+    1
 }
 pub fn finish(command: &str, result: Result<i32, Report>) -> i32 {
     let code = result.as_ref().copied().unwrap_or(1);

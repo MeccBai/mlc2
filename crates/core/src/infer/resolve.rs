@@ -24,6 +24,11 @@ impl TypeInfer<'_> {
             return None;
         }
         let (temp, span) = temp;
+        if let TempType::Path(path) | TempType::Generic { base: path, .. } = &temp
+            && let Some(ty) = crate::ast::types::MacroType::from_path(&path.segments, None)
+        {
+            panic!("Macro metadata type {ty} reached runtime type resolution");
+        }
         match temp {
             TempType::MutableStr | TempType::ConstStr => {
                 let ty = symbols.local_type("str")?;

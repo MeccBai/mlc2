@@ -7,9 +7,18 @@ use std::{
 fn compile(source: &str, triplet: &str) -> (tempfile::TempDir, Output) {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("main.m2"), source).unwrap();
+    fs::write(root.path().join("config.toml"), "").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
-        .args(["ll", "main.m2", "--triplet", triplet])
+        .env("MLC", support::library())
+        .args([
+            "ll",
+            "main.m2",
+            "--triplet",
+            triplet,
+            "--config",
+            "config.toml",
+        ])
         .output()
         .unwrap();
     (root, output)
@@ -320,7 +329,9 @@ fn cache_directories(root: &std::path::Path) -> Vec<std::path::PathBuf> {
 fn invoke_cached(root: &std::path::Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root)
+        .env("MLC", support::library())
         .args(args)
+        .args(["--config", "config.toml"])
         .output()
         .unwrap()
 }
@@ -484,7 +495,7 @@ fn reference_const_calls_do_not_fall_back_to_runtime() {
 #[test]
 fn ctfe_cache_tracks_debug_semantics_and_ignores_optimization_overrides() {
     let (root, output) = compile(
-        "import std::host;const func answer()->i32{if(std::host::is_debug()){return 42;}return 43;}func main()->i32{const result=answer();return result;}",
+        "import std::builtin;const func answer()->i32{if(std::builtin::is_debug()){return 42;}return 43;}func main()->i32{const result=answer();return result;}",
         HOST,
     );
     success(&output);
@@ -543,7 +554,8 @@ fn ctfe_cache_tracks_debug_semantics_and_ignores_optimization_overrides() {
             .join("ctfe")
             .exists()
     );
-    let target = "i686-pc-windows-msvc";
+    // Importing std::builtin also exposes panic formatting; use a supported std target.
+    let target = "x86_64-pc-windows-gnu";
     success(&invoke_cached(
         root.path(),
         &["ll", "main.m2", "--triplet", target],
@@ -555,4 +567,18 @@ fn ctfe_cache_tracks_debug_semantics_and_ignores_optimization_overrides() {
         1
     );
     assert!(!root.path().join("build/ctfe").join(target).exists());
+}
+
+#[test]
+fn const_function_precondition_runs_with_the_actual_ctfe_argument() {
+    let source = "const func positive(n:i32)->bool{return n>0;} const func checked(n:i32)->i32 pre positive(n) {return n;} func main()->i32{const value=checked(7);return value;}";
+    let (root, output) = compile(source, HOST);
+    success(&output);
+    assert!(ir(&root, HOST).contains("i32 7"));
+    let (_, output) = compile(&source.replace("checked(7)", "checked(0)"), HOST);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("precondition returned false"),
+        "{output:?}"
+    );
 }

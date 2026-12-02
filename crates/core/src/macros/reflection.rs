@@ -1,11 +1,15 @@
 use super::*;
 
+#[path = "values.rs"]
+mod values;
+pub(super) use values::{Evaluator, MacroArgs, MacroValue};
+
 pub(super) struct Reflection {
     pub(super) type_parameter: String,
     pub(super) receiver_type: Spanned<TempType>,
     pub(super) type_name: String,
-    pub(super) fields: Option<Vec<String>>,
-    pub(super) members: HashMap<String, String>,
+    pub(super) fields: Option<Vec<std::rc::Rc<TempUnitMember>>>,
+    pub(super) members: HashMap<String, std::rc::Rc<TempUnitMember>>,
     pub(super) binding_span: Span,
 }
 
@@ -18,7 +22,7 @@ impl Expander<'_> {
         constants: &HashMap<String, Spanned<TempExpr>>,
         depth: usize,
     ) -> Result<bool, String> {
-        let Some(reflection) = &mut self.reflection else {
+        let Some(reflection) = &self.reflection else {
             return Ok(false);
         };
         match statement {
@@ -27,16 +31,33 @@ impl Expander<'_> {
                 sequence,
                 scope,
             } => {
-                reflection.check_type_call(sequence, "members_of")?;
+                let value = self
+                    .macro_evaluator(constants)
+                    .evaluate(sequence, 0)
+                    .map_err(|error| {
+                        format!("{error}\n  at {}", self.location(owner, sequence.1))
+                    })?;
+                let MacroValue::Args(MacroArgs::Reflected(fields)) = value else {
+                    if matches!(value, MacroValue::Runtime)
+                        && matches!(
+                            &sequence.0,
+                            TempExpr::Call {
+                                callee: TempCallee::GenericPath { .. },
+                                ..
+                            }
+                        )
+                    {
+                        reflection
+                            .check_type_call(sequence, "members_of")
+                            .map_err(|error| {
+                                format!("{error}\n  at {}", self.location(owner, sequence.1))
+                            })?;
+                    }
+                    return Err(value.expected("std::meta::Args", "static for"));
+                };
                 if depth >= 64 {
                     return Err("Macro expansion exceeded 64 nested loops".into());
                 }
-                let fields = reflection.fields.clone().ok_or_else(|| {
-                    format!(
-                        "std::macro::members_of requires a Unit, found {}",
-                        reflection.type_name
-                    )
-                })?;
                 let binding = binding.0.clone();
                 let mut statements = Vec::with_capacity(fields.len());
                 for field in fields {
@@ -67,12 +88,16 @@ impl Expander<'_> {
                     if intrinsic(callee) == Some("assert") {
                         let [member, requirement] = args.as_slice() else {
                             return Err(
-                                "std::macro::assert requires a field and a named constraint".into(),
+                                "std::meta::assert requires a field and a named constraint".into(),
                             );
                         };
-                        let field = reflection.member(member)?.to_owned();
+                        let value = self.macro_evaluator(constants).evaluate(member, 0)?;
+                        let MacroValue::Type(field) = value else {
+                            return Err(value.expected("std::meta::Type", "std::meta::assert"));
+                        };
+                        let field = field.name.clone();
                         let TempExpr::Path(requirement) = &requirement.0 else {
-                            return Err("std::macro::assert requires a named constraint".into());
+                            return Err("std::meta::assert requires a named constraint".into());
                         };
                         let location = reflection.binding_span;
                         *statement = TempStmt::MacroAssert {
@@ -109,7 +134,17 @@ impl Expander<'_> {
         Ok(false)
     }
 
-    pub(super) fn reflect_expression(&self, node: &mut Spanned<TempExpr>) -> Result<(), String> {
+    pub(super) fn reflect_expression(
+        &self,
+        node: &mut Spanned<TempExpr>,
+        constants: &HashMap<String, Spanned<TempExpr>>,
+    ) -> Result<(), String> {
+        if matches!(node.0, TempExpr::Member { .. }) {
+            if let MacroValue::Count(count) = self.macro_evaluator(constants).evaluate(node, 0)? {
+                node.0 = args_count(count, node.1);
+                return Ok(());
+            }
+        }
         match &mut node.0 {
             TempExpr::MacroMember {
                 base,
@@ -119,17 +154,18 @@ impl Expander<'_> {
                 let reflection = self
                     .reflection
                     .as_ref()
-                    .ok_or("std::macro::replace is only valid in a type-bound macro")?;
+                    .ok_or("std::meta::replace is only valid in a type-bound macro")?;
                 if !*indirect
                     || !matches!(&base.0, TempExpr::Path(path) if path.segments == ["self"])
                 {
                     return Err("A reflected field must be accessed through self->".into());
                 }
-                let name = reflection
-                    .members
-                    .get(&binding.0)
-                    .cloned()
-                    .ok_or_else(|| format!("Unknown reflected field binding {}", binding.0))?;
+                let value = self.macro_evaluator(constants).evaluate(binding, 0)?;
+                let (MacroValue::Str(name) | MacroValue::Name(name)) = value else {
+                    return Err(
+                        value.expected("std::meta::Name or const str", "std::meta::replace")
+                    );
+                };
                 node.0 = TempExpr::Member {
                     base: base.clone(),
                     indirect: true,
@@ -142,23 +178,44 @@ impl Expander<'_> {
                     let reflection = self
                         .reflection
                         .as_ref()
-                        .ok_or("std::macro reflection is only valid in a type-bound macro")?;
-                    let [argument] = args.as_slice() else {
-                        return Err(format!(
-                            "std::macro::{name} expects one compile-time argument"
-                        ));
-                    };
-                    if name != "str" {
-                        return Err(format!("std::macro::{name} cannot be used here"));
+                        .ok_or("std::meta reflection is only valid in a type-bound macro")?;
+                    if name == "type_name" {
+                        reflection.check_type_call(
+                            &(
+                                TempExpr::Call {
+                                    callee: callee.clone(),
+                                    args: args.clone(),
+                                },
+                                node.1,
+                            ),
+                            "type_name",
+                        )?;
+                        node.0 = TempExpr::Literal {
+                            kind: TempLiteralKind::String,
+                            text: serde_json::to_string(&reflection.type_name)
+                                .map_err(|error| error.to_string())?,
+                        };
+                        return Ok(());
                     }
-                    let text = if reflection.check_type_call(argument, "type_name").is_ok() {
-                        &reflection.type_name
-                    } else {
-                        reflection.member(argument)?
+                    if name != "str" {
+                        return Err(format!("std::meta::{name} cannot be used here"));
+                    }
+                    let value = self.macro_evaluator(constants).evaluate(
+                        &(
+                            TempExpr::Call {
+                                callee: callee.clone(),
+                                args: args.clone(),
+                            },
+                            node.1,
+                        ),
+                        0,
+                    )?;
+                    let MacroValue::Str(text) = value else {
+                        return Err("Macro metadata cannot be used as a runtime expression".into());
                     };
                     node.0 = TempExpr::Literal {
                         kind: TempLiteralKind::String,
-                        text: serde_json::to_string(text).map_err(|error| error.to_string())?,
+                        text: serde_json::to_string(&text).map_err(|error| error.to_string())?,
                     };
                 } else if let Some(reflection) = &self.reflection {
                     match callee {
@@ -197,7 +254,16 @@ impl Reflection {
             args: values,
         } = expression
         {
-            if path.segments == ["std", "macro", name]
+            if path.segments != ["std", "meta", name]
+                && !matches!(path.segments.as_slice(), [std, module, operation]
+                    if std == "std" && module == "meta" && matches!(operation.as_str(), "members_of" | "type_name" | "assert"))
+            {
+                return Err(format!(
+                    "Reflection function not found: {}",
+                    path.segments.join("::")
+                ));
+            }
+            if path.segments == ["std", "meta", name]
                 && values.is_empty()
                 && matches!(args.as_slice(), [(TempType::Path(path), _)] if path.segments == [self.type_parameter.as_str()])
             {
@@ -205,22 +271,9 @@ impl Reflection {
             }
         }
         Err(format!(
-            "Expected std::macro::{name}<{}>()",
-            self.type_parameter
-        ))
-    }
-
-    fn member(&self, expression: &Spanned<TempExpr>) -> Result<&String, String> {
-        if let TempExpr::Path(path) = &expression.0 {
-            if let [name] = path.segments.as_slice() {
-                if let Some(field) = self.members.get(name) {
-                    return Ok(field);
-                }
-            }
-        }
-        Err(format!(
-            "Expected a reflected field binding, found {}",
-            expression.0.dump()
+            "Expected std::meta::{name}<{}>(), found {}",
+            self.type_parameter,
+            expression.dump()
         ))
     }
 
@@ -264,7 +317,16 @@ fn intrinsic(callee: &TempCallee) -> Option<&str> {
         _ => return None,
     };
     match path.segments.as_slice() {
-        [std, macro_module, name] if std == "std" && macro_module == "macro" => Some(name),
+        [std, module, name]
+            if std == "std"
+                && module == "meta"
+                && matches!(
+                    name.as_str(),
+                    "str" | "name" | "type_name" | "members_of" | "assert"
+                ) =>
+        {
+            Some(name)
+        }
         _ => None,
     }
 }

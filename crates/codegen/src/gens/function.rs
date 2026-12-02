@@ -43,6 +43,7 @@ struct LoopTarget {
 
 pub struct FunctionGenerator<'a> {
     package: &'a PackageSymbolTable,
+    strings: super::memory::StringPool,
     abi: LlvmFunc,
     next_reg: usize,
     next_label: usize,
@@ -59,13 +60,19 @@ pub struct FunctionGenerator<'a> {
 
 impl<'a> FunctionGenerator<'a> {
     pub fn generate(function: &Function, package: &'a PackageSymbolTable) -> GeneratedFunction {
-        Self::generate_for_debug(function, package, false)
+        Self::generate_for_debug(
+            function,
+            package,
+            false,
+            &super::memory::StringPool::default(),
+        )
     }
 
     pub(super) fn generate_for_debug(
         function: &Function,
         package: &'a PackageSymbolTable,
         debug: bool,
+        strings: &super::memory::StringPool,
     ) -> GeneratedFunction {
         let (abi, params, body) = match function {
             Function::Func(function) => {
@@ -78,7 +85,7 @@ impl<'a> FunctionGenerator<'a> {
             }
         };
         let abi = abi.unwrap_or_else(|error| error.abort_generation());
-        Self::generate_parts(abi, params, body, package, debug)
+        Self::generate_parts(abi, params, body, package, debug, strings)
     }
 
     /// The caller supplies the immutable ABI classification used for this definition.
@@ -91,7 +98,14 @@ impl<'a> FunctionGenerator<'a> {
             Function::Func(f) => (&package.get_function(f.symbol, false).params, &f.body),
             Function::Interface(f) => (&package.get_interface(f.symbol, false).params, &f.body),
         };
-        Self::generate_parts(abi, params, body, package, false)
+        Self::generate_parts(
+            abi,
+            params,
+            body,
+            package,
+            false,
+            &super::memory::StringPool::default(),
+        )
     }
 
     fn generate_parts(
@@ -100,8 +114,10 @@ impl<'a> FunctionGenerator<'a> {
         body: &[Statement],
         package: &'a PackageSymbolTable,
         debug: bool,
+        strings: &super::memory::StringPool,
     ) -> GeneratedFunction {
         let mut generator = Self::new(abi, package);
+        generator.strings = strings.clone();
         generator.parameters(params);
         generator.statements(body);
         if !generator.terminated {
@@ -125,6 +141,7 @@ impl<'a> FunctionGenerator<'a> {
             next_reg: abi.parameters().count(),
             abi,
             package,
+            strings: super::memory::StringPool::default(),
             next_label: 0,
             entry: vec![],
             code: vec![],
@@ -227,6 +244,7 @@ impl<'a> FunctionGenerator<'a> {
             self.package,
             &self.bindings,
             expected,
+            &self.strings,
         );
         self.next_reg = next;
         // Fixed storage belongs to entry, not a loop body: otherwise each
@@ -444,7 +462,8 @@ impl<'a> FunctionGenerator<'a> {
                 Instruction::Call {
                     func: IrValue::Global(name),
                     ..
-                } if name == super::memory::MEMSET
+                } if name == "__mlc_write_stderr"
+                    || name == super::memory::MEMSET
                     || name == super::memory::MEMCPY
                     || super::memory::RUNTIME_DECLARATIONS.contains_key(name.as_str()) =>
                 {

@@ -21,13 +21,22 @@ pub(super) static RUNTIME_DECLARATIONS: LazyLock<HashMap<&'static str, &'static 
 pub(super) const MEMSET: &str = "llvm.memset.p0.i64";
 pub(super) const MEMCPY: &str = "llvm.memcpy.p0.p0.i64";
 
-pub(super) fn string_name(bytes: &[u8]) -> String {
-    // Collision-free content key, deduplicating literals across functions/files.
-    let mut name = String::from(".mlc.str.");
-    for byte in bytes {
-        write!(name, "{byte:02X}").expect("String write");
+/// One deterministic numbering space per LLVM module, shared by its functions.
+#[derive(Clone, Default)]
+pub(super) struct StringPool(std::rc::Rc<std::cell::RefCell<HashMap<Vec<u8>, usize>>>);
+impl StringPool {
+    pub(super) fn name(&self, bytes: &[u8]) -> String {
+        let mut entries = self.0.borrow_mut();
+        let next = entries.len();
+        let id = *entries.entry(bytes.to_vec()).or_insert(next);
+        format!(".mlc.str.{id}")
     }
-    name
+    pub(super) fn len(&self) -> usize {
+        self.0.borrow().len()
+    }
+    pub(super) fn truncate(&self, length: usize) {
+        self.0.borrow_mut().retain(|_, id| *id < length);
+    }
 }
 fn typed(ty: LlvmType, value: IrValue) -> TypedValue {
     TypedValue { ty, value }
@@ -79,6 +88,35 @@ impl IrGenerator {
             }
         }
         for name in intrinsics {
+            if name == "__mlc_write_stderr" {
+                if self.remember_symbol(name.clone()) {
+                    let bits = crate::ast::types::TypeLookup::target_layout(package).ptr_size * 8;
+                    let (write, count_bits, result_bits) = if self.coff {
+                        ("_write", 32, 32)
+                    } else {
+                        ("write", bits, bits)
+                    };
+                    if self.remember_symbol(write.into()) {
+                        writeln!(
+                            self.header,
+                            "declare i{result_bits} @{write}(i32, ptr, i{count_bits})"
+                        )
+                        .unwrap();
+                    }
+                    let cast = if count_bits == 64 {
+                        "%count = add i64 %chunk, 0".into()
+                    } else {
+                        format!("%count = trunc i64 %chunk to i{count_bits}")
+                    };
+                    let extend = if result_bits == 64 {
+                        "%advance = add i64 %written, 0".into()
+                    } else {
+                        format!("%advance = sext i{result_bits} %written to i64")
+                    };
+                    writeln!(self.header,"define internal void @__mlc_write_stderr(ptr %data, i64 %length) {{\nentry:\n  br label %loop\nloop:\n  %offset = phi i64 [0, %entry], [%next, %progress]\n  %done = icmp uge i64 %offset, %length\n  br i1 %done, label %return, label %write\nwrite:\n  %remaining = sub i64 %length, %offset\n  %large = icmp ugt i64 %remaining, 1048576\n  %chunk = select i1 %large, i64 1048576, i64 %remaining\n  {cast}\n  %pointer = getelementptr i8, ptr %data, i64 %offset\n  %written = call i{result_bits} @{write}(i32 2, ptr %pointer, i{count_bits} %count)\n  %failed = icmp sle i{result_bits} %written, 0\n  br i1 %failed, label %return, label %progress\nprogress:\n  {extend}\n  %next = add i64 %offset, %advance\n  br label %loop\nreturn:\n  ret void\n}}").unwrap();
+                }
+                continue;
+            }
             if let Some(template) = RUNTIME_DECLARATIONS.get(name.as_str()) {
                 if self.remember_symbol(name.clone()) {
                     let bits = crate::ast::types::TypeLookup::target_layout(package).ptr_size * 8;

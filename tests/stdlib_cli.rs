@@ -42,7 +42,8 @@ fn success(result: &Output) {
 
 #[test]
 fn vec_accepts_resource_elements_and_compiles_growth() {
-    let (_, result) = compile(r#"
+    let (_, result) = compile(
+        r#"
 import std;
 import std::mem;
 unit Boxed { pub p:res $mut i32; };
@@ -60,7 +61,9 @@ func main() -> i32 {
     }
     return 0;
 }
-"#, false);
+"#,
+        false,
+    );
     success(&result);
 }
 #[test]
@@ -69,23 +72,26 @@ fn macro_failure_reports_independent_unit_layout_error() {
         r#"import std;
 unit K { one:One; };
 unit One { k:K; };
-func main() { std::println!("hello", 10); }"#,
+func main() { std::print!(); }"#,
         false,
     );
     assert!(!result.status.success());
     let stderr = String::from_utf8_lossy(&result.stderr);
-    assert!(stderr.contains("0 placeholders but 1 arguments"), "{stderr}");
-    assert!(stderr.contains("Recursive by-value Unit layout"), "{stderr}");
+    assert!(stderr.contains("expects at least 1 arguments"), "{stderr}");
+    assert!(
+        stderr.contains("Recursive by-value Unit layout"),
+        "{stderr}"
+    );
 }
 
 #[test]
 fn compiler_macro_module_requires_explicit_import() {
-    let source = "import std; macro func test!(args:std::macro::Args<std::fmt::Display>) {} func main() { test!(1); }";
+    let source = "import std; macro func test!(args:std::meta::Args<std::fmt::Display>) {} func main() { test!(1); }";
     let (_, result) = compile(source, false);
     assert!(!result.status.success());
     let stderr = String::from_utf8_lossy(&result.stderr);
-    assert!(stderr.contains("requires `import std::macro;`"), "{stderr}");
-    success(&compile(&format!("import std::macro; {source}"), false).1);
+    assert!(stderr.contains("requires `import std::meta;`"), "{stderr}");
+    success(&compile(&format!("import std::meta; {source}"), false).1);
 }
 
 #[test]
@@ -194,12 +200,20 @@ func main() -> i32 {
 fn standard_library_hides_writer_and_validates_macros() {
     for (source, message) in [
         (
+            "import std::fmt;func main(){std::fmt::println!();}",
+            "expects at least 1 arguments",
+        ),
+        (
+            "import std;func main(){std::println!();}",
+            "expects at least 1 arguments",
+        ),
+        (
             "import std;func main(){std::print!(\"{} {}\",1);}",
-            "placeholders",
+            "precondition returned false",
         ),
         (
             "import std;func main(){std::println!(\"{}\");}",
-            "placeholders",
+            "precondition returned false",
         ),
         (
             "import std::fmt;func main(){var x:std::fmt::FormatWriter=0;}",
@@ -211,15 +225,15 @@ fn standard_library_hides_writer_and_validates_macros() {
         ),
         (
             "import std;func main(){var x=std::format!(\"{} {}\",1);}",
-            "placeholders",
+            "precondition returned false",
         ),
         (
             "import std;func main(){var x=std::format!(\"{\",1);}",
-            "format!",
+            "precondition returned false",
         ),
         (
             "import std;func main(){var x=std::format!(\"}\");}",
-            "format!",
+            "precondition returned false",
         ),
         (
             "import std;func main(){var pattern:mut str=\"{}\";var x=std::format!(pattern,1);}",
@@ -332,7 +346,7 @@ func next()->i32{calls=calls+1;return calls;}
 func main()->i32 {
     print!("prefix:");
     println!("{} {} {} 100%",next(),"中文",true);
-    println!();
+    println!("");
     std::print!("{{{}}}",42);
     std::println!("\0end");
     if(calls!=1){return 1;}
@@ -365,7 +379,7 @@ fn native_str_rejects_immutable_assignment_and_implicit_pointers() {
         r#"func dynamic()->str{return "hello";}func main(){const text:str=dynamic();}"#,
         r#"func dynamic()->str{return "hello";}func main(){var text:const str=dynamic();}"#,
         r#"func main(){var text:mut str="a";text=7;}"#,
-        r#"import std;import std::macro;macro func custom!(pattern:str,args:std::macro::Args<std::fmt::Display>){std::println!("ok");}func dynamic()->str{return "x";}func main(){custom!(dynamic());}"#,
+        r#"import std;import std::meta;macro func custom!(pattern:str,args:std::meta::Args<std::fmt::Display>){std::println!("ok");}func dynamic()->str{return "x";}func main(){custom!(dynamic());}"#,
     ] {
         let (_, result) = compile(source, false);
         assert!(!result.status.success(), "unexpectedly accepted: {source}");
@@ -383,8 +397,8 @@ import std;
 import c_std::io;
 using Text=str;
 global val global_pattern:str="{}:{}";
-import std::macro;
-macro func line!(pattern:str,args:std::macro::Args<std::fmt::Display>) {
+import std::meta;
+macro func line!(pattern:str,args:std::meta::Args<std::fmt::Display>) {
     std::println!(pattern);
 }
 func length(text:str)->u64{return str::len(text);}
@@ -558,7 +572,7 @@ func main()->i32 {
 fn vec_grows_and_supports_explicit_indexed_access() {
     let source = r#"
 import std;
-import std::host;
+import std::builtin;
 
 func main() -> i32 {
     const zero: u64 = 0;
@@ -574,7 +588,7 @@ func main() -> i32 {
     values.push(10);
     values.push(20);
     values.set(one, 32);
-    if (!std::host::is_debug() || values.len() != two) {
+    if (!std::builtin::is_debug() || values.len() != two) {
         return 1;
     }
     for $mut value in values.iter_mut() {
@@ -597,10 +611,53 @@ func main() -> i32 {
 }
 "#;
     success(&compile(source, true).1);
-    let release = source.replace("!std::host::is_debug()", "std::host::is_debug()");
+    let release = source.replace("!std::builtin::is_debug()", "std::builtin::is_debug()");
     success(&compile_with_flags(&release, true, &["--release"]).1);
 
     let out_of_bounds = source.replace("values.get(one)", "values.get(two)");
     let (_, invalid) = compile(&out_of_bounds, true);
     assert!(!invalid.status.success());
+}
+
+#[test]
+fn string_concat_accepts_formatted_temporary() {
+    let (_, result) = compile(
+        r#"import std; func main(){var a=std::String::from("left");a.concat(std::format!(" {}", 42));std::println!("{}",a.view());}"#,
+        true,
+    );
+    success(&result);
+    assert!(String::from_utf8_lossy(&result.stdout).contains("left 42"));
+}
+
+#[test]
+fn macro_args_accepts_an_unconstrained_pack() {
+    let (_, result) = compile(
+        "import std::meta; macro func accept!(args:std::meta::Args) {} func main(){accept!(1,true);}",
+        false,
+    );
+    success(&result);
+}
+
+#[test]
+fn macro_pre_checks_pack_count_and_requires_a_const_bool_function() {
+    let source = "import std::meta; const func exactly_two(n:u64)->bool{return n==2;} macro func count!(args:std::meta::Args)->u64 pre exactly_two(args.count) {const pack=args;return pack.count;} func main()->i32{return cast<i32>(count!(1,true))-2;}";
+    success(&compile(source, true).1);
+    for (source, reason) in [
+        (source.replace("1,true", "1"), "precondition returned false"),
+        (
+            source.replace("const func", "func"),
+            "pre requires a call to a const func returning bool",
+        ),
+        (
+            source.replace("->bool{return n==2;}", "->u64{return n;}"),
+            "pre requires a const func returning bool",
+        ),
+    ] {
+        let (_, result) = compile(&source, false);
+        assert!(!result.status.success(), "{result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(reason),
+            "{result:?}"
+        );
+    }
 }

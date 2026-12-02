@@ -641,7 +641,7 @@ func main() -> i32 {
     std::println!("value={}", memory[0]);
     std::mem::dealloc<i32>(memory);
     std::println!("done");
-    std::println!();
+    std::println!("");
     return 0;
 }
 ```
@@ -729,7 +729,7 @@ C ABI 函数不允许泛型，参数中不能出现非 C ABI Unit（包含经 Re
 
 ## 22. 宏与编译期求值
 
-`macro func name!(..., args: std::macro::Args<Constraint>)` 声明宏函数，`macro for` 按参数包展开。定义模块需显式导入 `std::macro`。示例、可见性和展开规则见 [宏函数](macros.md)。
+`macro func name!(..., args: std::meta::Args<Constraint>)` 声明宏函数，`static for` 按参数包展开。参数包宏的定义模块需显式导入 `std::meta`。示例、可见性和展开规则见 [宏函数](macros.md)。
 
 `macro<T> func dump!(self)` 声明类型绑定宏。使用 `pub Point::func dump(self) = dump!<Point>();` 生成普通接口方法，也可以用 `macro unit` 集中声明多条绑定。类型绑定宏可在展开时查询 Unit 字段并检查字段类型的约束。见 [类型绑定宏](macros.md#类型绑定宏)。
 
@@ -780,3 +780,16 @@ for $item in values.iter() {
     std::println!("{}", $item);
 }
 ```
+
+## Builtin termination
+
+Import `std::builtin` (also exported by `std`) to use these termination helpers:
+
+```mlc
+std::builtin::abort();
+std::builtin::panic!("invalid index {}", index);
+```
+
+Both return `void`, print the source file, line and column to standard error, and exit with status `-1`. `panic!` requires a format string and uses the same `Display` formatting rules as `std::format!`. The reported location is the macro call site.
+
+Both are allowed inside `const func`. When reached during compile-time evaluation, they stop that evaluation and report a compilation error with the termination message.

@@ -25,6 +25,7 @@ pub mod variable_stack;
 pub struct IrGenerator {
     debug: Option<debug::DebugInfoBuilder>,
     coff: bool,
+    strings: memory::StringPool,
     used_symbols: HashSet<String>,
     symbol_order: Vec<String>,
     header: String,
@@ -56,6 +57,7 @@ impl IrGenerator {
                 debug
             }),
             coff: tiplet.contains("windows"),
+            strings: memory::StringPool::default(),
             used_symbols: HashSet::new(),
             symbol_order: Vec::new(),
             header,
@@ -74,6 +76,7 @@ impl IrGenerator {
     ) -> Option<T> {
         let lengths = (self.header.len(), self.defines.len(), self.bodys.len());
         let symbol_count = self.symbol_order.len();
+        let string_count = self.strings.len();
         let declaration_count = self.declarations.len();
         let initializer_count = self.initializers.len();
         let mut errors = std::mem::take(&mut self.errors);
@@ -81,6 +84,7 @@ impl IrGenerator {
         errors.append(std::mem::take(&mut self.errors));
         self.errors = errors;
         if output.is_none() {
+            self.strings.truncate(string_count);
             self.header.truncate(lengths.0);
             self.defines.truncate(lengths.1);
             self.bodys.truncate(lengths.2);
@@ -200,6 +204,7 @@ impl IrGenerator {
                 &func,
                 package,
                 generator.debug.is_some(),
+                &generator.strings,
             );
             generator.add_resources(&generated.resources, &generated.intrinsics, package);
             let mut visited = HashSet::new();

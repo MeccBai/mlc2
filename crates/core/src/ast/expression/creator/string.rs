@@ -1,5 +1,5 @@
 /// Decode once, before type inference counts the actual UTF-8 bytes.
-pub(super) fn decode(text: &str) -> Option<String> {
+pub(crate) fn decode(text: &str) -> Option<String> {
     let mut chars = text.strip_prefix('"')?.strip_suffix('"')?.chars();
     let mut value = String::new();
     while let Some(character) = chars.next() {

@@ -296,6 +296,7 @@ impl<'a> Hints<'a> {
                     self.expr(sequence);
                     self.scope(scope);
                 }
+                TempStmt::Precheck { value, .. } => self.expr(value),
                 TempStmt::Continue | TempStmt::Break | TempStmt::Return(None) | TempStmt::MacroAssert { .. } => (),
             }
         }

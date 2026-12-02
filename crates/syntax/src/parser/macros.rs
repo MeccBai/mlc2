@@ -57,9 +57,17 @@ where
                 .delimited_by(keyword(Token::LParen), keyword(Token::RParen)),
         )
         .then(operator(Token::Arrow).ignore_then(type_parser()).or_not())
+        .then(
+            keyword(Token::Pre)
+                .ignore_then(super::expr::expression_parser())
+                .or_not(),
+        )
         .then(scope_parser())
         .try_map(
-            |((((type_parameter, (name, name_span)), (mutable, params)), return_type), body),
+            |(
+                ((((type_parameter, (name, name_span)), (mutable, params)), return_type), pre),
+                body,
+            ),
              span| {
                 let receiver = match (type_parameter, mutable) {
                     (Some(type_parameter), Some(mutable)) => Some(TempMacroReceiver {
@@ -81,6 +89,7 @@ where
                     name_span,
                     params,
                     return_type,
+                    pre,
                     body,
                 })
             },

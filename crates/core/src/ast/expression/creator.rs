@@ -6,7 +6,7 @@ mod function_pointer;
 mod generic_call;
 mod inferred_call;
 mod lookup;
-mod string;
+pub(crate) mod string;
 
 use std::collections::HashMap;
 use std::rc::Rc;

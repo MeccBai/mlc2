@@ -1,0 +1,313 @@
+#![cfg(windows)]
+mod support;
+use std::{
+    fs,
+    process::{Command, Output},
+};
+fn invoke(source: &str) -> (tempfile::TempDir, Output) {
+    invoke_with_args(source, &[])
+}
+fn invoke_with_args(source: &str, args: &[&str]) -> (tempfile::TempDir, Output) {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("main.m2"), source).unwrap();
+    fs::write(root.path().join("config.toml"), "").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
+        .current_dir(root.path())
+        .env("MLC", support::library())
+        .args(["run", "main.m2", "--config", "config.toml"])
+        .args(args)
+        .output()
+        .unwrap();
+    (root, result)
+}
+#[test]
+fn abort_reports_call_site_on_stderr() {
+    let (_, result) = invoke("import std::builtin;func main(){\nstd::builtin::abort();\n}");
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success(), "{result:?}");
+    assert!(
+        stderr.contains("main.m2:2:") && stderr.contains(": abort"),
+        "{result:?}"
+    );
+    assert!(!stderr.contains(r"\\?\"));
+}
+#[test]
+fn panic_formats_once_and_reports_call_site() {
+    let (_, result) = invoke(
+        "import std::builtin;func main(){\nstd::builtin::panic!(\"failed {} {} {{}} %\",42,\"中文\");\n}",
+    );
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success());
+    assert!(
+        stderr.contains("main.m2:2:") && stderr.contains("panic: failed 42 中文 {} %"),
+        "{result:?}"
+    );
+    assert!(
+        !String::from_utf8_lossy(&result.stdout).contains("failed 42"),
+        "{result:?}"
+    );
+}
+#[test]
+fn abort_and_formatted_panic_fail_ctfe_with_reason() {
+    for statement in [
+        "std::builtin::abort();",
+        "std::builtin::panic!(\"invalid {}\",42);",
+    ] {
+        let source = format!(
+            "import std::builtin;const func bad()->i32{{\n{statement}\nreturn 1;}}func main(){{const value=bad();}}"
+        );
+        let (_, result) = invoke(&source);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success());
+        assert!(
+            stderr.contains("Compile-time evaluation") && stderr.contains("main.m2:2:"),
+            "{result:?}"
+        );
+        if statement.contains("panic") {
+            assert!(stderr.contains("invalid 42"), "{result:?}");
+            assert!(
+                !String::from_utf8_lossy(&result.stdout).contains("invalid 42"),
+                "{result:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn panic_uses_custom_display_and_evaluates_arguments_once() {
+    let (_, result) = invoke(
+        "import std;import std::builtin;export unit Point{pub x:i32;};pub Point::func format(self)->std::String{return std::format!(\"Point({})\",self->x);}global var counter:i32=0;func next()->i32{counter+=1;return counter;}func main(){std::builtin::panic!(\"{} {} {}\",Point{7},next(),true);}",
+    );
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success());
+    assert!(stderr.contains("Point(7) 1 true"), "{result:?}");
+}
+#[test]
+fn std_string_failures_use_the_builtin_during_ctfe() {
+    let (_, result) = invoke(
+        "import std;const func bad()->i32{var text=std::String::with_capacity(u64::max());return 0;}func main(){const result=bad();}",
+    );
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success());
+    assert!(
+        stderr.contains("abort") && stderr.contains("base.m2:"),
+        "{result:?}"
+    );
+    assert!(!stderr.contains("cannot call C functions"), "{result:?}");
+}
+#[test]
+fn panic_requires_a_reason_and_valid_format_arguments() {
+    for statement in [
+        "std::builtin::panic!();",
+        "std::builtin::panic!(\"{} {}\",1);",
+        "var value=std::builtin::abort();",
+    ] {
+        let (_, result) = invoke(&format!("import std::builtin;func main(){{{statement}}}"));
+        assert!(!result.status.success());
+        assert!(
+            !String::from_utf8_lossy(&result.stderr).contains("internal compiler error"),
+            "{result:?}"
+        );
+    }
+}
+
+#[test]
+fn abort_stderr_ir_supports_windows_linux_and_macos() {
+    for triplet in [
+        "i686-pc-windows-msvc",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-apple-darwin",
+        "aarch64-apple-darwin",
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(
+            root.path().join("main.m2"),
+            "func main(){std::builtin::abort();}",
+        )
+        .unwrap();
+        fs::write(root.path().join("config.toml"), "").unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
+            .current_dir(root.path())
+            .env("MLC", support::library())
+            .args([
+                "ll",
+                "main.m2",
+                "--triplet",
+                triplet,
+                "--config",
+                "config.toml",
+            ])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{triplet}: {result:?}");
+        let ir = fs::read_to_string(
+            root.path()
+                .join("build/ll/default")
+                .join(triplet)
+                .join("main.ll"),
+        )
+        .unwrap();
+        assert!(
+            ir.contains(if triplet.contains("windows") {
+                "@_write(i32"
+            } else {
+                "@write(i32"
+            }),
+            "{triplet}: {ir}"
+        );
+        mlc_builder::llvm::IrCompiler::init(triplet)
+            .unwrap()
+            .emit(ir, &root.path().join("main.obj"))
+            .unwrap();
+    }
+}
+
+#[test]
+fn builtin_configuration_queries_support_aliases_and_const_evaluation() {
+    let expected = match mlc_manifest::System::host() {
+        mlc_manifest::System::Windows => 11,
+        mlc_manifest::System::Linux => 22,
+        mlc_manifest::System::Macos => 33,
+    };
+    let (_, result) = invoke(
+        "import std;using debug=std::builtin::is_debug;using os=std::builtin::host_os;using System=std::builtin::System;const func current()->System{return os();}func main()->i32{if(!debug()){return 1;}const system=current();match(system){System::Windows=>{return 11;},System::Linux=>{return 22;},System::Macos=>{return 33;},}}",
+    );
+    assert_eq!(result.status.code(), Some(expected), "{result:?}");
+}
+#[test]
+fn old_host_module_is_no_longer_provided() {
+    let (_, result) = invoke("import std::host;func main(){}");
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("host"),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn run_preserves_exit_codes_and_reports_unsuccessful_execution() {
+    for code in [0, 7, -1] {
+        let (_, result) = invoke(&format!("func main()->i32{{return {code};}}"));
+        assert_eq!(result.status.code(), Some(code), "{result:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(
+            stderr.contains("Program exited unsuccessfully"),
+            code != 0,
+            "{result:?}"
+        );
+        if code != 0 {
+            assert!(stderr.contains(&format!("exit code {code}")), "{result:?}");
+        }
+    }
+}
+#[test]
+fn panic_json_preserves_exit_code_reason_and_run_diagnostic() {
+    let (_, result) = invoke_with_args(
+        r#"import std::builtin;func main(){std::builtin::panic!("failed {}",42);}"#,
+        &["--json"],
+    );
+    assert_eq!(result.status.code(), Some(-1));
+    assert!(result.stderr.is_empty(), "{result:?}");
+    let doc: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(doc["success"], false);
+    assert_eq!(doc["exit_code"], -1);
+    assert_eq!(doc["run"]["exit_code"], -1);
+    assert!(
+        doc["run"]["stderr"]
+            .as_str()
+            .unwrap()
+            .contains("panic: failed 42"),
+        "{doc}"
+    );
+    assert!(
+        doc["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["message"]
+                .as_str()
+                .is_some_and(|s| s.contains("Program exited unsuccessfully with exit code -1"))),
+        "{doc}"
+    );
+}
+#[test]
+fn debug_vec_accessors_panic_with_index_and_length() {
+    for access in [
+        "values.get(index);",
+        "values.get_mut(index);",
+        "values.set(index,1);",
+        "var iter=values.iter();iter.get_ref();",
+        "var iter=values.iter();iter.get_clone();",
+        "var iter=values.iter_mut();iter.get_ref();",
+        "var iter=values.iter_mut();iter.get_clone();",
+    ] {
+        let (_, result) = invoke_with_args(
+            &format!(
+                "import std;func main(){{var values=std::Vec<i32>::new();const index:u64=0;{access}}}"
+            ),
+            &["--debug"],
+        );
+        assert_eq!(result.status.code(), Some(-1), "{access}: {result:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            stderr.contains("panic: index out of range: index 0, length 0"),
+            "{access}: {result:?}"
+        );
+        assert!(
+            stderr.contains("Program exited unsuccessfully with exit code -1"),
+            "{access}: {result:?}"
+        );
+    }
+}
+
+#[test]
+fn numbered_literals_and_hashed_initializers_link_across_modules() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("config.toml"), "").unwrap();
+    fs::write(root.path().join("dep.m2"), r#"global val text:str="module";export func greeting()->str{return text;}export func same()->str{return "same";}export func different()->str{return "different";}"#).unwrap();
+    fs::write(root.path().join("main.m2"), r#"import std;import dep;global val text:str="same";func same()->str{return "same";}func main(){std::println!("{} {} {} {} {}",text,same(),dep::same(),dep::different(),dep::greeting());}"#).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
+        .current_dir(root.path())
+        .env("MLC", support::library())
+        .args(["run", "main.m2", "--config", "config.toml"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert!(
+        String::from_utf8_lossy(&result.stdout)
+            .replace("\r\n", "\n")
+            .ends_with("same same same different module\n"),
+        "{result:?}"
+    );
+    let generated = Command::new(env!("CARGO_BIN_EXE_mlc"))
+        .current_dir(root.path())
+        .env("MLC", support::library())
+        .args(["ll", "main.m2", "--config", "config.toml"])
+        .output()
+        .unwrap();
+    assert!(generated.status.success(), "{generated:?}");
+    let directory = root
+        .path()
+        .join("build/ll/default")
+        .join(mlc_manifest::Target::default().triplet());
+    for module in ["main", "dep"] {
+        let ir = fs::read_to_string(directory.join(format!("{module}.ll"))).unwrap();
+        let names: Vec<_> = ir
+            .lines()
+            .filter(|line| line.contains("private unnamed_addr constant"))
+            .map(|line| line.split('"').nth(1).unwrap())
+            .collect();
+        assert!(!names.is_empty(), "{ir}");
+        for (id, name) in names.iter().enumerate() {
+            assert_eq!(*name, format!(".mlc.str.{id}"));
+        }
+        assert!(
+            ir.contains(&mlc_core::ast::symbol_name::SymbolName::module_initializer(
+                module
+            )),
+            "{ir}"
+        );
+    }
+}

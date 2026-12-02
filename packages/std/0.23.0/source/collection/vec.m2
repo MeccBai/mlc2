@@ -1,5 +1,4 @@
-import c_std::lib;
-import std::host;
+import std::builtin;
 import std::mem;
 
 export unit<T> Vec {
@@ -22,7 +21,7 @@ api Vec<T>::func push(mut self, value: T) {
     if (self->length == self->capacity) {
         const two: u64 = 2;
         if (self->capacity > u64::max() / two) {
-            c_std::lib::abort();
+            std::builtin::abort();
         }
         val capacity = self->capacity * two;
         var data: res = std::mem::zero_alloc<T>(capacity);
@@ -40,26 +39,26 @@ api Vec<T>::func push(mut self, value: T) {
 
 func check_index(index: u64, length: u64) {
     if (index >= length) {
-        c_std::lib::abort();
+        std::builtin::panic!("index out of range: index {}, length {}", index, length);
     }
 }
 
 api Vec<T>::func get(self, index: u64) -> $T {
-    if (std::host::is_debug()) {
+    if (std::builtin::is_debug()) {
         check_index(index, self->length);
     }
     return @self->data[index];
 }
 
 api Vec<T>::func get_mut(mut self, index: u64) -> $mut T {
-    if (std::host::is_debug()) {
+    if (std::builtin::is_debug()) {
         check_index(index, self->length);
     }
     return @mut self->data[index];
 }
 
 api Vec<T>::func set(mut self, index: u64, value: T) {
-    if (std::host::is_debug()) {
+    if (std::builtin::is_debug()) {
         check_index(index, self->length);
     }
     self->data[index] = value;
@@ -94,14 +93,14 @@ api VecIter<T>::func to_next(mut self) {
 }
 
 api VecIter<T>::func get_ref(self) -> $T {
-    if (std::host::is_debug()) {
+    if (std::builtin::is_debug()) {
         check_index(self->index, self->length);
     }
     return @self->data[self->index];
 }
 
 api VecIter<T>::func get_clone(self) -> T {
-    if (std::host::is_debug()) {
+    if (std::builtin::is_debug()) {
         check_index(self->index, self->length);
     }
     return self->data[self->index];
@@ -116,14 +115,14 @@ api VecIterMut<T>::func to_next(mut self) {
 }
 
 api VecIterMut<T>::func get_ref(self) -> $mut T {
-    if (std::host::is_debug()) {
+    if (std::builtin::is_debug()) {
         check_index(self->index, self->length);
     }
     return @mut self->data[self->index];
 }
 
 api VecIterMut<T>::func get_clone(self) -> T {
-    if (std::host::is_debug()) {
+    if (std::builtin::is_debug()) {
         check_index(self->index, self->length);
     }
     return self->data[self->index];

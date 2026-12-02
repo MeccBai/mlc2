@@ -47,13 +47,10 @@ impl SymbolName {
     }
 
     pub fn module_initializer(module: &str) -> String {
-        use std::fmt::Write;
-        let mut name = String::from("__mlc__");
-        for byte in module.bytes() {
-            write!(name, "{byte:02x}").expect("String write");
-        }
-        name.push_str("__global__init");
-        name
+        format!(
+            "__mlc__{}__global__init",
+            &blake3::hash(module.as_bytes()).to_hex()[..32]
+        )
     }
 
     pub fn generic_instance(name: &str, arguments: &[String]) -> String {

@@ -14,7 +14,7 @@ func main() -> i32 {
     println!("{{value}}={}", cast<f32>(1.5));
     print!("do"); // No trailing newline.
     println!("ne");
-    println!();
+    println!("");
     // Only {} placeholders are supported; each must have exactly one argument.
     return 0;
 }

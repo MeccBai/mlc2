@@ -10,14 +10,18 @@ use std::{
 const DUMP: &str = r#"
 import std;
 import std::fmt;
-import std::macro;
+import std::meta;
 
 macro<T> func dump!(self) {
-    const name = std::macro::str(std::macro::type_name<T>());
+    const name: str = std::meta::type_name<T>();
     std::print!("{}:{{", name);
-    macro for member in std::macro::members_of<T>() {
-        std::macro::assert(member, std::fmt::Display);
-        std::print!("{}:{}", std::macro::str(member), self->std::macro::replace(member));
+    static for member in std::meta::members_of<T>() {
+        const field_type = member.type;
+        std::meta::assert(field_type, std::fmt::Display);
+        const field_name = member.name;
+        const field_text: str = std::meta::str(field_name);
+        const round_trip = std::meta::name(field_text);
+        std::print!("{}:{}", field_text, self->std::meta::replace(round_trip));
     }
     std::print!("}}");
 }
@@ -135,4 +139,35 @@ fn type_bound_macro_requires_a_matching_interface_binding() {
         assert!(!output.status.success());
         assert!(error.contains(message), "{error}");
     }
+}
+
+#[test]
+fn misspelled_reflection_path_reports_the_missing_function() {
+    let dump = DUMP.replace("std::meta::members_of", "std::relfect::members_of");
+    let (_, output) = compile(&format!(
+        "{dump} unit Point {{ x:i32; }}; pub Point::func dump(self) = dump!<Point>(); func main() {{}}"
+    ));
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Reflection function not found: std::relfect::members_of"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn assert_reports_the_argument_type_instead_of_requiring_a_spelling() {
+    let dump = DUMP.replace(
+        "std::meta::assert(field_type,",
+        "std::meta::assert(member,",
+    );
+    let (_, output) = compile(&format!(
+        "{dump} unit Point {{ x:i32; }}; pub Point::func dump(self) = dump!<Point>(); func main() {{}}"
+    ));
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("expected std::meta::Type, found std::meta::Arg"),
+        "{stderr}"
+    );
 }

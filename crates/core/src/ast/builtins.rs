@@ -8,6 +8,8 @@ pub enum Builtin {
     CtfePrint,
     CtfePrintln,
     Todo,
+    Abort,
+    Panic,
     HostOs,
     IsDebug,
     Alloc,
@@ -37,16 +39,38 @@ pub struct BuiltinDefinition {
 }
 
 pub const FUNCTIONS: &[BuiltinDefinition] = &[
-    BuiltinDefinition { name: "std::ctfe::__print", kind: Builtin::CtfePrint, type_arguments: 0, arguments: 1 },
-    BuiltinDefinition { name: "std::ctfe::__println", kind: Builtin::CtfePrintln, type_arguments: 0, arguments: 1 },
     BuiltinDefinition {
-        name: "std::host::is_debug",
+        name: "std::builtin::abort",
+        kind: Builtin::Abort,
+        type_arguments: 0,
+        arguments: 0,
+    },
+    BuiltinDefinition {
+        name: "std::builtin::__panic",
+        kind: Builtin::Panic,
+        type_arguments: 0,
+        arguments: 2,
+    },
+    BuiltinDefinition {
+        name: "std::ctfe::__print",
+        kind: Builtin::CtfePrint,
+        type_arguments: 0,
+        arguments: 1,
+    },
+    BuiltinDefinition {
+        name: "std::ctfe::__println",
+        kind: Builtin::CtfePrintln,
+        type_arguments: 0,
+        arguments: 1,
+    },
+    BuiltinDefinition {
+        name: "std::builtin::is_debug",
         kind: Builtin::IsDebug,
         type_arguments: 0,
         arguments: 0,
     },
     BuiltinDefinition {
-        name: "std::host::host_os",
+        name: "std::builtin::host_os",
         kind: Builtin::HostOs,
         type_arguments: 0,
         arguments: 0,
@@ -183,11 +207,11 @@ pub fn module_builtin(module: &str, name: &str) -> Option<Builtin> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuiltinModule {
+    Builtin,
     Ctfe,
-    Macro,
+    Meta,
     Bit,
     Mem,
-    Host,
 }
 
 impl BuiltinModule {
@@ -196,10 +220,10 @@ impl BuiltinModule {
             return None;
         };
         match (namespace.as_str(), module.as_str()) {
+            ("std", "builtin") => Some(Self::Builtin),
             ("std", "bit") => Some(Self::Bit),
             ("std", "mem") => Some(Self::Mem),
-            ("std", "host") => Some(Self::Host),
-            ("std", "macro") => Some(Self::Macro),
+            ("std", "meta") => Some(Self::Meta),
             ("std", "ctfe") => Some(Self::Ctfe),
             _ => None,
         }
@@ -207,10 +231,10 @@ impl BuiltinModule {
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::Builtin => "std::builtin",
             Self::Bit => "std::bit",
             Self::Mem => "std::mem",
-            Self::Host => "std::host",
-            Self::Macro => "std::macro",
+            Self::Meta => "std::meta",
             Self::Ctfe => "std::ctfe",
         }
     }
@@ -247,7 +271,7 @@ impl BuiltinModule {
             )
         };
         let mut declarations = Vec::new();
-        if self == Self::Host {
+        if self == Self::Builtin {
             declarations.push((
                 TempGlobalStmt::Enum(out::TempEnum {
                     visibility: TempVisibility::Export,
@@ -271,6 +295,8 @@ impl BuiltinModule {
             }
             let (parameters, return_type) = match definition.kind {
                 Builtin::CtfePrint | Builtin::CtfePrintln => (vec![("text", ty("str"))], None),
+                Builtin::Abort => (vec![], None),
+                Builtin::Panic => (vec![("message", ty("str")), ("location", ty("str"))], None),
                 Builtin::HostOs => (vec![], Some(ty("System"))),
                 Builtin::IsDebug => (vec![], Some(ty("bool"))),
                 Builtin::Alloc | Builtin::ZeroAlloc => {

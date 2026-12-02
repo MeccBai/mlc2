@@ -38,7 +38,50 @@ use crate::diagnostic::{
 use crate::parser::out::{Spanned, TempType};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MacroType {
+    Args(Option<String>),
+    Arg(Option<String>),
+    Name,
+    Type,
+}
+
+impl MacroType {
+    pub fn from_path(path: &[String], requirement: Option<String>) -> Option<Self> {
+        let [std, module, name] = path else {
+            return None;
+        };
+        if std != "std" || module != "meta" {
+            return None;
+        }
+        match name.as_str() {
+            "Args" => Some(Self::Args(requirement)),
+            "Arg" => Some(Self::Arg(requirement)),
+            "Name" if requirement.is_none() => Some(Self::Name),
+            "Type" if requirement.is_none() => Some(Self::Type),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for MacroType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (name, requirement) = match self {
+            Self::Args(requirement) => ("Args", requirement.as_deref()),
+            Self::Arg(requirement) => ("Arg", requirement.as_deref()),
+            Self::Name => ("Name", None),
+            Self::Type => ("Type", None),
+        };
+        write!(f, "std::meta::{name}")?;
+        if let Some(requirement) = requirement {
+            write!(f, "<{requirement}>")?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompileType {
+    MacroType(MacroType),
     /// Immutable UTF-8 literal data with a compile-time-known payload.
     Str,
     Function(FunctionType),
@@ -76,7 +119,7 @@ impl CompileType {
         match self {
             Self::Qualified { base, .. } => base.is_generic(arena),
             Generic(_) => true,
-            CompileType::Str | Base(_) | Enum(_) => false,
+            CompileType::MacroType(_) | CompileType::Str | Base(_) | Enum(_) => false,
             Self::Function(function) => function.is_generic(arena),
             Ref(ref_type) => ref_type.base.is_generic(arena),
             Unit(unit_type) => unit_type.has_generic(),
@@ -87,6 +130,7 @@ impl CompileType {
     pub fn format(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> String {
         match self {
             Self::Str => "str".into(),
+            Self::MacroType(ty) => ty.to_string(),
             Self::Function(function) => function.format(arena),
             Self::Qualified { base, immut } => {
                 format!("{}{}", if *immut { "val " } else { "" }, base.format(arena))
@@ -103,6 +147,7 @@ impl CompileType {
     pub fn dump(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> String {
         match self {
             Self::Str => "str".into(),
+            Self::MacroType(ty) => ty.to_string(),
             Self::Function(function) => function.format(arena),
             Self::Qualified { base, immut } => {
                 format!("{}{}", if *immut { "val " } else { "" }, base.dump(arena))
@@ -118,6 +163,7 @@ impl CompileType {
 
     pub fn size(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> usize {
         match self {
+            Self::MacroType(_) => panic!("Macro metadata has no runtime size"),
             Self::Str => arena
                 .target_layout()
                 .ptr_size
@@ -185,6 +231,7 @@ impl TypeIndex {
     pub fn size(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> usize {
         let ty = arena.get_type(*self).unqualified();
         match ty {
+            CompileType::MacroType(_) => panic!("Macro metadata has no runtime size"),
             CompileType::Str => arena
                 .target_layout()
                 .ptr_size
@@ -206,6 +253,7 @@ impl TypeIndex {
     pub fn align(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> usize {
         let ty = arena.get_type(*self).unqualified();
         match ty {
+            CompileType::MacroType(_) => panic!("Macro metadata has no runtime alignment"),
             CompileType::Str => arena.target_layout().ptr_align.max(8),
             CompileType::Function(_) => arena.target_layout().ptr_align,
             Base(base) => base.align(),
@@ -226,6 +274,7 @@ impl TypeIndex {
         }
         match ty {
             CompileType::Str => "str".into(),
+            CompileType::MacroType(ty) => ty.to_string(),
             CompileType::Function(function) => function.format(arena),
             Base(base) => base.dump(),
             Ref(ref_type) => ref_type.dump(arena),
@@ -244,6 +293,7 @@ impl TypeIndex {
         }
         match ty {
             CompileType::Str => "str".into(),
+            CompileType::MacroType(ty) => ty.to_string(),
             CompileType::Function(function) => function.format(arena),
             Base(base_type) => base_type.name(),
             Ref(ref_type) => ref_type.format(arena),
@@ -263,7 +313,7 @@ impl TypeIndex {
     pub fn has_generic(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> bool {
         let ty = arena.get_type(*self).unqualified();
         match ty {
-            CompileType::Str | Base(_) | Enum(_) => false,
+            CompileType::MacroType(_) | CompileType::Str | Base(_) | Enum(_) => false,
             CompileType::Function(function) => function.is_generic(arena),
             Ref(ref_type) => ref_type.base.has_generic(arena),
             Unit(unit) => unit.has_generic(),
@@ -419,6 +469,7 @@ impl TypeIndex {
         let other = arena.get_type(*other).unqualified();
         match (target, other) {
             (CompileType::Str, CompileType::Str) => true,
+            (CompileType::MacroType(a), CompileType::MacroType(b)) => a == b,
             (CompileType::Function(a), CompileType::Function(b)) => {
                 a.format(arena) == b.format(arena)
             }
