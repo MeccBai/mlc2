@@ -223,3 +223,19 @@ fn non_void_tail_checks_branches_and_relaxes_loops() {
         );
     }
 }
+
+#[test]
+fn abort_calls_can_end_non_void_bodies() {
+    let source = "
+        #[abort]# func stop() { std::builtin::abort(); }
+        unit Item {};
+        #[abort]# api Item::func stop(self) { stop(); }
+        func check(item:Item, ok:bool)->i32 { if(ok){return 1;}else{item.stop();} }
+        func fallback()->i32 { stop(); }
+        func direct()->i32 { std::builtin::abort(); }
+    ";
+    let ast = compile(source);
+    assert!(ast.config.error_handle().errors.is_empty(), "{:?}", ast.config.error_handle());
+    let ast = compile(&source.replace("#[abort]#", ""));
+    assert!(format!("{:?}", ast.config.error_handle()).contains("TailReturnRequired"));
+}

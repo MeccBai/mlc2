@@ -121,8 +121,8 @@ where
                     .or(type_parser().map(Some))
                     .then_ignore(keyword(Token::FatArrow))
                     .then(scope.clone())
-                    .separated_by(operator(Token::Comma))
-                    .allow_trailing()
+                    .then_ignore(operator(Token::Comma).or_not())
+                    .repeated()
                     .collect::<Vec<_>>()
                     .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace)),
             )

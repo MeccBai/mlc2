@@ -377,10 +377,10 @@ api String::func format(self) -> String {
 
 
 
-func write(text: str) {
+func write(text: str, stream_index: u32) {
     val length = str::len(text);
     val data = str::as_ptr(text);
-    val stream = c_std::runtime::__acrt_iob_func(cast<u32>(1));
+    val stream = c_std::runtime::__acrt_iob_func(stream_index);
     var offset: u64 = 0;
     while (offset < length) {
         val written = c_std::io::fwrite(
@@ -409,7 +409,7 @@ export macro func print!(
         }
         writer.finalize();
     }
-    write(output.view());
+    write(output.view(), cast<u32>(1));
 }
 
 
@@ -426,7 +426,7 @@ export macro func println!(
         writer.finalize();
     }
     output.push_byte(cast<i8>("\n".first_byte()));
-    write(output.view());
+    write(output.view(), cast<u32>(1));
 }
 
 
@@ -435,8 +435,7 @@ api str::func format(self) -> String {
 }
 
 
-// Re-exported as std::builtin::panic; the compiler supplies the caller location.
-export macro func __panic!(pattern: str, args: std::meta::Args<std::fmt::Display>) pre check_format(pattern, args.count) {
+export macro func eprint!(pattern: str, args: std::meta::Args<std::fmt::Display>) pre check_format(pattern, args.count) {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
@@ -445,5 +444,18 @@ export macro func __panic!(pattern: str, args: std::meta::Args<std::fmt::Display
         }
         writer.finalize();
     }
-    std::builtin::__panic(output.view(), __mlc_panic_location);
+    write(output.view(), cast<u32>(2));
+}
+
+export macro func eprintln!(pattern: str, args: std::meta::Args<std::fmt::Display>) pre check_format(pattern, args.count) {
+    var output = String::with_capacity(str::len(pattern) + 32);
+    anonymous {
+        var writer = FormatWriter::new(pattern, @mut output);
+        static for arg in args {
+            writer.format(arg);
+        }
+        writer.finalize();
+    }
+    output.push_byte(cast<i8>("\n".first_byte()));
+    write(output.view(), cast<u32>(2));
 }

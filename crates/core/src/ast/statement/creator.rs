@@ -203,7 +203,7 @@ impl Statement {
                 }
                 _ => None,
             };
-            if !failed && result.is_some() && !super::tail_return::check(&statements) {
+            if !failed && result.is_some() && !super::tail_return::check(&statements, symbols) {
                 let span = spans
                     .last()
                     .copied()

@@ -78,7 +78,7 @@ target/debug/mlc.exe build tests/fixtures/hello_world.m2 --lib-dir lib -o build
 
 `mlc run` 返回被运行程序的退出码。非零退出时，stderr 会提示程序退出失败及退出码；`--json` 将提示放入 `diagnostics`，程序原始输出和退出码保留在 `run` 中。Unix 信号终止按 `128 + signal` 返回。
 
-`std::builtin::panic!` 和 `abort()` 使用 `exit(-1)`：Windows 下退出码为 `-1`（`0xFFFFFFFF`），Unix shell 下为 `255`。
+`std::builtin::abort()` 使用 `exit(-1)`：Windows 下退出码为 `-1`（`0xFFFFFFFF`），Unix shell 下为 `255`。
 
 `--lib-dir lib` 用于开发仓库布局；正式安装默认使用 mlc 可执行文件旁的 lib。
 项目模式读取当前目录的 Project.toml（兼容 project.toml）。
@@ -98,7 +98,7 @@ mlc example hello-world   # 仅打印源码，不编译或运行
 mlc example generics
 mlc ll main.m2             # 仅生成 LLVM IR，默认 build/ll/<mode>/<triplet>
 mlc ll main.m2 -o ir       # 指定 .ll 输出目录
-mlc symbols packages/c_std/0.23.0/source/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
+mlc symbols packages/c_std/0.2.4/source/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
 mlc symbols c_api.toml -o declarations/c_api.sym
 mlc symbols native.h       # 固定宽度 C 声明 → native.sym
 mlc symbols native.h --module c_std::native --triplet x86_64-pc-windows-msvc

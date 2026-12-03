@@ -233,6 +233,7 @@ impl Expander<'_> {
             }
             Builtin::IsDebug
             | Builtin::HostOs
+            | Builtin::SourceLocation
             | Builtin::Todo
             | Builtin::Abort
             | Builtin::Panic

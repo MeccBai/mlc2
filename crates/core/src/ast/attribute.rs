@@ -10,6 +10,7 @@ use std::{
 static FUNC_ATTRIBUTE_MAP: LazyLock<HashMap<&'static str, FuncAttribute>> = LazyLock::new(|| {
     let mut m = HashMap::new();
     m.insert("c_abi", FuncAttribute::Cabi);
+    m.insert("abort", FuncAttribute::Abort);
     m
 });
 
@@ -23,6 +24,7 @@ static UNIT_ATTRIBUTE_MAP: LazyLock<HashMap<&'static str, UnitAttribute>> = Lazy
 pub enum FuncAttribute {
     Empty,
     Cabi,
+    Abort,
     Interrupt(String),
     Builtin(Builtin),
 }

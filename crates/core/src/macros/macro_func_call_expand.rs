@@ -112,11 +112,7 @@ impl Expander<'_> {
         };
         let signature = format!(
             "macro func {}!({}){}",
-            if name == "std::fmt::__panic" {
-                "panic"
-            } else {
-                &def.value.name
-            },
+            &def.value.name,
             def.value
                 .params
                 .iter()
@@ -169,26 +165,7 @@ impl Expander<'_> {
                 ty: parameter.ty.clone(),
             });
         }
-        let mut expanded_args = args.clone();
-        if name == "std::fmt::__panic" {
-            let target = &self.plan.targets[owner];
-            let file =
-                crate::diagnostic::display_paths(&target.file.to_string_lossy()).into_owned();
-            let position = match &target.input {
-                TargetInput::Source { lines, .. } => lines.span_start(span),
-                _ => None,
-            };
-            let location = position
-                .map(|p| format!("{file}:{}:{}", p.line, p.column))
-                .unwrap_or(file);
-            expanded_args.push((
-                TempExpr::Literal {
-                    kind: TempLiteralKind::String,
-                    text: serde_json::to_string(&location).map_err(|e| e.to_string())?,
-                },
-                span,
-            ));
-        }
+        let expanded_args = args.clone();
         for i in fixed..args.len() {
             let ident = format!("__macro_arg_{i}");
             let generic = format!("__MacroType{i}");
@@ -202,13 +179,6 @@ impl Expander<'_> {
                 name: ident,
                 name_span: span,
                 ty: Some(ty(&generic, span)),
-            });
-        }
-        if name == "std::fmt::__panic" {
-            parameters.push(TempParam {
-                name: "__mlc_panic_location".into(),
-                name_span: span,
-                ty: Some(ty("str", span)),
             });
         }
         let mut body = def.value.body.clone();

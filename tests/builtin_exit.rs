@@ -32,14 +32,14 @@ fn abort_reports_call_site_on_stderr() {
     assert!(!stderr.contains(r"\\?\"));
 }
 #[test]
-fn panic_formats_once_and_reports_call_site() {
+fn stderr_macros_and_source_location_report_call_site() {
     let (_, result) = invoke(
-        "import std::builtin;func main(){\nstd::builtin::panic!(\"failed {} {} {{}} %\",42,\"中文\");\n}",
+        "import std;func main(){\nstd::eprint!(\"failed {} {} {{}} %\",42,\"中文\");\nstd::eprintln!(\" @ {}\",std::builtin::source_location());\n}",
     );
     let stderr = String::from_utf8_lossy(&result.stderr);
-    assert!(!result.status.success());
+    assert!(result.status.success(), "{result:?}");
     assert!(
-        stderr.contains("main.m2:2:") && stderr.contains("panic: failed 42 中文 {} %"),
+        stderr.contains("main.m2:3:") && stderr.contains("failed 42 中文 {} %"),
         "{result:?}"
     );
     assert!(
@@ -48,11 +48,34 @@ fn panic_formats_once_and_reports_call_site() {
     );
 }
 #[test]
-fn abort_and_formatted_panic_fail_ctfe_with_reason() {
-    for statement in [
-        "std::builtin::abort();",
-        "std::builtin::panic!(\"invalid {}\",42);",
-    ] {
+fn source_location_is_a_call_site_constant() {
+    let (_, result) = invoke(
+        "import std;func main(){\nconst first:str=std::builtin::source_location();\nconst second:str=std::builtin::source_location();\nstd::println!(\"{}|{}\",first,second);\n}",
+    );
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    assert!(result.status.success(), "{result:?}");
+    assert!(stdout.contains("main.m2:2:"), "{result:?}");
+    assert!(stdout.contains("main.m2:3:"), "{result:?}");
+}
+
+#[test]
+fn source_location_survives_ctfe_and_stdio_streams_keep_their_newlines() {
+    let (_, result) = invoke(
+        "import std;\nconst func location()->str { return std::builtin::source_location(); }\nfunc main(){const at=location(); std::print!(\"out\"); std::eprint!(\"err\"); std::eprintln!(\" @ {}\",at);}",
+    );
+    assert!(result.status.success(), "{result:?}");
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stdout.ends_with("out"), "{result:?}");
+    assert!(
+        stderr.starts_with("err @ ") && stderr.ends_with("main.m2:2:37\r\n")
+            || stderr.starts_with("err @ ") && stderr.ends_with("main.m2:2:37\n"),
+        "{result:?}"
+    );
+}
+#[test]
+fn abort_fails_ctfe_with_reason() {
+    for statement in ["std::builtin::abort();"] {
         let source = format!(
             "import std::builtin;const func bad()->i32{{\n{statement}\nreturn 1;}}func main(){{const value=bad();}}"
         );
@@ -63,23 +86,16 @@ fn abort_and_formatted_panic_fail_ctfe_with_reason() {
             stderr.contains("Compile-time evaluation") && stderr.contains("main.m2:2:"),
             "{result:?}"
         );
-        if statement.contains("panic") {
-            assert!(stderr.contains("invalid 42"), "{result:?}");
-            assert!(
-                !String::from_utf8_lossy(&result.stdout).contains("invalid 42"),
-                "{result:?}"
-            );
-        }
     }
 }
 
 #[test]
-fn panic_uses_custom_display_and_evaluates_arguments_once() {
+fn eprintln_uses_custom_display_and_evaluates_arguments_once() {
     let (_, result) = invoke(
-        "import std;import std::builtin;export unit Point{pub x:i32;};pub Point::func format(self)->std::String{return std::format!(\"Point({})\",self->x);}global var counter:i32=0;func next()->i32{counter+=1;return counter;}func main(){std::builtin::panic!(\"{} {} {}\",Point{7},next(),true);}",
+        "import std;import std::builtin;export unit Point{pub x:i32;};pub Point::func format(self)->std::String{return std::format!(\"Point({})\",self->x);}global var counter:i32=0;func next()->i32{counter+=1;return counter;}func main(){std::eprintln!(\"{} {} {}\",Point{7},next(),true);}",
     );
     let stderr = String::from_utf8_lossy(&result.stderr);
-    assert!(!result.status.success());
+    assert!(result.status.success(), "{result:?}");
     assert!(stderr.contains("Point(7) 1 true"), "{result:?}");
 }
 #[test]
@@ -96,7 +112,7 @@ fn std_string_failures_use_the_builtin_during_ctfe() {
     assert!(!stderr.contains("cannot call C functions"), "{result:?}");
 }
 #[test]
-fn panic_requires_a_reason_and_valid_format_arguments() {
+fn removed_panic_and_invalid_termination_are_rejected() {
     for statement in [
         "std::builtin::panic!();",
         "std::builtin::panic!(\"{} {}\",1);",
@@ -203,9 +219,9 @@ fn run_preserves_exit_codes_and_reports_unsuccessful_execution() {
     }
 }
 #[test]
-fn panic_json_preserves_exit_code_reason_and_run_diagnostic() {
+fn abort_json_preserves_exit_code_reason_and_run_diagnostic() {
     let (_, result) = invoke_with_args(
-        r#"import std::builtin;func main(){std::builtin::panic!("failed {}",42);}"#,
+        r#"import std::builtin;func main(){std::builtin::abort();}"#,
         &["--json"],
     );
     assert_eq!(result.status.code(), Some(-1));
@@ -215,10 +231,7 @@ fn panic_json_preserves_exit_code_reason_and_run_diagnostic() {
     assert_eq!(doc["exit_code"], -1);
     assert_eq!(doc["run"]["exit_code"], -1);
     assert!(
-        doc["run"]["stderr"]
-            .as_str()
-            .unwrap()
-            .contains("panic: failed 42"),
+        doc["run"]["stderr"].as_str().unwrap().contains(": abort"),
         "{doc}"
     );
     assert!(
@@ -233,7 +246,7 @@ fn panic_json_preserves_exit_code_reason_and_run_diagnostic() {
     );
 }
 #[test]
-fn debug_vec_accessors_panic_with_index_and_length() {
+fn debug_vec_accessors_abort_on_invalid_index() {
     for access in [
         "values.get(index);",
         "values.get_mut(index);",
@@ -251,10 +264,7 @@ fn debug_vec_accessors_panic_with_index_and_length() {
         );
         assert_eq!(result.status.code(), Some(-1), "{access}: {result:?}");
         let stderr = String::from_utf8_lossy(&result.stderr);
-        assert!(
-            stderr.contains("panic: index out of range: index 0, length 0"),
-            "{access}: {result:?}"
-        );
+        assert!(stderr.contains(": abort"), "{access}: {result:?}");
         assert!(
             stderr.contains("Program exited unsuccessfully with exit code -1"),
             "{access}: {result:?}"

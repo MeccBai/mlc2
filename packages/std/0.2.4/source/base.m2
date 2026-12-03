@@ -1,7 +1,30 @@
 import std::mem;
+import std::builtin;
 
+export unit Success<T> {
+    pub value: T;
+};
 
+export unit Failure<T> {
+    pub error: T;
+};
 
+export union Result<T, U> [Success<T>, Failure<U>];
+
+export unit None {};
+
+export union Option<T> [T, None];
+
+export Result<T,U>::func unwrap(self) -> T {
+    match (value = self) {
+        Success<T> => {
+            return $value.value;
+        },
+        _ => {
+            std::builtin::abort();
+        }
+    }
+}
 
 
 // Owned, growable, NUL-terminated UTF-8 bytes. Resource storage is cleaned up automatically.

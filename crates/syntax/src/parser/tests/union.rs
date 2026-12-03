@@ -32,3 +32,8 @@ fn union_accepts_wildcard_and_rejects_mixed_generic_positions() {
     parse_ok("union V[i32];func f(){match(y=@x){_=>{}}}");
     parse_ok("union V<T>[T,i32];");
 }
+
+#[test]
+fn union_match_accepts_adjacent_type_arms() {
+    parse_ok("union Value[i32, bool]; func read() { match (item = @value) { i32 => {} bool => {} _ => {} } }");
+}

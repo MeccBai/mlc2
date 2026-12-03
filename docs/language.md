@@ -786,10 +786,10 @@ for $item in values.iter() {
 Import `std::builtin` (also exported by `std`) to use these termination helpers:
 
 ```mlc
+std::eprintln!("{}: invalid index {}", std::builtin::source_location(), index);
 std::builtin::abort();
-std::builtin::panic!("invalid index {}", index);
 ```
 
-Both return `void`, print the source file, line and column to standard error, and exit with status `-1`. `panic!` requires a format string and uses the same `Display` formatting rules as `std::format!`. The reported location is the macro call site.
+`abort()` prints its source file, line and column to standard error and exits with status `-1`. `source_location()` returns the call site's `file:line:column` as a compile-time `str`. `eprint!` and `eprintln!` use the same formatting as `print!` and `println!`, writing to standard error.
 
-Both are allowed inside `const func`. When reached during compile-time evaluation, they stop that evaluation and report a compilation error with the termination message.
+`abort()` is allowed inside `const func`. When reached during compile-time evaluation, it stops that evaluation and reports a compilation error.

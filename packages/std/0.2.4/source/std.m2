@@ -9,4 +9,12 @@ export using String = std::base::String;
 export using format = std::fmt::format;
 export using print = std::fmt::print;
 export using println = std::fmt::println;
+export using eprint = std::fmt::eprint;
+export using eprintln = std::fmt::eprintln;
 export using Vec = std::collection::Vec;
+
+export using Success = std::base::Success;
+export using Failure = std::base::Failure;
+export using None = std::base::None;
+export using Result = std::base::Result;
+export using Option = std::base::Option;

@@ -10,6 +10,7 @@ pub enum Builtin {
     Todo,
     Abort,
     Panic,
+    SourceLocation,
     HostOs,
     IsDebug,
     Alloc,
@@ -50,6 +51,12 @@ pub const FUNCTIONS: &[BuiltinDefinition] = &[
         kind: Builtin::Panic,
         type_arguments: 0,
         arguments: 2,
+    },
+    BuiltinDefinition {
+        name: "std::builtin::source_location",
+        kind: Builtin::SourceLocation,
+        type_arguments: 0,
+        arguments: 0,
     },
     BuiltinDefinition {
         name: "std::ctfe::__print",
@@ -297,6 +304,7 @@ impl BuiltinModule {
                 Builtin::CtfePrint | Builtin::CtfePrintln => (vec![("text", ty("str"))], None),
                 Builtin::Abort => (vec![], None),
                 Builtin::Panic => (vec![("message", ty("str")), ("location", ty("str"))], None),
+                Builtin::SourceLocation => (vec![], Some(ty("str"))),
                 Builtin::HostOs => (vec![], Some(ty("System"))),
                 Builtin::IsDebug => (vec![], Some(ty("bool"))),
                 Builtin::Alloc | Builtin::ZeroAlloc => {

@@ -99,4 +99,4 @@ system. Release builds can eliminate branches based on this constant.
 The default and Debug profiles return `true`. Release and RelWithInfo
 return `false`. Optimization flags are independent of the build profile.
 
-These queries share `std::builtin` with `abort()` and `panic!`. Importing `std` also exposes the module. The former `std::host` module is no longer provided.
+`std::builtin::source_location()` yields the call site as a compile-time `str` in `file:line:column` format. These queries share `std::builtin` with `abort()`. Importing `std` also exposes the module. The former `std::host` module is no longer provided.

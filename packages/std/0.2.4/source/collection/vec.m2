@@ -43,7 +43,7 @@ api Vec < T >::func push(mut self, value: T) {
 
 func check_index(index: u64, length: u64) {
     if (index >= length) {
-        std::builtin::panic!("index out of range: index {}, length {}", index, length);
+        std::builtin::abort();
     }
 }
 

@@ -33,6 +33,15 @@ impl Expression {
             );
             return Self::Poison(span);
         }
+        if kind == Builtin::SourceLocation {
+            let source = std::fs::read_to_string(config.current_file()).unwrap_or_default();
+            let file = crate::diagnostic::display_paths(config.current_file());
+            let position = crate::lexer::LineTable::new(&source).span_start(span);
+            let location = position
+                .map(|p| format!("{file}:{}:{}", p.line, p.column))
+                .unwrap_or_else(|| file.into_owned());
+            return Self::InitListE(InitialList::from_string(location), span);
+        }
         if matches!(kind, Builtin::Abort | Builtin::Panic) {
             let str_type = symbols.local_type("str").expect("native str");
             let mut values: Vec<_> = args
@@ -269,6 +278,7 @@ impl Expression {
         let valid = match kind {
             Builtin::IsDebug
             | Builtin::HostOs
+            | Builtin::SourceLocation
             | Builtin::Todo
             | Builtin::Abort
             | Builtin::Panic
@@ -325,6 +335,7 @@ impl Expression {
             Builtin::Abort | Builtin::Panic => unreachable!(),
             Builtin::IsDebug
             | Builtin::HostOs
+            | Builtin::SourceLocation
             | Builtin::Todo
             | Builtin::Size
             | Builtin::BitAnd
