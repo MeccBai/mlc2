@@ -107,8 +107,7 @@ impl Expression {
             );
             return Self::Poison(span);
         }
-        let params = symbol.params.clone();
-        if !crate::TypeInfer::new(config, symbols).check_arguments(&params, &args, span) {
+        if !Self::check_call_args(config, &EnumBool::True(index), &args, symbols, span) {
             return Self::Poison(span);
         }
         Self::FuncCallE(
@@ -292,10 +291,8 @@ impl Expression {
             .map(|arg| Expression::new(config, arg, symbols, context))
             .collect::<Vec<_>>();
 
-        if let EnumBool::False(index) = func {
-            if !Self::check_function_args(config, index, &args, symbols, span) {
-                return Self::Poison(span);
-            }
+        if !Self::check_call_args(config, &func, &args, symbols, span) {
+            return Self::Poison(span);
         }
         Self::FuncCallE(
             FuncCall {

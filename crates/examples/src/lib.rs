@@ -177,6 +177,20 @@ pub const EXAMPLES: &[Example] = &[
         "observed=21 result=42\n"
     ),
     example!(
+        "macros",
+        "Define and call a macro with an argument pack",
+        "macros",
+        "Macros",
+        "item=42\nitem=true\nitem=hello\n"
+    ),
+    example!(
+        "type-bound-macros",
+        "Generate methods with macro<T>, reflection and macro unit",
+        "type_bound_macros",
+        "Macros",
+        "Point\nx=3\ny=4\nBox<i32>\nvalue=42\n"
+    ),
+    example!(
         "strings",
         "Owned String, byte-length views, append and clone",
         "strings",

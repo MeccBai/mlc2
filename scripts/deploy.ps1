@@ -177,7 +177,11 @@ try {
         [IO.File]::WriteAllText($temporaryCatalogue, ($records.Values -join ([Environment]::NewLine + [Environment]::NewLine)) + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
         [IO.File]::Move($temporaryCatalogue, $destinationCatalogue, $true)
     } finally { if (Test-Path -LiteralPath $temporaryCatalogue) { Remove-Item -LiteralPath $temporaryCatalogue } }
-    & (Join-Path $installationRoot 'mlc.exe') setup
+    $setupArguments = @('setup')
+    foreach ($key in $sourceRecords.Keys) {
+        $setupArguments += @('--package', $key.Replace('/', '@'))
+    }
+    & (Join-Path $installationRoot 'mlc.exe') @setupArguments
     if ($LASTEXITCODE -ne 0) { throw "Package setup failed ($LASTEXITCODE)." }
     Write-Host "Deployed $Profile to $installationRoot"
 } finally {

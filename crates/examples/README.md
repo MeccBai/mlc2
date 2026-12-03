@@ -1,6 +1,6 @@
 # MLC examples
 
-The 26 files in `sources/` are independent programs, embedded in the compiler.
+The files in `sources/` are independent programs embedded in the compiler.
 Each source explains its topic, run command, and expected output in English.
 
 ```powershell
@@ -13,6 +13,10 @@ mlc example const-functions > const_functions.m2
 mlc run const_functions.m2
 mlc example pipelines > pipelines.m2
 mlc run pipelines.m2
+mlc example macros > macros.m2
+mlc run macros.m2
+mlc example type-bound-macros > type_bound_macros.m2
+mlc run type_bound_macros.m2
 ```
 
 Listing and printing source need no project, configuration, or LLVM initialization.
@@ -23,6 +27,10 @@ Ordinary examples use `std::println!` and `std::print!`. The standard-library
 examples cover owned String storage, non-owning byte-length views, `format!`,
 and custom Display implementations. The dedicated `c-interop` example covers
 C ABI declarations, `printf`, and NUL-terminated strings.
+
+`macros` defines a directly callable `macro func` with a fixed argument and a
+heterogeneous pack. `type-bound-macros` uses `macro<T>` and field reflection to
+generate methods with a standalone binding and a `macro unit` group.
 
 Resource examples distinguish explicit deallocation from automatic cleanup after
 ownership transfer. Floating-point narrowing uses an explicit `cast<f32>`.

@@ -29,6 +29,7 @@ enum RawItem {
         name: Spanned<String>,
         generics: Vec<TempGenericParam>,
         members: Vec<TempUnitMember>,
+        macro_units: Vec<Spanned<TempPath>>,
         is_union: bool,
     },
     Using {
@@ -85,16 +86,29 @@ where
     let unit = keyword(Token::Unit)
         .ignore_then(aggregate_name.clone())
         .then(
+            operator(Token::Colon)
+                .ignore_then(
+                    path()
+                        .map_with(|path, extra| (path, extra.span()))
+                        .separated_by(operator(Token::LogicalAnd))
+                        .at_least(1)
+                        .collect::<Vec<_>>(),
+                )
+                .or_not()
+                .map(Option::unwrap_or_default),
+        )
+        .then(
             member
                 .repeated()
                 .collect::<Vec<_>>()
                 .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace)),
         )
         .then_ignore(keyword(Token::Semicolon).or_not())
-        .map(|((name, generics), members)| RawItem::Unit {
+        .map(|(((name, generics), macro_units), members)| RawItem::Unit {
             name,
             generics,
             members,
+            macro_units,
             is_union: false,
         });
 
@@ -110,6 +124,7 @@ where
         )
         .then_ignore(keyword(Token::Semicolon))
         .map(|((name, generics), candidates)| RawItem::Unit {
+            macro_units: vec![],
             name,
             generics,
             is_union: true,
@@ -213,12 +228,10 @@ where
             function,
         )))
         .try_map(|((attributes, (visibility, visibility_span)), raw), _| {
-            if matches!(raw, RawItem::MacroUnit(_))
-                && (!attributes.is_empty() || visibility != TempVisibility::Private)
-            {
+            if matches!(raw, RawItem::MacroUnit(_)) && !attributes.is_empty() {
                 return Err(Rich::custom(
                     visibility_span,
-                    "Set visibility and attributes on individual macro bindings",
+                    "Set attributes on individual macro bindings",
                 ));
             }
             if !matches!(raw, RawItem::Interface(_) | RawItem::MacroBinding(_))
@@ -243,7 +256,10 @@ where
                     binding.symbol.attributes = attributes;
                     TempGlobalStmt::MacroBinding(binding)
                 }
-                RawItem::MacroUnit(unit) => TempGlobalStmt::MacroUnit(unit),
+                RawItem::MacroUnit(mut unit) => {
+                    unit.visibility = visibility;
+                    TempGlobalStmt::MacroUnit(unit)
+                }
                 RawItem::Function(mut function) => {
                     function.symbol.visibility = visibility;
                     function.symbol.attributes = attributes;
@@ -258,8 +274,10 @@ where
                     name: (name, name_span),
                     generics,
                     members,
+                    macro_units,
                     is_union,
                 } => TempGlobalStmt::Unit(TempUnit {
+                    macro_units,
                     is_union,
                     visibility,
                     name,

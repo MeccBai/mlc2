@@ -8,8 +8,8 @@ use mlc_builder::{
     project::{BuildMode, TargetKind},
 };
 use mlc_core::diagnostic::Report;
-use std::{collections::BTreeSet, fs, path::Path};
-pub(super) fn run(cli: &Cli, _cwd: &Path, progress: &Progress) -> Result<i32, Report> {
+use std::{collections::BTreeSet, fs};
+pub(super) fn run(cli: &Cli, selected: &[String], progress: &Progress) -> Result<i32, Report> {
     if !cli.lib_dirs.is_empty() || cli.output.is_some() {
         return Err(
             "setup uses the MLC package catalogue; set MLC to select the installation directory"
@@ -34,7 +34,13 @@ pub(super) fn run(cli: &Cli, _cwd: &Path, progress: &Progress) -> Result<i32, Re
     let mut count = 0;
     let mut declarations = 0;
     let mut jobs = Vec::new();
+    let mut requested: BTreeSet<_> = selected.iter().map(String::as_str).collect();
     for package in &registry.packages {
+        if !selected.is_empty()
+            && !requested.remove(format!("{}@{}", package.name, package.version).as_str())
+        {
+            continue;
+        }
         for mode in &modes {
             let Some(source) = package.source.as_ref() else {
                 continue;
@@ -75,6 +81,13 @@ pub(super) fn run(cli: &Cli, _cwd: &Path, progress: &Progress) -> Result<i32, Re
             }
         }
     }
+    if !requested.is_empty() {
+        return Err(format!(
+            "Package versions not registered: {}",
+            requested.into_iter().collect::<Vec<_>>().join(", ")
+        )
+        .into());
+    }
     let mut prepared = std::collections::HashSet::new();
     for (source, triplet, _) in &jobs {
         if prepared.insert((source.root.clone(), triplet.clone())) {
@@ -95,7 +108,7 @@ pub(super) fn run(cli: &Cli, _cwd: &Path, progress: &Progress) -> Result<i32, Re
             .filter(|(_, path, _)| path.extension().is_some_and(|e| e == "m2"))
         {
             let mut job = cli.clone();
-            job.command = Commands::Setup;
+            job.command = Commands::Setup { packages: vec![] };
             job.triplet = Some(triplet.clone());
             job.output = Some(source.root.join(".compiled/build"));
             job.package_identity = Some((

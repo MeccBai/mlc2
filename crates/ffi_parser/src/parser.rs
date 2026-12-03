@@ -81,6 +81,7 @@ impl Parser {
             return Err(self.error("Empty C structs are not supported"));
         }
         Ok(TempUnit {
+            macro_units: vec![],
             is_union: false,
             visibility: TempVisibility::Export,
             name,

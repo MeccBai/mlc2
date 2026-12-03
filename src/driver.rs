@@ -25,7 +25,7 @@ pub fn run(cli: Cli) -> Result<i32, Report> {
     let operation = match &cli.command {
         Commands::Install { .. } => Some("Install"),
         Commands::Build { .. } => Some("Build"),
-        Commands::Setup => Some("Setup"),
+        Commands::Setup { .. } => Some("Setup"),
         Commands::Fmt { .. } => Some("Format"),
         _ => None,
     };
@@ -43,7 +43,7 @@ fn run_inner(cli: Cli, progress: &Progress) -> Result<i32, Report> {
             package_type,
         } => return packages::install(&cli, &root, target, *package_type, progress),
         Commands::Clean => return clean::run(&root, cli.output.as_deref()).map_err(Into::into),
-        Commands::Setup => return setup::run(&cli, &root, progress),
+        Commands::Setup { packages } => return setup::run(&cli, packages, progress),
         Commands::Init { project } => return initialize::run(&root, project).map_err(Into::into),
         Commands::Fmt { .. } => return Err("Use mlc fmt to invoke the formatting worker".into()),
         Commands::Ll { input } => {

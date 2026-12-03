@@ -26,11 +26,13 @@ pub struct TempMacroReceiver {
 pub struct TempMacroBinding {
     pub symbol: TempInterfaceSymbol,
     pub macro_name: TempPath,
-    pub receiver_type: Spanned<TempType>,
+    pub receiver_type: Option<Spanned<TempType>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempMacroUnit {
     pub name: String,
+    #[serde(default)]
+    pub visibility: TempVisibility,
     pub bindings: Vec<Spanned<TempMacroBinding>>,
 }

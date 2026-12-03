@@ -65,16 +65,49 @@ fn binds_an_imported_macro_to_the_callers_type() {
 }
 
 #[test]
+fn exported_macro_unit_can_reuse_a_private_macro() {
+    let module = format!("{DUMP}\nexport macro unit Able {{ pub func dump(self) = dump!(); }};");
+    let (_, output) = compile_files(
+        "import support_macros; import std; import std::fmt;
+         unit Point: support_macros::Able { x:i32; };
+         func main() { var point = Point{42}; point.dump(); }",
+        &[("support_macros.m2", &module)],
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn composed_macro_units_reject_duplicate_methods() {
+    let (_, output) = compile(&format!(
+        "{DUMP}
+macro unit First {{ pub func dump(self) = dump!(); }};
+macro unit Second {{ pub func dump(self) = dump!(); }};
+unit Point: First && Second {{ x:i32; }};
+func main() {{}}"
+    ));
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(error.contains("Duplicate method dump"), "{error}");
+}
+
+#[test]
 fn binds_dump_to_private_fields_and_expands_macro_unit() {
     let (root, output) = compile(&format!(
         r#"{DUMP}
 unit Point {{ x:i32; y:i32; }};
-unit Empty {{}};
+unit Empty: DumpAble && OtherAble {{}};
 unit Box<T> {{ value:T; }};
 pub Point::func dump(self) = dump!<Point>();
+pub Box<i32>::func dump(self) = dump!<Box<i32>>();
 macro unit DumpAble {{
-    func dump(self) = dump!<Empty>();
-    pub func dump(self) = dump!<Box<i32>>();
+    func dump(self) = dump!();
+}};
+macro unit OtherAble {{
+    pub func other(self) = dump!();
 }};
 pub Empty::func show(self) {{ self->dump(); }}
 func main() {{
@@ -82,6 +115,7 @@ func main() {{
     point.dump();
     var empty = Empty{{}};
     empty.show();
+    empty.other();
     var box = Box<i32>{{3}};
     box.dump();
 }}
@@ -157,10 +191,7 @@ fn misspelled_reflection_path_reports_the_missing_function() {
 
 #[test]
 fn assert_reports_the_argument_type_instead_of_requiring_a_spelling() {
-    let dump = DUMP.replace(
-        "std::meta::assert(field_type,",
-        "std::meta::assert(member,",
-    );
+    let dump = DUMP.replace("std::meta::assert(field_type,", "std::meta::assert(member,");
     let (_, output) = compile(&format!(
         "{dump} unit Point {{ x:i32; }}; pub Point::func dump(self) = dump!<Point>(); func main() {{}}"
     ));

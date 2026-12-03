@@ -95,6 +95,8 @@ impl TempUnitMember {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempUnit {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub macro_units: Vec<Spanned<TempPath>>,
     #[serde(default)]
     pub is_union: bool,
     pub visibility: TempVisibility,

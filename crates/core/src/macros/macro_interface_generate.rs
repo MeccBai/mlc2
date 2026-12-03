@@ -23,27 +23,79 @@ impl Expander<'_> {
                     })
             })
             .collect();
+        let mut groups = HashMap::new();
+        for target in &self.plan.targets {
+            for (item, span) in &modules[&target.id] {
+                if let TempGlobalStmt::MacroUnit(group) = item {
+                    let name = format!("{}::{}", target.module_name, group.name);
+                    if groups
+                        .insert(name.clone(), (target.id, group.clone()))
+                        .is_some()
+                    {
+                        return Err(format!(
+                            "Duplicate macro unit {name}\n  at {}",
+                            self.location(target.id, *span)
+                        ));
+                    }
+                }
+            }
+        }
         for id in &self.plan.order {
             let module = modules.get_mut(id).unwrap();
             let mut lowered = Vec::with_capacity(module.len());
-            let mut groups = HashSet::new();
             for (item, span) in std::mem::take(module) {
                 let bindings = match item {
-                    TempGlobalStmt::MacroBinding(binding) => vec![(binding, span)],
-                    TempGlobalStmt::MacroUnit(unit) => {
-                        if !groups.insert(unit.name.clone()) {
-                            return Err(format!("Duplicate macro unit {}", unit.name));
+                    TempGlobalStmt::MacroBinding(binding) => vec![(binding, span, *id)],
+                    TempGlobalStmt::MacroUnit(_) => continue,
+                    TempGlobalStmt::Unit(unit) if !unit.macro_units.is_empty() => {
+                        if !unit.generics.is_empty() {
+                            return Err(format!(
+                                "Macro unit applications require a concrete Unit\n  at {}",
+                                self.location(*id, unit.name_span)
+                            ));
                         }
-                        unit.bindings
+                        let mut methods = HashSet::new();
+                        let mut bindings = Vec::new();
+                        for (path, location) in &unit.macro_units {
+                            let name = self.binding_name(path, *id)?;
+                            let Some((owner, group)) =
+                                groups.get(&name).filter(|(owner, group)| {
+                                    *owner == *id
+                                        || (group.visibility == TempVisibility::Export
+                                            && self.visible[id].contains(owner))
+                                })
+                            else {
+                                return Err(format!(
+                                    "Unknown or inaccessible macro unit {name}\n  at {}",
+                                    self.location(*id, *location)
+                                ));
+                            };
+                            for (binding, _) in &group.bindings {
+                                if !methods.insert(binding.symbol.name.clone()) {
+                                    return Err(format!(
+                                        "Duplicate method {} in macro units applied to {}\n  at {}",
+                                        binding.symbol.name,
+                                        unit.name,
+                                        self.location(*id, *location)
+                                    ));
+                                }
+                                let mut binding = binding.clone();
+                                binding.receiver_type = Some(ty(&unit.name, unit.name_span));
+                                binding.symbol.name_span = *location;
+                                bindings.push((binding, *location, *owner));
+                            }
+                        }
+                        lowered.push((TempGlobalStmt::Unit(unit), span));
+                        bindings
                     }
                     item => {
                         lowered.push((item, span));
                         continue;
                     }
                 };
-                for (binding, span) in bindings {
+                for (binding, span, lookup_owner) in bindings {
                     let interface = self
-                        .bind(binding, *id, span, &units)
+                        .bind(binding, *id, lookup_owner, span, &units)
                         .map_err(|error| format!("{error}\n  at {}", self.location(*id, span)))?;
                     lowered.push((TempGlobalStmt::Interface(interface), span));
                 }
@@ -77,18 +129,19 @@ impl Expander<'_> {
         &mut self,
         binding: TempMacroBinding,
         owner: usize,
+        lookup_owner: usize,
         span: Span,
         units: &HashMap<String, (usize, TempUnit)>,
     ) -> Result<TempInterface, String> {
         let mut symbol = binding.symbol;
-        let name = self.binding_name(&binding.macro_name, owner)?;
+        let name = self.binding_name(&binding.macro_name, lookup_owner)?;
         let def = self
             .definitions
             .get(&name)
             .cloned()
             .ok_or_else(|| format!("Unknown type-bound macro {name}!"))?;
-        if def.owner != owner
-            && (!self.visible[&owner].contains(&def.owner)
+        if def.owner != lookup_owner
+            && (!self.visible[&lookup_owner].contains(&def.owner)
                 || def.value.visibility != TempVisibility::Export)
         {
             return Err(format!("Macro {name}! is not imported or exported"));
@@ -114,7 +167,8 @@ impl Expander<'_> {
                 symbol.name
             ));
         }
-        let (base, arguments) = owner_parts(&binding.receiver_type.0)?;
+        let receiver_type = binding.receiver_type.ok_or("Missing macro receiver type")?;
+        let (base, arguments) = owner_parts(&receiver_type.0)?;
         let unit_name = self.binding_name(base, owner)?;
         if let Some((left, _)) = &symbol.owner {
             if self.binding_name(left, owner)? != unit_name
@@ -125,7 +179,7 @@ impl Expander<'_> {
                 ));
             }
         } else {
-            symbol.owner = Some((base.clone(), binding.receiver_type.1));
+            symbol.owner = Some((base.clone(), receiver_type.1));
             symbol.owner_args = arguments.to_vec();
         }
         let unit = units.get(&unit_name);
@@ -158,7 +212,7 @@ impl Expander<'_> {
         };
         let reflection = Reflection {
             type_parameter: receiver.type_parameter.clone(),
-            receiver_type: binding.receiver_type,
+            receiver_type,
             type_name,
             fields: unit
                 .filter(|(_, unit)| !unit.is_union)

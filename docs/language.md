@@ -731,7 +731,7 @@ C ABI 函数不允许泛型，参数中不能出现非 C ABI Unit（包含经 Re
 
 `macro func name!(..., args: std::meta::Args<Constraint>)` 声明宏函数，`static for` 按参数包展开。参数包宏的定义模块需显式导入 `std::meta`。示例、可见性和展开规则见 [宏函数](macros.md)。
 
-`macro<T> func dump!(self)` 声明类型绑定宏。使用 `pub Point::func dump(self) = dump!<Point>();` 生成普通接口方法，也可以用 `macro unit` 集中声明多条绑定。类型绑定宏可在展开时查询 Unit 字段并检查字段类型的约束。见 [类型绑定宏](macros.md#类型绑定宏)。
+`macro<T> func dump!(self)` 声明类型绑定宏。使用 `pub Point::func dump(self) = dump!<Point>();` 生成普通接口方法。也可以用 `macro unit` 定义可复用的方法集合，在 `unit A: B && C {}` 中应用，集合里的 `dump!()` 自动使用 `A` 作为类型实参。类型绑定宏可在展开时查询 Unit 字段并检查字段类型的约束。见 [类型绑定宏](macros.md#类型绑定宏)。
 
 `const func` 可以在常量表达式中执行用户代码，支持循环、递归和泛型，并可直接调用有函数体的普通函数。编译器沿调用链检查 C FFI、间接调用和对运行期全局变量的访问限制。编译期输出可用 `std::ctfe::print!` 和 `std::ctfe::println!`。
 

@@ -99,7 +99,11 @@ pub enum Commands {
     /// Remove the project build output directory (default: build).
     Clean,
     /// Prepare registered Source packages in their own cache directories.
-    Setup,
+    Setup {
+        /// Prepare only the specified package versions (NAME@VERSION, repeatable).
+        #[arg(long = "package", value_name = "NAME@VERSION")]
+        packages: Vec<String>,
+    },
     /// Create a new project directory with Project.toml and src/main.m2.
     Init { project: PathBuf },
     /// Format one source file, or all project sources when no input is given.

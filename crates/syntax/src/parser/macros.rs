@@ -103,11 +103,19 @@ pub(super) fn binding<'tokens, I>(
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
+    let receiver_type = if owner {
+        type_parser()
+            .delimited_by(operator(Token::LAngle), operator(Token::RAngle))
+            .map(Some)
+            .boxed()
+    } else {
+        empty().to(None).boxed()
+    };
     interface_symbol_parser(owner)
         .then_ignore(operator(Token::Assign))
         .then(path())
         .then_ignore(operator(Token::LogicalNot))
-        .then(type_parser().delimited_by(operator(Token::LAngle), operator(Token::RAngle)))
+        .then(receiver_type)
         .then_ignore(keyword(Token::LParen))
         .then_ignore(keyword(Token::RParen))
         .then_ignore(keyword(Token::Semicolon))
@@ -131,7 +139,7 @@ where
             if binding.symbol.owner.is_some() {
                 return Err(Rich::custom(
                     span,
-                    "a macro unit member takes its owner from the binding type argument",
+                    "a macro unit member takes its owner from the unit that applies it",
                 ));
             }
             binding.symbol.visibility = visibility;
@@ -149,6 +157,10 @@ where
                 .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace)),
         )
         .then_ignore(keyword(Token::Semicolon))
-        .map(|((name, _), bindings)| TempMacroUnit { name, bindings })
+        .map(|((name, _), bindings)| TempMacroUnit {
+            name,
+            bindings,
+            visibility: Default::default(),
+        })
         .boxed()
 }

@@ -1,6 +1,6 @@
 # 内置示例指南
 
-目前共 30 个示例，从简单到复杂排列。每份都是独立的 `.m2` 程序，不需要 Project.toml。
+每份示例都是独立的 `.m2` 程序，无需 Project.toml。`mlc example list` 会显示当前示例总数。
 
 ```powershell
 mlc example list
@@ -36,6 +36,8 @@ mlc run swap.m2
 | 类型与资源 | globals | main 前的运行期初始化 |
 | 类型与资源 | memory | 分配、初始化、显式释放 |
 | 类型与资源 | resources | 借用作用域、move 与自动释放 |
+| 宏 | macros | 自定义 `macro func`、固定参数、异构参数包和 `static for` |
+| 宏 | type-bound-macros | `macro<T>`、字段反射、接口绑定和 `macro unit` |
 | 标准库 | strings | std::String、append、clone、非持有字符串视图 |
 | 标准库 | formatting | format!、print!、println!、转义花括号 |
 | 标准库 | display | 自定义 format 接口与 Display 约束 |
@@ -50,7 +52,7 @@ mlc run swap.m2
 后者参数属于函数。当前关联泛型示例使用普通 `unit Base {}`，
 调用写 `Base::swap<i32>(...)`，不能写成 `Base<i32>::swap(...)`。
 
-更完整的语法、模块导入和边界说明见 [语言文档](language.md)。
+运行 `mlc example macros` 查看直接调用的宏源码，运行 `mlc example type-bound-macros` 查看生成接口的宏源码。完整展开规则见 [宏文档](macros.md)。语法总览见 [语言文档](language.md)。
 
 普通输出统一使用标准库宏。格式化当前只支持 `{}` 占位符，字面量花括号写成 `{{` / `}}`；
 浮点数不支持精度格式串，因此关联泛型示例中的 `80.0` 输出为 `80`。

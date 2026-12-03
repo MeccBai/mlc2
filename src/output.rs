@@ -185,7 +185,7 @@ pub fn command(cli: &crate::cli::Cli) -> &'static str {
     match cli.command {
         Install { .. } => "install",
         Clean => "clean",
-        Setup => "setup",
+        Setup { .. } => "setup",
         Init { .. } => "init",
         Fmt { .. } => "fmt",
         Ll { .. } => "ll",

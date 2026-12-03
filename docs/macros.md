@@ -1,5 +1,7 @@
 # 宏函数
 
+`mlc example macros` 和 `mlc example type-bound-macros` 分别输出普通宏与类型绑定宏的独立程序。两份源码都可以保存为 `.m2` 后运行。
+
 `macro func` 在编译期展开。宏可以遍历异构参数包，展开后的函数体按普通语义规则检查。标准库的 `std::format!`、`std::print!` 和 `std::println!` 使用这套机制。
 
 ```text
@@ -72,15 +74,22 @@ pub Point::func dump(self) = dump!<Point>();
 
 `pub` 由绑定处决定。上例生成公开方法，省略 `pub` 则按普通接口的默认可见性处理。生成体可以通过自己的 `self` 访问私有字段，包括上例的 `x` 和 `y`。通过其他对象访问字段时，仍执行普通可见性检查。
 
-`macro unit` 可以把多条绑定组织在一起。每条绑定从右侧的具体类型实参取得 owner，并分别决定是否带 `pub`。
+`macro unit` 声明可复用的方法集合。集合里的调用省略类型实参，应用集合的 Unit 自动提供 `T`。每个方法自行决定是否带 `pub`。
 
 ```text
 macro unit DumpAble {
-    pub func dump(self) = dump!<Point>();
+    pub func dump(self) = dump!();
+};
+
+unit Point: DumpAble {
+    x: i32;
+    y: i32;
 };
 ```
 
-在编译此声明时，里面的绑定直接生成 `Point::dump`。`DumpAble` 是这组声明的名称，无需额外应用。两段绑定语法任选其一，同时写会重复声明同一个方法。标准库暂未预定义此示例。
+`Point: DumpAble` 为 `Point` 生成 `dump()`。同一个集合可以应用到多个 Unit。用 `unit A: B && C && D {}` 按顺序应用多个集合。各集合生成的方法名必须互不冲突，且不能与 Unit 已声明的方法冲突。通过 `export macro unit` 可以让导入方应用集合。
+
+当前集合应用支持非泛型 Unit。具体的泛型实例继续使用直接绑定，例如 `pub Box<i32>::func dump(self) = dump!<Box<i32>>();`。
 
 ### 展开与类型检查
 

@@ -45,9 +45,10 @@ fn fixed_indentation_and_spacing() {
 
 #[test]
 fn formats_type_bound_macros_and_macro_units() {
-    let output = stable("macro<T> func dump!(self){}macro unit DumpAble{pub func dump(self)=dump!<Point>();};");
+    let output = stable("macro<T> func dump!(self){}macro unit DumpAble{pub func dump(self)=dump!();};unit Point:DumpAble&&Other{};");
     assert!(output.contains("macro<T> func dump!(self)"), "{output}");
-    assert!(output.contains("pub func dump(self) = dump!<Point>();"), "{output}");
+    assert!(output.contains("pub func dump(self) = dump!();"), "{output}");
+    assert!(output.contains("DumpAble && Other"), "{output}");
 }
 
 #[test]

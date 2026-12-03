@@ -75,8 +75,10 @@ impl<'a> Hints<'a> {
 
     fn macro_binding(&mut self, binding: &TempMacroBinding) {
         self.interface(&binding.symbol);
-        self.before(binding.receiver_type.1.start, Token::LAngle, Style::Vertical);
-        self.ty(&binding.receiver_type);
+        if let Some(ty) = &binding.receiver_type {
+            self.before(ty.1.start, Token::LAngle, Style::Vertical);
+            self.ty(ty);
+        }
     }
 
     fn after(&mut self, offset: usize, kind: Token, style: Style) {

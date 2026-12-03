@@ -40,14 +40,7 @@ impl Expression {
         if config.is_poisoned() {
             return None;
         }
-        let symbol = symbols.get_interface_regular(index);
-        let params = symbol
-            .receiver_type
-            .into_iter()
-            .map(|ty| (ty, "self".into()))
-            .chain(symbol.params.iter().cloned())
-            .collect::<Vec<_>>();
-        if !crate::TypeInfer::new(config, symbols).check_arguments(&params, args, span) {
+        if !Self::check_call_args(config, &EnumBool::True(index), args, symbols, span) {
             return None;
         }
         Some(index)

@@ -297,10 +297,8 @@ impl Expression {
             .into_iter()
             .map(|arg| Expression::new(config, arg, symbols, context))
             .collect::<Vec<_>>();
-        if let EnumBool::False(index) = function {
-            if !Self::check_function_args(config, index, &args, symbols, span) {
-                return Self::Poison(span);
-            }
+        if !Self::check_call_args(config, &function, &args, symbols, span) {
+            return Self::Poison(span);
         }
         Self::FuncCallE(
             FuncCall {
