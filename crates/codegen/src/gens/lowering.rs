@@ -1,3 +1,5 @@
+use mlc_core::ast::types;
+
 use crate::{
     ast::{
         arena::TypeIndex,
@@ -53,10 +55,8 @@ impl IrGenerator {
     pub fn type_lowering(index: TypeIndex, symbols: &PackageSymbolTable) -> LlvmType {
         let ty = symbols.get_type(index);
         match ty.unqualified() {
-            crate::ast::types::CompileType::MacroType(_) => panic!("Macro metadata reached LLVM lowering"),
-            crate::ast::types::CompileType::Str => {
-                LlvmType::Struct(vec![LlvmType::Ptr, LlvmType::Int(64)])
-            }
+            types::CompileType::MacroType(_) => panic!("Macro metadata reached LLVM lowering"),
+            types::CompileType::Str => LlvmType::Struct(vec![LlvmType::Ptr, LlvmType::Int(64)]),
             Base(base) => Self::base_lowering(base),
             Enum(enumeration) => Self::enum_lowering(enumeration, symbols),
             Ref(ref_ty) if ref_ty.ownership => LlvmType::Struct(vec![
@@ -66,7 +66,7 @@ impl IrGenerator {
                 ),
             ]),
             Ref(_) => LlvmType::Ptr,
-            crate::ast::types::CompileType::Function(_) => LlvmType::Ptr,
+            types::CompileType::Function(_) => LlvmType::Ptr,
             List(list) => Self::list_lowering(list, symbols),
             Unit(unit) => Self::unit_lowering(unit, symbols),
             _ => fail("Generic type cannot be lowered."),

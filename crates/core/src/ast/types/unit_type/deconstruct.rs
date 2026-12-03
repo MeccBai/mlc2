@@ -1,5 +1,8 @@
 use super::UnitType;
-use crate::ast::{TypeIndex, types::TypeLookup};
+use crate::ast::{
+    TypeIndex,
+    types::{self, CompileType, TypeLookup},
+};
 
 /// 解析阶段生成的内部析构体；不允许用户提供实现。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,14 +57,12 @@ pub(crate) fn prepare_deconstructs(symbols: &mut dyn crate::ast::symbols::Resolu
         if !active.insert(ty) {
             return;
         }
-        if let crate::ast::types::CompileType::List(list) = symbols.get_type(ty).unqualified() {
+        if let types::CompileType::List(list) = symbols.get_type(ty).unqualified() {
             let element = list.element_type;
             visit(element, symbols, active);
             return;
         }
-        let crate::ast::types::CompileType::Unit(mut unit) =
-            symbols.get_type(ty).unqualified().clone()
-        else {
+        let types::CompileType::Unit(mut unit) = symbols.get_type(ty).unqualified().clone() else {
             return;
         };
         if unit.has_generic() || unit.deconstruct.is_some() {
@@ -75,7 +76,7 @@ pub(crate) fn prepare_deconstructs(symbols: &mut dyn crate::ast::symbols::Resolu
             symbols
                 .local_mut()
                 .types
-                .set(&ty, crate::ast::types::CompileType::Unit(unit));
+                .set(&ty, types::CompileType::Unit(unit));
         }
     }
     let types = symbols

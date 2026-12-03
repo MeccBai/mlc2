@@ -1,7 +1,8 @@
 use super::*;
 use crate::ast::symbols::EnumBool;
 use crate::ast::{
-    AnalyzedAst, expression::Expression, statement::Statement, types::base_type::DataType,
+    AnalyzedAst, expression::Expression, statement::Statement, types, types::CompileType,
+    types::base_type::DataType,
 };
 use crate::diagnostic::error::ErrorHandle;
 use crate::diagnostic::warning::WarningHandle;
@@ -173,9 +174,7 @@ fn generic_interface_instantiates_self_as_a_nonowning_mutable_reference() {
     assert!(ast.config.error_handle().errors.is_empty());
     let symbol = ast.symbols.interfaces.get(instance);
     let receiver = symbol.receiver_type.unwrap();
-    let crate::ast::types::CompileType::Ref(reference) =
-        ast.symbols.types.get(receiver).unqualified()
-    else {
+    let types::CompileType::Ref(reference) = ast.symbols.types.get(receiver).unqualified() else {
         panic!("self must be a reference");
     };
     assert_eq!(reference.base, symbol.owner);

@@ -192,3 +192,34 @@ fn instantiated_function_body_traverses_if_for_and_match() {
     let instance = ast.symbols.function_instances.values().next().unwrap();
     assert!(matches!(instance.body[0], Statement::IfBlock(_)));
 }
+
+#[test]
+fn non_void_tail_checks_branches_and_relaxes_loops() {
+    for source in [
+        "func check()->i32{if(true){return 1;}else{if(false){return 2;}else{return 3;}}}",
+        "func check()->i32{while(true){if(true){return 1;}}}",
+        "unit Item{}; api Item::func check(self)->i32{return 1;}",
+        "func check(){var a=1;}",
+    ] {
+        let ast = compile(source);
+        assert!(
+            ast.config.error_handle().errors.is_empty(),
+            "{source}: {:?}",
+            ast.config.error_handle()
+        );
+    }
+    for source in [
+        "func check()->i32{}",
+        "func check()->i32{if(true){return 1;}}",
+        "func check()->i32{if(true){return 1;}else{var a=1;}}",
+        "func check()->i32{while(true){break;}}",
+        "unit Item{}; api Item::func check(self)->i32{var a=1;}",
+    ] {
+        let ast = compile(source);
+        assert!(
+            format!("{:?}", ast.config.error_handle()).contains("TailReturnRequired"),
+            "{source}: {:?}",
+            ast.config.error_handle()
+        );
+    }
+}

@@ -5,6 +5,29 @@ use crate::ast::symbols::ExportSymbol;
 use std::collections::{HashSet, VecDeque};
 
 impl GenericRequire {
+    pub(crate) fn contains(&self, other: &Self, symbols: &dyn Resolution) -> bool {
+        other.requires.iter().all(|required| {
+            self.requires
+                .iter()
+                .any(|provided| match (provided, required) {
+                    (
+                        Constraints::Type(GenericTypeRequire::MinBits(a)),
+                        Constraints::Type(GenericTypeRequire::MinBits(b)),
+                    ) => a >= b,
+                    (
+                        Constraints::Type(GenericTypeRequire::MaxBits(a)),
+                        Constraints::Type(GenericTypeRequire::MaxBits(b)),
+                    ) => a <= b,
+                    (Constraints::Interface(a), Constraints::Interface(b)) => {
+                        a.name == b.name
+                            && a.owner == b.owner
+                            && interface_compatible(a, b, symbols, true)
+                    }
+                    (a, b) => a == b,
+                })
+        })
+    }
+
     fn reference_name(config: &Config, path: &TempPath, symbols: &dyn Resolution) -> String {
         let name = path.segments.join("::");
         symbols.using_target(config, &name).unwrap_or(name)

@@ -47,7 +47,7 @@ macro<T> func dump!(self) {
     std::print!("{}:{{", name);
 
     static for member in std::meta::members_of<T>() {
-        std::meta::assert(member.type, std::fmt::Display);
+        std::meta::assert(std::meta::require_check(member.type, std::fmt::Display));
 
         std::print!("{}:{}",
             std::meta::str(member.name),
@@ -96,7 +96,7 @@ unit Point: DumpAble {
 1. 找到 `Point` 和 `dump!` 的声明，将宏的 `T` 替换为 `Point`。泛型 Unit 要提供具体类型实参，例如 `Box<i32>`。展开从 Unit 声明读取字段列表，随后语义检查在具体实例上解析字段类型。
 2. `type_name<T>()` 取得编译期类型名，返回 `const str`。首条 `std::print!` 的 `{{` 输出一个左花括号。
 3. `members_of<T>()` 返回声明顺序的编译期字段序列，元素至少携带字段名和字段类型。`static for` 对每个字段展开一次循环体，空 Unit 展开零次。
-4. `assert(member.type, std::fmt::Display)` 在展开时按字段类型校验约束。失败时报告绑定位置、字段名、实际类型和未满足的约束，整条绑定失败。
+4. `require_check(member.type, std::fmt::Display)` 返回编译期布尔值。`assert(condition)` 接受编译期 `bool`，条件为假时终止此次宏展开。
 5. 对同一个字段值，`str(member.name)` 生成字段名字面量，`replace(member.name)` 在 `self->` 后生成一个字段标识符。例如字段 `x` 分别生成 `"x"` 和 `self->x`。
 6. 用绑定左侧的签名注册生成的方法，并按普通接口体执行语义检查。绑定展开错误报告绑定位置，字段约束失败同时给出宏中断言的位置。
 

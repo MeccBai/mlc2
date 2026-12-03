@@ -8,6 +8,7 @@ mod control;
 mod escape;
 pub mod creator;
 mod exits;
+mod tail_return;
 mod iterator;
 pub(crate) mod resources;
 mod usage;

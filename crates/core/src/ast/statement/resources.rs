@@ -5,6 +5,7 @@ use crate::ast::{
     config::Config,
     expression::{Access, Expression, InitialList, UnaryExpr},
     symbols::{EnumBool, Resolution},
+    types,
 };
 use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::parser::out::Span;
@@ -90,7 +91,7 @@ impl ResourceState {
                     variable.declaration_span,
                 );
                 if ty.has_res(symbols)
-                    || matches!(symbols.get_type(ty).unqualified(), crate::ast::types::CompileType::Unit(unit) if unit.variant.is_some())
+                    || matches!(symbols.get_type(ty).unqualified(), types::CompileType::Unit(unit) if unit.variant.is_some())
                 {
                     self.owners.insert(variable.name.clone());
                 } else if ty.is_ref(symbols) {
@@ -107,7 +108,7 @@ impl ResourceState {
             }
             Statement::Assignment(assign) => {
                 let ty = assign.variable.type_inference(config, symbols);
-                if matches!(symbols.get_type(ty).unqualified(), crate::ast::types::CompileType::Unit(unit) if unit.variant.is_some())
+                if matches!(symbols.get_type(ty).unqualified(), types::CompileType::Unit(unit) if unit.variant.is_some())
                 {
                     let targets = self.owner_names(&assign.variable);
                     if let Some(name) = self
@@ -477,35 +478,34 @@ impl ResourceState {
                     .map(|value| value.type_inference(config, symbols));
                 let fields = owner
                     .map(|ty| match symbols.get_type(ty).unqualified() {
-                        crate::ast::types::CompileType::Unit(unit) if unit.variant.is_some() => {
-                            unit.variant
-                                .as_ref()
-                                .unwrap()
-                                .candidates
-                                .iter()
-                                .copied()
-                                .filter(|candidate| {
-                                    actual.is_some_and(|actual| {
-                                        !actual.is_empty()
-                                            && symbols
-                                                .get_type(*candidate)
+                        types::CompileType::Unit(unit) if unit.variant.is_some() => unit
+                            .variant
+                            .as_ref()
+                            .unwrap()
+                            .candidates
+                            .iter()
+                            .copied()
+                            .filter(|candidate| {
+                                actual.is_some_and(|actual| {
+                                    !actual.is_empty()
+                                        && symbols
+                                            .get_type(*candidate)
+                                            .unqualified()
+                                            .format(symbols)
+                                            == symbols
+                                                .get_type(actual)
                                                 .unqualified()
                                                 .format(symbols)
-                                                == symbols
-                                                    .get_type(actual)
-                                                    .unqualified()
-                                                    .format(symbols)
-                                    })
                                 })
-                                .take(1)
-                                .collect()
-                        }
-                        crate::ast::types::CompileType::Unit(unit) => unit
+                            })
+                            .take(1)
+                            .collect(),
+                        types::CompileType::Unit(unit) => unit
                             .members
                             .iter()
                             .map(|m| m.member_type)
                             .collect::<Vec<_>>(),
-                        crate::ast::types::CompileType::List(list) => {
+                        types::CompileType::List(list) => {
                             vec![list.element_type; values.len()]
                         }
                         _ => Vec::new(),

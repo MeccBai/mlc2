@@ -4,10 +4,11 @@ use std::collections::HashSet;
 use crate::ast::arena::TypeIndex;
 use crate::ast::function::{FuncSymbol, InterfaceSymbol};
 use crate::ast::symbols;
-use crate::ast::{Function, GlobalStatement, symbols::PackageSymbolTable, types::UnitType};
+use crate::ast::{Function, GlobalStatement, symbols::PackageSymbolTable, types::UnitType,types::CompileType};
 
 pub mod func;
 pub mod value;
+use mlc_core::ast::types;
 pub use value::LlvmValue;
 mod debug;
 mod deconstruct;
@@ -251,19 +252,19 @@ impl IrGenerator {
             return;
         }
         match package.get_type(ty).unqualified() {
-            crate::ast::types::CompileType::Unit(unit) => {
+            types::CompileType::Unit(unit) => {
                 self.add_unit(unit, package);
                 for member in &unit.members {
                     self.ensure_type(member.member_type, package, visited);
                 }
             }
-            crate::ast::types::CompileType::List(list) => {
+            types::CompileType::List(list) => {
                 self.ensure_type(list.element_type, package, visited)
             }
-            crate::ast::types::CompileType::Ref(reference) => {
+            types::CompileType::Ref(reference) => {
                 self.ensure_type(reference.base, package, visited)
             }
-            crate::ast::types::CompileType::Function(signature) => {
+            types::CompileType::Function(signature) => {
                 for parameter in &signature.params {
                     self.ensure_type(*parameter, package, visited);
                 }

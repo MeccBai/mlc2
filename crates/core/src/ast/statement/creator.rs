@@ -154,43 +154,20 @@ impl Statement {
                 failed |= config.take_poison();
                 continue;
             }
-            if let TempStmt::MacroAssert {
-                field,
-                value,
-                requirement,
-                expansion,
-            } = statement.0
-            {
-                let expression = Expression::new(config, value, symbols, Some(context));
-                if !expression.is_poisoned() {
-                    let ty = expression.type_inference(config, symbols);
-                    if !ty.is_empty() {
-                        let generic = crate::ast::generic::GenericRequire::find(
-                            config,
-                            &requirement,
-                            symbols,
-                        );
-                        let reason = match generic {
-                            Some(index) => index
-                                .first_failure(ty, symbols)
-                                .map(|(rule, reason)| format!("{rule}: {reason}")),
-                            None => Some(format!(
-                                "unknown constraint {}",
-                                requirement.segments.join("::")
-                            )),
-                        };
-                        if let Some(reason) = reason {
-                            config.submit_error(
-                                CompileError::IllegalUse(IllegalUseError::MacroConstraint {
-                                    field,
-                                    ty: ty.format(symbols),
-                                    requirement: requirement.segments.join("::"),
-                                    reason,
-                                    expansion,
-                                }),
-                                statement.1,
-                            );
+            if let TempStmt::MacroAssert(condition) = statement.0 {
+                let value = Expression::new(config, condition, symbols, Some(context)).const_fold(config, symbols);
+                if !value.is_poisoned() {
+                    let ty = value.type_inference(config, symbols);
+                    let reason = match value {
+                        Expression::ConstValueE(value, _) if !ty.is_empty()
+                            && matches!(symbols.get_type(ty).unqualified(), types::CompileType::Base(base) if base.data_type() == types::base_type::DataType::Boolean) =>
+                        {
+                            if value.value == "true" || value.value == "1" { None } else { Some("std::meta::assert failed") }
                         }
+                        _ => Some("std::meta::assert requires a compile-time bool"),
+                    };
+                    if let Some(reason) = reason {
+                        config.submit_error(CompileError::IllegalUse(IllegalUseError::ConstantEvaluation { reason: reason.into() }), statement.1);
                     }
                 }
                 failed |= config.take_poison();
@@ -226,6 +203,20 @@ impl Statement {
                 }
                 _ => None,
             };
+            if !failed && result.is_some() && !super::tail_return::check(&statements) {
+                let span = spans
+                    .last()
+                    .copied()
+                    .unwrap_or_else(|| match context.belong() {
+                        EnumBool::False(index) => symbols.get_function_regular(*index).span,
+                        EnumBool::True(index) => symbols.get_interface_regular(*index).span,
+                    });
+                config.submit_error(
+                    CompileError::IllegalUse(IllegalUseError::TailReturnRequired),
+                    span,
+                );
+                failed |= config.take_poison();
+            }
             if !failed {
                 super::escape::check(&statements, result, &params, receiver, config, symbols);
                 failed |= config.take_poison();
@@ -264,6 +255,86 @@ impl Statement {
         let (stmt, span) = prototype;
 
         match stmt {
+            TempStmt::MacroPanic(reason) => {
+                config.submit_error(
+                    CompileError::IllegalUse(IllegalUseError::ConstantEvaluation { reason }),
+                    span,
+                );
+                Self::Poison
+            }
+            TempStmt::MacroContain {
+                left,
+                right,
+                then_scope,
+                else_scope,
+            } => {
+                let find = |path: &crate::parser::out::TempPath| {
+                    crate::ast::generic::GenericRequire::find(config, path, symbols)
+                };
+                let (Some(left), Some(right)) = (find(&left), find(&right)) else {
+                    config.submit_error(
+                        CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
+                            reason: "std::meta::contain expects two declared generic constraints"
+                                .into(),
+                        }),
+                        span,
+                    );
+                    return Self::Poison;
+                };
+                let scope = if symbols
+                    .get_generic(left)
+                    .contains(symbols.get_generic(right), symbols)
+                {
+                    then_scope
+                } else {
+                    else_scope
+                };
+                Self::new(config, (TempStmt::Anonymous(scope), span), symbols, context)
+            }
+            TempStmt::MacroSelect {
+                value,
+                cases,
+                fallback,
+            } => {
+                let Some(context) = context else {
+                    return Self::Poison;
+                };
+                let value = Expression::new(config, value, symbols, Some(context));
+                if value.is_poisoned() {
+                    return Self::Poison;
+                }
+                let ty = value.type_inference(config, symbols);
+                if ty.is_empty() {
+                    return Self::Poison;
+                }
+                let mut selected = fallback;
+                for (requirement, scope) in cases {
+                    let Some(index) =
+                        crate::ast::generic::GenericRequire::find(config, &requirement, symbols)
+                    else {
+                        config.submit_error(
+                            CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
+                                reason: format!(
+                                    "Unknown generic constraint {}",
+                                    requirement.segments.join("::")
+                                ),
+                            }),
+                            span,
+                        );
+                        return Self::Poison;
+                    };
+                    if index.first_failure(ty, symbols).is_none() {
+                        selected = scope;
+                        break;
+                    }
+                }
+                Self::new(
+                    config,
+                    (TempStmt::Anonymous(selected), span),
+                    symbols,
+                    Some(context),
+                )
+            }
             TempStmt::CompoundAssignment { target, op, value } => {
                 let lowered = Self::new(
                     config,
@@ -303,8 +374,10 @@ impl Statement {
                 Statement::VariableDecl(variable)
             }
             TempStmt::MacroFor { .. }
-            | TempStmt::MacroAssert { .. }
-            | TempStmt::Precheck { .. } => {
+            | TempStmt::MacroAssert(_)
+            | TempStmt::Precheck { .. }
+            | TempStmt::StaticIf { .. }
+            | TempStmt::StaticMatch { .. } => {
                 config.submit_error(
                     CompileError::IllegalUse(IllegalUseError::MacroExpansionRequired),
                     span,

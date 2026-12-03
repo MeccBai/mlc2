@@ -98,13 +98,14 @@ where
             .then_ignore(keyword(Token::FatArrow))
             .then(scope.clone());
         let match_branches = match_branch
+            .clone()
             .separated_by(operator(Token::Comma))
             .allow_trailing()
             .collect::<Vec<_>>()
             .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace));
         let match_ = keyword(Token::Match)
             .ignore_then(condition)
-            .then(match_branches)
+            .then(match_branches.clone())
             .map(|(value, branches)| Statement::Match { value, branches });
 
         let variant_match = keyword(Token::Match)
@@ -130,6 +131,34 @@ where
                 value,
                 branches,
             });
+
+        let static_if = keyword(Token::Static)
+            .ignore_then(keyword(Token::If))
+            .ignore_then(super::expr::iterator_expression_parser())
+            .then(scope.clone())
+            .then(keyword(Token::Else).ignore_then(scope.clone()).or_not())
+            .map(
+                |((condition, then_scope), else_scope)| Statement::StaticIf {
+                    condition,
+                    then_scope,
+                    else_scope,
+                },
+            );
+        let static_match = keyword(Token::Static)
+            .ignore_then(keyword(Token::Match))
+            .ignore_then(
+                expression
+                    .clone()
+                    .delimited_by(keyword(Token::LParen), keyword(Token::RParen)),
+            )
+            .then(
+                match_branch
+                    .then_ignore(operator(Token::Comma).or_not())
+                    .repeated()
+                    .collect::<Vec<_>>()
+                    .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace)),
+            )
+            .map(|(value, branches)| Statement::StaticMatch { value, branches });
 
         let macro_for = keyword(Token::Static)
             .ignore_then(keyword(Token::For))
@@ -196,6 +225,8 @@ where
             continue_,
             if_,
             while_,
+            static_if,
+            static_match,
             macro_for,
             for_,
             variant_match,

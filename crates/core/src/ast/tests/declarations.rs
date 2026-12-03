@@ -1,3 +1,5 @@
+use crate::ast::types;
+
 use super::*;
 
 valid_case!(empty_module, "");
@@ -91,7 +93,7 @@ fn unit_and_interface_attributes_are_typed_sets() {
         .types
         .get_by_name(&ast.config.symbol_name("Point"))
         .unwrap();
-    let crate::ast::types::CompileType::Unit(unit) = ast.symbols.types.get(unit) else {
+    let types::CompileType::Unit(unit) = ast.symbols.types.get(unit) else {
         panic!("unit expected")
     };
     assert_eq!(

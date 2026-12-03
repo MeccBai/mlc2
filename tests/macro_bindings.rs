@@ -17,7 +17,7 @@ macro<T> func dump!(self) {
     std::print!("{}:{{", name);
     static for member in std::meta::members_of<T>() {
         const field_type = member.type;
-        std::meta::assert(field_type, std::fmt::Display);
+        std::meta::assert(std::meta::require_check(field_type, std::fmt::Display));
         const field_name = member.name;
         const field_text: str = std::meta::str(field_name);
         const round_trip = std::meta::name(field_text);
@@ -151,7 +151,7 @@ func main() {{}}
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
     assert!(
-        error.contains("Macro field field") && error.contains("std::fmt::Display"),
+        error.contains("std::meta::assert failed"),
         "{error}"
     );
 }
@@ -191,7 +191,7 @@ fn misspelled_reflection_path_reports_the_missing_function() {
 
 #[test]
 fn assert_reports_the_argument_type_instead_of_requiring_a_spelling() {
-    let dump = DUMP.replace("std::meta::assert(field_type,", "std::meta::assert(member,");
+    let dump = DUMP.replace("require_check(field_type,", "require_check(member,");
     let (_, output) = compile(&format!(
         "{dump} unit Point {{ x:i32; }}; pub Point::func dump(self) = dump!<Point>(); func main() {{}}"
     ));
@@ -201,4 +201,106 @@ fn assert_reports_the_argument_type_instead_of_requiring_a_spelling() {
         stderr.contains("expected std::meta::Type, found std::meta::Arg"),
         "{stderr}"
     );
+}
+
+#[test]
+fn static_constraint_branches_only_report_the_selected_panic() {
+    let source = r#"
+import std;
+import std::meta;
+generic Number { std::generic::is_integer; };
+unit Point { x:i32; };
+macro<T> func check!(self) {
+    static for member in std::meta::members_of<T>() {
+        const generic_value = Number;
+        static if std::meta::require_check(member.type, generic_value) {} else { std::meta::panic!("unexpected {}", std::meta::str(member.name)); }
+        static match (member.type) { Number => {} _ => { std::meta::panic!(); } }
+    }
+}
+pub Point::func check(self) = check!<Point>();
+func main(){var value=Point{1};value.check();}
+"#;
+    let (_, result) = compile(source);
+    assert!(result.status.success(), "{result:?}");
+    let (_, result) = compile(&source.replace("is_integer", "is_float"));
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("unexpected x"),
+        "{result:?}"
+    );
+    let (_, result) = compile(&source.replace(" _ => { std::meta::panic!(); }", ""));
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("static match requires a final _ arm"),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn reflected_argument_carries_its_declared_constraint() {
+    let (_, result) = compile(
+        r#"
+import std;
+import std::meta;
+generic Number { std::generic::is_integer; };
+unit Point<T:Number> { x:T; };
+macro<T> func check!(self) {
+    static for member in std::meta::members_of<T>() {
+        const requirement = member.require;
+        std::meta::assert(std::meta::require_check(member.type, requirement));
+        static if std::meta::require_check(member.type, requirement) {} else {
+            std::meta::panic!("failed {}", std::meta::str(requirement.name));
+        }
+    }
+}
+pub Point<i32>::func check(self) = check!<Point<i32>>();
+func main() {var p=Point<i32>{1};p.check();}
+"#,
+    );
+    assert!(result.status.success(), "{result:?}");
+}
+
+#[test]
+fn constraint_containment_is_directional_and_understands_stronger_bounds() {
+    let (_, result) = compile(r#"
+import std::meta;
+generic Weak { std::generic::is_integer; std::generic::min_bits<16>; };
+generic Strong { std::generic::is_integer; std::generic::min_bits<32>; };
+macro func test!(args:std::meta::Args) {
+    const g = Strong;
+    const implication: bool = std::meta::contain(g, Weak);
+    static if std::meta::contain(g, Weak) {} else { std::meta::panic!("strong should imply weak"); }
+    static if std::meta::contain(Weak, g) { std::meta::panic!("weak should not imply strong"); }
+}
+func main() { test!(); }
+"#);
+    assert!(result.status.success(), "{result:?}");
+}
+
+#[test]
+fn options_queries_and_checked_literal_insertion() {
+    let source = r#"
+import std::meta;
+enum Color { Red, Blue };
+unit Item { color: Color; };
+macro<T> func test!(self) -> Color {
+    const names = std::meta::options_of<Color>().names;
+    std::meta::assert(names.count == 2);
+    static for field in std::meta::members_of<T>() {
+        const options = std::meta::options_of(field.type);
+        const rebuilt = options.names + options.values;
+        const option = rebuilt.values[0];
+        const literal = option.literal;
+        std::meta::assert(std::meta::value_check(option.type, literal));
+        return std::meta::insert(option.type, literal);
+    }
+    return Color::Blue;
+}
+pub Item::func test(self) -> Color = test!<Item>();
+func main() { var item = Item{Color::Blue}; item.test(); }
+"#;
+    let (_, result) = compile(source);
+    assert!(result.status.success(), "{result:?}");
+    let (_, result) = compile("import std::meta; func main(){var x=std::meta::insert<i8>(300);}");
+    assert!(!result.status.success(), "{result:?}");
 }

@@ -27,7 +27,9 @@ use crate::diagnostic::error::{CompileError, IllegalUseError, ResolveError};
 
 use crate::parser::out::{
     Spanned, TempCallee, TempExpr,
-    TempExpr::{Array, Binary, Call, Group, Init, Literal, MacroCall, MacroMember, Member, Path, Unary},
+    TempExpr::{
+        Array, Binary, Call, Group, Init, Literal, MacroCall, MacroMember, Member, Path, Unary,
+    },
     TempLiteralKind,
     TempLiteralKind::{Boolean, Float, Integer, Null},
 };
@@ -366,6 +368,62 @@ impl Expression {
                     Composite {
                         members: expressions,
                         operators,
+                    },
+                    span,
+                )
+            }
+            TempExpr::MacroLiteral { target, literal, check_only } => {
+                let Some(target) = resolve_type(config, *target, symbols, context.map(|cx| cx as &dyn crate::ast::types::TypeContext)) else { return Self::Poison(span); };
+                let mut probe = config.clone();
+                probe.semantic = None;
+                let checking = if check_only { &mut probe } else { config };
+                let value = Self::new(checking, *literal, symbols, context).const_fold(checking, symbols);
+                let literal = matches!(value, Self::ConstValueE(..) | Self::InitListE(..)) && value.is_const(symbols);
+                let valid = literal && crate::TypeInfer::new(checking, symbols).check(&value, target, crate::infer::CheckMode::Initialization, span);
+                if check_only {
+                    return Self::ConstValueE(ConstValue { value: valid.to_string(), ty: symbols.get_base(DataType::Boolean, 1, false) }, span);
+                }
+                if !valid {
+                    checking.submit_error(CompileError::IllegalUse(IllegalUseError::ConstantEvaluation { reason: "std::meta::insert requires a literal compatible with the target type".into() }), span);
+                    return Self::Poison(span);
+                }
+                value.normalize_initializer(target, symbols)
+            }
+            TempExpr::MacroRequire { value, requirement } => {
+                use crate::ast::generic::GenericRequire;
+                let value = Self::new(config, *value, symbols, context);
+                if value.is_poisoned() { return Self::Poison(span); }
+                let ty = value.type_inference(config, symbols);
+                let Some(index) = GenericRequire::find(config, &requirement, symbols) else {
+                    config.submit_error(CompileError::Resolve(ResolveError::UnknownConstraint), span);
+                    return Self::Poison(span);
+                };
+                if ty.is_empty() { return Self::Poison(span); }
+                let result = index.first_failure(ty, symbols).is_none();
+                Self::ConstValueE(ConstValue { value: result.to_string(), ty: symbols.get_base(DataType::Boolean, 1, false) }, span)
+            }
+            TempExpr::MacroContain { left, right } => {
+                use crate::ast::generic::GenericRequire;
+                let (Some(left), Some(right)) = (
+                    GenericRequire::find(config, &left, symbols),
+                    GenericRequire::find(config, &right, symbols),
+                ) else {
+                    config.submit_error(
+                        CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
+                            reason: "std::meta::contain expects two declared generic constraints"
+                                .into(),
+                        }),
+                        span,
+                    );
+                    return Self::Poison(span);
+                };
+                let value = symbols
+                    .get_generic(left)
+                    .contains(symbols.get_generic(right), symbols);
+                Self::ConstValueE(
+                    ConstValue {
+                        value: value.to_string(),
+                        ty: symbols.get_base(DataType::Boolean, 1, false),
                     },
                     span,
                 )

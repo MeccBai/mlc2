@@ -22,16 +22,32 @@ pub enum TempForBinding {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "data")]
 pub enum TempStmt {
+    StaticIf {
+        condition: Spanned<TempExpr>,
+        then_scope: TempScope,
+        else_scope: Option<TempScope>,
+    },
+    StaticMatch {
+        value: Spanned<TempExpr>,
+        branches: Vec<(TempMatchPattern, TempScope)>,
+    },
+    MacroSelect {
+        value: Spanned<TempExpr>,
+        cases: Vec<(super::TempPath, TempScope)>,
+        fallback: TempScope,
+    },
+    MacroContain {
+        left: super::TempPath,
+        right: super::TempPath,
+        then_scope: TempScope,
+        else_scope: TempScope,
+    },
+    MacroPanic(String),
     Precheck {
         value: Spanned<TempExpr>,
         function: bool,
     },
-    MacroAssert {
-        field: String,
-        value: Spanned<TempExpr>,
-        requirement: super::TempPath,
-        expansion: String,
-    },
+    MacroAssert(Spanned<TempExpr>),
     MacroFor {
         binding: Spanned<String>,
         sequence: Spanned<TempExpr>,

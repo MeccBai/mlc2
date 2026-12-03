@@ -1,14 +1,16 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::ast::config::Config;
-use crate::ast::expression::{Expression, FuncCall};
-use crate::ast::function::{FuncSymbol, InterfaceSymbol};
-use crate::ast::statement::Variable;
-use crate::ast::types::CompileType;
-use crate::ast::types::UnitType;
-use crate::ast::types::base_type::DataType;
-use crate::ast::{EnumBool, SymbolTable};
+use crate::ast::{
+    config::Config,
+    expression::{Expression, FuncCall},
+    function::{FuncSymbol, InterfaceSymbol},
+    statement::Variable,
+    types::CompileType,
+    types::UnitType,
+    types::base_type::DataType,
+    {EnumBool, SymbolTable},
+};
 use crate::diagnostic::error::ErrorHandle;
 use crate::diagnostic::warning::WarningHandle;
 use crate::parser::out::{TempCallee, TempExpr, TempLiteralKind, TempPath};

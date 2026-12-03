@@ -1,23 +1,21 @@
-use crate::ast::arena::get_ident;
-use crate::ast::attribute::{Attribute, UnitAttribute};
-use crate::ast::config::Config;
-use crate::ast::function::bindings;
-use crate::ast::generic::GenericRequire;
-use crate::ast::symbol_name::SymbolName;
-use crate::ast::symbols::Resolution;
-use crate::ast::types::CompileType::Unit;
-use crate::ast::types::resolve_type;
 use crate::ast::{
-    GenericIndex, TypeArena, TypeIndex,
-    symbols::{EnumBool, SymbolTable},
+    GenericIndex, TypeIndex,
+    arena::get_ident,
+    attribute::{Attribute, UnitAttribute},
+    config::Config,
+    function::bindings,
+    symbol_name::SymbolName,
+    symbols::Resolution,
+    types::CompileType::Unit,
+    types::resolve_type,
 };
+
 use crate::diagnostic::error::{CAbiError, CompileError, IllegalUseError, ResolveError};
 use crate::diagnostic::ice::ice;
 use crate::parser::out::{Span, TempUnit};
 use crate::visibility::TempVisibilityExt;
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
-
 mod application;
 mod deconstruct;
 pub use application::UnitApplication;

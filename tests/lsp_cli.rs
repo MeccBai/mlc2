@@ -507,7 +507,7 @@ fn missing_import_diagnostics_hide_windows_extended_path_prefixes() {
 fn reflection_macro_binding_indexes_signature_without_expanding_body() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.m2");
-    let text = "import std::fmt; import std::meta; unit Point{pub x:i32;}; macro<T> func impl_read!(self)->i32{static for member in std::meta::members_of<T>(){std::meta::assert(member.type,std::fmt::Display);self->std::meta::replace(member.name);}return 0;} pub Point::func read(self)->i32=impl_read!<Point>(); func main()->i32{var p=Point{1};return p.read();}";
+    let text = "import std::fmt; import std::meta; unit Point{pub x:i32;}; macro<T> func impl_read!(self)->i32{static for member in std::meta::members_of<T>(){std::meta::assert(std::meta::require_check(member.type, std::fmt::Display));self->std::meta::replace(member.name);}return 0;} pub Point::func read(self)->i32=impl_read!<Point>(); func main()->i32{var p=Point{1};return p.read();}";
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
     let mut client = Client::new();
@@ -530,8 +530,8 @@ fn reflection_macro_binding_indexes_signature_without_expanding_body() {
         ("impl_read!(self)", 16),
         ("self)->i32{static", 8),
         ("members_of<T>", 5),
-        ("assert(member", 5),
-        ("Display);", 1),
+        ("assert(std", 5),
+        ("Display));", 1),
         ("replace(member", 5),
         ("impl_read!<Point>", 16),
         ("read();", 6),

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use crate::ast::arena::{FuncIndex, InterfaceIndex, get_ident};
 use crate::ast::attribute::{self, validate, Attribute, FuncAttribute};
 use crate::ast::symbol_name::SymbolName;
-use crate::ast::types::resolve_type;
+use crate::ast::types::{self, resolve_type};
 use crate::ast::{Config, GenericIndex, TypeIndex, builtins};
 use crate::ast::{
     statement::Statement,
@@ -259,7 +259,7 @@ impl InterfaceSymbol {
         } else {
             let ty = symbols.get_type(owner).unqualified();
             let owner = match ty {
-                crate::ast::types::CompileType::Unit(unit) => unit
+                types::CompileType::Unit(unit) => unit
                     .application
                     .as_ref()
                     .filter(|app| !app.concrete)
@@ -271,7 +271,7 @@ impl InterfaceSymbol {
         };
 
         if !owner.is_empty()
-            && matches!(symbols.get_type(owner).unqualified(), crate::ast::types::CompileType::Unit(unit)
+            && matches!(symbols.get_type(owner).unqualified(), types::CompileType::Unit(unit)
             if unit.attributes.contains(&crate::ast::attribute::UnitAttribute::Cabi))
         {
             attribute::validate::reject(

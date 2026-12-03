@@ -219,6 +219,7 @@ impl Expander<'_> {
                 .map(|(_, unit)| unit.members.iter().cloned().map(std::rc::Rc::new).collect()),
             members: HashMap::new(),
             binding_span: span,
+            generics: unit.map(|(_, unit)| unit.generics.clone()).unwrap_or_default(),
         };
         let mut macro_params = def.value.params;
         let mut macro_return = def.value.return_type;

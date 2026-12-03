@@ -1,14 +1,11 @@
-
-
 use super::{IfStatement, MatchPattern, MatchStatement, Statement, WhileStatement};
 use crate::ast::{
     self, TypeIndex,
     arena::FuncIndex,
     config::Config,
     expression::{Expression, InitialList},
-    symbols::{self, Resolution},
-    symbols::{EnumBool, StatementContext, SymbolTable},
-    types::{CompileType, ValueType},
+    symbols::{self, EnumBool, Resolution, StatementContext, SymbolTable},
+    types::{self, CompileType, ValueType},
 };
 use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::parser::out::{Span, Spanned, TempExpr, TempMatchPattern, TempScope};
@@ -174,14 +171,14 @@ impl Statement {
             return Self::Poison;
         }
         let mut default_seen = false;
-        if matches!(symbols.get_type(ty).unqualified(), crate::ast::types::CompileType::Unit(unit) if unit.variant.is_some())
+        if matches!(symbols.get_type(ty).unqualified(), types::CompileType::Unit(unit) if unit.variant.is_some())
         {
             config.submit_error(CompileError::IllegalUse(IllegalUseError::InvalidUnion { reason: "Union match requires a binding and a reference: match (y = reference); by-value match is not supported".into() }), span);
             return Self::Poison;
         }
         if matches!(
             symbols.get_type(ty).unqualified(),
-            crate::ast::types::CompileType::Function(_)
+            types::CompileType::Function(_)
         ) {
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::InvalidFunctionPointerOperation),

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ast::SymbolTable;
 use crate::diagnostic::error::ErrorHandle;
 use crate::diagnostic::warning::WarningHandle;
 use crate::parser::out::{TempGenericParam, TempPath, TempType, TempVisibility};

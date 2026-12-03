@@ -1,9 +1,11 @@
 use crate::ast::symbols::Resolution;
+use crate::ast::types;
 use crate::ast::{
     TypeIndex,
     config::Config,
     expression::{Expression, FuncCall},
     symbols::{EnumBool, StatementContext, SymbolTable},
+    types::CompileType,
 };
 use crate::diagnostic::error::{CompileError, IllegalUseError, ResolveError};
 use crate::parser::out::{Span, Spanned, TempExpr};
@@ -30,7 +32,7 @@ impl Expression {
                 if !ty.is_empty()
                     && matches!(
                         symbols.get_type(ty).unqualified(),
-                        crate::ast::types::CompileType::Enum(_)
+                        types::CompileType::Enum(_)
                     )
                 {
                     if !args.is_empty() {
@@ -41,7 +43,7 @@ impl Expression {
                         return Self::Poison(span);
                     }
                     let underlying = match symbols.get_type(ty).unqualified() {
-                        crate::ast::types::CompileType::Enum(e) => e.underlying,
+                        types::CompileType::Enum(e) => e.underlying,
                         _ => unreachable!(),
                     };
                     if let Self::InitListE(

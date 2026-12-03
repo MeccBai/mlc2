@@ -160,7 +160,7 @@ fn replacing_a_files_export_snapshot_does_not_remove_arenas_or_other_files() {
         eb.searchable.get("b::Public").copied()
     );
     assert!(
-        matches!(package.get_type(index), crate::ast::types::CompileType::Unit(v) if v.name == "a::Private")
+        matches!(package.get_type(index), types::CompileType::Unit(v) if v.name == "a::Private")
     );
     assert!(package.config(a.config.file_id()).is_some());
 }

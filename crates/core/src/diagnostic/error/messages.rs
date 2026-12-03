@@ -136,6 +136,7 @@ impl fmt::Display for IllegalUseError {
             InvalidAssignment => "The assignment target is not writable or is not an assignable location",
             LoopControlOutsideLoop => "break/continue can only be used inside a loop",
             ReturnOutsideFunction => "return can only be used inside a function or interface",
+            TailReturnRequired => "A non-void function or interface must end with a return",
             ReturnValueRequired => "This function requires a return value",
             UnexpectedReturnValue => {
                 "Cannot return a value without a declared return type; declare a return type or use return;"

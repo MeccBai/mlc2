@@ -29,7 +29,7 @@ impl Expression {
             .associated_interface(owner_type, &interface_name)
             .map(|index| (index, false))
             .or_else(|| {
-                let crate::ast::types::CompileType::Unit(unit) =
+                let types::CompileType::Unit(unit) =
                     symbols.get_type(owner_type).unqualified()
                 else {
                     return None;

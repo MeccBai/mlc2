@@ -19,7 +19,7 @@ macro<T> func dump!(self) {
     const name = std::meta::type_name<T>();
     std::println!("{}", name);
     static for member in std::meta::members_of<T>() {
-        std::meta::assert(member.type, std::fmt::Display);
+        std::meta::assert(std::meta::require_check(member.type, std::fmt::Display));
         // Generated self access can read private fields.
         std::println!("{}={}", std::meta::str(member.name), self->std::meta::replace(member.name));
     }

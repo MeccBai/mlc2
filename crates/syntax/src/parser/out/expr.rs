@@ -44,6 +44,12 @@ impl TempCallee {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "data")]
 pub enum TempExpr {
+    MacroLiteral { target: Box<Spanned<TempType>>, literal: Box<Spanned<TempExpr>>, check_only: bool },
+    MacroRequire { value: Box<Spanned<TempExpr>>, requirement: TempPath },
+    MacroContain {
+        left: TempPath,
+        right: TempPath,
+    },
     MacroCall {
         path: TempPath,
         args: Vec<Spanned<TempExpr>>,
@@ -87,6 +93,13 @@ pub enum TempExpr {
 impl TempExpr {
     pub fn dump(&self) -> String {
         match self {
+            Self::MacroLiteral { target, literal, check_only } => format!("std::meta::{}<{}>({})", if *check_only { "value_check" } else { "insert" }, target.0.dump(), literal.0.dump()),
+            Self::MacroRequire { value, requirement } => format!("std::meta::require_check({}, {})", value.0.dump(), requirement.segments.join("::")),
+            Self::MacroContain { left, right } => format!(
+                "std::meta::contain({}, {})",
+                left.segments.join("::"),
+                right.segments.join("::")
+            ),
             Self::MacroCall { path, .. } => format!("{}!(...)", path.segments.join("::")),
             Self::Literal { text, .. } => text.clone(),
             Self::Path(path) => path.segments.join("::"),

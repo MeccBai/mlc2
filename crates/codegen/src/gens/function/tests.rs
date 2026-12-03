@@ -66,7 +66,7 @@ fn emit(source: &str, suffix: &str) -> String {
 #[test]
 fn parameters_assignments_and_one_return_block() {
     let ir = emit(
-        "func sum(a:i32,b:i32) -> i32 { var c = a+b; c = c+1; return c; var dead = 3; }",
+        "func sum(a:i32,b:i32) -> i32 { var c = a+b; c = c+1; return c; }",
         "basic",
     );
     assert_eq!(ir.matches("define i32").count(), 1);

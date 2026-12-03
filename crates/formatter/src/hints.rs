@@ -38,7 +38,12 @@ impl<'a> Hints<'a> {
                 }
                 TempGlobalStmt::MacroFunc(f) => {
                     if f.receiver.is_some() {
-                        this.within(span.start, f.name_span.start, Token::LAngle, Style::Vertical);
+                        this.within(
+                            span.start,
+                            f.name_span.start,
+                            Token::LAngle,
+                            Style::Vertical,
+                        );
                     }
                     this.signature(f.name_span, &[], &f.params, f.return_type.as_ref());
                     this.scope(&f.body);
@@ -238,7 +243,8 @@ impl<'a> Hints<'a> {
                 }
             }
             TempExpr::Member { base, .. } | TempExpr::MacroMember { base, .. } => self.expr(base),
-            TempExpr::Literal { .. } | TempExpr::Path(_) => (),
+            TempExpr::MacroLiteral { literal, .. } => self.expr(literal),
+            TempExpr::MacroRequire { .. } | TempExpr::MacroContain { .. } | TempExpr::Literal { .. } | TempExpr::Path(_) => (),
         }
     }
 
@@ -252,7 +258,12 @@ impl<'a> Hints<'a> {
                     self.expr(value);
                 }
                 TempStmt::Expression(expr) | TempStmt::Return(Some(expr)) => self.expr(expr),
-                TempStmt::If {
+                TempStmt::StaticIf {
+                    condition,
+                    then_scope,
+                    else_scope,
+                }
+                | TempStmt::If {
                     condition,
                     then_scope,
                     else_scope,
@@ -273,7 +284,7 @@ impl<'a> Hints<'a> {
                     self.expr(iterator);
                     self.scope(scope);
                 }
-                TempStmt::Match { value, branches } => {
+                TempStmt::StaticMatch { value, branches } | TempStmt::Match { value, branches } => {
                     self.expr(value);
                     for (pattern, scope) in branches {
                         if let TempMatchPattern::Expression(expr) = pattern {
@@ -294,12 +305,21 @@ impl<'a> Hints<'a> {
                     }
                 }
                 TempStmt::Anonymous(scope) => self.scope(scope),
-                TempStmt::MacroFor { sequence, scope, .. } => {
+                TempStmt::MacroFor {
+                    sequence, scope, ..
+                } => {
                     self.expr(sequence);
                     self.scope(scope);
                 }
+                TempStmt::MacroSelect { .. }
+                | TempStmt::MacroContain { .. }
+                | TempStmt::MacroPanic(_) => (),
                 TempStmt::Precheck { value, .. } => self.expr(value),
-                TempStmt::Continue | TempStmt::Break | TempStmt::Return(None) | TempStmt::MacroAssert { .. } => (),
+                TempStmt::Continue
+                | TempStmt::Break
+                | TempStmt::Return(None)
+                => (),
+                TempStmt::MacroAssert(value) => self.expr(value),
             }
         }
     }

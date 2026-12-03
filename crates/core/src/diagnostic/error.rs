@@ -131,6 +131,7 @@ pub enum IllegalUseError {
     LoopControlOutsideLoop,
     ReturnOutsideFunction,
     ReturnValueRequired,
+    TailReturnRequired,
     UnexpectedReturnValue,
     InvalidIterator {
         requirement: &'static str,

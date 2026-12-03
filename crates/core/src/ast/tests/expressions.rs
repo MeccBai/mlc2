@@ -1,8 +1,6 @@
 use super::*;
 use crate::ast::{
-    expression::{Expression, InitialList},
-    statement::Statement,
-    types::ValueType,
+    expression::{Expression, InitialList}, statement::Statement, types::{self, ValueType},
 };
 
 valid_case!(
@@ -174,7 +172,7 @@ fn native_str_bindings_distinguish_immutability_and_constantness() {
         };
         assert!(matches!(
             ast.symbols.types.get(variable.var_type).unqualified(),
-            crate::ast::types::CompileType::Str
+            types::CompileType::Str
         ));
         assert_eq!(variable.var_type.is_immutable(&ast.symbols.types), true);
         assert_eq!(variable.constant, constant);

@@ -6,6 +6,7 @@ use std::path::Path;
 mod macro_func_call_expand;
 mod macro_interface_generate;
 mod reflection;
+mod static_control;
 
 /// Source and import information required by macro expansion.
 pub struct MacroContext<'a> {
@@ -36,6 +37,9 @@ struct Definition {
 struct Expander<'a> {
     plan: &'a MacroContext<'a>,
     definitions: HashMap<String, Definition>,
+    generic_names: HashSet<String>,
+    meta_units: HashMap<String, TempUnit>,
+    meta_enums: HashMap<String, TempEnum>,
     aliases: HashMap<String, (String, bool)>,
     visible: HashMap<usize, HashSet<usize>>,
     generated: Vec<(usize, TempGlobalStmt)>,
@@ -81,6 +85,9 @@ pub fn expand_indexed(
     let mut ex = Expander {
         plan,
         definitions: HashMap::new(),
+        generic_names: HashSet::new(),
+        meta_units: HashMap::new(),
+        meta_enums: HashMap::new(),
         aliases: HashMap::new(),
         visible: HashMap::new(),
         generated: vec![],
@@ -108,6 +115,12 @@ pub fn expand_indexed(
                     {
                         return Err(format!("Duplicate macro {name}!"));
                     }
+                }
+                TempGlobalStmt::Unit(unit) => { ex.meta_units.insert(format!("{}::{}", target.module_name, unit.name), unit.clone()); }
+                TempGlobalStmt::Enum(enumeration) => { ex.meta_enums.insert(format!("{}::{}", target.module_name, enumeration.name), enumeration.clone()); }
+                TempGlobalStmt::Generic(value) => {
+                    ex.generic_names
+                        .insert(format!("{}::{}", target.module_name, value.name));
                 }
                 TempGlobalStmt::Using(value) => {
                     if let TempType::Path(p) = &value.target.0 {
@@ -170,9 +183,14 @@ impl Expander<'_> {
     fn macro_evaluator<'a>(
         &'a self,
         constants: &'a HashMap<String, Spanned<TempExpr>>,
+        owner: usize,
     ) -> reflection::Evaluator<'a> {
         reflection::Evaluator {
             reflection: self.reflection.as_ref(),
+            generic_names: &self.generic_names,
+            units: &self.meta_units,
+            enums: &self.meta_enums,
+            module: self.plan.targets[owner].module_name,
             pack: self.pack.as_ref().map(|(name, args)| (name.as_str(), args)),
             constants,
         }
@@ -209,16 +227,27 @@ impl Expander<'_> {
     ) -> Result<(), String> {
         let mut constants = constants.clone();
         for (statement, span) in &mut scope.statements {
+            if self.static_control(statement, owner, &constants, depth)? {
+                continue;
+            }
             if self.reflect_statement(statement, *span, owner, &constants, depth)? {
                 continue;
             }
             match statement {
                 TempStmt::Variable(v) => {
                     if matches!(
-                        self.macro_evaluator(&constants)
+                        self.macro_evaluator(&constants, owner)
                             .evaluate(&v.initializer, 0)?,
                         reflection::MacroValue::Arg(_)
                             | reflection::MacroValue::Type(_)
+                            | reflection::MacroValue::Generic(_)
+                            | reflection::MacroValue::ConcreteType(_)
+                            | reflection::MacroValue::Names(_)
+                            | reflection::MacroValue::Types(_)
+                            | reflection::MacroValue::Values(_)
+                            | reflection::MacroValue::Value(_)
+                            | reflection::MacroValue::Literal(_)
+                            | reflection::MacroValue::Options { .. }
                             | reflection::MacroValue::Name(_)
                             | reflection::MacroValue::Args(_)
                     ) {
@@ -268,7 +297,7 @@ impl Expander<'_> {
                     self.scope(scope, owner, &constants, depth)?;
                 }
                 TempStmt::Anonymous(scope) => self.scope(scope, owner, &constants, depth)?,
-                TempStmt::Match { value, branches } => {
+                TempStmt::StaticMatch { value, branches } | TempStmt::Match { value, branches } => {
                     self.expression(value, owner, &constants, depth)?;
                     for (pattern, scope) in branches {
                         if let TempMatchPattern::Expression(v) = pattern {
@@ -288,7 +317,7 @@ impl Expander<'_> {
                 TempStmt::MacroFor { .. } => {
                     return Err("static for is only valid inside a macro function".into());
                 }
-                TempStmt::MacroAssert { .. } => {}
+                TempStmt::MacroAssert(_) => {}
                 TempStmt::Precheck { value, .. } => {
                     self.expression(value, owner, &constants, depth)?
                 }
@@ -343,7 +372,7 @@ impl Expander<'_> {
         if depth > 64 {
             return Err("Macro expansion exceeded 64 nested calls".into());
         }
-        self.reflect_expression(node, constants)?;
+        self.reflect_expression(node, constants, owner)?;
         let span = node.1;
         match &mut node.0 {
             TempExpr::Group(v) | TempExpr::Unary { value: v, .. } => {
@@ -428,7 +457,12 @@ fn substitute_scope(scope: &mut TempScope, names: &HashMap<String, String>) {
             TempStmt::MacroFor { scope, .. } | TempStmt::Anonymous(scope) => {
                 substitute_scope(scope, names)
             }
-            TempStmt::If {
+            TempStmt::StaticIf {
+                condition,
+                then_scope,
+                else_scope,
+            }
+            | TempStmt::If {
                 condition,
                 then_scope,
                 else_scope,
@@ -532,9 +566,18 @@ pub fn reflection_bindings(scope: &TempScope, result: &mut Vec<(Span, Spanned<St
 
 pub fn reflection_signature(path: &str) -> Option<&'static str> {
     match path {
-        "std::meta::members_of" => Some("func members_of<T>() -> std::meta::Args"),
-        "std::meta::type_name" => Some("func type_name<T>() -> const str"),
-        "std::meta::assert" => Some("func assert(type: std::meta::Type, requirement)"),
+        "std::meta::members_of" => Some("members_of<T>() / members_of(type: std::meta::Type) -> std::meta::Args"),
+        "std::meta::type_name" => Some("type_name<T>() / type_name(type: std::meta::Type) -> const str"),
+        "std::meta::options_of" => Some("options_of<T>() / options_of(type: std::meta::Type) -> std::meta::Options"),
+        "std::meta::insert" => Some("insert<T>(literal) / insert(type: std::meta::Type, literal) -> T"),
+        "std::meta::value_check" => Some("value_check<T>(literal) / value_check(type: std::meta::Type, literal) -> bool"),
+        "std::meta::contain" => {
+            Some("func contain(left: std::meta::Generic, right: std::meta::Generic) -> bool")
+        }
+        "std::meta::require_check" => {
+            Some("func require_check(type: std::meta::Type, requirement: std::meta::Generic) -> bool")
+        }
+        "std::meta::assert" => Some("func assert(condition: bool)"),
         "std::meta::str" => Some("func str(name: std::meta::Name) -> const str"),
         "std::meta::name" => Some("func name(text: const str) -> std::meta::Name"),
         "std::meta::replace" => Some("func replace(name: std::meta::Name | const str)"),

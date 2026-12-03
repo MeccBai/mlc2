@@ -1,4 +1,5 @@
 use super::*;
+use crate::ast::types;
 use crate::ast::{AbstractSyntaxTree, arena::TypeIndex, config::GlobalConfig};
 use crate::diagnostic::error::ErrorHandle;
 use crate::diagnostic::warning::WarningHandle;
@@ -66,7 +67,7 @@ fn entry_package_collects_multiple_units_without_moving_arenas() {
     };
     assert_eq!(index.file_id(), b.config.file_id());
     assert!(
-        matches!(package.get_type(index), crate::ast::types::CompileType::Unit(v) if v.name == "b::Data")
+        matches!(package.get_type(index), types::CompileType::Unit(v) if v.name == "b::Data")
     );
     b.analysis(&mut package);
     assert!(!b.config.is_poisoned());
