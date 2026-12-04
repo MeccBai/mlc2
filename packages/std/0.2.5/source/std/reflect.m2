@@ -7,7 +7,9 @@ export macro<T> func dump!(self) {
     std::fmt::print!("{}:{{ ",name);
 
     static for member in std::meta::members_of<T>() {
-        std::meta::assert(member.type,std::fmt::Display);
+        { 
+            member.type,std::fmt::Display 
+        } |> std::meta::require_check |> std::meta::assert;
 
         std::fmt::print!("{}:{} ",
             std::meta::str(member.name),
@@ -25,7 +27,10 @@ export macro<T> func format!(self) -> std::String {
     format_str.concat(std::fmt::format!("{}:{{ ",name));
 
     static for member in std::meta::members_of<T>() {
-        std::meta::assert(member.type,std::fmt::Display);
+
+        { 
+            member.type,std::fmt::Display 
+        } |> std::meta::require_check |> std::meta::assert;
 
         format_str.concat(std::fmt::format!("{}:{} ",
             std::meta::str(member.name),

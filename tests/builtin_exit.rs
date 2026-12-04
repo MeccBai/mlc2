@@ -56,9 +56,15 @@ fn format_plan_handles_adjacent_holes_and_escaped_utf8_literals() {
             std::println!("{}",text);
             std::eprintln!("{{}}");
             std::print!("");
+            std::println!("");
+            std::eprint!("");
+            var plain = std::format!("literal");
+            std::print!("{}", plain);
         }"#,
     );
     assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stdout).contains("literal"), "{result:?}");
+    assert!(!String::from_utf8_lossy(&result.stderr).contains("is never used"), "{result:?}");
     assert!(String::from_utf8_lossy(&result.stdout).contains("中{12}尾{}"), "{result:?}");
     assert!(String::from_utf8_lossy(&result.stderr).lines().any(|line| line == "{}"), "{result:?}");
 }

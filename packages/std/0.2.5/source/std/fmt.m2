@@ -17,10 +17,11 @@ unit FormatWriter {
     pattern: str;
     offset: u64;
     escape_index: u64;
+    argument_index: u64;
 };
 
 pub FormatWriter::func new(pattern: str, output: $mut String) -> FormatWriter {
-    return FormatWriter {output, pattern, 0, 0};
+    return FormatWriter {output, pattern, 0, 0, 0};
 }
 
 unit FormatPlan<P, E> {
@@ -52,11 +53,13 @@ pub FormatWriter::func<E> append_to(mut self, end: u64, escapes: $E, count: u64)
 }
 
 
-pub FormatWriter::func<T: Display, E> format(mut self, value: T, end: u64, escapes: $E, count: u64) {
+pub FormatWriter::func<T: Display, P, E> format(mut self, value: T, positions: $P, escapes: $E, count: u64) {
+    val end = ($positions)[self -> argument_index];
     self -> append_to(end, escapes, count);
     var fragment = value.format();
     self -> output -> append(fragment.view());
     self -> offset = end + 2;
+    self -> argument_index += 1;
 }
 
 
@@ -107,10 +110,8 @@ export macro func format!(
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
-        var index: u64 = 0;
         static for arg in args {
-            writer.format(arg, plan.positions[index], @plan.escapes, plan.escape_count);
-            index += 1;
+            writer.format(arg, @plan.positions, @plan.escapes, plan.escape_count);
         }
         writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
     }
@@ -398,10 +399,8 @@ export macro func print!(
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
-        var index: u64 = 0;
         static for arg in args {
-            writer.format(arg, plan.positions[index], @plan.escapes, plan.escape_count);
-            index += 1;
+            writer.format(arg, @plan.positions, @plan.escapes, plan.escape_count);
         }
         writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
     }
@@ -416,10 +415,8 @@ export macro func println!(
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
-        var index: u64 = 0;
         static for arg in args {
-            writer.format(arg, plan.positions[index], @plan.escapes, plan.escape_count);
-            index += 1;
+            writer.format(arg, @plan.positions, @plan.escapes, plan.escape_count);
         }
         writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
     }
@@ -437,10 +434,8 @@ export macro func eprint!(pattern: str, args: std::meta::Args<std::fmt::Display>
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
-        var index: u64 = 0;
         static for arg in args {
-            writer.format(arg, plan.positions[index], @plan.escapes, plan.escape_count);
-            index += 1;
+            writer.format(arg, @plan.positions, @plan.escapes, plan.escape_count);
         }
         writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
     }
@@ -451,10 +446,8 @@ export macro func eprintln!(pattern: str, args: std::meta::Args<std::fmt::Displa
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
-        var index: u64 = 0;
         static for arg in args {
-            writer.format(arg, plan.positions[index], @plan.escapes, plan.escape_count);
-            index += 1;
+            writer.format(arg, @plan.positions, @plan.escapes, plan.escape_count);
         }
         writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
     }
