@@ -19,6 +19,26 @@ where
     just(TokenPack::Ident(name.to_owned())).ignored()
 }
 
+pub(super) fn precheck_parser<'tokens, I>()
+-> impl Parser<'tokens, I, (super::out::TempVar, Spanned<super::out::TempExpr>), extra::Err<ParseError<'tokens>>> + Clone
+where
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+{
+    keyword(Token::Pre)
+        .ignore_then(spanned_ident())
+        .then_ignore(operator(Token::Assign))
+        .then(super::expr::expression_parser())
+        .then_ignore(ident("check"))
+        .then(super::expr::iterator_expression_parser())
+        .map(|(((name, name_span), initializer), condition)| (
+            super::out::TempVar {
+                value_type: crate::ValueType::Constant,
+                name, name_span, ty: None, initializer,
+            },
+            condition,
+        ))
+}
+
 pub(super) fn declaration<'tokens, I>()
 -> impl Parser<'tokens, I, TempMacroFunc, extra::Err<ParseError<'tokens>>> + Clone
 where
@@ -57,11 +77,7 @@ where
                 .delimited_by(keyword(Token::LParen), keyword(Token::RParen)),
         )
         .then(operator(Token::Arrow).ignore_then(type_parser()).or_not())
-        .then(
-            keyword(Token::Pre)
-                .ignore_then(super::expr::expression_parser())
-                .or_not(),
-        )
+        .then(precheck_parser().or_not())
         .then(scope_parser())
         .try_map(
             |(

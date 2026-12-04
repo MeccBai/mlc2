@@ -13,8 +13,8 @@ export using eprint = std::fmt::eprint;
 export using eprintln = std::fmt::eprintln;
 export using Vec = std::collection::Vec;
 
-export using Success = std::base::Success;
-export using Failure = std::base::Failure;
-export using None = std::base::None;
-export using Result = std::base::Result;
-export using Option = std::base::Option;
+export using Success = std::utils::Success;
+export using Failure = std::utils::Failure;
+export using None = std::utils::None;
+export using Result = std::utils::Result;
+export using Option = std::utils::Option;

@@ -3,8 +3,8 @@ use crate::{ast::builtins::BuiltinModule, lexer::LineTable, parser::out::*};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-mod macro_func_call_expand;
-mod macro_interface_generate;
+mod func_call_expand;
+mod interface_generate;
 mod reflection;
 mod static_control;
 
@@ -116,8 +116,18 @@ pub fn expand_indexed(
                         return Err(format!("Duplicate macro {name}!"));
                     }
                 }
-                TempGlobalStmt::Unit(unit) => { ex.meta_units.insert(format!("{}::{}", target.module_name, unit.name), unit.clone()); }
-                TempGlobalStmt::Enum(enumeration) => { ex.meta_enums.insert(format!("{}::{}", target.module_name, enumeration.name), enumeration.clone()); }
+                TempGlobalStmt::Unit(unit) => {
+                    ex.meta_units.insert(
+                        format!("{}::{}", target.module_name, unit.name),
+                        unit.clone(),
+                    );
+                }
+                TempGlobalStmt::Enum(enumeration) => {
+                    ex.meta_enums.insert(
+                        format!("{}::{}", target.module_name, enumeration.name),
+                        enumeration.clone(),
+                    );
+                }
                 TempGlobalStmt::Generic(value) => {
                     ex.generic_names
                         .insert(format!("{}::{}", target.module_name, value.name));
@@ -235,6 +245,9 @@ impl Expander<'_> {
             }
             match statement {
                 TempStmt::Variable(v) => {
+                    if let Some(ty) = &mut v.ty {
+                        self.expand_array_lengths(ty, &constants, owner)?;
+                    }
                     if matches!(
                         self.macro_evaluator(&constants, owner)
                             .evaluate(&v.initializer, 0)?,
@@ -318,7 +331,8 @@ impl Expander<'_> {
                     return Err("static for is only valid inside a macro function".into());
                 }
                 TempStmt::MacroAssert(_) => {}
-                TempStmt::Precheck { value, .. } => {
+                TempStmt::Precheck { binding, value, .. } => {
+                    self.expression(&mut binding.initializer, owner, &constants, depth)?;
                     self.expression(value, owner, &constants, depth)?
                 }
                 _ => {}
@@ -448,7 +462,10 @@ fn substitute_scope(scope: &mut TempScope, names: &HashMap<String, String>) {
         match statement {
             TempStmt::Variable(v) => substitute_expr(&mut v.initializer, names),
             TempStmt::Expression(v) | TempStmt::Return(Some(v)) => substitute_expr(v, names),
-            TempStmt::Precheck { value, .. } => substitute_expr(value, names),
+            TempStmt::Precheck { binding, value, .. } => {
+                substitute_expr(&mut binding.initializer, names);
+                substitute_expr(value, names);
+            }
             TempStmt::Assignment { target, value }
             | TempStmt::CompoundAssignment { target, value, .. } => {
                 substitute_expr(target, names);
@@ -566,17 +583,27 @@ pub fn reflection_bindings(scope: &TempScope, result: &mut Vec<(Span, Spanned<St
 
 pub fn reflection_signature(path: &str) -> Option<&'static str> {
     match path {
-        "std::meta::members_of" => Some("members_of<T>() / members_of(type: std::meta::Type) -> std::meta::Args"),
-        "std::meta::type_name" => Some("type_name<T>() / type_name(type: std::meta::Type) -> const str"),
-        "std::meta::options_of" => Some("options_of<T>() / options_of(type: std::meta::Type) -> std::meta::Options"),
-        "std::meta::insert" => Some("insert<T>(literal) / insert(type: std::meta::Type, literal) -> T"),
-        "std::meta::value_check" => Some("value_check<T>(literal) / value_check(type: std::meta::Type, literal) -> bool"),
+        "std::meta::members_of" => {
+            Some("members_of<T>() / members_of(type: std::meta::Type) -> std::meta::Args")
+        }
+        "std::meta::type_name" => {
+            Some("type_name<T>() / type_name(type: std::meta::Type) -> const str")
+        }
+        "std::meta::options_of" => {
+            Some("options_of<T>() / options_of(type: std::meta::Type) -> std::meta::Options")
+        }
+        "std::meta::insert" => {
+            Some("insert<T>(literal) / insert(type: std::meta::Type, literal) -> T")
+        }
+        "std::meta::value_check" => {
+            Some("value_check<T>(literal) / value_check(type: std::meta::Type, literal) -> bool")
+        }
         "std::meta::contain" => {
             Some("func contain(left: std::meta::Generic, right: std::meta::Generic) -> bool")
         }
-        "std::meta::require_check" => {
-            Some("func require_check(type: std::meta::Type, requirement: std::meta::Generic) -> bool")
-        }
+        "std::meta::require_check" => Some(
+            "func require_check(type: std::meta::Type, requirement: std::meta::Generic) -> bool",
+        ),
         "std::meta::assert" => Some("func assert(condition: bool)"),
         "std::meta::str" => Some("func str(name: std::meta::Name) -> const str"),
         "std::meta::name" => Some("func name(text: const str) -> std::meta::Name"),

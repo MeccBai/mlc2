@@ -5,6 +5,23 @@ pub struct TempPath {
     pub segments: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum TempArrayLength {
+    Path(TempPath),
+    Member(TempPath, String),
+    Call(TempPath, TempPath),
+}
+
+impl TempArrayLength {
+    pub fn dump(&self) -> String {
+        match self {
+            Self::Path(path) => path.segments.join("::"),
+            Self::Member(path, member) => format!("{}.{member}", path.segments.join("::")),
+            Self::Call(path, argument) => format!("{}({})", path.segments.join("::"), argument.segments.join("::")),
+        }
+    }
+}
+
 impl TempPath {
     pub fn join(self) -> String {
         self.segments.join("::")
@@ -28,6 +45,10 @@ pub enum TempType {
     Array {
         element: Box<Spanned<TempType>>,
         length: usize,
+    },
+    MetaArray {
+        element: Box<Spanned<TempType>>,
+        length: Spanned<TempArrayLength>,
     },
     Path(TempPath),
     Generic {
@@ -63,6 +84,7 @@ impl TempType {
             Self::InferredResource => "res".into(),
             Self::Resource { inner } => format!("res {}", inner.0.dump()),
             Self::Array { element, length } => format!("[{}:{length}]", element.0.dump()),
+            Self::MetaArray { element, length } => format!("[{}:{}]", element.0.dump(), length.0.dump()),
             Self::Path(path) => path.segments.join("::"),
             Self::Generic { base, args } => format!(
                 "{}<{}>",

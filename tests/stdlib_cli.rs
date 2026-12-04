@@ -639,18 +639,18 @@ fn macro_args_accepts_an_unconstrained_pack() {
 }
 
 #[test]
-fn macro_pre_checks_pack_count_and_requires_a_const_bool_function() {
-    let source = "import std::meta; const func exactly_two(n:u64)->bool{return n==2;} macro func count!(args:std::meta::Args)->u64 pre exactly_two(args.count) {const pack=args;return pack.count;} func main()->i32{return cast<i32>(count!(1,true))-2;}";
+fn macro_pre_binds_a_plan_and_checks_its_bool_member() {
+    let source = "import std::meta; unit Plan {pub count:u64;pub valid:bool;}; const func parse(n:u64)->Plan{return Plan{n,n==2};} macro func count!(args:std::meta::Args)->u64 pre plan = parse(args.count) check plan.valid {return plan.count;} func main()->i32{return cast<i32>(count!(1,true))-2;}";
     success(&compile(source, true).1);
     for (source, reason) in [
         (source.replace("1,true", "1"), "precondition returned false"),
         (
             source.replace("const func", "func"),
-            "pre requires a call to a const func returning bool",
+            "A const initializer must be a compile-time constant",
         ),
         (
-            source.replace("->bool{return n==2;}", "->u64{return n;}"),
-            "pre requires a const func returning bool",
+            source.replace("check plan.valid", "check plan.count"),
+            "check requires a bool condition",
         ),
     ] {
         let (_, result) = compile(&source, false);
@@ -660,4 +660,19 @@ fn macro_pre_checks_pack_count_and_requires_a_const_bool_function() {
             "{result:?}"
         );
     }
+}
+
+#[test]
+fn macro_array_length_is_resolved_in_result_and_local_types() {
+    let source = r#"
+        import std::meta;
+        macro func slots!(args: std::meta::Args) -> [u64:args.count] {
+            const length = args.count;
+            var result: [u64:length] = [u64:length]{};
+            result[1] = 7;
+            return result;
+        }
+        func main()->i32 { var result=slots!(1,2); return cast<i32>(result[1])-7; }
+    "#;
+    success(&compile(source, true).1);
 }

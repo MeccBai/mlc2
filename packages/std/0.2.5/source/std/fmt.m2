@@ -16,109 +16,103 @@ unit FormatWriter {
     output: $mut String;
     pattern: str;
     offset: u64;
+    escape_index: u64;
 };
 
 pub FormatWriter::func new(pattern: str, output: $mut String) -> FormatWriter {
-    return FormatWriter {output, pattern, 0};
+    return FormatWriter {output, pattern, 0, 0};
 }
 
+unit FormatPlan<P, E> {
+    pub positions: P;
+    pub escapes: E;
+    pub escape_count: u64;
+    pub valid: bool;
+};
 
-pub FormatWriter::func flush(mut self) {
-    val length = str::len(self -> pattern);
+pub FormatWriter::func<E> append_to(mut self, end: u64, escapes: $E, count: u64) {
     val data = str::as_ptr(self -> pattern);
-    var start = self -> offset;
-    while (self -> offset < length) {
-        val byte = data[self -> offset];
-        if (byte == cast<i8>("{".first_byte())) {
-            val next = data[self -> offset + 1];
-            if (next == cast<i8>("}".first_byte())) {
-                if (self -> offset > start) {
-                    self -> output -> append(str::from_parts(
-                        @data[start],
-                        self -> offset - start
-                    ));
-                }
-                self -> offset = self -> offset + 2;
-                return;
-            }
-            self -> output -> append(str::from_parts(
-                @data[start],
-                self -> offset - start + 1
-            ));
-            self -> offset = self -> offset + 2;
-            start = self -> offset;
-        } else {
-            if (byte == cast<i8>("}".first_byte())) {
-                self -> output -> append(str::from_parts(
-                    @data[start],
-                    self -> offset - start + 1
-                ));
-                self -> offset = self -> offset + 2;
-                start = self -> offset;
-            } else {
-                self -> offset = self -> offset + 1;
-            }
+    while (self -> escape_index < count) {
+        val escape = ($escapes)[self -> escape_index];
+        if (escape >= end) {
+            break;
         }
-    }
-    if (self -> offset > start) {
         self -> output -> append(str::from_parts(
-            @data[start],
-            self -> offset - start
+            @data[self -> offset], escape - self -> offset + 1
+        ));
+        self -> offset = escape + 2;
+        self -> escape_index += 1;
+    }
+    if (self -> offset < end) {
+        self -> output -> append(str::from_parts(
+            @data[self -> offset], end - self -> offset
         ));
     }
+    self -> offset = end;
 }
 
 
-pub FormatWriter::func<T: Display> format(mut self, value: T) {
-    self -> flush();
+pub FormatWriter::func<T: Display, E> format(mut self, value: T, end: u64, escapes: $E, count: u64) {
+    self -> append_to(end, escapes, count);
     var fragment = value.format();
     self -> output -> append(fragment.view());
+    self -> offset = end + 2;
 }
 
 
-pub FormatWriter::func finalize(mut self) {
-    self -> flush();
-}
-
-
-const func check_format(pattern: str, expected: u64) -> bool {
+const func<P, E> scan_format(pattern: str) -> FormatPlan<P, E> {
     val data = str::as_ptr(pattern);
     val length = str::len(pattern);
+    var holes = P{};
+    var escaped = E{};
+    val expected = size<P>() / size<u64>();
     var index: u64 = 0;
     var count: u64 = 0;
+    var escape_count: u64 = 0;
     while (index < length) {
         val byte = data[index];
         if (byte == cast<i8>("{".first_byte()) || byte == cast<i8>("}".first_byte())) {
             index += 1;
             if (index >= length) {
-                return false;
+                return FormatPlan<P, E>{holes, escaped, escape_count, false};
             }
             val next = data[index];
             if (byte == cast<i8>("{".first_byte()) && next == cast<i8>("}".first_byte())) {
+                if (count >= expected) {
+                    return FormatPlan<P, E>{holes, escaped, escape_count, false};
+                }
+                holes[count] = index - 1;
                 count += 1;
             } else {
                 if (byte != next) {
-                    return false;
+                    return FormatPlan<P, E>{holes, escaped, escape_count, false};
                 }
+                escaped[escape_count] = index - 1;
+                escape_count += 1;
             }
         }
         index += 1;
     }
-    return count == expected;
+    return FormatPlan<P, E>{holes, escaped, escape_count, count == expected};
 }
 
 
 export macro func format!(
     pattern: str,
     args: std::meta::Args<std::fmt::Display>
-) -> String pre check_format(pattern, args.count) {
+) -> String
+    pre plan = scan_format<[u64:args.count], [u64:str::len(pattern)]>(pattern)
+    check plan.valid
+{
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
+        var index: u64 = 0;
         static for arg in args {
-            writer.format(arg);
+            writer.format(arg, plan.positions[index], @plan.escapes, plan.escape_count);
+            index += 1;
         }
-        writer.finalize();
+        writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
     }
     return output;
 }
@@ -400,14 +394,16 @@ func write(text: str, stream_index: u32) {
 export macro func print!(
     pattern: str,
     args: std::meta::Args<std::fmt::Display>
-) pre check_format(pattern, args.count) {
+) pre plan = scan_format<[u64:args.count], [u64:str::len(pattern)]>(pattern) check plan.valid {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
+        var index: u64 = 0;
         static for arg in args {
-            writer.format(arg);
+            writer.format(arg, plan.positions[index], @plan.escapes, plan.escape_count);
+            index += 1;
         }
-        writer.finalize();
+        writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
     }
     write(output.view(), cast<u32>(1));
 }
@@ -416,14 +412,16 @@ export macro func print!(
 export macro func println!(
     pattern: str,
     args: std::meta::Args<std::fmt::Display>
-) pre check_format(pattern, args.count) {
+) pre plan = scan_format<[u64:args.count], [u64:str::len(pattern)]>(pattern) check plan.valid {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
+        var index: u64 = 0;
         static for arg in args {
-            writer.format(arg);
+            writer.format(arg, plan.positions[index], @plan.escapes, plan.escape_count);
+            index += 1;
         }
-        writer.finalize();
+        writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
     }
     output.push_byte(cast<i8>("\n".first_byte()));
     write(output.view(), cast<u32>(1));
@@ -435,26 +433,30 @@ api str::func format(self) -> String {
 }
 
 
-export macro func eprint!(pattern: str, args: std::meta::Args<std::fmt::Display>) pre check_format(pattern, args.count) {
+export macro func eprint!(pattern: str, args: std::meta::Args<std::fmt::Display>) pre plan = scan_format<[u64:args.count], [u64:str::len(pattern)]>(pattern) check plan.valid {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
+        var index: u64 = 0;
         static for arg in args {
-            writer.format(arg);
+            writer.format(arg, plan.positions[index], @plan.escapes, plan.escape_count);
+            index += 1;
         }
-        writer.finalize();
+        writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
     }
     write(output.view(), cast<u32>(2));
 }
 
-export macro func eprintln!(pattern: str, args: std::meta::Args<std::fmt::Display>) pre check_format(pattern, args.count) {
+export macro func eprintln!(pattern: str, args: std::meta::Args<std::fmt::Display>) pre plan = scan_format<[u64:args.count], [u64:str::len(pattern)]>(pattern) check plan.valid {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
+        var index: u64 = 0;
         static for arg in args {
-            writer.format(arg);
+            writer.format(arg, plan.positions[index], @plan.escapes, plan.escape_count);
+            index += 1;
         }
-        writer.finalize();
+        writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
     }
     output.push_byte(cast<i8>("\n".first_byte()));
     write(output.view(), cast<u32>(2));

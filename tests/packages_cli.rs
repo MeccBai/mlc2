@@ -25,10 +25,16 @@ fn install_and_consume_all_representations() {
     let installation = tempfile::tempdir().unwrap();
     let library = tempfile::tempdir().unwrap();
     let consumer = tempfile::tempdir().unwrap();
-    fs::write(library.path().join("Project.toml"),"[Project]\nName='test'\nVersion='1.5.1'\nOutputDir='build'\n[[Project.Targets]]\nName='test_lib'\nEntry='main.m2'\nType='lib'\n").unwrap();
-    fs::write(library.path().join("main.m2"),"import helper; export func value()->i32 { return helper::number(); } export func<T> identity(value:T)->T { return value; }").unwrap();
+    fs::write(library.path().join("Project.toml"),"[Project]\nName='test'\nVersion='1.5.1'\nOutputDir='build'\n[[Project.Targets]]\nName='test_lib'\nType='lib'\nPublic=['test_lib::values','test_lib::extra']\n").unwrap();
+    fs::create_dir_all(library.path().join("test_lib")).unwrap();
+    fs::write(library.path().join("test_lib/values.m2"),"import test_lib::helper; export func value()->i32 { return test_lib::helper::number(); } export func<T> identity(value:T)->T { return value; }").unwrap();
     fs::write(
-        library.path().join("helper.m2"),
+        library.path().join("test_lib/extra.m2"),
+        "export func extra()->i32 { return 1; }",
+    )
+    .unwrap();
+    fs::write(
+        library.path().join("test_lib/helper.m2"),
         "export func number()->i32 { return 37; }",
     )
     .unwrap();
@@ -45,13 +51,13 @@ fn install_and_consume_all_representations() {
     assert!(
         installation
             .path()
-            .join("packages/test_lib/1.5.1/source/main.m2")
+            .join("packages/test_lib/1.5.1/source/test_lib/values.m2")
             .is_file()
     );
     assert!(installation.path().join("packages/packages.toml").is_file());
     fs::write(
         consumer.path().join("main.m2"),
-        "import test_lib; func main()->i32 { return test_lib::identity(test_lib::value()); }",
+        "import test_lib::values; import test_lib::extra; func main()->i32 { return test_lib::values::identity(test_lib::values::value()) + test_lib::extra::extra(); }",
     )
     .unwrap();
     for kind in ["Source", "Static", "Shared"] {
@@ -77,10 +83,21 @@ fn install_and_consume_all_representations() {
                 String::new()
             };
             fs::write(consumer.path().join("Project.toml"),format!("[Project]\nName='consumer'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='app'\nEntry='main.m2'\nType='bin'\n[[Project.Targets.Requires]]\nName='test_lib'\nVersion='1.5.1'\nType='{kind}'\n{linkage}")).unwrap();
+            let main = consumer.path().join("main.m2");
+            let valid = fs::read_to_string(&main).unwrap();
+            fs::write(&main, "import test_lib::helper; func main(){}").unwrap();
+            let rejected = invoke(consumer.path(), installation.path(), &["build", "app"]);
+            assert!(!rejected.status.success());
+            assert!(
+                String::from_utf8_lossy(&rejected.stderr)
+                    .contains("Cannot import non-public library module: test_lib::helper"),
+                "{rejected:?}"
+            );
+            fs::write(&main, valid).unwrap();
             let result = invoke(consumer.path(), installation.path(), &["run", "app"]);
             assert_eq!(
                 result.status.code(),
-                Some(37),
+                Some(38),
                 "{kind} shared={shared}: {result:?}"
             );
         }
@@ -90,8 +107,8 @@ fn install_and_consume_all_representations() {
 fn failed_build_does_not_publish() {
     let installation = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("Project.toml"),"[Project]\nName='bad'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='bad'\nEntry='main.m2'\nType='lib'\n").unwrap();
-    fs::write(root.path().join("main.m2"), "pub func broken( {").unwrap();
+    fs::write(root.path().join("Project.toml"),"[Project]\nName='bad'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='bad'\nType='lib'\n").unwrap();
+    fs::write(root.path().join("bad.m2"), "pub func broken( {").unwrap();
     assert!(
         !invoke(root.path(), installation.path(), &["install", "bad"])
             .status
@@ -113,14 +130,19 @@ fn transitive_dependencies_and_profiles() {
     let wrapper = tempfile::tempdir().unwrap();
     let consumer = tempfile::tempdir().unwrap();
     fn project(root: &Path, name: &str, kind: &str, requires: &str) {
-        fs::write(root.join("Project.toml"),format!("[Project]\nName='{name}'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='{name}'\nEntry='main.m2'\nType='{kind}'\n{requires}")).unwrap();
+        let settings = if kind == "bin" {
+            "Entry='main.m2'\n"
+        } else {
+            "Public=['*']\n"
+        };
+        fs::write(root.join("Project.toml"),format!("[Project]\nName='{name}'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='{name}'\nType='{kind}'\n{settings}{requires}")).unwrap();
     }
     fn requirement(name: &str, kind: &str) -> String {
         format!("[[Project.Targets.Requires]]\nName='{name}'\nVersion='1.0.0'\nType='{kind}'\n")
     }
     project(base.path(), "base_lib", "lib", "");
     fs::write(
-        base.path().join("main.m2"),
+        base.path().join("base_lib.m2"),
         "export func value()->i32 { return 41; }",
     )
     .unwrap();
@@ -131,7 +153,7 @@ fn transitive_dependencies_and_profiles() {
         &requirement("base_lib", "Static"),
     );
     fs::write(
-        wrapper.path().join("main.m2"),
+        wrapper.path().join("wrapper.m2"),
         "import base_lib; export func value()->i32 { return base_lib::value()+1; }",
     )
     .unwrap();
@@ -188,16 +210,16 @@ fn declaration_only_source_never_creates_an_archive_or_requires_an_archiver() {
         .join("packages/c_std")
         .join(env!("CARGO_PKG_VERSION"))
         .join("source");
-    fs::create_dir_all(&source).unwrap();
+    fs::create_dir_all(source.join("c_std")).unwrap();
     fs::write(
         installation.path().join("packages/packages.toml"),
         format!(
-            "[[Packages]]\nName='c_std'\nVersion='{}'\n[Packages.Source]\nDeclarationOnly=true\n",
+            "[[Packages]]\nName='c_std'\nVersion='{}'\nPublic=['*']\n[Packages.Source]\nDeclarationOnly=true\n",
             env!("CARGO_PKG_VERSION")
         ),
     )
     .unwrap();
-    fs::write(source.join("lib.h"), "int32_t abs(int32_t value);").unwrap();
+    fs::write(source.join("c_std/lib.h"), "int32_t abs(int32_t value);").unwrap();
     success(invoke(
         installation.path(),
         installation.path(),

@@ -617,6 +617,9 @@ fn source(
             source(&variable.init_val, symbols, bindings)?
         }
         Expression::InitListE(InitialList::String { value }, ..) => quote(value),
+        Expression::InitListE(InitialList::Array { ty, values }, ..) if values.is_empty() => {
+            format!("{}{{}}", type_source(*ty, symbols))
+        }
         Expression::InitListE(InitialList::Array { values, .. }, ..) => format!(
             "[{}]",
             values

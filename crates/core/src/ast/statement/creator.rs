@@ -33,20 +33,11 @@ impl Statement {
                 span,
             )
         };
-        let Expression::FuncCallE(call, _) = &expression else {
-            fail(config, "pre requires a call to a const func returning bool");
-            return None;
-        };
-        if !matches!(call.func, EnumBool::False(index) if call.callee.is_none() && symbols.get_function_regular(index).constant)
-        {
-            fail(config, "pre requires a call to a const func returning bool");
-            return None;
-        }
         let ty = expression.type_inference(config, symbols);
         if ty.is_empty()
             || !matches!(symbols.get_type(ty).unqualified(), types::CompileType::Base(base) if base.data_type() == types::base_type::DataType::Boolean)
         {
-            fail(config, "pre requires a const func returning bool");
+            fail(config, "check requires a bool condition");
             return None;
         }
         if function {
@@ -101,7 +92,7 @@ impl Statement {
             ));
         }
         if !expression.is_const(symbols) {
-            fail(config, "pre arguments must be compile-time constants");
+            fail(config, "check requires a compile-time condition");
             return None;
         }
         let previous = std::mem::replace(&mut config.evaluating_precondition, true);
@@ -144,7 +135,21 @@ impl Statement {
         let mut spans = Vec::new();
         let mut failed = false;
         for statement in scope.statements {
-            if let TempStmt::Precheck { value, function } = statement.0 {
+            if let TempStmt::Precheck { mut binding, value, function } = statement.0 {
+                if function {
+                    // A const-function pre binding may depend on its invocation parameters.
+                    binding.value_type = types::ValueType::Final;
+                }
+                let span = binding.name_span;
+                let previous = std::mem::replace(&mut config.evaluating_precondition, true);
+                let binding = Self::new(config, (TempStmt::Variable(binding), span), symbols, Some(context));
+                config.evaluating_precondition = previous;
+                if config.take_poison() {
+                    failed = true;
+                    continue;
+                }
+                spans.push(span);
+                statements.push(binding);
                 if let Some(check) =
                     Self::check_precondition(config, value, symbols, context, function)
                 {

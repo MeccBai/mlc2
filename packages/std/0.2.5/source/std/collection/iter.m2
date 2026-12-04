@@ -38,10 +38,6 @@ api RangeIter::func to_next(mut self) {
     }
 }
 
-api RangeIter::func get_ref(self) -> $u64 {
-    return @self->current;
-}
-
 api RangeIter::func get_clone(self) -> u64 {
     return self->current;
 }

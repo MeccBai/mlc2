@@ -103,16 +103,12 @@ where
         .or_not()
         .then_ignore(keyword(Token::Function))
         .then(signature_parser())
-        .then(
-            keyword(Token::Pre)
-                .ignore_then(super::expr::expression_parser())
-                .or_not(),
-        )
+        .then(super::macros::precheck_parser().or_not())
         .then(body_parser())
         .try_map(
             |(((constant, (generics, (name, name_span), params, return_type)), pre), mut body),
              span| {
-                if let Some(value) = pre {
+                if let Some((binding, value)) = pre {
                     if constant.is_none() || body.is_none() {
                         return Err(Rich::custom(span, "pre requires a const func with a body"));
                     }
@@ -121,6 +117,7 @@ where
                         0,
                         (
                             super::out::TempStmt::Precheck {
+                                binding,
                                 value,
                                 function: true,
                             },

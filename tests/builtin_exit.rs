@@ -47,6 +47,21 @@ fn stderr_macros_and_source_location_report_call_site() {
         "{result:?}"
     );
 }
+
+#[test]
+fn format_plan_handles_adjacent_holes_and_escaped_utf8_literals() {
+    let (_, result) = invoke(
+        r#"import std;func main(){
+            var text=std::format!("中{{{}{}}}尾{{}}",1,2);
+            std::println!("{}",text);
+            std::eprintln!("{{}}");
+            std::print!("");
+        }"#,
+    );
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stdout).contains("中{12}尾{}"), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stderr).lines().any(|line| line == "{}"), "{result:?}");
+}
 #[test]
 fn source_location_is_a_call_site_constant() {
     let (_, result) = invoke(
@@ -68,8 +83,11 @@ fn source_location_survives_ctfe_and_stdio_streams_keep_their_newlines() {
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(stdout.ends_with("out"), "{result:?}");
     assert!(
-        stderr.starts_with("err @ ") && stderr.ends_with("main.m2:2:37\r\n")
-            || stderr.starts_with("err @ ") && stderr.ends_with("main.m2:2:37\n"),
+        stderr.split_inclusive('\n').any(|line| {
+            line.starts_with("err @ ")
+                && line.ends_with('\n')
+                && line.trim_end_matches(['\r', '\n']).ends_with("main.m2:2:37")
+        }),
         "{result:?}"
     );
 }

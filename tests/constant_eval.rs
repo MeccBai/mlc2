@@ -24,6 +24,37 @@ fn compile(source: &str, triplet: &str) -> (tempfile::TempDir, Output) {
     (root, output)
 }
 const HOST: &str = mlc_manifest::Target::host().triplet();
+
+#[test]
+fn ctfe_updates_string_view_slots_in_a_stack_array() {
+    for element in ["str", "mut str"] {
+        let source = format!(
+            r#"const func<T> split(pattern:str, seed:T)->T {{
+                var parts=seed;
+                parts[0]=str::from_parts(str::as_ptr(pattern),cast<u64>(1));
+                return parts;
+            }}
+            func main()->i32 {{
+                const seed:[{element}:2]=["long","tail"];
+                const parts=split("abc",seed);
+                return cast<i32>(str::len(parts[0]));
+            }}"#
+        );
+        let (root, output) = compile(&source, HOST);
+        success(&output);
+        let ir = ir(&root, HOST);
+        assert!(ir.contains("alloca [2 x { ptr, i64 }]"), "{ir}");
+        assert!(ir.contains(r#"c"\61\00""#), "{ir}");
+        assert!(ir.contains("store i64 1,"), "{ir}");
+    }
+    let (_, output) = compile(
+        r#"func main(){var parts:[const str:1]=["a"];parts[0]="b";}"#,
+        HOST,
+    );
+    assert!(!output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("not writable"), "{output:?}");
+}
+
 fn ir(root: &tempfile::TempDir, target: &str) -> String {
     fs::read_to_string(
         root.path()
@@ -204,7 +235,7 @@ fn cached_nongeneric_constant_functions_keep_their_native_source_bodies() {
     let source = root.path().join("math.m2");
     fs::write(&source, "export const func twice(x:i32)->i32{return x*2;}").unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
-    fs::write(root.path().join("Project.toml"),"[Project]\nName='math'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='math'\nEntry='math.m2'\nType='lib'\n").unwrap();
+    fs::write(root.path().join("Project.toml"),"[Project]\nName='math'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='math'\nType='lib'\nPublic=['math']\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
         .env("MLC", root.path())
@@ -571,7 +602,7 @@ fn ctfe_cache_tracks_debug_semantics_and_ignores_optimization_overrides() {
 
 #[test]
 fn const_function_precondition_runs_with_the_actual_ctfe_argument() {
-    let source = "const func positive(n:i32)->bool{return n>0;} const func checked(n:i32)->i32 pre positive(n) {return n;} func main()->i32{const value=checked(7);return value;}";
+    let source = "const func identity(n:i32)->i32{return n;} const func checked(n:i32)->i32 pre value = identity(n) check value>0 {return value;} func main()->i32{const value=checked(7);return value;}";
     let (root, output) = compile(source, HOST);
     success(&output);
     assert!(ir(&root, HOST).contains("i32 7"));

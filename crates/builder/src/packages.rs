@@ -89,6 +89,8 @@ pub struct Package {
     pub name: String,
     pub version: String,
     #[serde(default)]
+    pub public: Vec<String>,
+    #[serde(default)]
     pub requires: Vec<Requirement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<Source>,
@@ -108,8 +110,6 @@ pub struct Variants {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
 pub struct Source {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub entry: Option<PathBuf>,
     #[serde(default)]
     pub declaration_only: bool,
     #[serde(default)]
@@ -133,7 +133,6 @@ pub struct Resolved {
     pub requirement: Requirement,
     pub package: Package,
     pub root: PathBuf,
-    pub entry: Option<PathBuf>,
     pub symbols: PathBuf,
     pub library: Option<PathBuf>,
     pub runtime: Option<PathBuf>,
@@ -236,10 +235,15 @@ impl Registry {
                     p.name
                 ));
             }
-            if let Some(source) = &p.source {
-                if source.declaration_only == source.entry.is_some() {
+            for module in p.public.iter().filter(|module| module.as_str() != "*") {
+                if module.split("::").next() != Some(p.name.as_str())
+                    || module.split("::").any(|part| {
+                        part.is_empty()
+                            || !part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    })
+                {
                     return Err(format!(
-                        "Package {} Source needs Entry, or DeclarationOnly=true without Entry",
+                        "Invalid public module for package {}: {module}",
                         p.name
                     ));
                 }
@@ -321,7 +325,6 @@ impl Registry {
             requirement: r.clone(),
             package: p.clone(),
             root: directory.clone(),
-            entry: None,
             symbols: directory.clone(),
             library: None,
             runtime: None,
@@ -339,18 +342,9 @@ impl Registry {
                         r.name
                     ));
                 }
-                if let Some(input) = &source.entry {
-                    let entry = relative(&directory, input)?;
-                    if !entry.is_file() {
-                        return Err(format!(
-                            "Package source entry not found\nExpected path: {}",
-                            entry.display()
-                        ));
-                    }
-                    resolved.entry = Some(entry);
-                } else if !directory.is_dir() {
+                if !directory.is_dir() {
                     return Err(format!(
-                        "Package declarations not found\nExpected path: {}",
+                        "Package source directory not found\nExpected path: {}",
                         directory.display()
                     ));
                 }
@@ -478,7 +472,6 @@ mod tests {
         };
         registry.packages[0].debug = None;
         registry.packages[0].source = Some(Source {
-            entry: Some("main.m2".into()),
             triplet: None,
             declaration_only: false,
         });
@@ -497,9 +490,30 @@ mod tests {
     }
 }
 
+pub(crate) fn module_path(relative: &Path) -> String {
+    relative
+        .with_extension("")
+        .iter()
+        .map(|part| part.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("::")
+}
+
+pub fn is_public(public: &[String], module: &str) -> bool {
+    public.iter().any(|name| name == "*" || name == module)
+}
+
 /// Source-package inputs, with target-specific files overriding portable ones.
 pub fn source_inputs(
     package: &Resolved,
+    triplet: &str,
+) -> Result<Vec<(String, PathBuf, bool)>, String> {
+    module_inputs(&package.root, &package.requirement.name, triplet)
+}
+
+pub fn module_inputs(
+    root: &Path,
+    name: &str,
     triplet: &str,
 ) -> Result<Vec<(String, PathBuf, bool)>, String> {
     fn visit(root: &Path, current: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -523,31 +537,21 @@ pub fn source_inputs(
     }
     let mut result = std::collections::BTreeMap::new();
     for (root, targeted) in [
-        (package.root.clone(), false),
-        (package.root.join("targets").join(triplet), true),
+        (root.to_owned(), false),
+        (root.join("targets").join(triplet), true),
     ] {
-        if !root.is_dir() {
+        if (targeted && triplet.is_empty()) || !root.is_dir() {
             continue;
         }
         let mut files = vec![];
         visit(&root, &root, &mut files)?;
         for relative in files {
             let file = root.join(&relative);
-            let name = if package.entry.as_ref().is_some_and(|entry| entry == &file) {
-                package.requirement.name.clone()
-            } else {
-                format!(
-                    "{}::{}",
-                    package.requirement.name,
-                    relative
-                        .with_extension("")
-                        .iter()
-                        .map(|p| p.to_string_lossy())
-                        .collect::<Vec<_>>()
-                        .join("::")
-                )
-            };
-            result.insert(name, (file, targeted));
+            let module = module_path(&relative);
+            if module.split("::").next() != Some(name) {
+                continue;
+            }
+            result.insert(module, (file, targeted));
         }
     }
     Ok(result
@@ -559,14 +563,21 @@ pub fn prepare_declarations(
     package: &Resolved,
     triplet: &str,
 ) -> Result<usize, mlc_core::diagnostic::Report> {
+    prepare_declarations_in(&package.root, &package.requirement.name, triplet)
+}
+
+pub fn prepare_declarations_in(
+    root: &Path,
+    name: &str,
+    triplet: &str,
+) -> Result<usize, mlc_core::diagnostic::Report> {
     let mut count = 0;
-    for (module, input, targeted) in source_inputs(package, triplet)? {
+    for (module, input, targeted) in module_inputs(root, name, triplet)? {
         let extension = input.extension().unwrap();
         if extension == "m2" {
             continue;
         }
-        let output = package
-            .root
+        let output = root
             .join(".compiled/declarations")
             .join(triplet)
             .join(module.split("::").collect::<PathBuf>())

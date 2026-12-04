@@ -23,10 +23,11 @@ MLC/
 std 和 c_std 与普通包使用相同的注册表和版本目录。工具链默认使用与编译器版本相同
 的标准包，普通源码无需添加 Requires。标准库和 C 声明的选择规则见 [CLI 与项目配置](cli.md)。
 
-标准包 source 目录中，std 的入口为 std.m2，子模块直接位于入口所在目录。
-c_std 是纯声明包，配置 DeclarationOnly=true，没有 .m2 入口，不生成 .lib/.a 或 DLL。
-例如 std::base 对应 std 的 source/base.m2，c_std::io 对应 c_std 的 source/io.h。
-平台声明放在 source/targets/<triplet>/，同名输入覆盖通用输入。
+标准包 source 目录中，std.m2 与 std/ 同级。std.m2 只对应 import std，库没有固定入口。
+c_std 是纯声明包，配置 DeclarationOnly=true，不生成 .lib/.a 或 DLL。
+例如 std::base 对应 std 的 source/std/base.m2，c_std::io 对应 c_std 的 source/c_std/io.h。
+平台声明放在 source/targets/<triplet>/ 下的同一模块路径，同名输入覆盖通用输入。
+包的 Public 列表控制外部可直接导入的模块，省略时全部为私有，Public = ["*"] 公开所有模块。
 
 运行 mlc setup 先转换头文件和 TOML 声明，再编译所有源码模块，包含未被使用的模块：
 
@@ -52,8 +53,7 @@ $env:MLC = 'D:/mlc'
 
 脚本复制所选 profile 的四个 EXE、对应 PDB（若生成）、LLVM-C.dll、原生工具和
 runtimes，并部署一份各 profile 共用的标准包源码。生成缓存 .compiled 不从仓库复制；
-安装后自动运行 mlc setup。仓库提供的同名同版本包记录会更新，其他已安装包记录和
-文件保留。注册表与安装锁都位于 packages/ 下。LLVM DLL 从构建输出或当前 LLVM
+安装后自动运行 mlc setup。部署 0.2.5 时会移除旧目录布局对应的 std 和 c_std 0.2.4 注册项。仓库提供的同名同版本包记录会更新，安装目录中的其他包文件保留。注册表与安装锁都位于 packages/ 下。LLVM DLL 从构建输出或当前 LLVM
 开发环境取得；缺少程序、LLVM DLL 或必要的 MSVC 工具/运行库时，复制前直接报错。
 
 mlc-build 和 mlc-lsp 加载 LLVM-C.dll；分发器与格式化器不加载 LLVM。

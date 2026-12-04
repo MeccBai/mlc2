@@ -1,6 +1,6 @@
 import std::builtin;
 import std::mem;
-
+import std::utils;
 
 export unit<T> Vec {
     data: res $mut T;
@@ -48,19 +48,27 @@ func check_index(index: u64, length: u64) {
 }
 
 
-api Vec < T >::func get(self, index: u64) -> $T {
-    if (std::builtin::is_debug()) {
-        check_index(index, self -> length);
+api Vec < T >::func get(self, index: u64) -> std::utils::Option<$T> {
+    if (index < length) {
+        return Option<$T>{
+            @self->data[index]
+        };
     }
-    return @self -> data[index];
+    else {
+        return Option<$T>(std::utils::None);
+    }
 }
 
 
-api Vec<T>::func get_mut(mut self, index: u64) -> $mut T {
-    if (std::builtin::is_debug()) {
-        check_index(index, self -> length);
+api Vec<T>::func get_mut(mut self, index: u64) ->  std::utils::Option<$mut T> {
+    if (index < length) {
+        return Option<$mut T>{
+            @mut self -> data[index]
+        };
     }
-    return @mut self -> data[index];
+    else {
+        return Option<$T>(std::utils::None);
+    }
 }
 
 

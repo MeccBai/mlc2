@@ -60,8 +60,22 @@ impl TypeInfer<'_> {
             );
                 None
             }
+            TempType::MetaArray { .. } => {
+                config.submit_error(CompileError::IllegalUse(crate::diagnostic::error::IllegalUseError::ConstantEvaluation {
+                    reason: "Array length must be resolved to a compile-time integer before type checking".into(),
+                }), span);
+                None
+            }
             TempType::Array { element, length } => {
+                let plain_str = matches!(&element.0, TempType::Path(path) if path.segments == ["str"]);
                 let element = resolve_type_with_bindings(config, *element, symbols, bindings)?;
+                // Array slots store string views. Replacing a view does not mutate its bytes.
+                // An explicit `const str` element keeps its write protection.
+                let element = if plain_str {
+                    element.with_immutability(false, symbols)
+                } else {
+                    element
+                };
                 let array = crate::ast::types::ListType::new(element, length);
                 let name = array.format(symbols);
                 Some(

@@ -132,6 +132,9 @@ $lockPath = Join-Path $installationRoot 'packages/packages.toml.lock'
 $catalogueLock = [IO.File]::Open($lockPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
 try {
     $records = Read-PackageRecords $destinationCatalogue
+    foreach ($name in @('std', 'c_std')) {
+        if ($sourceRecords.Contains("$name/0.2.5")) { $records.Remove("$name/0.2.4") }
+    }
     foreach ($key in $sourceRecords.Keys) { $records[$key] = $sourceRecords[$key] }
     foreach ($program in $programs) { Publish-File (Join-Path $artifactRoot $program) (Join-Path $installationRoot $program) }
     Publish-File $llvmDll (Join-Path $installationRoot 'LLVM-C.dll')

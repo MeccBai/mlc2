@@ -531,6 +531,13 @@ impl Expression {
                 };
 
                 if let Some(owner) = ty {
+                    if values.is_empty() && let CompileType::List(array) = symbols.get_type(owner).unqualified() {
+                        if array.length > 0 && array.element_type.contains_function_pointer(symbols) {
+                            config.submit_error(CompileError::IllegalUse(IllegalUseError::FunctionPointerRequiresInitializer), span);
+                            return Self::Poison(span);
+                        }
+                        return InitListE(InitialList::Array { ty: owner, values }, span);
+                    }
                     if let CompileType::Unit(unit) = symbols.get_type(owner).unqualified() {
                         if let Some(variant) = &unit.variant {
                             let candidates = variant.candidates.clone();

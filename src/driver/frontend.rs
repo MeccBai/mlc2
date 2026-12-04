@@ -354,7 +354,7 @@ pub fn generate_with_module_configs(
                 + "\n";
         }
         global_inits.push((id.0, init_name.clone()));
-        if id == plan.entry {
+        if id == plan.entry || kind == TargetKind::Shared {
             initializers.push(init_name.clone());
         }
         modules.push((id.0, ir));

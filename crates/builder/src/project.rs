@@ -100,6 +100,8 @@ pub struct Project {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
 pub struct Target {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub public: Vec<String>,
     #[serde(default)]
     pub requires: Vec<crate::packages::Requirement>,
     #[serde(default)]
@@ -113,11 +115,29 @@ pub struct Target {
     #[serde(default)]
     pub triplet: Option<String>,
     pub name: String,
+    #[serde(default, skip_serializing_if = "path_is_empty")]
     pub entry: PathBuf,
     #[serde(rename = "Type")]
     pub kind: TargetKind,
     #[serde(default, rename = "Profile")]
     pub profile: Option<BuildMode>,
+}
+
+fn path_is_empty(path: &std::path::Path) -> bool {
+    path.as_os_str().is_empty()
+}
+
+impl Target {
+    pub fn source_path(&self, root: &std::path::Path) -> PathBuf {
+        if self.entry.as_os_str().is_empty()
+            && self.kind != TargetKind::Bin
+            && root.join("src").is_dir()
+        {
+            root.join("src")
+        } else {
+            root.join(&self.entry)
+        }
+    }
 }
 
 impl ProjectFile {
@@ -127,7 +147,27 @@ impl ProjectFile {
             match std::fs::read_to_string(&path) {
                 Ok(text) => {
                     return toml::from_str(&text)
-                        .map(Some)
+                        .and_then(|project: Self| {
+                            for target in &project.project.targets {
+                                match (target.kind == TargetKind::Bin, path_is_empty(&target.entry))
+                                {
+                                    (true, true) => {
+                                        return Err(serde::de::Error::custom(format!(
+                                            "Binary target {} requires Entry",
+                                            target.name
+                                        )));
+                                    }
+                                    (false, false) => {
+                                        return Err(serde::de::Error::custom(format!(
+                                            "Library target {} does not accept Entry",
+                                            target.name
+                                        )));
+                                    }
+                                    _ => (),
+                                }
+                            }
+                            Ok(Some(project))
+                        })
                         .map_err(|e: toml::de::Error| {
                             mlc_core::diagnostic::Report::new(vec![
                                 mlc_core::diagnostic::Diagnostic::error(e.message()).at(

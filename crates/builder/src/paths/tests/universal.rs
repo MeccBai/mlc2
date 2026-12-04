@@ -33,10 +33,11 @@ fn package_declarations_use_portable_inputs_and_target_overrides() {
         .join("packages/c_std")
         .join(env!("CARGO_PKG_VERSION"))
         .join("source");
-    fs::create_dir_all(source.join("targets").join(HOST_TRIPLET)).unwrap();
-    fs::write(source.join("io.h"), "int32_t portable(void);").unwrap();
+    fs::create_dir_all(source.join("c_std")).unwrap();
+    fs::create_dir_all(source.join("targets").join(HOST_TRIPLET).join("c_std")).unwrap();
+    fs::write(source.join("c_std/io.h"), "int32_t portable(void);").unwrap();
     fs::write(
-        source.join("targets").join(HOST_TRIPLET).join("io.h"),
+        source.join("targets").join(HOST_TRIPLET).join("c_std/io.h"),
         "int32_t targeted(void);",
     )
     .unwrap();
@@ -45,8 +46,8 @@ fn package_declarations_use_portable_inputs_and_target_overrides() {
             name: "c_std".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             requires: vec![],
+            public: vec!["*".into()],
             source: Some(Source {
-                entry: None,
                 triplet: None,
                 declaration_only: true,
             }),
@@ -84,4 +85,13 @@ fn package_declarations_use_portable_inputs_and_target_overrides() {
     let artifact = crate::artifacts::load(&declaration.file).unwrap();
     assert_eq!(artifact.manifest.symbols.functions[0].name, "targeted");
     assert_eq!(artifact.manifest.config.target, HOST_TRIPLET);
+
+    paths.toolchain_packages[0].package.public.clear();
+    let error = BuildPlan::discover_with_paths(&root.path().join("main.m2"), &paths)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("Cannot import non-public library module: c_std::io"),
+        "{error}"
+    );
 }

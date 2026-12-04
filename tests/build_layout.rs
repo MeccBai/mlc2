@@ -18,9 +18,7 @@ fn modes_share_only_the_selected_package_std_variant() {
     let triplet = mlc_builder::paths::HOST_TRIPLET;
     fs::write(
         root.join("packages/packages.toml"),
-        format!(
-            "[[Packages]]\nName='std'\nVersion='{version}'\n[Packages.Source]\nEntry='std.m2'\n"
-        ),
+        format!("[[Packages]]\nName='std'\nVersion='{version}'\nPublic=['*']\n[Packages.Source]\n"),
     )
     .unwrap();
     {

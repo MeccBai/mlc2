@@ -98,7 +98,7 @@ mlc example hello-world   # 仅打印源码，不编译或运行
 mlc example generics
 mlc ll main.m2             # 仅生成 LLVM IR，默认 build/ll/<mode>/<triplet>
 mlc ll main.m2 -o ir       # 指定 .ll 输出目录
-mlc symbols packages/c_std/0.2.4/source/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
+mlc symbols packages/c_std/0.2.5/source/c_std/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
 mlc symbols c_api.toml -o declarations/c_api.sym
 mlc symbols native.h       # 固定宽度 C 声明 → native.sym
 mlc symbols native.h --module c_std::native --triplet x86_64-pc-windows-msvc
@@ -197,7 +197,16 @@ MaxTime = 3.0
 
 ## Local package installation
 
-Declare a library target with Type = "lib" (also accepts "static" or "shared").
+Declare a library target with Type = "lib" (also accepts "static" or "shared"). Library targets are defined without Entry. The compiler uses src/ when present, or the project directory otherwise.
+
+~~~toml
+[[Project.Targets]]
+Name = "my_library"
+Type = "lib"
+Public = ["my_library::values"]
+~~~
+
+In this example, import my_library::values resolves to src/my_library/values.m2. A root module, src/my_library.m2, is optional. Public controls direct imports from outside the package. An omitted or empty Public list makes every module private, while Public = ["*"] exposes every module. Symbols still use the language’s export rules.
 Run mlc install <target> from its project directory. Installation always builds first;
 failed builds do not publish a package. The default representation is Source.
 
@@ -213,9 +222,9 @@ or <debug|release>/<static|shared>/ for binary representations.
 The installation root falls back to the compiler directory when MLC is unset.
 Project.Version must be an exact major.minor.patch version. An installed representation
 is immutable; publish changes with a new version. Source installations include the
-imported project sources and successful build artifacts in .compiled/.
+package source modules and successful build artifacts in .compiled/.
 
-The installation's packages/packages.toml records available representations, entries, binary
+The installation's packages/packages.toml records available representations, public modules, binary
 triplets and transitive requirements. Source is registered once at [Packages.Source]. Each declared Debug/Release profile must contain Static or Shared; both can coexist. Default/Debug consumers use debug binaries;
 Release/RelWithInfo consumers use release binaries. The Source tree is shared by all profiles. Source packages are compiled and
 cached separately in $MLC/cache/artifacts/ for the consumer's triplet and chosen linkage.

@@ -12,7 +12,7 @@ pub use crate::lexer::Span;
 pub use expr::{TempCallee, TempExpr, TempLiteralKind};
 pub use func::{TempFunc, TempFuncSymbol, TempInterface, TempInterfaceSymbol, TempParam};
 pub use stmt::{TempForBinding, TempMatchPattern, TempScope, TempStmt};
-pub use types::{TempPath, TempType};
+pub use types::{TempArrayLength, TempPath, TempType};
 
 pub type Spanned<T> = (T, Span);
 pub type TempModule = Vec<Spanned<TempGlobalStmt>>;

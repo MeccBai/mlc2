@@ -329,50 +329,56 @@ impl PathResolver {
         Ok(())
     }
     pub fn package_module_name(&self, file: &Path) -> Option<String> {
-        if let Some((entry, name)) = &self.package_identity {
-            if entry.canonicalize().ok().as_deref() == Some(file) {
-                return Some(name.clone());
-            }
-            if let Some(relative) = entry
-                .parent()
-                .and_then(|p| p.canonicalize().ok())
-                .and_then(|p| file.strip_prefix(p).ok())
+        let local = self.package_identity.iter().map(|(root, _)| root);
+        let installed = self
+            .packages
+            .iter()
+            .chain(&self.toolchain_packages)
+            .map(|package| &package.root);
+        for root in local.chain(installed) {
+            if let Some(relative) = root
+                .canonicalize()
+                .ok()
+                .and_then(|root| file.strip_prefix(root).ok())
             {
-                return Some(format!(
-                    "{name}::{}",
-                    relative
-                        .with_extension("")
-                        .components()
-                        .map(|p| p.as_os_str().to_string_lossy())
-                        .collect::<Vec<_>>()
-                        .join("::")
-                ));
-            }
-        }
-        for package in self.packages.iter().chain(&self.toolchain_packages) {
-            if let Some(entry) = &package.entry {
-                if entry.canonicalize().ok().as_deref() == Some(file) {
-                    return Some(package.requirement.name.clone());
-                }
-                if let Some(relative) = entry
-                    .parent()
-                    .and_then(|p| p.canonicalize().ok())
-                    .and_then(|p| file.strip_prefix(p).ok())
-                {
-                    return Some(format!(
-                        "{}::{}",
-                        package.requirement.name,
-                        relative
-                            .with_extension("")
-                            .components()
-                            .map(|p| p.as_os_str().to_string_lossy())
-                            .collect::<Vec<_>>()
-                            .join("::")
-                    ));
-                }
+                let relative = relative
+                    .strip_prefix(Path::new("targets").join(&self.triplet))
+                    .unwrap_or(relative);
+                return Some(crate::packages::module_path(relative));
             }
         }
         None
+    }
+    fn package_source(
+        &self,
+        root: &Path,
+        relative: &Path,
+        builtin: bool,
+    ) -> Result<PathBuf, String> {
+        for directory in [root.join("targets").join(&self.triplet), root.to_owned()] {
+            let source = directory.join(relative).with_extension("m2");
+            let declaration = ["h", "toml"]
+                .into_iter()
+                .any(|ext| source.with_extension(ext).is_file());
+            if source.is_file() && !(builtin && declaration) {
+                return Ok(source);
+            }
+            if declaration {
+                let symbol = root
+                    .join(".compiled/declarations")
+                    .join(&self.triplet)
+                    .join(relative)
+                    .with_extension("sym");
+                if !symbol.is_file() {
+                    return Err(format!(
+                        "Package declaration is not prepared. Run mlc setup.\nExpected path: {}",
+                        symbol.display()
+                    ));
+                }
+                return Ok(symbol);
+            }
+        }
+        Ok(root.join(relative).with_extension("m2"))
     }
     pub fn package_import(
         &self,
@@ -383,6 +389,20 @@ impl PathResolver {
         let Some(first) = segments.first() else {
             return Ok(None);
         };
+        if let Some((root, name)) = &self.package_identity
+            && first == name
+        {
+            let relative = segments.iter().collect::<PathBuf>();
+            let builtin = mlc_core::ast::builtins::BuiltinModule::for_import(segments).is_some();
+            let candidate = self.package_source(root, &relative, builtin)?;
+            if candidate.is_file() {
+                return candidate
+                    .canonicalize()
+                    .map(Some)
+                    .map_err(|e| e.to_string());
+            }
+            return Ok(None);
+        }
         let contains = |root: &Path| root.canonicalize().is_ok_and(|r| importer.starts_with(r));
         let owner = self
             .packages
@@ -410,77 +430,18 @@ impl PathResolver {
                     "Package {first} is not a direct dependency of this module"
                 ));
             }
+            let module = segments.join("::");
             let relative = segments.iter().collect::<PathBuf>();
             let builtin = mlc_core::ast::builtins::BuiltinModule::for_import(segments).is_some();
-            let target_root = package.root.join("targets").join(&self.triplet);
-            let target_source = target_root
-                .join(segments[1..].iter().collect::<PathBuf>())
-                .with_extension("m2");
-            let target_declaration = ["h", "toml"]
-                .into_iter()
-                .any(|ext| target_source.with_extension(ext).is_file());
-            let candidate = if builtin && package.library.is_none() && target_source.is_file() {
-                target_source
-            } else if package.library.is_some() {
+            if !owner.is_some_and(|owner| owner.requirement.name == *first)
+                && !crate::packages::is_public(&package.package.public, &module)
+            {
+                return Err(format!("Cannot import non-public library module: {module}"));
+            }
+            let candidate = if package.library.is_some() {
                 package.symbols.join(relative).with_extension("sym")
             } else {
-                let root = package
-                    .entry
-                    .as_ref()
-                    .and_then(|p| p.parent())
-                    .unwrap_or(&package.root);
-                if segments.len() == 1 {
-                    package.entry.clone().ok_or("Declaration-only packages have no root module; import a declaration submodule")?
-                } else {
-                    root.join(segments[1..].iter().collect::<PathBuf>())
-                        .with_extension("m2")
-                }
-            };
-            let candidate = if candidate.is_file()
-                && !(builtin && target_declaration && package.library.is_none())
-            {
-                candidate
-            } else if package.library.is_none() {
-                let root = package
-                    .entry
-                    .as_ref()
-                    .and_then(|p| p.parent())
-                    .unwrap_or(&package.root);
-                let relative = if segments.len() == 1 {
-                    PathBuf::from(first)
-                } else {
-                    segments[1..].iter().collect()
-                };
-                let declaration = [
-                    package.root.join("targets").join(&self.triplet),
-                    root.to_owned(),
-                ]
-                .into_iter()
-                .find_map(|root| {
-                    ["h", "toml"]
-                        .into_iter()
-                        .map(|extension| root.join(&relative).with_extension(extension))
-                        .find(|p| p.is_file())
-                });
-                if declaration.is_some() {
-                    let symbol = package
-                        .root
-                        .join(".compiled/declarations")
-                        .join(&self.triplet)
-                        .join(segments.iter().collect::<PathBuf>())
-                        .with_extension("sym");
-                    if !symbol.is_file() {
-                        return Err(format!(
-                            "Package declaration is not prepared. Run mlc setup.\nExpected path: {}",
-                            symbol.display()
-                        ));
-                    }
-                    symbol
-                } else {
-                    candidate
-                }
-            } else {
-                candidate
+                self.package_source(&package.root, &relative, builtin)?
             };
             if !candidate.is_file() {
                 if builtin {
@@ -495,70 +456,6 @@ impl PathResolver {
                 .canonicalize()
                 .map(Some)
                 .map_err(|e| e.to_string());
-        }
-        if let Some(owner) = owner.filter(|p| p.library.is_some()) {
-            let candidate = owner
-                .symbols
-                .join(&owner.requirement.name)
-                .join(segments.iter().collect::<PathBuf>())
-                .with_extension("sym");
-            if candidate.is_file() {
-                return candidate
-                    .canonicalize()
-                    .map(Some)
-                    .map_err(|e| e.to_string());
-            }
-        }
-        if let Some((entry, name)) = &self.package_identity {
-            let relative: PathBuf = if first == name {
-                segments[1..].iter().collect()
-            } else {
-                segments.iter().collect()
-            };
-            let root = entry.parent().unwrap();
-            if ["h", "toml"].into_iter().any(|ext| {
-                root.join(&relative).with_extension(ext).is_file()
-                    || root
-                        .join("targets")
-                        .join(&self.triplet)
-                        .join(&relative)
-                        .with_extension(ext)
-                        .is_file()
-            }) {
-                let candidate = root
-                    .join(".compiled/declarations")
-                    .join(&self.triplet)
-                    .join(name)
-                    .join(&relative)
-                    .with_extension("sym");
-                if candidate.is_file() {
-                    return candidate
-                        .canonicalize()
-                        .map(Some)
-                        .map_err(|e| e.to_string());
-                }
-                return Err(format!(
-                    "Package declaration is not prepared. Run mlc setup.\nExpected path: {}",
-                    candidate.display()
-                ));
-            }
-            if first == name {
-                let candidate = if segments.len() == 1 {
-                    entry.clone()
-                } else {
-                    entry
-                        .parent()
-                        .unwrap()
-                        .join(segments[1..].iter().collect::<PathBuf>())
-                        .with_extension("m2")
-                };
-                if candidate.is_file() {
-                    return candidate
-                        .canonicalize()
-                        .map(Some)
-                        .map_err(|e| e.to_string());
-                }
-            }
         }
         Ok(None)
     }

@@ -75,7 +75,10 @@ impl Variable {
             config.set_suppress_pointer_warning(true);
         }
         let init_val = match (array_length, temp_var.initializer.0) {
-            (Some(_), out::TempExpr::Init { .. }) => {
+            (Some(_), out::TempExpr::Init { ref target, ref values })
+                if !values.is_empty()
+                    || !matches!(target, Some((out::TempType::Array { .. }, _))) =>
+            {
                 config.submit_error(
                     error::CompileError::IllegalUse(
                         IllegalUseError::ArrayInitializerRequiresBrackets,

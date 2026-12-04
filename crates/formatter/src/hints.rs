@@ -176,7 +176,7 @@ impl<'a> Hints<'a> {
                 }
             }
             TempType::Reference { inner, .. } | TempType::Resource { inner } => self.ty(inner),
-            TempType::Array { element, .. } => self.ty(element),
+            TempType::Array { element, .. } | TempType::MetaArray { element, .. } => self.ty(element),
             TempType::Path(_)
             | TempType::InferredResource
             | TempType::MutableStr
@@ -314,7 +314,10 @@ impl<'a> Hints<'a> {
                 TempStmt::MacroSelect { .. }
                 | TempStmt::MacroContain { .. }
                 | TempStmt::MacroPanic(_) => (),
-                TempStmt::Precheck { value, .. } => self.expr(value),
+                TempStmt::Precheck { binding, value, .. } => {
+                    self.expr(&binding.initializer);
+                    self.expr(value);
+                }
                 TempStmt::Continue
                 | TempStmt::Break
                 | TempStmt::Return(None)

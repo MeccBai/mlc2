@@ -125,15 +125,16 @@ fn setup_prepares_packages_and_reuses_objects() {
     fs::create_dir_all(&source).unwrap();
     fs::write(
         root.path().join("packages/packages.toml"),
-        "[[Packages]]\nName='demo'\nVersion='1.0.0'\n[Packages.Source]\nEntry='main.m2'\n",
+        "[[Packages]]\nName='demo'\nVersion='1.0.0'\n[Packages.Source]\n",
     )
     .unwrap();
     fs::write(
-        source.join("main.m2"),
+        source.join("demo.m2"),
         "import demo::native;export func value()->i32{return demo::native::abs(-3);}",
     )
     .unwrap();
-    fs::write(source.join("native.h"), "int32_t abs(int32_t value);").unwrap();
+    fs::create_dir_all(source.join("demo")).unwrap();
+    fs::write(source.join("demo/native.h"), "int32_t abs(int32_t value);").unwrap();
     let run = || {
         Command::new(env!("CARGO_BIN_EXE_mlc"))
             .current_dir(root.path())

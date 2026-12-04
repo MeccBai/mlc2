@@ -31,7 +31,10 @@ pub fn parse(
 ) -> (Option<TempModule>, Vec<ParseError<'_>>) {
     let end_span: Span = (source_len..source_len).into();
     let input = tokens.map(end_span, |(token, span)| (token, span));
-    let (module, mut errors) = module_parser().parse(input).into_output_errors();
+    // Deeply nested expressions can exhaust the Windows main thread stack in debug builds.
+    let (module, mut errors) = stacker::maybe_grow(2 * 1024 * 1024, 8 * 1024 * 1024, || {
+        module_parser().parse(input).into_output_errors()
+    });
     if let Some(module) = &module {
         for (item, span) in module {
             let attributes = match item {

@@ -78,10 +78,22 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let project = mlc_builder::project::ProjectFile::load(root)?;
     let target = project.as_ref().and_then(|p| {
-        p.project
-            .targets
-            .iter()
-            .find(|t| root.join(&t.entry).canonicalize().ok().as_ref() == Some(&entry))
+        p.project.targets.iter().find(|target| {
+            let Ok(source) = target.source_path(root).canonicalize() else {
+                return false;
+            };
+            if source.is_file() {
+                return source == entry;
+            }
+            target.kind != mlc_builder::project::TargetKind::Bin
+                && entry.strip_prefix(source).is_ok_and(|relative| {
+                    relative
+                        .with_extension("")
+                        .iter()
+                        .next()
+                        .is_some_and(|part| part == target.name.as_str())
+                })
+        })
     });
     let mut paths = PathResolver::new(
         &exe,
@@ -89,6 +101,14 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
         target.map(|t| t.name.as_str()),
         &GlobalConfig::load_default()?,
     )?;
+    if let Some(target) = target
+        && target.kind != mlc_builder::project::TargetKind::Bin
+    {
+        let source = target.source_path(root);
+        if source.is_dir() {
+            paths.package_identity = Some((source, target.name.clone()));
+        }
+    }
     paths.resolve_packages()?;
     let plan = BuildPlan::discover_with_paths(&entry, &paths)?;
     let layout = mlc_builder::llvm::IrCompiler::init(&paths.triplet)

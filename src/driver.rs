@@ -129,7 +129,7 @@ fn run_inner(cli: Cli, progress: &Progress) -> Result<i32, Report> {
             }
             selected
                 .into_iter()
-                .map(|t| (root.join(t.entry), Some(t.name), t.kind))
+                .map(|t| (t.source_path(&root), Some(t.name), t.kind))
                 .collect::<Vec<_>>()
         }
     };
@@ -322,6 +322,18 @@ fn build(
         packages::prepare(cli, global, &mut paths, progress)?;
     }
     let output = output_root.join(mode.directory());
+    if entry.is_dir() && paths.package_identity.is_none() {
+        let name = name.ok_or("Library directory builds require a target name")?;
+        if kind == TargetKind::Bin {
+            return Err("Binary targets require Entry".into());
+        }
+        paths.package_identity = Some((entry.to_owned(), name.into()));
+    }
+    if entry.is_dir()
+        && let Some((root, name)) = &paths.package_identity
+    {
+        mlc_builder::packages::prepare_declarations_in(root, name, &paths.triplet)?;
+    }
     let mut plan = BuildPlan::discover_with_paths(entry, &paths)?;
     let isolated_target = name.filter(|_| progress.multiple_targets);
     if let Some(name) = isolated_target {

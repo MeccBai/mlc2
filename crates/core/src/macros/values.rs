@@ -124,6 +124,34 @@ pub(crate) struct Evaluator<'a> {
 }
 
 impl Evaluator<'_> {
+    pub(crate) fn array_length(&self, expression: &Spanned<TempExpr>) -> Result<usize, String> {
+        let mut value = expression;
+        for _ in 0..64 {
+            match &value.0 {
+                TempExpr::Group(inner) => value = inner,
+                TempExpr::Path(path) if path.segments.len() == 1 => {
+                    let Some(bound) = self.constants.get(&path.segments[0]) else { break; };
+                    value = bound;
+                }
+                TempExpr::Literal { kind: TempLiteralKind::Integer, text } => {
+                    return text.parse().map_err(|_| "Array length exceeds usize".into());
+                }
+                TempExpr::Call { callee: TempCallee::GenericPath { path, args: types }, args }
+                    if path.segments == ["cast"]
+                        && matches!(types.as_slice(), [(TempType::Path(path), _)] if path.segments == ["u64"]) =>
+                {
+                    let [argument] = args.as_slice() else { break; };
+                    value = argument;
+                }
+                _ => break,
+            }
+        }
+        match self.evaluate(value, 0)? {
+            MacroValue::Count(length) => usize::try_from(length).map_err(|_| "Array length exceeds usize".into()),
+            _ => Err("Array length must be a compile-time integer in this macro".into()),
+        }
+    }
+
     pub(crate) fn query_type(&self, callee: &TempCallee, args: &[Spanned<TempExpr>], depth: usize) -> Result<Spanned<TempType>, String> {
         let mut ty = match (callee, args) {
             (TempCallee::GenericPath { args, .. }, []) if args.len() == 1 => args[0].clone(),
@@ -299,6 +327,17 @@ impl Evaluator<'_> {
                     MetaLiteral { ty: ty.clone(), literal: (TempExpr::Path(variant), expression.1) }
                 }).collect();
                 Ok(MacroValue::Options { names, values })
+            }
+            TempExpr::Call { callee: TempCallee::Expr(callee), args }
+                if matches!(&callee.0, TempExpr::Path(path) if path.segments == ["str", "len"]) =>
+            {
+                match args.as_slice() {
+                    [argument] => match self.evaluate(argument, depth + 1)? {
+                        MacroValue::Str(value) => Ok(MacroValue::Count(value.len() as u64)),
+                        _ => Ok(MacroValue::Runtime),
+                    },
+                    _ => Ok(MacroValue::Runtime),
+                }
             }
             TempExpr::Call { callee, args }
                 if matches!(intrinsic(callee), Some("str" | "name")) =>

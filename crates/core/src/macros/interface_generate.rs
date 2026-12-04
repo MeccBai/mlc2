@@ -246,11 +246,12 @@ impl Expander<'_> {
             return Ok(TempInterface { symbol, body: None });
         }
         let mut body = def.value.body;
-        if let Some(value) = def.value.pre {
+        if let Some((binding, value)) = def.value.pre {
             body.statements.insert(
                 0,
                 (
                     TempStmt::Precheck {
+                        binding,
                         value,
                         function: false,
                     },

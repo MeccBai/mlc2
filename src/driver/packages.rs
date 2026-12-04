@@ -3,7 +3,6 @@ use super::*;
 use mlc_builder::{
     artifacts::{self, ObjectMode},
     packages::{self, Binary, LinkType, Package, PackageType, Registry, Source, Variants},
-    plan::TargetInput,
 };
 use std::{fs, io::Write, path::PathBuf};
 fn contains(root: &Path, path: &Path) -> bool {
@@ -12,7 +11,7 @@ fn contains(root: &Path, path: &Path) -> bool {
 fn library_cli(
     cli: &Cli,
     paths: &PathResolver,
-    entry: &Path,
+    source_root: &Path,
     name: &str,
     output: PathBuf,
     requires: Vec<mlc_builder::packages::Requirement>,
@@ -22,7 +21,7 @@ fn library_cli(
     child.package_requires = Some(requires);
     child.package_ctfe_max_time = Some(paths.ctfe_max_time);
     child.package_std_type = paths.std_type;
-    child.package_identity = Some((entry.to_owned(), name.into()));
+    child.package_identity = Some((source_root.to_owned(), name.into()));
     child.output = Some(output);
     child.triplet = Some(paths.triplet.clone());
     child.default_mode = false;
@@ -99,7 +98,6 @@ pub(super) fn prepare(
             packages::prepare_declarations(&package, &paths.triplet)?;
             continue;
         }
-        let entry = package.entry.as_ref().unwrap();
         let dependencies = paths.packages[..i]
             .iter()
             .filter_map(|p| p.library.as_ref())
@@ -110,7 +108,7 @@ pub(super) fn prepare(
             })
             .collect::<Result<Vec<_>, _>>()?;
         let key = artifacts::semantic_hash(&(
-            "package-v1",
+            "package-v2",
             package
                 .profile
                 .optimized()
@@ -126,7 +124,7 @@ pub(super) fn prepare(
         let child = library_cli(
             cli,
             paths,
-            entry,
+            &package.root,
             &package.requirement.name,
             output.clone(),
             package.package.requires.clone(),
@@ -139,8 +137,8 @@ pub(super) fn prepare(
         let library = super::build(
             &child,
             global,
-            entry.parent().unwrap(),
-            entry,
+            &package.root,
+            &package.root,
             None,
             kind,
             progress,
@@ -332,36 +330,48 @@ pub(super) fn install(
         .prefix(".install-")
         .tempdir_in(&parent)
         .map_err(|e| e.to_string())?;
-    let entry = root.join(&target.entry).canonicalize().map_err(|e| {
-        format!(
-            "Cannot open library entry {}: {e}",
-            root.join(&target.entry).display()
-        )
-    })?;
-    let project_root = root.canonicalize().map_err(|e| e.to_string())?;
-    paths.package_identity = Some((entry.clone(), target.name.clone()));
-    let plan = BuildPlan::discover_with_paths(&entry, &paths)?;
-    for module in &plan.targets {
-        if matches!(module.input, TargetInput::Source { .. }) && module.artifact_stems.len() <= 1 {
-            if let Ok(relative) = module.file.strip_prefix(&project_root) {
-                let to = stage.path().join(relative);
-                fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
-                fs::copy(&module.file, to).map_err(|e| e.to_string())?;
+    let source = target.source_path(root);
+    let source_root = if source.is_dir() {
+        source.as_path()
+    } else {
+        source
+            .parent()
+            .ok_or("Library source has no parent directory")?
+    };
+    let mut files = std::collections::BTreeSet::new();
+    files.extend(
+        packages::module_inputs(source_root, &target.name, "")?
+            .into_iter()
+            .map(|(_, file, _)| file),
+    );
+    let targets = source_root.join("targets");
+    if targets.is_dir() {
+        for directory in fs::read_dir(targets).map_err(|e| e.to_string())? {
+            let directory = directory.map_err(|e| e.to_string())?;
+            if directory.file_type().map_err(|e| e.to_string())?.is_dir() {
+                files.extend(
+                    packages::module_inputs(
+                        source_root,
+                        &target.name,
+                        &directory.file_name().to_string_lossy(),
+                    )?
+                    .into_iter()
+                    .map(|(_, file, _)| file),
+                );
             }
         }
     }
-    let relative = entry
-        .strip_prefix(&project_root)
-        .map_err(|_| "Library entry must be inside the project directory")?;
-    let installed_entry = stage.path().join(relative);
-    if !installed_entry.is_file() {
-        return Err("Library entry was not included in the package".into());
+    for file in files {
+        let relative = file.strip_prefix(source_root).map_err(|e| e.to_string())?;
+        let to = stage.path().join(relative);
+        fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
+        fs::copy(&file, to).map_err(|e| e.to_string())?;
     }
     let output = stage.path().join(".compiled");
     let child = library_cli(
         cli,
         &paths,
-        &installed_entry,
+        stage.path(),
         &target.name,
         output.clone(),
         target.requires.clone(),
@@ -375,7 +385,7 @@ pub(super) fn install(
         &child,
         &global,
         stage.path(),
-        &installed_entry,
+        stage.path(),
         None,
         kind,
         progress,
@@ -431,8 +441,13 @@ pub(super) fn install(
         .iter()
         .position(|p| p.name == target.name && p.version == project.project.version)
     {
-        if registry.packages[index].requires != target.requires {
-            return Err("Package representations must declare the same dependencies".into());
+        if registry.packages[index].requires != target.requires
+            || registry.packages[index].public != target.public
+        {
+            return Err(
+                "Package representations must declare the same dependencies and public modules"
+                    .into(),
+            );
         }
         index
     } else {
@@ -440,6 +455,7 @@ pub(super) fn install(
             name: target.name.clone(),
             version: project.project.version.clone(),
             requires: target.requires.clone(),
+            public: target.public.clone(),
             source: None,
             debug: None,
             release: None,
@@ -448,7 +464,6 @@ pub(super) fn install(
     };
     if representation == PackageType::Source {
         registry.packages[index].source = Some(Source {
-            entry: Some(relative.to_owned()),
             triplet: None,
             declaration_only: false,
         });

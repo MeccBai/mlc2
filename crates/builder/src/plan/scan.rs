@@ -33,16 +33,44 @@ pub(super) fn discover(
                 .display()
         )
     })?;
+    let is_library = entry.is_dir();
     let mut scan = Scanner {
         paths,
         resolver,
-        project: entry.parent().ok_or("Entry has no parent")?.to_owned(),
+        project: if is_library {
+            entry.clone()
+        } else {
+            entry.parent().ok_or("Entry has no parent")?.to_owned()
+        },
         targets: vec![],
         known: HashMap::new(),
         stack: vec![],
         order: vec![],
     };
-    let entry = scan.visit(entry, None)?;
+    let entry = if is_library {
+        let paths = paths.ok_or("Library directory builds require configured paths")?;
+        let (_, name) = paths
+            .package_identity
+            .as_ref()
+            .ok_or("Library has no package name")?;
+        let mut roots = crate::packages::module_inputs(&entry, name, &paths.triplet)?
+            .into_iter()
+            .filter(|(_, file, _)| file.extension().is_some_and(|ext| ext == "m2"))
+            .map(|(_, file, _)| file);
+        let first = roots.next().ok_or_else(|| {
+            format!(
+                "No source modules for library {name} in {}",
+                entry.display()
+            )
+        })?;
+        let first = scan.visit(first.canonicalize().map_err(|e| e.to_string())?, None)?;
+        for file in roots {
+            scan.visit(file.canonicalize().map_err(|e| e.to_string())?, None)?;
+        }
+        first
+    } else {
+        scan.visit(entry, None)?
+    };
     Ok(BuildPlan {
         triplet: paths.map(|paths| paths.triplet.clone()),
         entry,
@@ -180,7 +208,9 @@ impl Scanner<'_> {
                 .map(|paths| paths.cached_declaration_roots(&import.path().join("::")))
                 .unwrap_or_default();
             let builtin = BuiltinModule::for_import(import.path());
-            let local = if builtin.is_some() && !matches!(builtin, Some(BuiltinModule::Meta | BuiltinModule::Ctfe)) {
+            let local = if builtin.is_some()
+                && !matches!(builtin, Some(BuiltinModule::Meta | BuiltinModule::Ctfe))
+            {
                 let roots = self
                     .paths
                     .map(|paths| paths.project_root.as_path())

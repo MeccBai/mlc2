@@ -182,16 +182,18 @@ impl Expander<'_> {
             });
         }
         let mut body = def.value.body.clone();
-        if let Some(mut check) = def.value.pre.clone() {
+        if let Some((mut binding, mut check)) = def.value.pre.clone() {
             let mut values = HashMap::new();
             for (i, param) in def.value.params.iter().take(fixed).enumerate() {
                 values.insert(param.name.clone(), precheck_argument(&args[i], constants));
             }
+            substitute_precheck(&mut binding.initializer, &values, span);
             substitute_precheck(&mut check, &values, span);
             body.statements.insert(
                 0,
                 (
                     TempStmt::Precheck {
+                        binding,
                         value: check,
                         function: false,
                     },
@@ -201,7 +203,7 @@ impl Expander<'_> {
         }
         substitute_scope(&mut body, &substitutions);
         unroll(&mut body, &pack.name, fixed, args.len(), span)?;
-        let helper_constants = def
+        let mut helper_constants: HashMap<_, _> = def
             .value
             .params
             .iter()
@@ -216,6 +218,9 @@ impl Expander<'_> {
                 }
             })
             .collect();
+        for (i, param) in def.value.params.iter().take(fixed).enumerate() {
+            helper_constants.insert(param.name.clone(), precheck_argument(&args[i], constants));
+        }
         let reflection = self.reflection.take();
         let previous_pack = self.pack.replace((
             pack.name.clone(),
@@ -224,7 +229,18 @@ impl Expander<'_> {
                 requirement: requirement.as_ref().map(|path| path.segments.join("::")),
             },
         ));
-        let result = self.scope(&mut body, def.owner, &helper_constants, depth + 1);
+        let mut return_type = def.value.return_type.clone();
+        let result = (|| {
+            for parameter in &mut parameters {
+                if let Some(ty) = &mut parameter.ty {
+                    self.expand_array_lengths(ty, &helper_constants, def.owner)?;
+                }
+            }
+            if let Some(ty) = &mut return_type {
+                self.expand_array_lengths(ty, &helper_constants, def.owner)?;
+            }
+            self.scope(&mut body, def.owner, &helper_constants, depth + 1)
+        })();
         self.reflection = reflection;
         self.pack = previous_pack;
         result?;
@@ -236,7 +252,7 @@ impl Expander<'_> {
                 name_span: span,
                 generics,
                 params: parameters,
-                return_type: def.value.return_type.clone(),
+                return_type,
                 attributes: vec![],
             },
             body: Some(body),

@@ -44,6 +44,7 @@ pub enum TempStmt {
     },
     MacroPanic(String),
     Precheck {
+        binding: TempVar,
         value: Spanned<TempExpr>,
         function: bool,
     },

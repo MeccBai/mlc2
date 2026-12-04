@@ -164,14 +164,28 @@ where
                     .map_err(|_| Rich::custom(span, "Array length exceeds usize"))
             },
         );
+        use super::out::TempArrayLength;
+        let meta_length = path()
+            .then(choice((
+                path().delimited_by(keyword(Token::LParen), keyword(Token::RParen)).map(Ok),
+                operator(Token::Dot).ignore_then(ident()).map(Err),
+            )).or_not())
+            .map_with(|(path, suffix), extra| {
+                let value = match suffix {
+                    Some(Ok(argument)) => TempArrayLength::Call(path, argument),
+                    Some(Err(member)) => TempArrayLength::Member(path, member),
+                    None => TempArrayLength::Path(path),
+                };
+                (value, extra.span())
+            });
         let array = ty
             .clone()
             .then_ignore(operator(Token::Colon))
-            .then(length)
+            .then(length.map(Ok).or(meta_length.map(Err)))
             .delimited_by(keyword(Token::LeftBracket), keyword(Token::RightBracket))
-            .map(|(element, length)| TypeExpr::Array {
-                element: Box::new(element),
-                length,
+            .map(|(element, length)| match length {
+                Ok(length) => TypeExpr::Array { element: Box::new(element), length },
+                Err(length) => TypeExpr::MetaArray { element: Box::new(element), length },
             });
 
         let resource = keyword(Token::Resource)

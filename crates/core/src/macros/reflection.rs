@@ -15,6 +15,45 @@ pub(super) struct Reflection {
 }
 
 impl Expander<'_> {
+    pub(super) fn expand_array_lengths(
+        &self,
+        ty: &mut Spanned<TempType>,
+        constants: &HashMap<String, Spanned<TempExpr>>,
+        owner: usize,
+    ) -> Result<(), String> {
+        match &mut ty.0 {
+            TempType::MetaArray { element, length } => {
+                self.expand_array_lengths(element, constants, owner)?;
+                let span = length.1;
+                let expression = match &length.0 {
+                    TempArrayLength::Path(path) => TempExpr::Path(path.clone()),
+                    TempArrayLength::Member(path, name) => TempExpr::Member {
+                        base: Box::new((TempExpr::Path(path.clone()), span)),
+                        indirect: false, name: name.clone(), name_span: span,
+                    },
+                    TempArrayLength::Call(path, argument) => TempExpr::Call {
+                        callee: TempCallee::Expr(Box::new((TempExpr::Path(path.clone()), span))),
+                        args: vec![(TempExpr::Path(argument.clone()), span)],
+                    },
+                };
+                let length = self.macro_evaluator(constants, owner)
+                    .array_length(&(expression, span))?;
+                ty.0 = TempType::Array { element: element.clone(), length };
+            }
+            TempType::Reference { inner, .. } | TempType::Resource { inner }
+            | TempType::Array { element: inner, .. } => self.expand_array_lengths(inner, constants, owner)?,
+            TempType::Generic { args, .. } => {
+                for arg in args { self.expand_array_lengths(arg, constants, owner)?; }
+            }
+            TempType::Function { params, returns, .. } => {
+                for param in params { self.expand_array_lengths(param, constants, owner)?; }
+                if let Some(returns) = returns { self.expand_array_lengths(returns, constants, owner)?; }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     pub(super) fn reflect_statement(
         &mut self,
         statement: &mut TempStmt,
@@ -154,6 +193,11 @@ impl Expander<'_> {
                 };
             }
             TempExpr::Call { callee, args } => {
+                if let TempCallee::GenericPath { args, .. } = callee {
+                    for ty in args {
+                        self.expand_array_lengths(ty, constants, owner)?;
+                    }
+                }
                 if let Some(operation @ ("insert" | "value_check")) = intrinsic(callee) {
                     let evaluator = self.macro_evaluator(constants, owner);
                     let (target, literal) = match (&*callee, args.as_slice()) {
@@ -229,6 +273,7 @@ impl Expander<'_> {
                 target: Some(target),
                 ..
             } => {
+                self.expand_array_lengths(target, constants, owner)?;
                 if let Some(reflection) = &self.reflection {
                     reflection.substitute_type(target);
                 }

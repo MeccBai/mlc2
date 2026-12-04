@@ -111,10 +111,7 @@ pub(super) fn run(cli: &Cli, selected: &[String], progress: &Progress) -> Result
             job.command = Commands::Setup { packages: vec![] };
             job.triplet = Some(triplet.clone());
             job.output = Some(source.root.join(".compiled/build"));
-            job.package_identity = Some((
-                source.entry.as_ref().unwrap().clone(),
-                source.requirement.name.clone(),
-            ));
+            job.package_identity = Some((source.root.clone(), source.requirement.name.clone()));
             job.package_requires = Some(source.package.requires.clone());
             job.default_mode = false;
             job.debug = mode == BuildMode::Debug;
