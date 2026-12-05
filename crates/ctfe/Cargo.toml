@@ -1,0 +1,16 @@
+[package]
+name = "mlc_ctfe"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mlc_builder.workspace = true
+mlc_codegen.workspace = true
+mlc_core.workspace = true
+mlc_manifest.workspace = true
+mlc_optimizer.workspace = true
+mlc_syntax.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+toml.workspace = true

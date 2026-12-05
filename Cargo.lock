@@ -467,8 +467,10 @@ dependencies = [
  "mlc_builder",
  "mlc_codegen",
  "mlc_core",
+ "mlc_ctfe",
  "mlc_examples",
  "mlc_formatter",
+ "mlc_macros",
  "mlc_manifest",
  "mlc_optimizer",
  "mlc_syntax",
@@ -486,6 +488,7 @@ dependencies = [
  "ffi_parser",
  "llvm-sys",
  "mlc_core",
+ "mlc_macros",
  "mlc_manifest",
  "mlc_syntax",
  "rmp-serde",
@@ -519,6 +522,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "mlc_ctfe"
+version = "0.2.5"
+dependencies = [
+ "mlc_builder",
+ "mlc_codegen",
+ "mlc_core",
+ "mlc_manifest",
+ "mlc_optimizer",
+ "mlc_syntax",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
 name = "mlc_examples"
 version = "0.2.5"
 dependencies = [
@@ -532,6 +551,15 @@ version = "0.2.5"
 dependencies = [
  "mlc_manifest",
  "mlc_syntax",
+]
+
+[[package]]
+name = "mlc_macros"
+version = "0.2.5"
+dependencies = [
+ "mlc_core",
+ "mlc_syntax",
+ "serde_json",
 ]
 
 [[package]]

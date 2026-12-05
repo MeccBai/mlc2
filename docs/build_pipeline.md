@@ -3,6 +3,8 @@
 实际 CLI 编排已接入，命令及当前链接工具约束见 [CLI](cli.md)。
 本文主要描述可复用的低层构建接口；CLI 的 Package 分析在主线程完成。
 
+宏展开由 `mlc_macros` 处理。CLI 和 LSP 共享展开入口，构建计划提供模块和导入信息，`mlc_core` 继续处理展开节点的语义检查。宿主常量执行由 `mlc_ctfe` 处理，包含 LLVM 生成、worker 和求值缓存。CLI 提供诊断输出、符号命名和运行库查找接口。
+
 ## 安装布局与查找顺序
 
 标准包从 MLC 指定的 packages/packages.toml 解析，源码在 packages/<name>/<version>/source/。

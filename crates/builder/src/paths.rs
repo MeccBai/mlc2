@@ -1,5 +1,11 @@
 //! Target-specific import and artifact layout.
-use crate::{config::GlobalConfig, plan::ImportResolver, project::ProjectFile};
+use crate::packages;
+use crate::{
+    config::GlobalConfig,
+    plan::ImportResolver,
+    project::{BuildMode, CtfeConfig, ProjectFile, StdType},
+};
+use mlc_core::diagnostic;
 use std::path::{Component, Path, PathBuf};
 #[cfg(test)]
 mod tests;
@@ -11,13 +17,13 @@ pub const HOST_TRIPLET: &str = mlc_manifest::Target::host().triplet();
 pub struct PathResolver {
     pub project_root: PathBuf,
     pub package_root: PathBuf,
-    pub requirements: Vec<crate::packages::Requirement>,
-    pub packages: Vec<crate::packages::Resolved>,
-    pub toolchain_packages: Vec<crate::packages::Resolved>,
+    pub requirements: Vec<packages::Requirement>,
+    pub packages: Vec<packages::Resolved>,
+    pub toolchain_packages: Vec<packages::Resolved>,
     pub package_identity: Option<(PathBuf, String)>,
     pub ctfe_max_time: std::time::Duration,
-    pub mode: crate::project::BuildMode,
-    pub std_type: Option<crate::project::StdType>,
+    pub mode: BuildMode,
+    pub std_type: Option<StdType>,
     pub build_root: PathBuf,
     pub imports: ImportResolver,
     pub triplet: String,
@@ -32,7 +38,7 @@ impl PathResolver {
         executable: &Path,
         project_root: &Path,
         target: Option<&str>,
-    ) -> Result<Self, mlc_core::diagnostic::Report> {
+    ) -> Result<Self, diagnostic::Report> {
         Self::new(
             executable,
             project_root,
@@ -117,7 +123,7 @@ impl PathResolver {
             .unwrap_or_default();
         let mut paths = Self {
             project_root: project_root.to_owned(),
-            package_root: crate::packages::installation(executable),
+            package_root: packages::installation(executable),
             requirements: selected.map(|t| t.requires.clone()).unwrap_or_default(),
             packages: vec![],
             toolchain_packages: vec![],
@@ -125,7 +131,7 @@ impl PathResolver {
             ctfe_max_time: project
                 .as_ref()
                 .map(|p| p.ctfe.max_time)
-                .unwrap_or_else(|| crate::project::CtfeConfig::default().max_time),
+                .unwrap_or_else(|| CtfeConfig::default().max_time),
             mode,
             std_type: selected.and_then(|target| target.std_type).or_else(|| {
                 project
@@ -359,9 +365,12 @@ impl PathResolver {
             let source = directory
                 .join(relative)
                 .with_extension(mlc_manifest::SOURCE_EXTENSION);
-            let declaration = [mlc_manifest::C_HEADER_EXTENSION, mlc_manifest::TOML_EXTENSION]
-                .into_iter()
-                .any(|ext| source.with_extension(ext).is_file());
+            let declaration = [
+                mlc_manifest::C_HEADER_EXTENSION,
+                mlc_manifest::TOML_EXTENSION,
+            ]
+            .into_iter()
+            .any(|ext| source.with_extension(ext).is_file());
             if source.is_file() && !(builtin && declaration) {
                 return Ok(source);
             }
@@ -443,7 +452,10 @@ impl PathResolver {
                 return Err(format!("Cannot import non-public library module: {module}"));
             }
             let candidate = if package.library.is_some() {
-                package.symbols.join(relative).with_extension(mlc_manifest::SYMBOL_EXTENSION)
+                package
+                    .symbols
+                    .join(relative)
+                    .with_extension(mlc_manifest::SYMBOL_EXTENSION)
             } else {
                 self.package_source(&package.root, &relative, builtin)?
             };

@@ -1,5 +1,5 @@
 //! Serial, dependency-recursive startup. BuildPlan rejects cycles before generation.
-use mlc_codegen::gens::instruction::IrValue;
+use mlc_codegen::instruction::IrValue;
 use std::fmt::Write;
 
 pub(super) fn append_initializer(

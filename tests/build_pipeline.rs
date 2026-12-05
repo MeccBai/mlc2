@@ -3,7 +3,7 @@ use mlc_builder::{
     plan::{BuildPlan, ImportResolver, TargetInput},
     schedule::{self, BuildOptions, CompileOutput, CompileRequest, NodeResult},
 };
-use mlc_codegen::gens::IrGenerator;
+use mlc_codegen::IrGenerator;
 use mlc_core::{
     ast::{
         AbstractSyntaxTree,

@@ -22,6 +22,8 @@ members = [
     "crates/manifest",
     "crates/syntax",
     "crates/core",
+    "crates/macros",
+    "crates/ctfe",
     "crates/codegen",
     "crates/builder",
     "crates/examples",
@@ -39,6 +41,8 @@ edition = "2024"
 mlc_manifest = { path = "crates/manifest" }
 mlc_syntax = { path = "crates/syntax" }
 mlc_core = { path = "crates/core" }
+mlc_macros = { path = "crates/macros" }
+mlc_ctfe = { path = "crates/ctfe" }
 mlc_codegen = { path = "crates/codegen" }
 mlc_builder = { path = "crates/builder" }
 mlc_examples = { path = "crates/examples" }
@@ -65,6 +69,8 @@ mlc_formatter.workspace = true
 mlc_optimizer.workspace = true
 mlc_syntax.workspace = true
 mlc_core.workspace = true
+mlc_macros.workspace = true
+mlc_ctfe.workspace = true
 mlc_codegen.workspace = true
 mlc_builder.workspace = true
 mlc_examples.workspace = true

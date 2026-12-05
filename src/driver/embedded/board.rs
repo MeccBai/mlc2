@@ -125,7 +125,7 @@ ASSERT(_ebss < _estack, \"No RAM left for stack\")"
     }
 
     pub(super) fn startup(&self, main_return: &str, initializer: &str) -> Result<String, String> {
-        use mlc_codegen::gens::instruction::IrValue;
+        use mlc_codegen::instruction::IrValue;
         let initializer = IrValue::Global(initializer.to_owned());
         let mut vectors = vec![None; 16];
         for (slot, name) in [

@@ -242,7 +242,7 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
                     generics.extend(g.parameters.iter().cloned().map(|p| (*span, p)));
                 }
                 TempGlobalStmt::MacroFunc(f) => {
-                    mlc_core::macros::reflection_bindings(&f.body, &mut reflected);
+                    mlc_macros::reflection_bindings(&f.body, &mut reflected);
                     if let Some(receiver) = &f.receiver {
                         receivers.push((*span, f.name_span));
                         generics.push((
@@ -339,7 +339,7 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
         parsed_modules.insert(id.0, module);
     }
     let macro_calls =
-        mlc_core::macros::expand_indexed(&plan.macro_context(), &mut parsed_modules, true)?;
+        mlc_macros::expand_indexed(&plan.macro_context(), &mut parsed_modules, true)?;
     let mut diagnostics = vec![];
     let mut package = PackageSymbolTable::new();
     let mut asts = vec![];
@@ -717,7 +717,7 @@ impl Snapshot {
             .iter()
             .map(|t| t.0.to_string())
             .collect();
-        mlc_core::macros::reflection_signature(&path)
+        mlc_macros::reflection_signature(&path)
     }
     fn identifier_kind(&self, index: usize) -> &'static str {
         let file = &self.files[&self.file];

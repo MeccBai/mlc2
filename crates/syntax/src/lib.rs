@@ -5,4 +5,5 @@ pub mod lexer;
 pub mod operators;
 pub mod parser;
 pub mod serialization;
+pub mod string_literal;
 pub use language::{ImportModule, ValueType};

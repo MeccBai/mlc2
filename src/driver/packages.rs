@@ -3,6 +3,8 @@ use super::*;
 use mlc_builder::{
     artifacts::{self, ObjectMode},
     packages::{self, Binary, LinkType, Package, PackageType, Registry, Source, Variants},
+    paths::PathResolver,
+    project::ProjectFile,
 };
 use std::{fs, io::Write, path::PathBuf};
 fn contains(root: &Path, path: &Path) -> bool {

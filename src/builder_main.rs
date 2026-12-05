@@ -6,9 +6,9 @@ mod output;
 fn main() {
     if std::env::args_os()
         .nth(1)
-        .is_some_and(|arg| arg == "__mlc_ctfe_worker")
+        .is_some_and(|arg| arg == mlc_ctfe::WORKER_ARGUMENT)
     {
-        if let Err(error) = driver::constant_worker() {
+        if let Err(error) = mlc_ctfe::worker() {
             eprintln!("{error}");
             std::process::exit(1);
         }

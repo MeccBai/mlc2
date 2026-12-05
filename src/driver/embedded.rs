@@ -128,7 +128,7 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &Project) -> Result<i32, Repo
             triplet,
             TargetKind::Bin,
             optimization,
-            mlc_codegen::gens::CodegenConfig {
+            mlc_codegen::CodegenConfig {
                 debug_info: false,
                 optimized: optimize,
             },

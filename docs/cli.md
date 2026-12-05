@@ -91,6 +91,7 @@ mlc build          # 构建项目中全部 target
 mlc build main     # 构建项目中名为 main 的 target
 mlc run main.mml    # 构建源码入口并运行
 mlc run main       # 构建项目 target 并运行
+mlc run            # 项目恰好只有一个 bin 时自动选择
 mlc build lib.mml --type static
 mlc build lib.mml --type shared
 mlc example list          # 列出内嵌示例
@@ -104,7 +105,7 @@ mlc symbols native.h       # 固定宽度 C 声明 → native.sym
 mlc symbols native.h --module c_std::native --triplet x86_64-pc-windows-msvc
 ```
 
-`run` 必须指定源码文件或 target；仅支持 bin，构建失败时不会运行旧产物。
+`run` 可以指定源码文件或 bin target。省略参数时，项目必须恰好有一个 bin，静态库和共享库不计入。构建失败时不会运行旧产物。
 程序继承当前终端的输入输出和工作目录，退出码由 mlc 原样返回。
 不再支持 `mlc main.mml` 形式。`ll`、`symbols` 和 `example` 命令保持独立。
 

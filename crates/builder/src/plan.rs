@@ -42,8 +42,8 @@ pub struct BuildPlan {
 }
 
 impl BuildPlan {
-    pub fn macro_context(&self) -> mlc_core::macros::MacroContext<'_> {
-        use mlc_core::macros::{MacroContext, MacroTarget, TargetInput as MacroInput};
+    pub fn macro_context(&self) -> mlc_macros::MacroContext<'_> {
+        use mlc_macros::{MacroContext, MacroTarget, TargetInput as MacroInput};
         MacroContext {
             targets: self
                 .targets

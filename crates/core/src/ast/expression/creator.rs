@@ -6,7 +6,6 @@ mod function_pointer;
 mod generic_call;
 mod inferred_call;
 mod lookup;
-pub(crate) mod string;
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -113,7 +112,7 @@ impl Expression {
                 Integer | Float | Boolean | Null => {
                     Self::ConstValueE(ConstValue::new((kind, text), symbols), span)
                 }
-                TempLiteralKind::String => match string::decode(&text) {
+                TempLiteralKind::String => match mlc_syntax::string_literal::decode(&text) {
                     Some(value) => Self::InitListE(InitialList::from_string(value), span),
                     None => {
                         config.submit_error(

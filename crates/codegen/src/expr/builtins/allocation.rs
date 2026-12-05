@@ -1,0 +1,259 @@
+use super::*;
+use crate::instruction::Condition;
+
+impl Expander<'_> {
+    pub(super) fn dealloc(&mut self, symbol: &FuncSymbol, argument: &Expression) -> Lowered {
+        let resource = symbol.params[0].0;
+        let mut value = self.expression_expected(argument, Some(resource)).value;
+        let IrValue::Reg(slot) = self.address(&mut value) else {
+            unreachable!()
+        };
+        IrGenerator::append_drop(
+            resource,
+            slot,
+            &mut self.next,
+            &mut value.code,
+            self.symbols,
+        );
+        return Lowered {
+            signed: false,
+            value: LlvmValue {
+                code: value.code,
+                ty: LlvmType::Void,
+                reg: None,
+                in_reg: true,
+            },
+        };
+    }
+
+    pub(super) fn alloc(
+        &mut self,
+        kind: Builtin,
+        symbol: &FuncSymbol,
+        argument: &Expression,
+    ) -> Lowered {
+        let mut input = self.integer_input(argument, 64);
+        let operand = self.load(&mut input.value);
+        let result = symbol
+            .ret_type
+            .unwrap_or_else(|| fail("Missing allocation type"));
+        let CompileType::Ref(reference) = self.symbols.get_type(result).unqualified() else {
+            fail("Invalid allocation result");
+        };
+        let size = reference.base.size(self.symbols.arenas());
+        let bits =
+            (mlc_core::ast::types::TypeLookup::target_layout(self.symbols).ptr_size * 8) as u32;
+        let maximum = (1u128 << bits) - 1;
+        let (count, overflow) = self.allocation_count(&mut input, operand, bits, maximum);
+        // Invalid sizes and allocation failures terminate without unwinding.
+        let checked = self.allocate();
+        let bytes = self.allocate();
+        let result = self.allocate();
+        let nonnull = self.allocate();
+        let success = format!("alloc.{result}.success");
+        let failure = format!("alloc.{result}.failure");
+        let end = format!("alloc.{result}.end");
+        input.value.code.push(Instruction::Compare {
+            target: checked,
+            condition: Condition::ULe,
+            ty: LlvmType::Int(bits),
+            lhs: count.clone(),
+            rhs: IrValue::Integer((maximum / size.max(1) as u128) as i128),
+        });
+        let condition = if input.signed {
+            let nonnegative = self.allocate();
+            let valid = self.allocate();
+            input.value.code.extend([
+                Instruction::Compare {
+                    target: nonnegative,
+                    condition: Condition::SGe,
+                    ty: LlvmType::Int(bits),
+                    lhs: count.clone(),
+                    rhs: IrValue::Integer(0),
+                },
+                Instruction::Operation {
+                    target: valid,
+                    op: Operator::And,
+                    ty: LlvmType::Int(1),
+                    lhs: IrValue::Reg(checked),
+                    rhs: IrValue::Reg(nonnegative),
+                },
+            ]);
+            IrValue::Reg(valid)
+        } else {
+            IrValue::Reg(checked)
+        };
+        let condition = if let Some(overflow) = overflow {
+            let valid = self.allocate();
+            input.value.code.push(Instruction::Operation {
+                target: valid,
+                op: Operator::And,
+                ty: LlvmType::Int(1),
+                lhs: condition,
+                rhs: IrValue::Reg(overflow),
+            });
+            IrValue::Reg(valid)
+        } else {
+            condition
+        };
+        input.value.code.extend([
+            Instruction::ConditionalBranch {
+                condition,
+                then_label: success.clone(),
+                else_label: failure.clone(),
+            },
+            Instruction::BasicBlock {
+                label: success.clone(),
+            },
+            Instruction::Operation {
+                target: bytes,
+                op: Operator::Mul,
+                ty: LlvmType::Int(bits),
+                lhs: count.clone(),
+                rhs: IrValue::Integer(size as i128),
+            },
+            Instruction::Call {
+                target: Some(result),
+                func: IrValue::Global(
+                    if kind == Builtin::ZeroAlloc {
+                        "calloc"
+                    } else {
+                        "malloc"
+                    }
+                    .into(),
+                ),
+                return_type: LlvmType::Ptr,
+                args: [TypedValue {
+                    ty: LlvmType::Int(bits),
+                    value: IrValue::Reg(bytes),
+                }]
+                .into_iter()
+                .chain((kind == Builtin::ZeroAlloc).then_some(TypedValue {
+                    ty: LlvmType::Int(bits),
+                    value: IrValue::Integer(1),
+                }))
+                .collect(),
+                variadic_params: None,
+            },
+            Instruction::Compare {
+                target: nonnull,
+                condition: Condition::Ne,
+                ty: LlvmType::Ptr,
+                lhs: IrValue::Reg(result),
+                rhs: IrValue::Null,
+            },
+            Instruction::ConditionalBranch {
+                condition: IrValue::Reg(nonnull),
+                then_label: end.clone(),
+                else_label: failure.clone(),
+            },
+            Instruction::BasicBlock {
+                label: failure.clone(),
+            },
+            Instruction::Call {
+                target: None,
+                func: IrValue::Global("abort".into()),
+                return_type: LlvmType::Void,
+                args: vec![],
+                variadic_params: None,
+            },
+            Instruction::Unreachable,
+            Instruction::BasicBlock { label: end },
+        ]);
+        self.pack_resource(input.value.code, bits, result, count)
+    }
+
+    fn pack_resource(
+        &mut self,
+        mut code: Vec<Instruction>,
+        bits: u32,
+        result: usize,
+        count: IrValue,
+    ) -> Lowered {
+        let ty = LlvmType::Struct(vec![LlvmType::Ptr, LlvmType::Int(bits)]);
+        let with_pointer = self.allocate();
+        let resource = self.allocate();
+        code.extend([
+            Instruction::InsertValue {
+                target: with_pointer,
+                aggregate: TypedValue {
+                    ty: ty.clone(),
+                    value: IrValue::ZeroInitializer,
+                },
+                value: TypedValue {
+                    ty: LlvmType::Ptr,
+                    value: IrValue::Reg(result),
+                },
+                index: 0,
+            },
+            Instruction::InsertValue {
+                target: resource,
+                aggregate: TypedValue {
+                    ty: ty.clone(),
+                    value: IrValue::Reg(with_pointer),
+                },
+                value: TypedValue {
+                    ty: LlvmType::Int(bits),
+                    value: count,
+                },
+                index: 1,
+            },
+        ]);
+        Lowered {
+            value: LlvmValue {
+                code,
+                ty,
+                reg: Some(resource),
+                in_reg: true,
+            },
+            signed: false,
+        }
+    }
+
+    fn allocation_count(
+        &mut self,
+        input: &mut Lowered,
+        operand: IrValue,
+        bits: u32,
+        maximum: u128,
+    ) -> (IrValue, Option<usize>) {
+        let original_bits = match input.value.ty {
+            LlvmType::Int(bits) => bits,
+            _ => fail("allocation count is not an integer"),
+        };
+        let overflow = if original_bits > bits {
+            let valid = self.allocate();
+            input.value.code.push(Instruction::Compare {
+                target: valid,
+                condition: Condition::ULe,
+                ty: input.value.ty.clone(),
+                lhs: operand.clone(),
+                rhs: IrValue::Integer(maximum as i128),
+            });
+            Some(valid)
+        } else {
+            None
+        };
+        let mut count = operand;
+        if input.value.ty != LlvmType::Int(bits) {
+            let target = self.allocate();
+            input.value.code.push(Instruction::Cast {
+                target,
+                op: if original_bits > bits {
+                    Cast::Trunc
+                } else if input.signed {
+                    Cast::SExt
+                } else {
+                    Cast::ZExt
+                },
+                value: TypedValue {
+                    ty: input.value.ty.clone(),
+                    value: count,
+                },
+                to: LlvmType::Int(bits),
+            });
+            count = IrValue::Reg(target);
+        }
+        (count, overflow)
+    }
+}

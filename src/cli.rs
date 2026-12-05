@@ -121,8 +121,8 @@ pub enum Commands {
     Example { name: String },
     /// Build a source entry file (ignoring Project.toml), a named target, or all targets.
     Build { target: Option<String> },
-    /// Build and run a source entry file or a named executable target.
-    Run { target: String },
+    /// Build and run a source file, a named bin, or the project's only bin.
+    Run { target: Option<String> },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -202,7 +202,9 @@ mod tests {
             assert_eq!(cli.build_mode(BuildMode::Debug), mode);
             for (other, _) in modes {
                 if other != flag {
-                    assert!(Cli::try_parse_from(["mlc", "build", "main.mml", flag, other]).is_err());
+                    assert!(
+                        Cli::try_parse_from(["mlc", "build", "main.mml", flag, other]).is_err()
+                    );
                 }
             }
         }

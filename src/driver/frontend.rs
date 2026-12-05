@@ -5,7 +5,7 @@ use mlc_builder::{
     plan::{BuildPlan, TargetInput},
     project::TargetKind,
 };
-use mlc_codegen::gens::{
+use mlc_codegen::{
     IrGenerator,
     func::SymbolIr,
     instruction::{IrValue, LlvmType},
@@ -19,7 +19,6 @@ use mlc_core::{
     diagnostic::{error::ErrorHandle, warning::WarningHandle},
 };
 use std::collections::HashMap;
-pub(crate) mod ctfe;
 #[cfg(test)]
 mod enum_tests;
 #[cfg(test)]
@@ -67,7 +66,7 @@ pub fn generate_with_options(
         triplet,
         kind,
         optimize,
-        mlc_codegen::gens::CodegenConfig::default(),
+        mlc_codegen::CodegenConfig::default(),
     )
 }
 
@@ -77,7 +76,7 @@ pub fn generate_with_config(
     triplet: &str,
     kind: TargetKind,
     optimize: mlc_optimizer::OptimizeConfig,
-    codegen: mlc_codegen::gens::CodegenConfig,
+    codegen: mlc_codegen::CodegenConfig,
 ) -> Result<Generated, String> {
     generate_with_module_configs(
         plan,
@@ -100,15 +99,9 @@ pub fn generate_with_module_configs(
     triplet: &str,
     kind: TargetKind,
     optimize: mlc_optimizer::OptimizeConfig,
-    codegen: mlc_codegen::gens::CodegenConfig,
+    codegen: mlc_codegen::CodegenConfig,
     release_build: bool,
-    module_configs: &HashMap<
-        usize,
-        (
-            mlc_optimizer::OptimizeConfig,
-            mlc_codegen::gens::CodegenConfig,
-        ),
-    >,
+    module_configs: &HashMap<usize, (mlc_optimizer::OptimizeConfig, mlc_codegen::CodegenConfig)>,
     cache_root: Option<std::path::PathBuf>,
     ctfe_max_time: std::time::Duration,
     ctfe_out: bool,
@@ -157,20 +150,31 @@ pub fn generate_with_module_configs(
     // Expansion can fail partway through a module. Keep the original
     // declarations available for independent semantic diagnostics in that case.
     let original_modules = parsed_modules.clone();
-    let macro_error = mlc_core::macros::expand(&plan.macro_context(), &mut parsed_modules).err();
+    let macro_error = mlc_macros::expand(&plan.macro_context(), &mut parsed_modules).err();
     if macro_error.is_some() {
         parsed_modules = original_modules;
     }
     let _constant_executor =
-        mlc_core::constant_eval::install(std::rc::Rc::new(ctfe::Executor::new(
+        mlc_core::constant_eval::install(std::rc::Rc::new(mlc_ctfe::Executor::new(
             plan.clone(),
             parsed_modules.clone(),
-            triplet.into(),
-            target_layout,
-            cache_root,
-            ctfe_max_time,
-            release_build,
-            ctfe_out,
+            mlc_ctfe::Options {
+                target: triplet.into(),
+                layout: target_layout,
+                cache_root,
+                max_time: ctfe_max_time,
+                release_build,
+                show_output: ctfe_out,
+            },
+            mlc_ctfe::HostServices {
+                output: crate::output::ctfe_output,
+                check: |ast| checked(ast).map_err(|error| error.to_string()),
+                qualify: |package, plan| names::qualify(package, plan, false),
+                library_roots: |triplet, root| {
+                    super::link::targets::profile(triplet)?.library_roots(root)
+                },
+                repository: std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
+            },
         )));
     for id in &plan.order {
         let target = &plan.targets[id.0];

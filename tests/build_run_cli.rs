@@ -16,10 +16,37 @@ fn invoke(root: &Path, arguments: &[&str]) -> Output {
 }
 
 #[test]
-fn run_requires_target_and_legacy_entry_is_rejected() {
+fn run_requires_a_project_without_explicit_target_and_legacy_entry_is_rejected() {
     let root = tempfile::tempdir().unwrap();
     for args in [vec!["run"], vec!["main.mml"], vec![]] {
         assert!(!invoke(root.path(), &args).status.success());
+    }
+}
+
+#[test]
+fn implicit_run_rejects_projects_without_a_unique_bin() {
+    let root = tempfile::tempdir().unwrap();
+    let primary = "[Project]\nName='demo'\nVersion='1'\nOutputDir='project-out'\n";
+    let target = |name, kind| {
+        let entry = if kind == "bin" { "Entry='main.mml'\n" } else { "" };
+        format!("[[Project.Targets]]\nName='{name}'\n{entry}Type='{kind}'\n")
+    };
+    for (targets, message) in [
+        (target("lib", "static"), "No bin target"),
+        (
+            target("one", "bin") + &target("two", "bin"),
+            "Multiple bin targets: one, two",
+        ),
+    ] {
+        fs::write(
+            root.path().join("Project.toml"),
+            format!("{primary}{targets}"),
+        )
+        .unwrap();
+        let result = invoke(root.path(), &["run"]);
+        assert!(!result.status.success());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(message), "{error}");
     }
 }
 
@@ -65,6 +92,9 @@ fn build_and_run_sources_named_targets_and_all_targets() {
         let result = invoke(root.path(), &["run", target]);
         assert_eq!(result.status.code(), Some(7), "{result:?}");
     }
+    fs::write(root.path().join("project.toml"), "[Project]\nName='demo'\nVersion='1'\nOutputDir='project-out'\n[[Project.Targets]]\nName='main'\nEntry='main.mml'\nType='bin'\n[[Project.Targets]]\nName='other'\nType='static'\n").unwrap();
+    let result = invoke(root.path(), &["run"]);
+    assert_eq!(result.status.code(), Some(7), "{result:?}");
     let result = invoke(root.path(), &["run", "missing"]);
     assert!(!result.status.success());
     fs::write(root.path().join("project.toml"), "broken [").unwrap();
