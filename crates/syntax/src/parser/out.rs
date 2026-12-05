@@ -28,6 +28,8 @@ pub enum TempVisibility {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TempGenericParam {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_reference: bool,
     pub name: String,
     pub name_span: Span,
     pub constraint: Option<Spanned<TempPath>>,

@@ -173,6 +173,7 @@ impl Expander<'_> {
                 name: generic.clone(),
                 name_span: span,
                 constraint: requirement.clone().map(|path| (path, span)),
+                allow_reference: true,
                 constraint_args: vec![],
             });
             parameters.push(TempParam {
@@ -225,6 +226,7 @@ impl Expander<'_> {
         let previous_pack = self.pack.replace((
             pack.name.clone(),
             reflection::MacroArgs::Variadic {
+                first: fixed,
                 arguments: args[fixed..].to_vec().into(),
                 requirement: requirement.as_ref().map(|path| path.segments.join("::")),
             },
@@ -322,10 +324,10 @@ fn unroll(
                 }
                 if !matches!(source, TempExpr::Path(path) if path.segments.len() == 1 && path.segments[0] == pack)
                 {
-                    return Err(format!(
-                        "static for requires a compile-time sequence, found {}",
-                        source.dump()
-                    ));
+                    let mut body = body;
+                    unroll(&mut body, pack, start, end, span)?;
+                    out.push((TempStmt::MacroFor { binding, sequence, scope: body }, location));
+                    continue;
                 }
                 for i in start..end {
                     let mut expanded = body.clone();

@@ -25,10 +25,10 @@ Fmt 不存在缓存命中率，显示实际写回与无需修改的文件数。
 `--json` 是全局参数，可放在子命令之前或之后：
 
 ```powershell
-mlc build main.m2 --json
+mlc build main.mml --json
 mlc --json build
-mlc run main.m2 --json
-mlc fmt main.m2 --json
+mlc run main.mml --json
+mlc fmt main.mml --json
 ```
 
 该模式向 stdout 输出一个 JSON 对象，关闭进度条、耗时摘要、ANSI 颜色和源码位置的
@@ -58,8 +58,8 @@ success 为 false，退出码保持该值。
 ## 格式化
 
 ```powershell
-mlc fmt main.m2     # 原地格式化单个文件
-mlc fmt             # 递归格式化整个项目的 .m2 源码
+mlc fmt main.mml     # 原地格式化单个文件
+mlc fmt             # 递归格式化整个项目的 .mml 源码
 ```
 
 不提供样式配置。项目根目录为当前目录或最近的包含 Project.toml 的父目录；
@@ -72,7 +72,7 @@ runtimes，以及项目配置的输出/缓存目录。不加载 import，不要�
 ```powershell
 cargo build --bins
 target/debug/mlc.exe --help
-target/debug/mlc.exe build tests/fixtures/hello_world.m2 --lib-dir lib -o build
+target/debug/mlc.exe build tests/fixtures/hello_world.mml --lib-dir lib -o build
 ./build/hello_world.exe
 ```
 
@@ -82,22 +82,22 @@ target/debug/mlc.exe build tests/fixtures/hello_world.m2 --lib-dir lib -o build
 
 `--lib-dir lib` 用于开发仓库布局；正式安装默认使用 mlc 可执行文件旁的 lib。
 项目模式读取当前目录的 Project.toml（兼容 project.toml）。
-参数以 `.m2` 结尾时作为源码入口，完全忽略项目文件，仍读取 ~/.mlc/config.toml。
+参数以 `.mml` 结尾时作为源码入口，完全忽略项目文件，仍读取 ~/.mlc/config.toml。
 `-o` 是输出目录，不是可执行文件名。源码模式的输出名使用源码文件名。
 
 ```powershell
-mlc build main.m2 -o build  # 单文件入口，忽略项目配置
+mlc build main.mml -o build  # 单文件入口，忽略项目配置
 mlc build          # 构建项目中全部 target
 mlc build main     # 构建项目中名为 main 的 target
-mlc run main.m2    # 构建源码入口并运行
+mlc run main.mml    # 构建源码入口并运行
 mlc run main       # 构建项目 target 并运行
-mlc build lib.m2 --type static
-mlc build lib.m2 --type shared
+mlc build lib.mml --type static
+mlc build lib.mml --type shared
 mlc example list          # 列出内嵌示例
 mlc example hello-world   # 仅打印源码，不编译或运行
 mlc example generics
-mlc ll main.m2             # 仅生成 LLVM IR，默认 build/ll/<mode>/<triplet>
-mlc ll main.m2 -o ir       # 指定 .ll 输出目录
+mlc ll main.mml             # 仅生成 LLVM IR，默认 build/ll/<mode>/<triplet>
+mlc ll main.mml -o ir       # 指定 .ll 输出目录
 mlc symbols packages/c_std/0.2.5/source/c_std/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
 mlc symbols c_api.toml -o declarations/c_api.sym
 mlc symbols native.h       # 固定宽度 C 声明 → native.sym
@@ -106,13 +106,13 @@ mlc symbols native.h --module c_std::native --triplet x86_64-pc-windows-msvc
 
 `run` 必须指定源码文件或 target；仅支持 bin，构建失败时不会运行旧产物。
 程序继承当前终端的输入输出和工作目录，退出码由 mlc 原样返回。
-不再支持 `mlc main.m2` 形式。`ll`、`symbols` 和 `example` 命令保持独立。
+不再支持 `mlc main.mml` 形式。`ll`、`symbols` 和 `example` 命令保持独立。
 
 示例独立维护在 `crates/examples`（`mlc_examples` crate），按主题分组，每份源码包含英文说明、运行命令和预期输出。
 `mlc example macros` 展示可直接调用的宏，`mlc example type-bound-macros` 展示如何绑定宏来生成接口方法。
 建议先运行 `mlc example list`，再按列表顺序学习。示例目录见 [示例指南](examples.md)。
 源码编译时内嵌到 mlc，安装后不需要额外部署示例目录；example 命令不读取项目或全局配置。
-打印出的源码保存为 `.m2` 后可以正常编译，普通输出使用 std::print! / std::println!；标准库示例展示 String、format! 与 Display，C 互操作单独展示。
+打印出的源码保存为 `.mml` 后可以正常编译，普通输出使用 std::print! / std::println!；标准库示例展示 String、format! 与 Display，C 互操作单独展示。
 
 `symbols` 将受限 `.h` 或 `Object = "None"` 的 TOML 声明转为 `.sym`。
 头文件只接受完整具名 struct、函数原型和明确宽度类型（int32_t、uint8_t 等），
@@ -144,7 +144,7 @@ Windows 默认使用 MSVC 目标，也可用 `--triplet x86_64-pc-windows-gnu` �
 ```toml
 [[Project.Targets]]
 Name = "app"
-Entry = "src/main.m2"
+Entry = "src/main.mml"
 Type = "bin"
 Profile = "release"
 ```
@@ -152,7 +152,7 @@ Profile = "release"
 可选值为 default/debug/release/rel-with-info。优先级：显式 CLI 模式 > target Profile >
 target Mode > Project Mode > default。省略 Profile 的现有项目仍可使用 Mode；
 显式 Profile="default" 也会覆盖旧 Mode。`mlc build` 构建全部 target 时分别使用各自配置。
-显式 `.m2` 入口仍不读取 Project.toml。
+显式 `.mml` 入口仍不读取 Project.toml。
 
 Use `--default` (neither optimization nor debug information), `--debug` (debug information only), `--release` (optimization only), or `--rel-with-info` (both). These flags are mutually exclusive. Project and target tables accept the matching `Mode = "default"`, `"debug"`, `"release"`, or `"rel-with-info"`; explicit flags take precedence. `--optimize` / `--no-optimize` override the optimization setting only. Standalone source files ignore Project.toml. The default is no optimization and no debug information. See [basic debugging information](debug-info.md) for PDB output and stepping rules.
 
@@ -174,9 +174,9 @@ mlc build
 mlc run hello
 ```
 
-`init <project>` creates a new directory containing `Project.toml` and `src/main.m2` with a Hello World program. The executable target uses the directory name. Existing directories/files are never overwritten. A parent directory supplied as part of the path must already exist.
+`init <project>` creates a new directory containing `Project.toml` and `src/main.mml` with a Hello World program. The executable target uses the directory name. Existing directories/files are never overwritten. A parent directory supplied as part of the path must already exist.
 
-`setup` reads packages/packages.toml beneath MLC, converts all package .h/.toml declarations first, and compiles all .m2 modules into each package's .compiled directory. It ignores Project.toml/user configuration and invokes no linker or archiver. --triplet and profile flags restrict preparation; setup rejects --lib-dir and -o.
+`setup` reads packages/packages.toml beneath MLC, converts all package .h/.toml declarations first, and compiles all .mml modules into each package's .compiled directory. It ignores Project.toml/user configuration and invokes no linker or archiver. --triplet and profile flags restrict preparation; setup rejects --lib-dir and -o.
 
 Missing imports report the actual source and symbol paths searched. Missing entries, declaration inputs, Project.toml, explicit config files and native tools/libraries include their expected paths. The optional default user configuration may still be absent.
 
@@ -191,7 +191,7 @@ Missing imports report the actual source and symbol paths searched. Missing entr
 MaxTime = 3.0
 ~~~
 
-必须是有限且大于零的秒数。3.0.0 不是合法 TOML 数值。显式 .m2 入口仍遵循原规则，
+必须是有限且大于零的秒数。3.0.0 不是合法 TOML 数值。显式 .mml 入口仍遵循原规则，
 忽略 Project.toml，使用默认 3 秒。LSP 不执行 CTFE，因此不消耗此预算。
 
 
@@ -206,7 +206,7 @@ Type = "lib"
 Public = ["my_library::values"]
 ~~~
 
-In this example, import my_library::values resolves to src/my_library/values.m2. A root module, src/my_library.m2, is optional. Public controls direct imports from outside the package. An omitted or empty Public list makes every module private, while Public = ["*"] exposes every module. Symbols still use the language’s export rules.
+In this example, import my_library::values resolves to src/my_library/values.mml. A root module, src/my_library.mml, is optional. Public controls direct imports from outside the package. An omitted or empty Public list makes every module private, while Public = ["*"] exposes every module. Symbols still use the language’s export rules.
 Run mlc install <target> from its project directory. Installation always builds first;
 failed builds do not publish a package. The default representation is Source.
 
@@ -237,7 +237,7 @@ OutputDir = "build"
 
 [[Project.Targets]]
 Name = "app"
-Entry = "src/main.m2"
+Entry = "src/main.mml"
 Type = "bin"
 Profile = "default"
 

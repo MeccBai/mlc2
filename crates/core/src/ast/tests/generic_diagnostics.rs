@@ -52,7 +52,7 @@ fn unit_and_interface_instantiation_also_report_the_specific_rule() {
             .iter()
             .any(|error| format!("{error:?}").contains("std::generic::is_integer"))
     );
-    let source = "generic Integer { std::generic::is_integer; }; unit P {}; api P::func<T:Integer> f(x:T) {} func main() { P::f<f64>(1.0); }";
+    let source = "generic Integer { std::generic::is_integer; }; export unit P {}; api P::func<T:Integer> f(x:T) {} func main() { P::f<f64>(1.0); }";
     failure(
         source,
         "f64",

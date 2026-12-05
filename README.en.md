@@ -41,22 +41,22 @@ Generic arguments may be explicit or inferred from call arguments. `@` / `@mut` 
 
 These commands assume a configured MLC installation on PATH, with its standard library, linker tools, and runtime libraries in place. See the [distribution guide](docs/distribution.md) for the layout.
 
-Save the program above as `main.m2`:
+Save the program above as `main.mml`:
 
 ```powershell
-mlc run main.m2
+mlc run main.mml
 # a=20 b=10
 
-mlc build main.m2
+mlc build main.mml
 # Default output: build/default/main.exe
 
-mlc ll main.m2
+mlc ll main.mml
 # Emit LLVM IR only; no object compilation or linking
 
-mlc fmt main.m2
+mlc fmt main.mml
 ```
 
-`mlc build main.m2` uses a standalone entry file and ignores project configuration, but still resolves imports. Project builds use `Project.toml`:
+`mlc build main.mml` uses a standalone entry file and ignores project configuration, but still resolves imports. Project builds use `Project.toml`:
 
 ```toml
 [Project]
@@ -66,14 +66,14 @@ OutputDir = "build"
 
 [[Project.Targets]]
 Name = "app"
-Entry = "main.m2"
+Entry = "main.mml"
 Type = "bin"
 ```
 
 ```powershell
 mlc build          # Build every project target
 mlc run app        # Build and run a named target
-mlc fmt            # Format the project's .m2 sources
+mlc fmt            # Format the project's .mml sources
 mlc example list   # List embedded examples
 mlc example generics
 ```
@@ -82,7 +82,7 @@ Build modes are `--default`, `--debug`, `--release`, and `--rel-with-info`, with
 
 ## Importing C declarations
 
-External C functions are not declared without bodies in `.m2` files. Convert a restricted header to `.sym` first:
+External C functions are not declared without bodies in `.mml` files. Convert a restricted header to `.sym` first:
 
 ```c
 // native.h — no #include is needed or allowed
@@ -127,7 +127,7 @@ For development, point MLC at the repository root and prepare the registered sta
 ```powershell
 $env:MLC = (Get-Location).Path
 ./target/release/mlc.exe setup
-./target/release/mlc.exe run crates/examples/sources/hello_world.m2
+./target/release/mlc.exe run crates/examples/sources/hello_world.mml
 ```
 
 ## Documentation
@@ -135,4 +135,4 @@ $env:MLC = (Get-Location).Path
 - [Language usage](docs/README.md#语言使用)
 - [Compiler implementation](docs/README.md#实现)
 
-Features and syntax may change. When reporting an issue, include a minimal `.m2` / `.h` reproducer, the command, target triplet, and full diagnostic output.
+Features and syntax may change. When reporting an issue, include a minimal `.mml` / `.h` reproducer, the command, target triplet, and full diagnostic output.

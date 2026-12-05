@@ -9,9 +9,9 @@ Build modes are mutually exclusive; no separate -g option is exposed.
 | `--release` | `release` | on | off |
 | `--rel-with-info` | `rel-with-info` | on | on |
 
-For example, `mlc run main.m2 --rel-with-info`. Existing `--optimize` and `--no-optimize` explicitly override only the optimization setting, without changing debug information.
+For example, `mlc run main.mml --rel-with-info`. Existing `--optimize` and `--no-optimize` explicitly override only the optimization setting, without changing debug information.
 
-Project builds may set any of the four `Mode` values above in [Project] or an individual [[Project.Targets]] table. Precedence: command line, target, project, unoptimized default. A standalone .m2 entry continues to ignore Project.toml.
+Project builds may set any of the four `Mode` values above in [Project] or an individual [[Project.Targets]] table. Precedence: command line, target, project, unoptimized default. A standalone .mml entry continues to ignore Project.toml.
 
 Windows builds with debug information produce a PDB beside the executable. In optimized builds, stepping may skip or combine source statements.
 

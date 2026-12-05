@@ -195,6 +195,7 @@ impl InterfaceSymbol {
                         name: name.clone(),
                         name_span: *span,
                         constraint: None,
+                        allow_reference: false,
                         constraint_args: vec![],
                     });
             }

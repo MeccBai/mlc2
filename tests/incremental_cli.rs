@@ -6,7 +6,7 @@ fn run(root: &Path) -> std::process::Output {
         .current_dir(root)
         .args([
             "build",
-            "main.m2",
+            "main.mml",
             "--type",
             "static",
             // The test toolchain is on PATH, not an installed MLC tools/ tree.
@@ -32,12 +32,12 @@ fn cli_implementation_change_rebuilds_only_its_object_and_relinks() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         "import leaf; export func entry() -> i32 { return leaf::f(); }",
     )
     .unwrap();
     fs::write(
-        root.path().join("leaf.m2"),
+        root.path().join("leaf.mml"),
         "export func f() -> i32 { return 1; }",
     )
     .unwrap();
@@ -68,7 +68,7 @@ fn cli_implementation_change_rebuilds_only_its_object_and_relinks() {
         library_time
     );
     fs::write(
-        root.path().join("leaf.m2"),
+        root.path().join("leaf.mml"),
         "export func f() -> i32 { return 2; }",
     )
     .unwrap();
@@ -91,7 +91,7 @@ fn generic_instance_object_is_reused_until_its_ir_changes() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         "func<T> id(x:T) -> T { return x; } export func entry() -> i32 { return id(1); }",
     )
     .unwrap();
@@ -105,7 +105,7 @@ fn generic_instance_object_is_reused_until_its_ir_changes() {
     run(root.path());
     assert_eq!(fs::metadata(&object).unwrap().modified().unwrap(), original);
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         "func<T> id(x:T) -> T { return x+x; } export func entry() -> i32 { return id(1); }",
     )
     .unwrap();

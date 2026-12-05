@@ -25,7 +25,7 @@ impl Project {
     }
     fn plan(&self) -> BuildPlan {
         BuildPlan::discover(
-            &self.root.path().join("main.m2"),
+            &self.root.path().join("main.mml"),
             &ImportResolver {
                 lib_dirs: vec![self.root.path().join("lib")],
             },
@@ -69,8 +69,8 @@ fn built(report: &BuildReport) -> usize {
 #[test]
 fn unchanged_build_reuses_all_artifacts() {
     let project = Project::new();
-    project.write("main.m2", "import leaf; func main() {}");
-    project.write("leaf.m2", "export func f() -> i32 { return 1; }");
+    project.write("main.mml", "import leaf; func main() {}");
+    project.write("leaf.mml", "export func f() -> i32 { return 1; }");
     let calls = count();
     assert_eq!(built(&project.build(calls.clone())), 2);
     let cached = project.build(calls.clone());
@@ -82,8 +82,8 @@ fn unchanged_build_reuses_all_artifacts() {
 #[test]
 fn progress_observes_each_cached_node_once() {
     let project = Project::new();
-    project.write("main.m2", "import leaf; func main() {}");
-    project.write("leaf.m2", "export func leaf() {}");
+    project.write("main.mml", "import leaf; func main() {}");
+    project.write("leaf.mml", "export func leaf() {}");
     project.build(count());
     let completed = count();
     let observer = completed.clone();
@@ -104,10 +104,10 @@ fn progress_observes_each_cached_node_once() {
 #[test]
 fn ordinary_body_change_does_not_rebuild_parent() {
     let project = Project::new();
-    project.write("main.m2", "import leaf; func main() {}");
-    project.write("leaf.m2", "export func f() -> i32 { return 1; }");
+    project.write("main.mml", "import leaf; func main() {}");
+    project.write("leaf.mml", "export func f() -> i32 { return 1; }");
     project.build(count());
-    project.write("leaf.m2", "export func f() -> i32 { return 2; }");
+    project.write("leaf.mml", "export func f() -> i32 { return 2; }");
     let report = project.build(count());
     assert!(report.succeeded());
     assert_eq!(built(&report), 1);
@@ -124,9 +124,9 @@ fn ordinary_body_change_does_not_rebuild_parent() {
 #[test]
 fn per_module_fingerprints_do_not_invalidate_unrelated_nodes() {
     let project = Project::new();
-    project.write("main.m2", "import leaf; import other; func main() {}");
-    project.write("leaf.m2", "export func f() {}");
-    project.write("other.m2", "export func g() {}");
+    project.write("main.mml", "import leaf; import other; func main() {}");
+    project.write("leaf.mml", "export func f() {}");
+    project.write("other.mml", "export func g() {}");
     let mut options = project.options();
     for name in ["main", "leaf", "other"] {
         options
@@ -160,12 +160,12 @@ fn per_module_fingerprints_do_not_invalidate_unrelated_nodes() {
 #[test]
 fn implementation_change_stops_at_a_stable_dependency_hash_in_a_chain() {
     let project = Project::new();
-    project.write("main.m2", "import middle; import other; func main() {}");
-    project.write("middle.m2", "import leaf; export func middle() {}");
-    project.write("leaf.m2", "export func f() -> i32 { return 1; }");
-    project.write("other.m2", "export func other() {}");
+    project.write("main.mml", "import middle; import other; func main() {}");
+    project.write("middle.mml", "import leaf; export func middle() {}");
+    project.write("leaf.mml", "export func f() -> i32 { return 1; }");
+    project.write("other.mml", "export func other() {}");
     project.build(count());
-    project.write("leaf.m2", "export func f() -> i32 { return 2; }");
+    project.write("leaf.mml", "export func f() -> i32 { return 2; }");
     let report = project.build(count());
     assert!(report.succeeded());
     assert_eq!(built(&report), 1);
@@ -184,10 +184,10 @@ fn signature_and_generic_body_changes_invalidate_direct_users() {
         ),
     ] {
         let project = Project::new();
-        project.write("main.m2", "import leaf; func main() {}");
-        project.write("leaf.m2", before);
+        project.write("main.mml", "import leaf; func main() {}");
+        project.write("leaf.mml", before);
         project.build(count());
-        project.write("leaf.m2", after);
+        project.write("leaf.mml", after);
         let report = project.build(count());
         assert!(report.succeeded(), "{report:?}");
         assert_eq!(built(&report), 2);
@@ -197,7 +197,7 @@ fn signature_and_generic_body_changes_invalidate_direct_users() {
 #[test]
 fn compiler_options_invalidate_cache() {
     let project = Project::new();
-    project.write("main.m2", "func main() {}");
+    project.write("main.mml", "func main() {}");
     project.build(count());
     let mut options = project.options();
     options.compiler_options.push("optimize".into());
@@ -214,11 +214,11 @@ fn compiler_options_invalidate_cache() {
 #[test]
 fn dependency_fingerprints_propagate_through_transitive_declarations() {
     let project = Project::new();
-    project.write("main.m2", "import middle; func main() {}");
-    project.write("middle.m2", "import leaf; export func middle() {}");
-    project.write("leaf.m2", "export func f() -> i32 { return 1; }");
+    project.write("main.mml", "import middle; func main() {}");
+    project.write("middle.mml", "import leaf; export func middle() {}");
+    project.write("leaf.mml", "export func f() -> i32 { return 1; }");
     assert!(project.build(count()).succeeded());
-    project.write("leaf.m2", "export func f() -> i64 { return 1; }");
+    project.write("leaf.mml", "export func f() -> i64 { return 1; }");
     let report = project.build(count());
     assert!(report.succeeded());
     assert_eq!(built(&report), 3);
@@ -227,9 +227,9 @@ fn dependency_fingerprints_propagate_through_transitive_declarations() {
 #[test]
 fn result_failure_blocks_dependants_but_not_independent_tasks() {
     let project = Project::new();
-    project.write("main.m2", "import bad; import good; func main() {}");
-    project.write("bad.m2", "func bad() {}");
-    project.write("good.m2", "func good() {}");
+    project.write("main.mml", "import bad; import good; func main() {}");
+    project.write("bad.mml", "func bad() {}");
+    project.write("good.mml", "func good() {}");
     let report = build(project.plan(), project.options(), |request| {
         if request.target.module_name == "bad" {
             Err("intentional semantic failure".into())
@@ -264,7 +264,7 @@ fn result_failure_blocks_dependants_but_not_independent_tasks() {
 #[test]
 fn llvm_emits_object_cache_detects_corruption_and_link_key_tracks_body() {
     let project = Project::new();
-    project.write("main.m2", "func main() -> i32 { return 1; }");
+    project.write("main.mml", "func main() -> i32 { return 1; }");
     let compile = |request: CompileRequest<'_>| {
         let TargetInput::Source { text, .. } = &request.target.input else {
             panic!("unexpected declaration")
@@ -283,7 +283,7 @@ fn llvm_emits_object_cache_detects_corruption_and_link_key_tracks_body() {
     let repaired = build(project.plan(), project.options(), compile).unwrap();
     assert_eq!(built(&repaired), 1);
     assert_eq!(first.link_key, repaired.link_key);
-    project.write("main.m2", "func main() -> i32 { return 2; }");
+    project.write("main.mml", "func main() -> i32 { return 2; }");
     let changed = build(project.plan(), project.options(), compile).unwrap();
     assert!(changed.succeeded());
     assert_ne!(first.link_key, changed.link_key);
@@ -292,7 +292,7 @@ fn llvm_emits_object_cache_detects_corruption_and_link_key_tracks_body() {
 #[test]
 fn serialized_templates_keep_private_body_and_prebuilt_needs_no_callback() {
     let project = Project::new();
-    project.write("main.m2", "func<T> f(x:T) -> T { return x; }");
+    project.write("main.mml", "func<T> f(x:T) -> T { return x; }");
     let report = project.build(count());
     assert!(report.succeeded(), "{report:?}");
     let artifact = report.results[0].artifact().unwrap();
@@ -315,15 +315,15 @@ fn serialized_templates_keep_private_body_and_prebuilt_needs_no_callback() {
 fn local_directory_wins_and_library_fallback_is_deduplicated() {
     let project = Project::new();
     project.write(
-        "main.m2",
+        "main.mml",
         "import leaf; import leaf; import std::io; func main() {}",
     );
     let local = project
-        .write("leaf.m2", "func local() {}")
+        .write("leaf.mml", "func local() {}")
         .canonicalize()
         .unwrap();
-    project.write("lib/leaf.m2", "func system() {}");
-    project.write("lib/std/io.m2", "func io() {}");
+    project.write("lib/leaf.mml", "func system() {}");
+    project.write("lib/std/io.mml", "func io() {}");
     let plan = project.plan();
     assert_eq!(plan.targets.len(), 3);
     assert_eq!(plan.targets[plan.entry.0].requires.len(), 2);
@@ -334,25 +334,25 @@ fn local_directory_wins_and_library_fallback_is_deduplicated() {
 #[test]
 fn system_source_wins_over_local_declaration() {
     let project = Project::new();
-    project.write("main.m2", "func main() {}");
+    project.write("main.mml", "func main() {}");
     let artifact = project.build(count()).results[0]
         .artifact()
         .unwrap()
         .clone();
     fs::copy(&artifact.path, project.root.path().join("leaf.sym")).unwrap();
-    project.write("lib/leaf.m2", "func system() {}");
+    project.write("lib/leaf.mml", "func system() {}");
     let resolver = ImportResolver {
         lib_dirs: vec![project.root.path().join("lib")],
     };
     let import = mlc_syntax::ImportModule::new(vec!["leaf".into()], false);
     assert_eq!(
         resolver
-            .resolve(&project.root.path().join("main.m2"), &import)
+            .resolve(&project.root.path().join("main.mml"), &import)
             .unwrap(),
         project
             .root
             .path()
-            .join("lib/leaf.m2")
+            .join("lib/leaf.mml")
             .canonicalize()
             .unwrap()
     );
@@ -361,16 +361,16 @@ fn system_source_wins_over_local_declaration() {
 #[test]
 fn cycles_and_malformed_import_paths_are_rejected_before_execution() {
     let project = Project::new();
-    project.write("main.m2", "import leaf; func main() {}");
-    project.write("leaf.m2", "import main; func leaf() {}");
+    project.write("main.mml", "import leaf; func main() {}");
+    project.write("leaf.mml", "import main; func leaf() {}");
     let resolver = ImportResolver { lib_dirs: vec![] };
-    let error = BuildPlan::discover(&project.root.path().join("main.m2"), &resolver).unwrap_err();
+    let error = BuildPlan::discover(&project.root.path().join("main.mml"), &resolver).unwrap_err();
     assert!(error.contains("Import cycle"), "{error}");
     for segment in ["..", "a/b", "a.b", "C:", ""] {
         let import = mlc_syntax::ImportModule::new(vec![segment.into()], false);
         assert!(
             resolver
-                .resolve(&project.root.path().join("main.m2"), &import)
+                .resolve(&project.root.path().join("main.mml"), &import)
                 .is_err()
         );
     }

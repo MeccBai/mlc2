@@ -25,18 +25,18 @@ fn modes_share_only_the_selected_package_std_variant() {
         let source = root.join("packages/std").join(version).join("source");
         fs::create_dir_all(&source).unwrap();
         fs::write(
-            source.join("std.m2"),
+            source.join("std.mml"),
             "export func value()->i32{var x=1+2;return x;}",
         )
         .unwrap();
     }
     fs::write(
-        root.join("main.m2"),
+        root.join("main.mml"),
         "import std;func main()->i32{return std::value()-3;}",
     )
     .unwrap();
     fs::write(root.join("config.toml"), "").unwrap();
-    let project = "[Project]\nName='layout'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='app'\nEntry='main.m2'\nType='bin'\n";
+    let project = "[Project]\nName='layout'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='app'\nEntry='main.mml'\nType='bin'\n";
     fs::write(root.join("Project.toml"), project).unwrap();
     let mut stamps = std::collections::HashMap::new();
     for (mode, std_mode) in [

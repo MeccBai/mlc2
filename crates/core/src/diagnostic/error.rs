@@ -110,6 +110,7 @@ pub enum IllegalUseError {
     },
     NonGenericInstantiation,
     PrivateInstantiation,
+    PrivateTypeInExport { name: String },
     RequirementUnmet {
         ty: String,
         requirement: String,

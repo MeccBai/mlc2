@@ -219,7 +219,7 @@ impl Executor {
     ) -> Result<Value, String> {
         let host = mlc_builder::paths::HOST_TRIPLET;
         let platform = platform::HostOs::current()?;
-        let entry = self.cache_entry(owner, &source, expected, platform.library())?;
+        let entry = self.cache_entry(owner, &source, expected, &platform.library())?;
         if let Some((value, output)) = entry.load() {
             if self.show_output {
                 crate::output::ctfe_output(&output);
@@ -370,9 +370,9 @@ impl Executor {
             .parent()
             .ok_or("CTFE worker has no parent directory")?;
         platform.link(root, &object, &library, host)?;
-        let schema = directory.path().join("layout.json");
-        let result = directory.path().join("result.json");
-        let transcript = directory.path().join("worker.log");
+        let schema = directory.path().join("layout").with_extension(mlc_manifest::JSON_EXTENSION);
+        let result = directory.path().join("result").with_extension(mlc_manifest::JSON_EXTENSION);
+        let transcript = directory.path().join("worker").with_extension(mlc_manifest::LOG_EXTENSION);
         let error_transcript = directory.path().join("worker.err");
         std::fs::write(
             &schema,
@@ -444,7 +444,7 @@ impl Executor {
             Ok(())
         })
         .and_then(|value| {
-            entry.publish(directory.path(), platform.object())?;
+            entry.publish(directory.path(), &platform.object())?;
             Ok(value)
         });
         if self.show_output || value.is_err() {
@@ -495,7 +495,7 @@ fn read_worker_result(
 #[test]
 fn retries_a_malformed_worker_result() {
     let directory = tempfile::tempdir().unwrap();
-    let result = directory.path().join("result.json");
+    let result = directory.path().join("result").with_extension(mlc_manifest::JSON_EXTENSION);
     let mut runs = 0;
     let value = read_worker_result(&result, || {
         assert!(!result.exists());
@@ -1000,7 +1000,7 @@ fn binary_operator(operator: &mlc_syntax::operators::Operator) -> Result<&'stati
 }
 
 fn worker_path(executable: &Path) -> Result<PathBuf, String> {
-    let name = format!("mlc-build{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("mlc-build{}", mlc_manifest::EXE_SUFFIX);
     executable
         .parent()
         .into_iter()
@@ -1023,7 +1023,7 @@ mod worker_path_tests {
         let root = tempfile::tempdir().unwrap();
         let worker = root
             .path()
-            .join(format!("mlc-build{}", std::env::consts::EXE_SUFFIX));
+            .join(format!("mlc-build{}", mlc_manifest::EXE_SUFFIX));
         std::fs::write(&worker, []).unwrap();
         for path in [
             "mlc-build-test.exe",

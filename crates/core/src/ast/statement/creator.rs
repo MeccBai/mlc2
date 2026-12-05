@@ -297,6 +297,7 @@ impl Statement {
                 Self::new(config, (TempStmt::Anonymous(scope), span), symbols, context)
             }
             TempStmt::MacroSelect {
+                allow_reference,
                 value,
                 cases,
                 fallback,
@@ -328,7 +329,7 @@ impl Statement {
                         );
                         return Self::Poison;
                     };
-                    if index.first_failure(ty, symbols).is_none() {
+                    if index.matches_with_reference(ty, symbols, allow_reference) {
                         selected = scope;
                         break;
                     }

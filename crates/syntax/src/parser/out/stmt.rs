@@ -32,6 +32,7 @@ pub enum TempStmt {
         branches: Vec<(TempMatchPattern, TempScope)>,
     },
     MacroSelect {
+        allow_reference: bool,
         value: Spanned<TempExpr>,
         cases: Vec<(super::TempPath, TempScope)>,
         fallback: TempScope,

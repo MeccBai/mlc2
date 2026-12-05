@@ -87,8 +87,8 @@ fn position(text: &str, name: &str) -> Value {
 #[test]
 fn saved_source_provides_hover_hints_definition_and_tokens() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("main.m2");
-    fs::write(root.path().join("types.m2"),"export unit Pair{pub value:i32;};export enum Color{Red,Blue};export union Number[i32,f64];export func add(left:i32,right:i32)->i32{return left+right;}").unwrap();
+    let path = root.path().join("main.mml");
+    fs::write(root.path().join("types.mml"),"export unit Pair{pub value:i32;};export enum Color{Red,Blue};export union Number[i32,f64];export func add(left:i32,right:i32)->i32{return left+right;}").unwrap();
     let text = "import types;\nfunc main()->i32 {\n var pair:types::Pair=types::Pair{1};\n var color:types::Color=types::Color::Red;\n var n:types::Number=types::Number{1};\n var answer=types::add(20,22);\n return answer;\n}";
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
@@ -107,7 +107,7 @@ fn saved_source_provides_hover_hints_definition_and_tokens() {
             json!({"textDocument":{"uri":uri},"position":position(text,name)}),
         );
         assert!(
-            definition["uri"].as_str().unwrap().ends_with("types.m2"),
+            definition["uri"].as_str().unwrap().ends_with("types.mml"),
             "{name}: {definition}"
         );
     }
@@ -141,7 +141,7 @@ fn saved_source_provides_hover_hints_definition_and_tokens() {
 #[test]
 fn dirty_and_invalid_files_return_no_analysis_then_recover_on_save() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("main.m2");
+    let path = root.path().join("main.mml");
     let text = "func main()->i32{var answer=42;return answer;}";
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
@@ -184,7 +184,7 @@ fn dirty_and_invalid_files_return_no_analysis_then_recover_on_save() {
 #[test]
 fn editor_does_not_execute_ctfe_and_todo_fills_expected_types() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("main.m2");
+    let path = root.path().join("main.mml");
     let text = "const func spin()->i32{while(true){}return 1;}func missing()->f64{return todo();}func main()->i32{const answer=spin();return answer;}";
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
@@ -205,7 +205,7 @@ fn utf16_positions_and_percent_encoded_paths_match_source_tokens() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().join("项目 😀");
     fs::create_dir(&dir).unwrap();
-    let path = dir.join("main.m2");
+    let path = dir.join("main.mml");
     let text = "func main()->i32{/*😀*/var answer=42;return answer;}";
     fs::write(&path, text).unwrap();
     let raw = uri(&path);
@@ -241,9 +241,9 @@ fn hover_value(client: &mut Client, uri: &str, text: &str, needle: &str) -> Stri
 #[test]
 fn display_short_types_const_bindings_and_complete_function_signatures() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("main.m2");
+    let path = root.path().join("main.mml");
     fs::write(
-        root.path().join("types.m2"),
+        root.path().join("types.mml"),
         "export unit Point{pub x:i32;};",
     )
     .unwrap();
@@ -273,7 +273,7 @@ fn display_short_types_const_bindings_and_complete_function_signatures() {
 #[test]
 fn semantic_errors_return_diagnostics_without_discarding_all_results() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("main.m2");
+    let path = root.path().join("main.mml");
     let text = "func helper()->i32{return 1;}func main()->i32{var good=50;return unknown;}";
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
@@ -329,7 +329,7 @@ fn semantic_errors_return_diagnostics_without_discarding_all_results() {
 #[test]
 fn println_uses_source_macro_parameter_names_and_signature() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("main.m2");
+    let path = root.path().join("main.mml");
 
     let text = "import std;using println=std::println;func main(){println!(\"value={}\",50);}";
     fs::write(&path, text).unwrap();
@@ -358,7 +358,7 @@ fn println_uses_source_macro_parameter_names_and_signature() {
 #[test]
 fn semantic_tokens_distinguish_declarations_parameters_and_using_aliases() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("main.m2");
+    let path = root.path().join("main.mml");
     let text = "unit Point{pub x:i32;};enum Color{Red,Blue};union Number[i32,f64];using P=Point;using callback=distance;func distance(point:P)->i32{return point.x;}func<T> identity(item:T)->T{return item;}func main()->i32{var p=P{1};return callback(p);}";
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
@@ -439,7 +439,7 @@ fn semantic_tokens_distinguish_declarations_parameters_and_using_aliases() {
 #[test]
 fn implicit_self_receivers_are_parameters_at_declarations_and_references() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("main.m2");
+    let path = root.path().join("main.mml");
     let text = "export unit Point{pub x:i32;};api Point::func sq(mut self)->i32{return self->x*self->x;}api Point::func get(self)->i32{return self->x;}api Point::func<T> templated(mut self,value:T)->i32{return self->x;}func main(){}";
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
@@ -486,7 +486,7 @@ fn implicit_self_receivers_are_parameters_at_declarations_and_references() {
 #[test]
 fn missing_import_diagnostics_hide_windows_extended_path_prefixes() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("main.m2");
+    let path = root.path().join("main.mml");
     fs::write(&path, "import std2;func main(){}").unwrap();
     let mut client = Client::new();
     let report = client.request(
@@ -498,7 +498,7 @@ fn missing_import_diagnostics_hide_windows_extended_path_prefixes() {
     assert!(message.contains("Expected paths:"), "{report}");
     assert!(!message.contains(r"\\?\"), "{report}");
     assert!(
-        message.contains("std2.m2") && message.contains("std2.sym"),
+        message.contains("std2.mml") && message.contains("std2.sym"),
         "{report}"
     );
 }
@@ -506,7 +506,7 @@ fn missing_import_diagnostics_hide_windows_extended_path_prefixes() {
 #[test]
 fn reflection_macro_binding_indexes_signature_without_expanding_body() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("main.m2");
+    let path = root.path().join("main.mml");
     let text = "import std::fmt; import std::meta; unit Point{pub x:i32;}; macro<T> func impl_read!(self)->i32{static for member in std::meta::members_of<T>(){std::meta::assert(std::meta::require_check(member.type, std::fmt::Display));self->std::meta::replace(member.name);}return 0;} pub Point::func read(self)->i32=impl_read!<Point>(); func main()->i32{var p=Point{1};return p.read();}";
     fs::write(&path, text).unwrap();
     let uri = uri(&path);

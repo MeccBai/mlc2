@@ -152,7 +152,7 @@ cargo test --test build_pipeline
 传递依赖变化、独立任务失败隔离、目录优先级、重复依赖和环检测。
 
 Windows 的 `hello_world` 测试由测试 helper 从声明输入建立隔离安装目录，
-编译 `tests/fixtures/hello_world.m2`：构造 i8 数组、手动将最后一项写为 0，
+编译 `tests/fixtures/hello_world.mml`：构造 i8 数组、手动将最后一项写为 0，
 将第一项的引用传给 printf。MLC/LLVM 生成 object 后，使用 PATH 中的
 MSVC/UCRT `lld-link` 直接链接，复用 CLI 参数表和库路径发现逻辑。
 可用 `MLC_TEST_LLD_LINK` 指定链接器；仅 C 插桩夹具通过 clang-cl /c 编译，
@@ -164,7 +164,7 @@ MLC 安装的 runtimes/<triplet>，最后使用现有 MSVC/SDK 自动发现。
 
 ## 生成产物与首次检出
 
-Git 保存标准库的 `.m2`、声明 `.toml` 和受限 `.h` 输入；`.sym`、`.obj`、`.mg` 都是生成产物，不提交到仓库。
+Git 保存标准库的 `.mml`、声明 `.toml` 和受限 `.h` 输入；`.sym`、`.obj`、`.mg` 都是生成产物，不提交到仓库。
 测试 helper 会自动生成隔离声明。手动运行示例前，可使用打包脚本建立完整安装：
 
 ```powershell
@@ -174,7 +174,7 @@ $env:MLC = (Get-Location).Path
 ```
 
 setup 转换注册包中的所有声明输入，并预编译所有源码模块。工具及运行库配置见 [安装分发](distribution.md)。
-标准库 `.m2` 的对象文件与模板缓存由正常构建按需生成。
+标准库 `.mml` 的对象文件与模板缓存由正常构建按需生成。
 
 标准库只提供 debug/release 两档，Project.toml 的 `[Project]` 或 target 可设置 `std_type = "debug"` / `"release"`；target 优先。省略时 default/debug 使用 debug，release/rel-with-info 使用 release。该设置没有 CLI 选项，单文件入口继续忽略 Project.toml。
 

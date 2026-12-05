@@ -35,7 +35,7 @@ pub(super) fn run(cwd: &Path, project: &Path) -> Result<i32, String> {
                 lib_cache_dir: None,
                 triplet: None,
                 name: name.into(),
-                entry: "src/main.m2".into(),
+                entry: mlc_manifest::source_file!("src/main").into(),
                 kind: TargetKind::Bin,
                 profile: Some(BuildMode::Default),
             }],
@@ -52,8 +52,8 @@ pub(super) fn run(cwd: &Path, project: &Path) -> Result<i32, String> {
     fs::create_dir(&source).map_err(|error| format!("{}: {error}", source.display()))?;
     fs::write(destination.join("Project.toml"), text)
         .map_err(|error| format!("{}: {error}", destination.join("Project.toml").display()))?;
-    fs::write(source.join("main.m2"), "import std;\n\nfunc main()->i32 {\n    std::println!(\"Hello, world!\");\n    return 0;\n}\n")
-        .map_err(|error| format!("{}: {error}", source.join("main.m2").display()))?;
+    fs::write(source.join(mlc_manifest::source_file!("main")), "import std;\n\nfunc main()->i32 {\n    std::println!(\"Hello, world!\");\n    return 0;\n}\n")
+        .map_err(|error| format!("{}: {error}", source.join(mlc_manifest::source_file!("main")).display()))?;
     crate::output::info(format!(
         "Created project {} at {}",
         name,

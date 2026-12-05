@@ -2,7 +2,7 @@ use super::*;
 
 fn generate_source(source: &str) -> (tempfile::TempDir, Result<Generated, String>) {
     let root = tempfile::tempdir().unwrap();
-    let entry = root.path().join("main.m2");
+    let entry = root.path().join("main.mml");
     std::fs::write(&entry, source).unwrap();
     let plan = super::test_support::plan(&entry);
     let generated = generate(
@@ -46,8 +46,8 @@ fn memory_intrinsics_require_import_and_have_no_bare_alias() {
 #[test]
 fn builtin_modules_follow_imports_and_can_be_shadowed() {
     let root = tempfile::tempdir().unwrap();
-    let entry = root.path().join("main.m2");
-    let bridge = root.path().join("bridge.m2");
+    let entry = root.path().join("main.mml");
+    let bridge = root.path().join("bridge.mml");
     let resolver = mlc_builder::plan::ImportResolver { lib_dirs: vec![] };
     let compile = || {
         let plan = BuildPlan::discover(&entry, &resolver).unwrap();
@@ -70,7 +70,7 @@ fn builtin_modules_follow_imports_and_can_be_shadowed() {
     let local_std = root.path().join("std");
     std::fs::create_dir(&local_std).unwrap();
     std::fs::write(
-        local_std.join("bit.m2"),
+        local_std.join("bit.mml"),
         "export func or(a:i32, b:i32) -> i32 { return a + b; }",
     )
     .unwrap();
@@ -82,7 +82,7 @@ fn builtin_modules_follow_imports_and_can_be_shadowed() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(ir.contains("call i32 @\"std::bit::or\""), "{ir}");
-    std::fs::write(local_std.join("bit.m2"), "").unwrap();
+    std::fs::write(local_std.join("bit.mml"), "").unwrap();
     assert!(compile().is_err());
 }
 

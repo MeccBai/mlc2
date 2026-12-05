@@ -4,7 +4,7 @@ use mlc_builder::plan::ImportResolver;
 #[test]
 fn optimizer_switches_control_ir_without_changing_required_calls() {
     let root = tempfile::tempdir().unwrap();
-    let entry = root.path().join("main.m2");
+    let entry = root.path().join("main.mml");
     std::fs::write(&entry, "global var hits=0+0;func touch()->i32{hits=hits+1;return hits;}func unused(){}func main()->i32{var discarded=touch();var arithmetic=1+2;if(true){hits=hits+1;}else{hits=hits+10;}return hits-2;}").unwrap();
     let plan = BuildPlan::discover(&entry, &ImportResolver { lib_dirs: vec![] }).unwrap();
     let compiler =
@@ -62,7 +62,7 @@ fn optimizer_switches_control_ir_without_changing_required_calls() {
 #[test]
 fn pruned_control_flow_preserves_side_effects_and_unmatched_match_fallthrough() {
     let root = tempfile::tempdir().unwrap();
-    let entry = root.path().join("main.m2");
+    let entry = root.path().join("main.mml");
     std::fs::write(
         &entry,
         r#"
@@ -88,7 +88,7 @@ fn pruned_control_flow_preserves_side_effects_and_unmatched_match_fallthrough() 
     if source.contains("test_range(") {
         std::fs::write(
             &entry,
-            source + include_str!("../../../tests/fixtures/iterator.m2"),
+            source + include_str!("../../../tests/fixtures/iterator.mml"),
         )
         .unwrap();
     }
@@ -133,7 +133,7 @@ fn pruned_control_flow_preserves_side_effects_and_unmatched_match_fallthrough() 
 #[test]
 fn host_os_is_a_constant_and_optimized_matches_keep_only_the_host_arm() {
     let root = tempfile::tempdir().unwrap();
-    let entry = root.path().join("main.m2");
+    let entry = root.path().join("main.mml");
     std::fs::write(
         &entry,
         r#"

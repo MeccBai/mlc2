@@ -4,7 +4,7 @@ use super::*;
 fn type_name_calls_are_not_builtin_conversions() {
     for name in ["i8", "i32", "u64", "f64"] {
         let root = tempfile::tempdir().unwrap();
-        let entry = root.path().join("main.m2");
+        let entry = root.path().join("main.mml");
         std::fs::write(
             &entry,
             format!("func main() -> i32 {{ var value = {name}(1); return 0; }}"),
@@ -25,7 +25,7 @@ fn type_name_calls_are_not_builtin_conversions() {
 #[test]
 fn builtins_lower_without_external_language_symbols() {
     let root = tempfile::tempdir().unwrap();
-    let entry = root.path().join("main.m2");
+    let entry = root.path().join("main.mml");
     std::fs::write(
         &entry,
         "import std::mem; #[c_abi]# func main() -> i32 { var p:res $mut i32 = std::mem::alloc<i32>(2); $p = 42; \
@@ -81,7 +81,7 @@ fn builtin_arguments_are_validated_before_generation() {
         "var c = cast<i32>();",
     ] {
         let root = tempfile::tempdir().unwrap();
-        let entry = root.path().join("main.m2");
+        let entry = root.path().join("main.mml");
         std::fs::write(
             &entry,
             format!("import std::mem; func main() -> i32 {{ {statement} return 0; }}"),
@@ -103,7 +103,7 @@ fn builtin_arguments_are_validated_before_generation() {
 #[test]
 fn builtin_casts_and_generic_allocations_pass_llvm_verification() {
     let root = tempfile::tempdir().unwrap();
-    let entry = root.path().join("main.m2");
+    let entry = root.path().join("main.mml");
     std::fs::write(
         &entry,
         "import std::mem; func<T> make(n:i32) -> res $mut T { return std::mem::alloc<T>(n); } \
@@ -143,7 +143,7 @@ fn builtin_casts_and_generic_allocations_pass_llvm_verification() {
 #[test]
 fn multilevel_reference_reads_and_writes_generate_valid_ir() {
     let root = tempfile::tempdir().unwrap();
-    let entry = root.path().join("main.m2");
+    let entry = root.path().join("main.mml");
     std::fs::write(
         &entry,
         "func main() -> i32 { var a = 10; var p = @mut a; var q = @mut p; \
@@ -182,7 +182,7 @@ fn constant_integer_narrowing_reports_out_of_range() {
         ("var c:i8 = 0; c = 300;", false),
     ] {
         let root = tempfile::tempdir().unwrap();
-        let entry = root.path().join("main.m2");
+        let entry = root.path().join("main.mml");
         std::fs::write(
             &entry,
             format!("func main() -> i32 {{ {statement} return 0; }}"),
@@ -213,7 +213,7 @@ fn array_initializers_allow_missing_elements_and_reject_braces_and_excess() {
         ("{}", false),
     ] {
         let root = tempfile::tempdir().unwrap();
-        let entry = root.path().join("main.m2");
+        let entry = root.path().join("main.mml");
         std::fs::write(
             &entry,
             format!("func main() -> i32 {{ var t:[i32:3] = {initializer}; return 0; }}"),
@@ -240,7 +240,7 @@ fn array_initializers_allow_missing_elements_and_reject_braces_and_excess() {
 #[test]
 fn local_generic_instance_is_defined_only_in_supplement() {
     let root = tempfile::tempdir().unwrap();
-    let entry = root.path().join("main.m2");
+    let entry = root.path().join("main.mml");
     std::fs::write(
         &entry,
         "generic T {}; func<ty:T> swap(a:$mut ty,b:$mut ty) { \

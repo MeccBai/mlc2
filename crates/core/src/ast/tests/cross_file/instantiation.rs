@@ -49,8 +49,8 @@ fn imported_generic_calls_infer_arguments_and_share_explicit_instances() {
 }
 
 #[test]
-fn generic_interface_requirement_can_use_a_callers_type_without_importing_its_module() {
-    for (visibility, accepted) in [("pub", true), ("", false)] {
+fn generic_interface_requirement_checks_cross_file_method_visibility() {
+    for (visibility, accepted) in [("api", true), ("pub", false)] {
         let mut package = PackageSymbolTable::new();
         let mut b = ast(
             1,
@@ -79,11 +79,6 @@ fn generic_interface_requirement_can_use_a_callers_type_without_importing_its_mo
             accepted,
             "{:?}",
             a.config.error_handle()
-        );
-        assert!(
-            package
-                .lookup_in("c::P", &package.resolve_scope(FileId::new(1)))
-                .is_none()
         );
     }
 }

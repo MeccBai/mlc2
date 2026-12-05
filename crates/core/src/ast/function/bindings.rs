@@ -94,6 +94,7 @@ pub(crate) fn generics(
         };
         require.name = symbols.get_generic(index).name.clone();
         require.exported = false;
+        require.allow_reference = parameter.allow_reference;
         symbols.local_mut().generics.requires.set(&index, require);
     }
     (names, indices, types)

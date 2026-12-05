@@ -2,6 +2,41 @@
 
 mod support;
 
+#[test]
+fn auto_call_formats_values_and_references_with_at_most_one_dereference() {
+    let source = r#"
+import std;
+import std::fmt;
+import std::meta;
+import std::reflect;
+unit Sample { value:$i32; };
+macro<T> func check!(self) -> std::String {
+    static for member in std::meta::members_of<T>() {
+        static if std::meta::require_check(member.type, std::fmt::Display) {
+            std::meta::panic!("strict checking accepted a reference");
+        }
+        static if std::meta::require_ref_check(member.type, std::fmt::Display) {
+            return std::meta::auto_call(member, format);
+        } else { std::meta::panic!("one-level reference rejected"); }
+    }
+}
+pub Sample::func check(self) -> std::String = check!<Sample>();
+pub Sample::func format(self) -> std::String = std::reflect::format!<Sample>();
+func main() {
+    var n = 42;
+    var r = @n;
+    var sample = Sample{r};
+    var text = sample.check();
+    std::println!("{} {} {}", n, r, text.view());
+}
+"#;
+    let (_, result) = compile(source);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let (_, result) = compile(&source.replace("n, r, text.view()", "n, @r, text.view()"));
+    assert!(!result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stderr).contains("does not satisfy generic requirement"), "{result:?}");
+}
+
 use std::{
     fs,
     process::{Command, Output},
@@ -27,20 +62,48 @@ macro<T> func dump!(self) {
 }
 "#;
 
+#[test]
+fn meta_type_predicates_select_static_branches() {
+    let (_, output) = compile(r#"
+import std;
+import std::meta;
+unit Sample { r:$i32; };
+enum Color { Red, Blue };
+union Choice [i32, bool];
+using Number = i32;
+macro<T> func check!(self) {
+    static if std::meta::is_unit<T>() {
+        static for member in std::meta::members_of<T>() {
+            std::meta::assert(std::meta::is_ref(member.type));
+        }
+    } else { std::meta::panic!("expected unit"); }
+    std::meta::assert(std::meta::is_enum<Color>());
+    std::meta::assert(std::meta::is_union<Choice>());
+    std::meta::assert(std::meta::is_union<std::Option<i32>>());
+    std::meta::assert(std::meta::is_base<Number>());
+    std::meta::assert(std::meta::is_func<func(i32) -> i32>());
+    static if std::meta::is_unit<Choice>() { std::meta::panic!("unexpected unit"); }
+}
+pub Sample::func check(self) = check!<Sample>();
+func main() {}
+"#);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
 fn compile(source: &str) -> (tempfile::TempDir, Output) {
     compile_files(source, &[])
 }
 
 fn compile_files(source: &str, files: &[(&str, &str)]) -> (tempfile::TempDir, Output) {
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("main.m2"), source).unwrap();
+    fs::write(root.path().join("main.mml"), source).unwrap();
     for (name, source) in files {
         fs::write(root.path().join(name), source).unwrap();
     }
     fs::write(root.path().join("config.toml"), "").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
-        .args(["ll", "main.m2", "--config", "config.toml"])
+        .args(["ll", "main.mml", "--config", "config.toml"])
         .env("MLC", support::library())
         .output()
         .unwrap();
@@ -55,7 +118,7 @@ fn binds_an_imported_macro_to_the_callers_type() {
          unit Point { x:i32; };
          pub Point::func dump(self) = support_macros::dump!<Point>();
          func main() { var point = Point{42}; point.dump(); }",
-        &[("support_macros.m2", &exported)],
+        &[("support_macros.mml", &exported)],
     );
     assert!(
         output.status.success(),
@@ -65,13 +128,33 @@ fn binds_an_imported_macro_to_the_callers_type() {
 }
 
 #[test]
+fn type_bound_macros_cannot_derive_for_imported_types() {
+    for binding in [
+        "pub foreign::Point::func dump(self) = dump!<foreign::Point>();",
+        "using Alias=foreign::Point; pub Alias::func dump(self) = dump!<Alias>();",
+    ] {
+        let (_, output) = compile_files(
+            &format!("import foreign;\n{DUMP}\n{binding}\nfunc main() {{}}"),
+            &[("foreign.mml", "export unit Point { x:i32; };")],
+        );
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success());
+        assert!(
+            error.contains("can only derive for a type defined in the current module")
+                && error.contains("foreign::Point"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn exported_macro_unit_can_reuse_a_private_macro() {
     let module = format!("{DUMP}\nexport macro unit Able {{ pub func dump(self) = dump!(); }};");
     let (_, output) = compile_files(
         "import support_macros; import std; import std::fmt;
          unit Point: support_macros::Able { x:i32; };
          func main() { var point = Point{42}; point.dump(); }",
-        &[("support_macros.m2", &module)],
+        &[("support_macros.mml", &module)],
     );
     assert!(
         output.status.success(),
@@ -150,10 +233,7 @@ func main() {{}}
     ));
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
-    assert!(
-        error.contains("std::meta::assert failed"),
-        "{error}"
-    );
+    assert!(error.contains("std::meta::assert failed"), "{error}");
 }
 
 #[test]
@@ -262,7 +342,8 @@ func main() {var p=Point<i32>{1};p.check();}
 
 #[test]
 fn constraint_containment_is_directional_and_understands_stronger_bounds() {
-    let (_, result) = compile(r#"
+    let (_, result) = compile(
+        r#"
 import std::meta;
 generic Weak { std::generic::is_integer; std::generic::min_bits<16>; };
 generic Strong { std::generic::is_integer; std::generic::min_bits<32>; };
@@ -273,7 +354,8 @@ macro func test!(args:std::meta::Args) {
     static if std::meta::contain(Weak, g) { std::meta::panic!("weak should not imply strong"); }
 }
 func main() { test!(); }
-"#);
+"#,
+    );
     assert!(result.status.success(), "{result:?}");
 }
 
@@ -283,19 +365,28 @@ fn options_queries_and_checked_literal_insertion() {
 import std::meta;
 enum Color { Red, Blue };
 unit Item { color: Color; };
+union Choice<T> [T, Color];
 macro<T> func test!(self) -> Color {
-    const names = std::meta::options_of<Color>().names;
-    std::meta::assert(names.count == 2);
+    const variants = std::meta::variants_of<Choice<i32>>();
+    std::meta::assert(variants.count == 2);
+    static for variant in variants {
+        static if std::meta::is_base(variant) {} else {
+            std::meta::assert(std::meta::is_enum(variant));
+        }
+    }
+    var result = Color::Blue;
     static for field in std::meta::members_of<T>() {
         const options = std::meta::options_of(field.type);
-        const rebuilt = options.names + options.values;
-        const option = rebuilt.values[0];
-        const literal = option.literal;
-        std::meta::assert(std::meta::value_check(option.type, literal));
-        return std::meta::insert(option.type, literal);
+        std::meta::assert(options.count == 2);
+        static for option in options {
+            const literal = option.literal;
+            std::meta::assert(std::meta::value_check(option.type, literal));
+            result = std::meta::replace(option.literal);
+        }
     }
-    return Color::Blue;
+    return result;
 }
+
 pub Item::func test(self) -> Color = test!<Item>();
 func main() { var item = Item{Color::Blue}; item.test(); }
 "#;
@@ -303,4 +394,20 @@ func main() { var item = Item{Color::Blue}; item.test(); }
     assert!(result.status.success(), "{result:?}");
     let (_, result) = compile("import std::meta; func main(){var x=std::meta::insert<i8>(300);}");
     assert!(!result.status.success(), "{result:?}");
+}
+
+#[test]
+fn macro_sequences_reject_indexing_even_at_zero() {
+    for sequence in ["args", "std::meta::options_of<Color>()", "std::meta::variants_of<Choice>()"] {
+        let (_, output) = compile(&format!(r#"
+import std::meta;
+enum Color {{ Red, Blue }};
+union Choice [i32, bool];
+macro func check!(args:std::meta::Args) {{ const element = {sequence}[0]; }}
+func main() {{ check!(1); }}
+"#));
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success());
+        assert!(error.contains("Macro sequences cannot be indexed; use static for"), "{sequence}: {error}");
+    }
 }

@@ -6,10 +6,10 @@ fn generate_source(
     dependency: Option<&str>,
 ) -> (tempfile::TempDir, Result<Generated, String>) {
     let root = tempfile::tempdir().unwrap();
-    let entry = root.path().join("main.m2");
+    let entry = root.path().join("main.mml");
     std::fs::write(&entry, source).unwrap();
     if let Some(dependency) = dependency {
-        std::fs::write(root.path().join("colors.m2"), dependency).unwrap();
+        std::fs::write(root.path().join("colors.mml"), dependency).unwrap();
     }
     let plan = BuildPlan::discover(&entry, &ImportResolver { lib_dirs: vec![] }).unwrap();
     let result = generate(

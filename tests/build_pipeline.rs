@@ -50,7 +50,7 @@ fn compile(request: CompileRequest<'_>) -> Result<CompileOutput, String> {
 #[test]
 fn text_to_ast_to_ir_to_object_and_incremental_cache() {
     let root = tempfile::tempdir().unwrap();
-    let entry = root.path().join("main.m2");
+    let entry = root.path().join("main.mml");
     std::fs::write(
         &entry,
         "func sum(a:i32,b:i32) -> i32 { return a+b; } func main() -> i32 { return sum(1,2); }",
@@ -89,7 +89,7 @@ fn text_to_ast_to_ir_to_object_and_incremental_cache() {
 #[test]
 fn semantic_error_is_a_node_result_and_publishes_no_manifest() {
     let root = tempfile::tempdir().unwrap();
-    let entry = root.path().join("main.m2");
+    let entry = root.path().join("main.mml");
     std::fs::write(&entry, "func main() -> i32 { return unknown; }").unwrap();
     let plan = BuildPlan::discover(&entry, &ImportResolver { lib_dirs: vec![] }).unwrap();
     let options = BuildOptions {
@@ -127,7 +127,7 @@ fn package_backed_cross_file_ast_and_generic_instances_emit_valid_llvm_object() 
         let tokens = mlc_syntax::lexer::tokenize(source).unwrap();
         let (temp, errors) = mlc_syntax::parser::parse(&tokens.tokens, source.len());
         assert!(errors.is_empty());
-        let file = format!("{module}.m2");
+        let file = format!("{module}.mml");
         let config = Config::new(
             FileId::new(id),
             vec![],

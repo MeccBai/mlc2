@@ -61,9 +61,9 @@ fn run_inner(cli: Cli, progress: &Progress) -> Result<i32, Report> {
             let output = cli
                 .output
                 .clone()
-                .unwrap_or_else(|| input.with_extension("sym"));
+                .unwrap_or_else(|| input.with_extension(mlc_manifest::SYMBOL_EXTENSION));
             match input.extension().and_then(|extension| extension.to_str()) {
-                Some("h") => {
+                Some(mlc_manifest::C_HEADER_EXTENSION) => {
                     let name = module
                         .as_deref()
                         .or_else(|| input.file_stem().and_then(|stem| stem.to_str()))
@@ -74,7 +74,7 @@ fn run_inner(cli: Cli, progress: &Progress) -> Result<i32, Report> {
                         .unwrap_or(mlc_builder::paths::HOST_TRIPLET);
                     mlc_builder::artifacts::convert_c_header(&input, &output, name, target)?;
                 }
-                Some("toml") => mlc_builder::artifacts::convert_toml(&input, &output)?,
+                Some(mlc_manifest::TOML_EXTENSION) => mlc_builder::artifacts::convert_toml(&input, &output)?,
                 _ => return Err("symbols accepts only .h or .toml input".into()),
             }
             crate::output::artifact("symbols", &output);
@@ -98,7 +98,9 @@ fn run_inner(cli: Cli, progress: &Progress) -> Result<i32, Report> {
             target: Some(target),
         }
         | Commands::Run { target }
-            if Path::new(target).extension().is_some_and(|ext| ext == "m2") =>
+            if Path::new(target)
+                .extension()
+                .is_some_and(|ext| ext == mlc_manifest::SOURCE_EXTENSION) =>
         {
             vec![(root.join(target), None, TargetKind::Bin)]
         }
@@ -554,7 +556,7 @@ fn build(
     packages::link_inputs(&paths, &mut objects, kind);
     if let Some(ir) = generated.supplement {
         progress.stage("Compiling generic instances", 1);
-        let object = paths.output.join("__mlc_instances.obj");
+        let object = paths.output.join("__mlc_instances").with_extension(mlc_manifest::object_extension(&paths.triplet));
         let key = mlc_builder::artifacts::semantic_hash(&(
             &paths.triplet,
             mlc_manifest::BUILD_NUMBER,
@@ -637,18 +639,18 @@ fn build(
         && cli.link_args.is_empty()
         && (kind != TargetKind::Shared
             || !paths.triplet.contains("windows")
-            || cache::matches(&artifact.with_extension("lib"), &link_key))
+            || cache::matches(&artifact.with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION), &link_key))
         && cache::matches(&artifact, &link_key)
         && (!debug
             || kind == TargetKind::Static
-            || cache::matches(&artifact.with_extension("pdb"), &link_key));
+            || cache::matches(&artifact.with_extension(mlc_manifest::PDB_EXTENSION), &link_key));
     if !link_hit {
         link::link(cli, &objects, &artifact, kind, &paths.triplet, debug)?;
         if debug && kind != TargetKind::Static {
-            cache::record(&artifact.with_extension("pdb"), &link_key)?;
+            cache::record(&artifact.with_extension(mlc_manifest::PDB_EXTENSION), &link_key)?;
         }
         if kind == TargetKind::Shared && paths.triplet.contains("windows") {
-            cache::record(&artifact.with_extension("lib"), &link_key)?;
+            cache::record(&artifact.with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION), &link_key)?;
         }
         cache::record(&artifact, &link_key)?;
     }

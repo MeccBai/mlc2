@@ -47,6 +47,7 @@ struct Expander<'a> {
     signatures_only: bool,
     calls: Vec<MacroCallInfo>,
     reflection: Option<reflection::Reflection>,
+    loop_values: HashMap<String, reflection::MacroValue>,
     pack: Option<(String, reflection::MacroArgs)>,
 }
 fn path(name: &str) -> TempPath {
@@ -95,6 +96,7 @@ pub fn expand_indexed(
         signatures_only,
         calls: vec![],
         reflection: None,
+        loop_values: HashMap::new(),
         pack: None,
     };
     for target in &plan.targets {
@@ -196,6 +198,8 @@ impl Expander<'_> {
         owner: usize,
     ) -> reflection::Evaluator<'a> {
         reflection::Evaluator {
+            loop_values: &self.loop_values,
+            aliases: &self.aliases,
             reflection: self.reflection.as_ref(),
             generic_names: &self.generic_names,
             units: &self.meta_units,
@@ -260,7 +264,6 @@ impl Expander<'_> {
                             | reflection::MacroValue::Values(_)
                             | reflection::MacroValue::Value(_)
                             | reflection::MacroValue::Literal(_)
-                            | reflection::MacroValue::Options { .. }
                             | reflection::MacroValue::Name(_)
                             | reflection::MacroValue::Args(_)
                     ) {
@@ -583,6 +586,12 @@ pub fn reflection_bindings(scope: &TempScope, result: &mut Vec<(Span, Spanned<St
 
 pub fn reflection_signature(path: &str) -> Option<&'static str> {
     match path {
+        "std::meta::is_enum" => Some("is_enum<T>() / is_enum(type: std::meta::Type) -> bool"),
+        "std::meta::is_unit" => Some("is_unit<T>() / is_unit(type: std::meta::Type) -> bool"),
+        "std::meta::is_union" => Some("is_union<T>() / is_union(type: std::meta::Type) -> bool"),
+        "std::meta::is_base" => Some("is_base<T>() / is_base(type: std::meta::Type) -> bool"),
+        "std::meta::is_ref" => Some("is_ref<T>() / is_ref(type: std::meta::Type) -> bool"),
+        "std::meta::is_func" => Some("is_func<T>() / is_func(type: std::meta::Type) -> bool"),
         "std::meta::members_of" => {
             Some("members_of<T>() / members_of(type: std::meta::Type) -> std::meta::Args")
         }
@@ -590,8 +599,9 @@ pub fn reflection_signature(path: &str) -> Option<&'static str> {
             Some("type_name<T>() / type_name(type: std::meta::Type) -> const str")
         }
         "std::meta::options_of" => {
-            Some("options_of<T>() / options_of(type: std::meta::Type) -> std::meta::Options")
+            Some("options_of<T>() / options_of(type: std::meta::Type) -> std::meta::Values")
         }
+        "std::meta::variants_of" => Some("variants_of<T>() / variants_of(type: std::meta::Type) -> std::meta::Types"),
         "std::meta::insert" => {
             Some("insert<T>(literal) / insert(type: std::meta::Type, literal) -> T")
         }
@@ -604,10 +614,14 @@ pub fn reflection_signature(path: &str) -> Option<&'static str> {
         "std::meta::require_check" => Some(
             "func require_check(type: std::meta::Type, requirement: std::meta::Generic) -> bool",
         ),
+        "std::meta::require_ref_check" => Some(
+            "func require_ref_check(type: std::meta::Type, requirement: std::meta::Generic) -> bool",
+        ),
+        "std::meta::auto_call" => Some("auto_call(arg: std::meta::Arg, method)"),
         "std::meta::assert" => Some("func assert(condition: bool)"),
         "std::meta::str" => Some("func str(name: std::meta::Name) -> const str"),
         "std::meta::name" => Some("func name(text: const str) -> std::meta::Name"),
-        "std::meta::replace" => Some("func replace(name: std::meta::Name | const str)"),
+        "std::meta::replace" => Some("replace(name) or replace(value.literal)"),
         _ => None,
     }
 }

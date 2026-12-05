@@ -24,10 +24,10 @@ fn standalone_language_documentation_examples_compile() {
     assert!(examples.len() >= 20, "language reference lost its examples");
     for (index, source) in examples.iter().enumerate() {
         let root = tempfile::tempdir().unwrap();
-        fs::write(root.path().join("main.m2"), source).unwrap();
+        fs::write(root.path().join("main.mml"), source).unwrap();
         let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
             .current_dir(root.path())
-            .args(["ll", "main.m2"])
+            .args(["ll", "main.mml"])
             .env("MLC", &lib)
             .output()
             .unwrap();

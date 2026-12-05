@@ -104,13 +104,13 @@ pub enum Commands {
         #[arg(long = "package", value_name = "NAME@VERSION")]
         packages: Vec<String>,
     },
-    /// Create a new project directory with Project.toml and src/main.m2.
+    /// Create a new project directory with a manifest and an entry source file.
     Init { project: PathBuf },
     /// Format one source file, or all project sources when no input is given.
     Fmt { input: Option<PathBuf> },
-    /// Generate LLVM IR (.ll) only, without object emission or linking.
+    /// Generate LLVM IR only, without object emission or linking.
     Ll { input: PathBuf },
-    /// Convert a restricted C header or declaration TOML to a binary .sym table.
+    /// Convert a restricted C header or declaration TOML to a binary symbol table.
     Symbols {
         input: PathBuf,
         /// Declaration module name; defaults to the input filename stem.
@@ -119,9 +119,9 @@ pub enum Commands {
     },
     /// List bundled examples or print one example's source code.
     Example { name: String },
-    /// Build a .m2 entry file (ignoring Project.toml), a named target, or all targets.
+    /// Build a source entry file (ignoring Project.toml), a named target, or all targets.
     Build { target: Option<String> },
-    /// Build and run a .m2 entry file or a named executable target.
+    /// Build and run a source entry file or a named executable target.
     Run { target: String },
 }
 
@@ -191,18 +191,18 @@ mod tests {
             ("--release", BuildMode::Release),
             ("--rel-with-info", BuildMode::RelWithInfo),
         ];
-        let default = Cli::try_parse_from(["mlc", "build", "main.m2"]).unwrap();
+        let default = Cli::try_parse_from(["mlc", "build", "main.mml"]).unwrap();
         assert_eq!(default.build_mode(BuildMode::default()), BuildMode::Default);
         assert_eq!(
             default.build_mode(BuildMode::RelWithInfo),
             BuildMode::RelWithInfo
         );
         for (flag, mode) in modes {
-            let cli = Cli::try_parse_from(["mlc", "build", "main.m2", flag]).unwrap();
+            let cli = Cli::try_parse_from(["mlc", "build", "main.mml", flag]).unwrap();
             assert_eq!(cli.build_mode(BuildMode::Debug), mode);
             for (other, _) in modes {
                 if other != flag {
-                    assert!(Cli::try_parse_from(["mlc", "build", "main.m2", flag, other]).is_err());
+                    assert!(Cli::try_parse_from(["mlc", "build", "main.mml", flag, other]).is_err());
                 }
             }
         }

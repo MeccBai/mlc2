@@ -52,7 +52,9 @@ impl Expression {
                 .get_by_name(&key)
             {
                 let symbol = symbols.get_interface(template, true).clone();
-                if !symbol.has_self {
+                if !symbol.has_self
+                    && Self::interface_accessible(config, symbols, template, true, false)
+                {
                     let mut bindings = HashMap::new();
                     let inferred = crate::infer::generics::infer(
                         symbol.owner,
@@ -100,7 +102,7 @@ impl Expression {
             return Self::Poison(span);
         };
         let symbol = symbols.get_interface_regular(index);
-        if symbol.has_self || (!symbol.exported && index.file_id() != config.file_id()) {
+        if symbol.has_self || !Self::interface_accessible(config, symbols, index, false, false) {
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::MemberAccessViolation),
                 span,

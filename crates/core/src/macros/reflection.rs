@@ -3,18 +3,44 @@ use super::*;
 #[path = "values.rs"]
 mod values;
 pub(super) use values::{Evaluator, MacroArgs, MacroValue};
+use values::is_type_predicate;
 
 pub(super) struct Reflection {
     pub(super) type_parameter: String,
     pub(super) receiver_type: Spanned<TempType>,
     pub(super) type_name: String,
     pub(super) fields: Option<Vec<std::rc::Rc<TempUnitMember>>>,
-    pub(super) members: HashMap<String, std::rc::Rc<TempUnitMember>>,
     pub(super) binding_span: Span,
     pub(super) generics: Vec<TempGenericParam>,
 }
 
 impl Expander<'_> {
+    pub(super) fn meta_operand(
+        &self, argument: &Spanned<TempExpr>, constants: &HashMap<String, Spanned<TempExpr>>,
+        owner: usize, operation: &str, allow_type: bool,
+    ) -> Result<Spanned<TempExpr>, String> {
+        let evaluator = self.macro_evaluator(constants, owner);
+        let value = evaluator.evaluate(argument, 0)?;
+        let field = match value {
+            MacroValue::Arg(field) if !allow_type => field,
+            MacroValue::Type(field) if allow_type => field,
+            other => {
+                if let Some((_, MacroArgs::Variadic { first, arguments, .. })) = &self.pack
+                    && let TempExpr::Path(path) = &argument.0
+                    && let [name] = path.segments.as_slice()
+                    && let Some(index) = name.strip_prefix("__macro_arg_").and_then(|i| i.parse::<usize>().ok())
+                    && (*first..*first + arguments.len()).contains(&index)
+                {
+                    return Ok(argument.clone());
+                }
+                return Err(other.expected(if allow_type { "std::meta::Type" } else { "std::meta::Arg" }, operation));
+            }
+        };
+        let at = self.reflection.as_ref().expect("reflected field has a receiver").binding_span;
+        Ok((TempExpr::Member {
+            base: Box::new(expr("self", at)), indirect: true, name: field.name.clone(), name_span: at,
+        }, at))
+    }
     pub(super) fn expand_array_lengths(
         &self,
         ty: &mut Spanned<TempType>,
@@ -62,7 +88,7 @@ impl Expander<'_> {
         constants: &HashMap<String, Spanned<TempExpr>>,
         depth: usize,
     ) -> Result<bool, String> {
-        let Some(reflection) = &self.reflection else {
+        if self.reflection.is_none() && self.pack.is_none() {
             return Ok(false);
         };
         match statement {
@@ -77,47 +103,36 @@ impl Expander<'_> {
                     .map_err(|error| {
                         format!("{error}\n  at {}", self.location(owner, sequence.1))
                     })?;
-                let MacroValue::Args(MacroArgs::Reflected(fields)) = value else {
-                    if matches!(value, MacroValue::Runtime)
-                        && matches!(
-                            &sequence.0,
-                            TempExpr::Call {
-                                callee: TempCallee::GenericPath { .. },
-                                ..
-                            }
-                        )
-                    {
-                        reflection
-                            .check_type_call(sequence, "members_of")
-                            .map_err(|error| {
-                                format!("{error}\n  at {}", self.location(owner, sequence.1))
-                            })?;
+                let elements: Vec<_> = match value {
+                    MacroValue::Args(MacroArgs::Reflected(fields)) =>
+                        fields.into_iter().map(MacroValue::Arg).collect(),
+                    MacroValue::Names(names) => names.into_iter().map(MacroValue::Name).collect(),
+                    MacroValue::Types(types) => types.into_iter().map(MacroValue::ConcreteType).collect(),
+                    MacroValue::Values(values) => values.into_iter().map(MacroValue::Value).collect(),
+                    value => {
+                        if let Some(reflection) = &self.reflection
+                            && matches!(value, MacroValue::Runtime)
+                            && matches!(&sequence.0, TempExpr::Call { callee: TempCallee::GenericPath { .. }, .. })
+                        {
+                            reflection.check_type_call(sequence, "members_of")
+                                .map_err(|error| format!("{error}\n  at {}", self.location(owner, sequence.1)))?;
+                        }
+                        return Err(value.expected("a compile-time sequence", "static for"));
                     }
-                    return Err(value.expected("std::meta::Args", "static for"));
                 };
                 if depth >= 64 {
                     return Err("Macro expansion exceeded 64 nested loops".into());
                 }
-                let binding = binding.0.clone();
-                let mut statements = Vec::with_capacity(fields.len());
-                for field in fields {
-                    let previous = self
-                        .reflection
-                        .as_mut()
-                        .unwrap()
-                        .members
-                        .insert(binding.clone(), field);
+                let mut statements = Vec::with_capacity(elements.len());
+                for element in elements {
+                    let previous = self.loop_values.insert(binding.0.clone(), element);
                     let mut body = scope.clone();
-                    self.scope(&mut body, owner, constants, depth + 1)?;
-                    let members = &mut self.reflection.as_mut().unwrap().members;
+                    let result = self.scope(&mut body, owner, constants, depth + 1);
                     match previous {
-                        Some(previous) => {
-                            members.insert(binding.clone(), previous);
-                        }
-                        None => {
-                            members.remove(&binding);
-                        }
+                        Some(previous) => { self.loop_values.insert(binding.0.clone(), previous); }
+                        None => { self.loop_values.remove(&binding.0); }
                     }
+                    result?;
                     statements.push((TempStmt::Anonymous(body), span));
                 }
                 *statement = TempStmt::Anonymous(TempScope { statements });
@@ -125,13 +140,13 @@ impl Expander<'_> {
             }
             TempStmt::Variable(variable) => {
                 if let Some(ty) = &mut variable.ty {
-                    reflection.substitute_type(ty);
+                    if let Some(reflection) = &self.reflection { reflection.substitute_type(ty); }
                 }
             }
             TempStmt::VariantMatch { branches, .. } => {
                 for (ty, _) in branches {
                     if let Some(ty) = ty {
-                        reflection.substitute_type(ty);
+                        if let Some(reflection) = &self.reflection { reflection.substitute_type(ty); }
                     }
                 }
             }
@@ -213,15 +228,23 @@ impl Expander<'_> {
                     node.0 = TempExpr::MacroLiteral { target: Box::new(target), literal: Box::new(literal), check_only: operation == "value_check" };
                     return Ok(());
                 }
-                if intrinsic(callee) == Some("require_check") {
+                if intrinsic(callee) == Some("auto_call") {
+                    let [receiver, method] = args.as_slice() else { return Err("std::meta::auto_call expects an Arg and a method name".into()); };
+                    let TempExpr::Path(method) = &method.0 else { return Err("std::meta::auto_call expects a method name".into()); };
+                    let [method] = method.segments.as_slice() else { return Err("std::meta::auto_call expects an unqualified method name".into()); };
+                    node.0 = TempExpr::MacroAutoCall {
+                        value: Box::new(self.meta_operand(receiver, constants, owner, "std::meta::auto_call", false)?),
+                        method: method.clone(),
+                    };
+                    return Ok(());
+                }
+                if let Some(operation @ ("require_check" | "require_ref_check")) = intrinsic(callee) {
                     let [value, requirement] = args.as_slice() else { return Err("require_check expects Type and Generic".into()); };
                     let evaluator = self.macro_evaluator(constants, owner);
-                    let value = evaluator.evaluate(value, 0)?;
-                    let MacroValue::Type(field) = value else { return Err(value.expected("std::meta::Type", "std::meta::require_check")); };
-                    let at = self.reflection.as_ref().ok_or("require_check requires a reflected field type")?.binding_span;
                     node.0 = TempExpr::MacroRequire {
-                        value: Box::new((TempExpr::Member { base: Box::new(expr("self", at)), indirect: true, name: field.name.clone(), name_span: at }, at)),
+                        value: Box::new(self.meta_operand(value, constants, owner, operation, true)?),
                         requirement: evaluator.requirement(requirement)?,
+                        allow_reference: operation == "require_ref_check",
                     };
                     return Ok(());
                 }
@@ -239,7 +262,21 @@ impl Expander<'_> {
                     return Ok(());
                 }
                 if let Some(name) = intrinsic(callee) {
-                    if !matches!(name, "str" | "type_name") { return Err(format!("std::meta::{name} cannot be used here")); }
+                    if name == "replace" {
+                        let [argument] = args.as_slice() else {
+                            return Err("std::meta::replace expects one literal expression".into());
+                        };
+                        let value = self.macro_evaluator(constants, owner).evaluate(argument, 0)?;
+                        let MacroValue::Literal(literal) = value else {
+                            return Err(value.expected("a reflected literal", "std::meta::replace"));
+                        };
+                        node.0 = literal.0;
+                        return Ok(());
+                    }
+                    if is_type_predicate(name) && self.reflection.is_none() && self.pack.is_none() {
+                        return Err(format!("std::meta::{name} requires macro expansion"));
+                    }
+                    if !matches!(name, "str" | "type_name") && !is_type_predicate(name) { return Err(format!("std::meta::{name} cannot be used here")); }
                     let value = self.macro_evaluator(constants, owner).evaluate(
                         &(
                             TempExpr::Call {
@@ -250,12 +287,16 @@ impl Expander<'_> {
                         ),
                         0,
                     )?;
-                    let MacroValue::Str(text) = value else {
-                        return Err("Macro metadata cannot be used as a runtime expression".into());
-                    };
-                    node.0 = TempExpr::Literal {
-                        kind: TempLiteralKind::String,
-                        text: serde_json::to_string(&text).map_err(|error| error.to_string())?,
+                    node.0 = match value {
+                        MacroValue::Str(text) => TempExpr::Literal {
+                            kind: TempLiteralKind::String,
+                            text: serde_json::to_string(&text).map_err(|error| error.to_string())?,
+                        },
+                        MacroValue::Bool(value) => TempExpr::Literal {
+                            kind: TempLiteralKind::Boolean,
+                            text: value.to_string(),
+                        },
+                        _ => return Err("Macro metadata cannot be used as a runtime expression".into()),
                     };
                 } else if let Some(reflection) = &self.reflection {
                     match callee {
@@ -333,32 +374,40 @@ impl Reflection {
     }
 
     pub(super) fn substitute_type(&self, ty: &mut Spanned<TempType>) {
-        match &mut ty.0 {
-            TempType::Path(path) if path.segments == [self.type_parameter.as_str()] => {
-                ty.0 = self.receiver_type.0.clone();
+        substitute_type(ty, &|name| (name == self.type_parameter).then_some(&self.receiver_type.0));
+    }
+}
+
+fn substitute_type<'a>(
+    ty: &mut Spanned<TempType>,
+    lookup: &impl Fn(&str) -> Option<&'a TempType>,
+) {
+    match &mut ty.0 {
+        TempType::Path(path) => {
+            if let [name] = path.segments.as_slice()
+                && let Some(replacement) = lookup(name)
+            {
+                ty.0 = replacement.clone();
             }
-            TempType::Reference { inner, .. }
-            | TempType::Resource { inner }
-            | TempType::Array { element: inner, .. } => {
-                self.substitute_type(inner);
-            }
-            TempType::Generic { args, .. } => {
-                for arg in args {
-                    self.substitute_type(arg);
-                }
-            }
-            TempType::Function {
-                params, returns, ..
-            } => {
-                for param in params {
-                    self.substitute_type(param);
-                }
-                if let Some(returns) = returns {
-                    self.substitute_type(returns);
-                }
-            }
-            _ => {}
         }
+        TempType::Reference { inner, .. }
+        | TempType::Resource { inner }
+        | TempType::Array { element: inner, .. }
+        | TempType::MetaArray { element: inner, .. } => substitute_type(inner, lookup),
+        TempType::Generic { args, .. } => {
+            for arg in args {
+                substitute_type(arg, lookup);
+            }
+        }
+        TempType::Function { params, returns, .. } => {
+            for param in params {
+                substitute_type(param, lookup);
+            }
+            if let Some(returns) = returns {
+                substitute_type(returns, lookup);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -375,16 +424,16 @@ pub(super) fn intrinsic(callee: &TempCallee) -> Option<&str> {
         [std, module, name]
             if std == "std"
                 && module == "meta"
-                && matches!(
+                && (is_type_predicate(name) || matches!(
                     name.as_str(),
                     "str"
                         | "name"
                         | "type_name"
-                        | "members_of" | "options_of" | "insert" | "value_check"
+                        | "members_of" | "options_of" | "variants_of" | "insert" | "value_check" | "replace"
                         | "assert"
-                        | "require_check"
+                        | "require_check" | "require_ref_check" | "auto_call"
                         | "contain"
-                ) =>
+                )) =>
         {
             Some(name)
         }

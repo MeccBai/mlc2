@@ -14,15 +14,15 @@ fn analyze(source: &str) -> (AbstractSyntaxTree, PackageSymbolTable) {
         FileId::new(0),
         vec![],
         String::new(),
-        "test.m2".into(),
-        ErrorHandle::new("test.m2".into()),
-        WarningHandle::new("test.m2".into()),
+        "test.mml".into(),
+        ErrorHandle::new("test.mml".into()),
+        WarningHandle::new("test.mml".into()),
     );
     let mut module = module.unwrap();
     if source.contains("test_range(") {
         let fixture = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../tests/fixtures/iterator.m2"
+            "/../../tests/fixtures/iterator.mml"
         ));
         let tokens = mlc_syntax::lexer::tokenize(fixture).unwrap();
         module.extend(

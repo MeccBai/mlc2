@@ -5,11 +5,11 @@ fn obsolete_installation_directories_are_not_searched() {
     fs::create_dir_all(root.path().join("lib").join(HOST_TRIPLET)).unwrap();
     fs::create_dir_all(root.path().join("objects/universal")).unwrap();
     fs::write(
-        root.path().join("lib").join(HOST_TRIPLET).join("std.m2"),
+        root.path().join("lib").join(HOST_TRIPLET).join("std.mml"),
         "export func old(){}",
     )
     .unwrap();
-    fs::write(root.path().join("main.m2"), "import std;func main(){}").unwrap();
+    fs::write(root.path().join("main.mml"), "import std;func main(){}").unwrap();
     let mut paths = PathResolver::standalone(
         &root.path().join("mlc.exe"),
         root.path(),
@@ -18,7 +18,7 @@ fn obsolete_installation_directories_are_not_searched() {
     .unwrap();
     paths.package_root = root.path().to_owned();
     paths.resolve_packages().unwrap();
-    let error = BuildPlan::discover_with_paths(&root.path().join("main.m2"), &paths)
+    let error = BuildPlan::discover_with_paths(&root.path().join("main.mml"), &paths)
         .unwrap_err()
         .to_string();
     assert!(error.contains("import std not found"), "{error}");
@@ -65,18 +65,18 @@ fn package_declarations_use_portable_inputs_and_target_overrides() {
     paths.package_root = root.path().to_owned();
     paths.resolve_packages().unwrap();
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         "import c_std::io;func main(){}",
     )
     .unwrap();
     assert!(
-        BuildPlan::discover_with_paths(&root.path().join("main.m2"), &paths)
+        BuildPlan::discover_with_paths(&root.path().join("main.mml"), &paths)
             .unwrap_err()
             .to_string()
             .contains("mlc setup")
     );
     prepare_declarations(&paths.toolchain_packages[0], HOST_TRIPLET).unwrap();
-    let plan = BuildPlan::discover_with_paths(&root.path().join("main.m2"), &paths).unwrap();
+    let plan = BuildPlan::discover_with_paths(&root.path().join("main.mml"), &paths).unwrap();
     let declaration = plan
         .targets
         .iter()
@@ -87,7 +87,7 @@ fn package_declarations_use_portable_inputs_and_target_overrides() {
     assert_eq!(artifact.manifest.config.target, HOST_TRIPLET);
 
     paths.toolchain_packages[0].package.public.clear();
-    let error = BuildPlan::discover_with_paths(&root.path().join("main.m2"), &paths)
+    let error = BuildPlan::discover_with_paths(&root.path().join("main.mml"), &paths)
         .unwrap_err()
         .to_string();
     assert!(

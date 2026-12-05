@@ -198,7 +198,7 @@ fn non_void_tail_checks_branches_and_relaxes_loops() {
     for source in [
         "func check()->i32{if(true){return 1;}else{if(false){return 2;}else{return 3;}}}",
         "func check()->i32{while(true){if(true){return 1;}}}",
-        "unit Item{}; api Item::func check(self)->i32{return 1;}",
+        "export unit Item{}; api Item::func check(self)->i32{return 1;}",
         "func check(){var a=1;}",
     ] {
         let ast = compile(source);
@@ -213,7 +213,7 @@ fn non_void_tail_checks_branches_and_relaxes_loops() {
         "func check()->i32{if(true){return 1;}}",
         "func check()->i32{if(true){return 1;}else{var a=1;}}",
         "func check()->i32{while(true){break;}}",
-        "unit Item{}; api Item::func check(self)->i32{var a=1;}",
+        "export unit Item{}; api Item::func check(self)->i32{var a=1;}",
     ] {
         let ast = compile(source);
         assert!(
@@ -228,7 +228,7 @@ fn non_void_tail_checks_branches_and_relaxes_loops() {
 fn abort_calls_can_end_non_void_bodies() {
     let source = "
         #[abort]# func stop() { std::builtin::abort(); }
-        unit Item {};
+        export unit Item {};
         #[abort]# api Item::func stop(self) { stop(); }
         func check(item:Item, ok:bool)->i32 { if(ok){return 1;}else{item.stop();} }
         func fallback()->i32 { stop(); }

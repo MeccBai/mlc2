@@ -22,7 +22,7 @@ fn invoke(root: &Path, args: &[&str]) -> Output {
 }
 fn fixture() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("main.m2"), SOURCE).unwrap();
+    fs::write(root.path().join("main.mml"), SOURCE).unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     root
 }
@@ -36,7 +36,7 @@ fn line_tables_share_generic_sources_hide_macros_and_mark_pipeline_calls() {
         root.path(),
         &[
             "ll",
-            "main.m2",
+            "main.mml",
             "--debug",
             "--config",
             "config.toml",
@@ -99,7 +99,7 @@ fn line_tables_share_generic_sources_hide_macros_and_mark_pipeline_calls() {
         root.path(),
         &[
             "ll",
-            "main.m2",
+            "main.mml",
             "--release",
             "--config",
             "config.toml",
@@ -121,7 +121,7 @@ fn debug_and_release_are_mutually_exclusive() {
     let root = fixture();
     let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
-        .args(["ll", "main.m2", "--debug", "--release"])
+        .args(["ll", "main.mml", "--debug", "--release"])
         .output()
         .unwrap();
     assert!(!result.status.success());
@@ -130,7 +130,7 @@ fn debug_and_release_are_mutually_exclusive() {
 #[ignore = "Requires bundled lld-link and MSVC/UCRT libraries"]
 fn project_mode_pdb_and_cache_are_consistent() {
     let root = fixture();
-    fs::write(root.path().join("Project.toml"), "[Project]\nName='debug-test'\nVersion='1'\nOutputDir='build'\nMode='release'\n[[Project.Targets]]\nName='app'\nEntry='main.m2'\nType='bin'\nMode='debug'\n").unwrap();
+    fs::write(root.path().join("Project.toml"), "[Project]\nName='debug-test'\nVersion='1'\nOutputDir='build'\nMode='release'\n[[Project.Targets]]\nName='app'\nEntry='main.mml'\nType='bin'\nMode='debug'\n").unwrap();
     invoke(root.path(), &["build", "app", "--config", "config.toml"]);
     let pdb = root.path().join("build/debug/app.pdb");
     let executable = root.path().join("build/debug/app.exe");
@@ -177,12 +177,12 @@ fn project_mode_pdb_and_cache_are_consistent() {
 fn lldb_steps_into_shared_generic_sources_and_skips_pipeline_stages() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
-    fs::write(root.path().join("main.m2"), "import std; func<T> id(x:T)->T {\n    return x;\n}\nfunc value()->i32 { return 3; }\nfunc add(a:i32,b:i32)->i32 { return a+b; }\nfunc main()->i32 {\n    var a=id(1);\n    var b=id(1.5);\n    var c=a |> add(value());\n    var d=add(c,0);\n    std::println!(\"{}\",d);\n    return d-4;\n}\n").unwrap();
+    fs::write(root.path().join("main.mml"), "import std; func<T> id(x:T)->T {\n    return x;\n}\nfunc value()->i32 { return 3; }\nfunc add(a:i32,b:i32)->i32 { return a+b; }\nfunc main()->i32 {\n    var a=id(1);\n    var b=id(1.5);\n    var c=a |> add(value());\n    var d=add(c,0);\n    std::println!(\"{}\",d);\n    return d-4;\n}\n").unwrap();
     invoke(
         root.path(),
         &[
             "build",
-            "main.m2",
+            "main.mml",
             "--debug",
             "--config",
             "config.toml",
@@ -193,7 +193,7 @@ fn lldb_steps_into_shared_generic_sources_and_skips_pipeline_stages() {
     let mut command = Command::new("lldb");
     command.current_dir(root.path()).arg("--batch");
     for action in [
-        "breakpoint set --file main.m2 --line 7",
+        "breakpoint set --file main.mml --line 7",
         "run",
         "step",
         "thread backtrace",
@@ -225,15 +225,15 @@ fn lldb_steps_into_shared_generic_sources_and_skips_pipeline_stages() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(output.status.success(), "{log}");
-    assert!(log.contains("main::id<i32> at main.m2:2"), "{log}");
-    assert!(log.contains("main::id<f64> at main.m2:2"), "{log}");
-    assert!(log.contains("main::value at main.m2:4"), "{log}");
+    assert!(log.contains("main::id<i32> at main.mml:2"), "{log}");
+    assert!(log.contains("main::id<f64> at main.mml:2"), "{log}");
+    assert!(log.contains("main::value at main.mml:4"), "{log}");
     // Only the final direct add is entered; the preceding pipeline add is skipped.
     let stops: Vec<_> = log.split("(lldb) step").collect();
-    assert!(stops[4].contains("main::main at main.m2:10"), "{log}");
+    assert!(stops[4].contains("main::main at main.mml:10"), "{log}");
     assert!(!stops[4].contains("main::add at"), "{log}");
-    assert!(stops[5].contains("main::add at main.m2:5"), "{log}");
-    assert!(stops[6].contains("main::main at main.m2:12"), "{log}");
+    assert!(stops[5].contains("main::add at main.mml:5"), "{log}");
+    assert!(stops[6].contains("main::main at main.mml:12"), "{log}");
     assert!(!stops[6].contains("__mlc_macro_"), "{log}");
     assert!(log.contains("exited with status = 0"), "{log}");
 }
@@ -244,7 +244,7 @@ fn debug_forwarding_preserves_indirect_aggregate_void_and_variadic_calls() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         r#"
 import std;
 import c_std::io;
@@ -268,7 +268,7 @@ func main()->i32 {
             root.path(),
             &[
                 "build",
-                "main.m2",
+                "main.mml",
                 mode,
                 "--config",
                 "config.toml",
@@ -294,7 +294,7 @@ fn four_modes_control_ast_optimization_and_debug_metadata_independently() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         "func main()->i32 { var a=2+3; return a; }",
     )
     .unwrap();
@@ -306,7 +306,7 @@ fn four_modes_control_ast_optimization_and_debug_metadata_independently() {
     ] {
         invoke(
             root.path(),
-            &["ll", "main.m2", flag, "--config", "config.toml", "-o", "ir"],
+            &["ll", "main.mml", flag, "--config", "config.toml", "-o", "ir"],
         );
         let ir = fs::read_to_string(
             root.path()
@@ -329,7 +329,7 @@ fn four_modes_control_ast_optimization_and_debug_metadata_independently() {
     }
     invoke(
         root.path(),
-        &["ll", "main.m2", "--config", "config.toml", "-o", "ir"],
+        &["ll", "main.mml", "--config", "config.toml", "-o", "ir"],
     );
     let ir = fs::read_to_string(root.path().join(format!(
         "ir/ll/default/{}/main.ll",
@@ -355,7 +355,7 @@ fn all_four_modes_build_run_and_invalidate_object_cache() {
             root.path(),
             &[
                 "build",
-                "main.m2",
+                "main.mml",
                 flag,
                 "--config",
                 "config.toml",

@@ -105,7 +105,10 @@ pub(super) fn run(cli: &Cli, selected: &[String], progress: &Progress) -> Result
         }
         for (_, input, _) in packages::source_inputs(&source, &triplet)?
             .into_iter()
-            .filter(|(_, path, _)| path.extension().is_some_and(|e| e == "m2"))
+            .filter(|(_, path, _)| {
+                path.extension()
+                    .is_some_and(|e| e == mlc_manifest::SOURCE_EXTENSION)
+            })
         {
             let mut job = cli.clone();
             job.command = Commands::Setup { packages: vec![] };

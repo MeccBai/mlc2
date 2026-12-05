@@ -18,12 +18,12 @@ fn clean_removes_all_build_profiles_and_is_idempotent() {
     let root = tempfile::tempdir().unwrap();
     fs::create_dir_all(root.path().join("build/objects/release")).unwrap();
     fs::write(root.path().join("build/objects/release/main.obj"), "object").unwrap();
-    fs::write(root.path().join("main.m2"), "func main(){}").unwrap();
+    fs::write(root.path().join("main.mml"), "func main(){}").unwrap();
     for _ in 0..2 {
         let result = clean(root.path(), &[]);
         assert!(result.status.success(), "{:?}", result);
         assert!(!root.path().join("build").exists());
-        assert!(root.path().join("main.m2").is_file());
+        assert!(root.path().join("main.mml").is_file());
     }
 }
 
@@ -48,15 +48,15 @@ fn clean_respects_project_output_and_explicit_override() {
 #[test]
 fn clean_rejects_project_parent_files_and_nested_projects() {
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("main.m2"), "func main(){}").unwrap();
+    fs::write(root.path().join("main.mml"), "func main(){}").unwrap();
     fs::create_dir(root.path().join("nested")).unwrap();
     fs::write(root.path().join("nested/Project.toml"), "").unwrap();
-    for target in [".", "..", "main.m2", "nested"] {
+    for target in [".", "..", "main.mml", "nested"] {
         assert!(
             !clean(root.path(), &["-o", target]).status.success(),
             "{target}"
         );
     }
-    assert!(root.path().join("main.m2").exists());
+    assert!(root.path().join("main.mml").exists());
     assert!(root.path().join("nested/Project.toml").exists());
 }

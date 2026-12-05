@@ -1,4 +1,4 @@
-use mlc_manifest::SOURCE_SUFFIX;
+use mlc_manifest::{SOURCE_EXTENSION, SYMBOL_EXTENSION};
 use mlc_syntax::ImportModule;
 use std::path::{Component, Path, PathBuf};
 pub(super) enum ImportSearch {
@@ -73,10 +73,10 @@ impl ImportResolver {
             }
             relative.push(segment);
         }
-        let source_ext = SOURCE_SUFFIX.trim_start_matches('.');
+        let source_ext = SOURCE_EXTENSION;
         let mut candidates = Vec::new();
         for root in roots {
-            for extension in [source_ext, "sym"] {
+            for extension in [source_ext, SYMBOL_EXTENSION] {
                 let candidate = root.join(&relative).with_extension(extension);
                 if !candidates.contains(&candidate) {
                     candidates.push(candidate);
@@ -84,17 +84,25 @@ impl ImportResolver {
             }
         }
         for root in extra_objects {
-            let candidate = root.join(&relative).with_extension("sym");
+            let candidate = root
+                .join(&relative)
+                .with_extension(mlc_manifest::SYMBOL_EXTENSION);
             if !candidates.contains(&candidate) {
                 candidates.push(candidate);
             }
         }
         if !root_priority {
-            candidates.sort_by_key(|path| path.extension().is_some_and(|ext| ext == "sym"));
+            candidates.sort_by_key(|path| {
+                path.extension()
+                    .is_some_and(|ext| ext == mlc_manifest::SYMBOL_EXTENSION)
+            });
         }
         for candidate in &candidates {
             if candidate.is_file() {
-                if candidate.extension().is_some_and(|ext| ext == "sym") {
+                if candidate
+                    .extension()
+                    .is_some_and(|ext| ext == mlc_manifest::SYMBOL_EXTENSION)
+                {
                     crate::artifacts::load(candidate)?;
                 }
                 return candidate

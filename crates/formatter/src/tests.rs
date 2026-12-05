@@ -45,9 +45,14 @@ fn fixed_indentation_and_spacing() {
 
 #[test]
 fn formats_type_bound_macros_and_macro_units() {
-    let output = stable("macro<T> func dump!(self){}macro unit DumpAble{pub func dump(self)=dump!();};unit Point:DumpAble&&Other{};");
+    let output = stable(
+        "macro<T> func dump!(self){}macro unit DumpAble{pub func dump(self)=dump!();};unit Point:DumpAble&&Other{};",
+    );
     assert!(output.contains("macro<T> func dump!(self)"), "{output}");
-    assert!(output.contains("pub func dump(self) = dump!();"), "{output}");
+    assert!(
+        output.contains("pub func dump(self) = dump!();"),
+        "{output}"
+    );
     assert!(output.contains("DumpAble && Other"), "{output}");
 }
 
@@ -96,7 +101,10 @@ fn repository_sources_are_idempotent() {
             let path = entry.unwrap().path();
             if path.is_dir() {
                 visit(&path);
-            } else if path.extension().is_some_and(|extension| extension == "m2") {
+            } else if path
+                .extension()
+                .is_some_and(|extension| extension == mlc_manifest::SOURCE_EXTENSION)
+            {
                 stable(&std::fs::read_to_string(path).unwrap());
             }
         }

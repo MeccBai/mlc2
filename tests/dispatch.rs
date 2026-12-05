@@ -22,7 +22,7 @@ fn version_and_help_do_not_require_workers() {
     }
     let result = Command::new(&executable)
         .current_dir(root.path())
-        .args(["build", "missing.m2"])
+        .args(["build", "missing.mml"])
         .output()
         .unwrap();
     assert!(!result.status.success());
@@ -39,12 +39,12 @@ fn formatting_works_without_llvm_or_compiler_worker() {
             .join(format!("mlc-fmt{}", std::env::consts::EXE_SUFFIX)),
     )
     .unwrap();
-    let source = root.path().join("main.m2");
+    let source = root.path().join("main.mml");
     fs::write(&source, "func main(){}").unwrap();
     let result = Command::new(&executable)
         .current_dir(root.path())
         .env("PATH", "")
-        .args(["fmt", "main.m2"])
+        .args(["fmt", "main.mml"])
         .output()
         .unwrap();
     assert!(result.status.success(), "{result:?}");

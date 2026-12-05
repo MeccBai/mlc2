@@ -41,22 +41,22 @@ func main() -> i32 {
 
 以下命令假设已有配置好的 MLC 安装，`mlc` 在 PATH 中，标准库、链接工具和运行库已就位。安装布局见 [分发说明](docs/distribution.md)。
 
-把上面的程序保存为 `main.m2`：
+把上面的程序保存为 `main.mml`：
 
 ```powershell
-mlc run main.m2
+mlc run main.mml
 # a=20 b=10
 
-mlc build main.m2
+mlc build main.mml
 # 默认产物：build/default/main.exe
 
-mlc ll main.m2
+mlc ll main.mml
 # 仅生成 LLVM IR，不编译对象、不链接
 
-mlc fmt main.m2
+mlc fmt main.mml
 ```
 
-`mlc build main.m2` 按单文件入口构建，忽略项目配置，但仍解析 import。项目模式使用 `Project.toml`：
+`mlc build main.mml` 按单文件入口构建，忽略项目配置，但仍解析 import。项目模式使用 `Project.toml`：
 
 ```toml
 [Project]
@@ -66,14 +66,14 @@ OutputDir = "build"
 
 [[Project.Targets]]
 Name = "app"
-Entry = "main.m2"
+Entry = "main.mml"
 Type = "bin"
 ```
 
 ```powershell
 mlc build          # 构建项目全部 target
 mlc run app        # 构建并运行指定 target
-mlc fmt            # 格式化整个项目的 .m2 源码
+mlc fmt            # 格式化整个项目的 .mml 源码
 mlc example list   # 查看内嵌示例
 mlc example generics
 ```
@@ -82,7 +82,7 @@ mlc example generics
 
 ## C 声明导入
 
-外部 C 函数不在 `.m2` 中写无 body 声明，而是先把受限头文件转换为 `.sym`：
+外部 C 函数不在 `.mml` 中写无 body 声明，而是先把受限头文件转换为 `.sym`：
 
 ```c
 // native.h — 不需要也不允许 #include
@@ -127,7 +127,7 @@ cargo test --workspace
 ```powershell
 $env:MLC = (Get-Location).Path
 ./target/release/mlc.exe setup
-./target/release/mlc.exe run crates/examples/sources/hello_world.m2
+./target/release/mlc.exe run crates/examples/sources/hello_world.mml
 ```
 
 ## 文档
@@ -135,4 +135,4 @@ $env:MLC = (Get-Location).Path
 - [语言使用](docs/README.md#语言使用)
 - [编译器实现](docs/README.md#实现)
 
-功能和语法仍会调整。报告问题时，请附最小 `.m2` / `.h` 示例、执行命令、目标 triplet 和完整诊断输出。
+功能和语法仍会调整。报告问题时，请附最小 `.mml` / `.h` 示例、执行命令、目标 triplet 和完整诊断输出。

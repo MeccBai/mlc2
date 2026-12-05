@@ -11,9 +11,11 @@ impl GenericIndex {
         actives: &InstantiationActives,
         span: Span,
     ) -> bool {
-        let application = symbols.get_generic(self).application.clone();
+        let requirement = symbols.get_generic(self);
+        let allow_reference = requirement.allow_reference;
+        let application = requirement.application.clone();
         let Some((template, arguments)) = application else {
-            return self.check_and_submit(subject, symbols, config, span);
+            return self.check_bound_candidate(subject, symbols, config, span, allow_reference);
         };
         let Some(arguments) = arguments
             .into_iter()
@@ -24,7 +26,14 @@ impl GenericIndex {
         };
         template
             .instantiate_requirement(&arguments, config, symbols, actives, span)
-            .is_some_and(|instance| instance.check_and_submit(subject, symbols, config, span))
+            .is_some_and(|instance| instance.check_bound_candidate(subject, symbols, config, span, allow_reference))
+    }
+
+    pub(super) fn check_bound_candidate(self, subject: TypeIndex, symbols: &mut dyn Resolution,
+        config: &mut Config, span: Span, allow_reference: bool,
+    ) -> bool {
+        (allow_reference && self.matches_with_reference(subject, symbols, true))
+            || self.check_and_submit(subject, symbols, config, span)
     }
 
     fn instantiate_requirement(

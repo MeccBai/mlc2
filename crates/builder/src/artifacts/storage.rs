@@ -15,13 +15,9 @@ pub struct ArtifactPaths {
 impl ArtifactPaths {
     pub fn new(stem: &Path, target: &str) -> Self {
         Self {
-            manifest: stem.with_extension("sym"),
-            object: stem.with_extension(if target.contains("windows") {
-                "obj"
-            } else {
-                "o"
-            }),
-            generic: stem.with_extension("mg"),
+            manifest: stem.with_extension(mlc_manifest::SYMBOL_EXTENSION),
+            object: stem.with_extension(mlc_manifest::object_extension(target)),
+            generic: stem.with_extension(mlc_manifest::GENERIC_EXTENSION),
         }
     }
 }
@@ -189,9 +185,13 @@ pub fn convert_c_header(
 ) -> Result<(), mlc_core::diagnostic::Report> {
     if output
         .extension()
-        .is_none_or(|extension| extension != "sym")
+        .is_none_or(|extension| extension != mlc_manifest::SYMBOL_EXTENSION)
     {
-        return Err("Symbol output must use the .sym extension".into());
+        return Err(format!(
+            "Symbol output must use the .{} extension",
+            mlc_manifest::SYMBOL_EXTENSION
+        )
+        .into());
     }
     if module.split("::").any(|part| {
         part.is_empty()
@@ -244,9 +244,13 @@ pub fn convert_c_header(
 pub fn convert_toml(input: &Path, output: &Path) -> Result<(), mlc_core::diagnostic::Report> {
     if output
         .extension()
-        .is_none_or(|extension| extension != "sym")
+        .is_none_or(|extension| extension != mlc_manifest::SYMBOL_EXTENSION)
     {
-        return Err("Symbol output must use the .sym extension".into());
+        return Err(format!(
+            "Symbol output must use the .{} extension",
+            mlc_manifest::SYMBOL_EXTENSION
+        )
+        .into());
     }
     let text = fs::read_to_string(input).map_err(|e| format!("{}: {e}", input.display()))?;
     toml::from_str::<toml::Value>(&text).map_err(|e| {

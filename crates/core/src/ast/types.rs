@@ -19,6 +19,7 @@ pub use function_type::FunctionType;
 pub use union_type::UnionType;
 
 mod lookup;
+pub(crate) mod visibility;
 mod resolve;
 pub use lookup::{TypeLookup, TypeStorage};
 pub use resolve::{TypeContext, resolve_type, resolve_type_with_bindings};
@@ -48,7 +49,6 @@ pub enum MacroType {
     Types,
     Values,
     Value,
-    Options,
 }
 
 impl MacroType {
@@ -67,9 +67,8 @@ impl MacroType {
             "Generic" if requirement.is_none() => Some(Self::Generic),
             "Names" if requirement.is_none() => Some(Self::Names),
             "Types" if requirement.is_none() => Some(Self::Types),
-            "Values" if requirement.is_none() => Some(Self::Values),
+            "Values" | "Options" if requirement.is_none() => Some(Self::Values),
             "Value" if requirement.is_none() => Some(Self::Value),
-            "Options" if requirement.is_none() => Some(Self::Options),
             _ => None,
         }
     }
@@ -87,7 +86,6 @@ impl std::fmt::Display for MacroType {
             Self::Types => ("Types", None),
             Self::Values => ("Values", None),
             Self::Value => ("Value", None),
-            Self::Options => ("Options", None),
         };
         write!(f, "std::meta::{name}")?;
         if let Some(requirement) = requirement {

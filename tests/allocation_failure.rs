@@ -9,7 +9,7 @@ use std::{fs, process::Command};
 fn allocation_failure_aborts_without_resource_cleanup() {
     let root = tempfile::tempdir().unwrap();
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         "import std::mem; func main() -> i32 { \
          var first:res = std::mem::alloc<i32>(1); \
          var second:res = std::mem::alloc<i32>(1); return 0; }",
@@ -17,7 +17,7 @@ fn allocation_failure_aborts_without_resource_cleanup() {
     .unwrap();
     let compile = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
-        .args(["ll", "main.m2"])
+        .args(["ll", "main.mml"])
         .env("MLC", support::library())
         .output()
         .unwrap();

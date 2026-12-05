@@ -17,7 +17,7 @@ fn ast(id: usize, module: &str, source: &str) -> AbstractSyntaxTree {
     let tokens = crate::lexer::tokenize(source).unwrap();
     let (temp, errors) = crate::parser::parse(&tokens.tokens, source.len());
     assert!(errors.is_empty(), "{errors:?}\n{source}");
-    let file = format!("{module}.m2");
+    let file = format!("{module}.mml");
     AbstractSyntaxTree::new(
         Config::new(
             FileId::new(id),

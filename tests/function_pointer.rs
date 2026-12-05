@@ -46,11 +46,11 @@ func main()->i32 {
     return 0;
 }
 "#;
-    fs::write(root.path().join("main.m2"), source).unwrap();
+    fs::write(root.path().join("main.mml"), source).unwrap();
     let lib = support::library();
     let build = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
-        .args(["ll", "main.m2"])
+        .args(["ll", "main.mml"])
         .env("MLC", lib)
         .output()
         .unwrap();

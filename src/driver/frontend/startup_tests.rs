@@ -6,7 +6,7 @@ use mlc_core::ast::symbol_name::SymbolName;
 fn static_initializers_follow_dependencies_and_run_only_once() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(
-        root.path().join("dep.m2"),
+        root.path().join("dep.mml"),
         "global var count = 0; global var value = initialize(); \
          func initialize() -> i32 { count = count+1; return 7; } \
          export func get() -> i32 { return value; } \
@@ -14,11 +14,11 @@ fn static_initializers_follow_dependencies_and_run_only_once() {
     )
     .unwrap();
     std::fs::write(
-        root.path().join("middle.m2"),
+        root.path().join("middle.mml"),
         "import dep; global var value = dep::get(); export func get() -> i32 { return value; }",
     )
     .unwrap();
-    let entry = root.path().join("library.m2");
+    let entry = root.path().join("library.mml");
     std::fs::write(
         &entry,
         "import dep; import middle; global var value = middle::get()+dep::get(); \
@@ -100,7 +100,7 @@ fn prebuilt_imports_keep_global_init_metadata_and_startup_calls() {
     use mlc_builder::schedule::{self, BuildOptions, CompileOutput};
     use std::collections::HashMap;
     let root = tempfile::tempdir().unwrap();
-    let source = root.path().join("library.m2");
+    let source = root.path().join("library.mml");
     std::fs::write(
         &source,
         "global var value = 7; export func get() -> i32 { return value; }",
@@ -142,7 +142,7 @@ fn prebuilt_imports_keep_global_init_metadata_and_startup_calls() {
     let init = artifact.manifest.config.global_init.clone().unwrap();
     let reloaded = mlc_builder::artifacts::load(&artifact.path).unwrap();
     assert_eq!(reloaded.manifest.config.global_init.as_ref(), Some(&init));
-    let entry = output.join("main.m2");
+    let entry = output.join("main.mml");
     std::fs::write(
         &entry,
         "import library; func main() -> i32 { return library::get(); }",

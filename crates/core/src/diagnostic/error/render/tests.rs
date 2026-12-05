@@ -4,7 +4,7 @@ use crate::diagnostic::error::{CompileError, ErrorHandle, IllegalUseError};
 #[test]
 fn human_message_file_and_two_context_lines() {
     let source = "one\ntwo\nreturn 1;\nfour\nfive\nsix";
-    let mut errors = ErrorHandle::new(r"\\?\C:\demo\main.m2".into());
+    let mut errors = ErrorHandle::new(r"\\?\C:\demo\main.mml".into());
     errors.submit_error(
         CompileError::IllegalUse(IllegalUseError::UnexpectedReturnValue),
         (15..16).into(),
@@ -12,7 +12,7 @@ fn human_message_file_and_two_context_lines() {
     let text = errors.render(source);
     assert!(text.contains("Cannot return a value"));
     assert!(text.trim_end().ends_with("1 error generated."));
-    assert!(text.contains(r"C:\demo\main.m2:3:8"));
+    assert!(text.contains(r"C:\demo\main.mml:3:8"));
     assert!(!text.contains(r"\\?\"));
     assert!(!text.contains("ErrorHandle"));
     assert!(!text.contains("UnexpectedReturnValue"));
@@ -24,7 +24,7 @@ fn human_message_file_and_two_context_lines() {
 
 #[test]
 fn error_count_matches_unique_submitted_diagnostics() {
-    let mut errors = ErrorHandle::new("main.m2".into());
+    let mut errors = ErrorHandle::new("main.mml".into());
     let first = CompileError::IllegalUse(IllegalUseError::UnexpectedReturnValue);
     errors.submit_error(first.clone(), (0..1).into());
     errors.submit_error(first, (0..1).into());

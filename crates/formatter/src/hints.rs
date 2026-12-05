@@ -244,7 +244,7 @@ impl<'a> Hints<'a> {
             }
             TempExpr::Member { base, .. } | TempExpr::MacroMember { base, .. } => self.expr(base),
             TempExpr::MacroLiteral { literal, .. } => self.expr(literal),
-            TempExpr::MacroRequire { .. } | TempExpr::MacroContain { .. } | TempExpr::Literal { .. } | TempExpr::Path(_) => (),
+            TempExpr::MacroRequire { .. } | TempExpr::MacroAutoCall { .. } | TempExpr::MacroContain { .. } | TempExpr::Literal { .. } | TempExpr::Path(_) => (),
         }
     }
 

@@ -4,7 +4,7 @@ use std::fs;
 fn fixture(mode: ObjectMode) -> (tempfile::TempDir, ArtifactPaths, Manifest, GenericBundle) {
     let root = tempfile::tempdir().unwrap();
     let source = "func<T> f(x:T) -> T { return x; }";
-    let source_path = root.path().join("test.m2");
+    let source_path = root.path().join("test.mml");
     fs::write(&source_path, source).unwrap();
     let module = parse(source);
     let mut manifest = Manifest {

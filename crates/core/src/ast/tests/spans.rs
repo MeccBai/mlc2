@@ -216,7 +216,7 @@ fn unicode_literals_and_following_expressions_use_byte_ranges() {
 fn generic_interfaces_share_the_template_range() {
     let definition = "api Base::func<T> id(x:T)->T{return x;}";
     let source =
-        format!("unit Base{{}};{definition}func main(){{var a=Base::id(1);var b=Base::id(1.5);}}");
+        format!("export unit Base{{}};{definition}func main(){{var a=Base::id(1);var b=Base::id(1.5);}}");
     let ast = valid(&source);
     let instances: Vec<_> = ast
         .body

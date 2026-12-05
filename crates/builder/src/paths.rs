@@ -356,8 +356,10 @@ impl PathResolver {
         builtin: bool,
     ) -> Result<PathBuf, String> {
         for directory in [root.join("targets").join(&self.triplet), root.to_owned()] {
-            let source = directory.join(relative).with_extension("m2");
-            let declaration = ["h", "toml"]
+            let source = directory
+                .join(relative)
+                .with_extension(mlc_manifest::SOURCE_EXTENSION);
+            let declaration = [mlc_manifest::C_HEADER_EXTENSION, mlc_manifest::TOML_EXTENSION]
                 .into_iter()
                 .any(|ext| source.with_extension(ext).is_file());
             if source.is_file() && !(builtin && declaration) {
@@ -368,7 +370,7 @@ impl PathResolver {
                     .join(".compiled/declarations")
                     .join(&self.triplet)
                     .join(relative)
-                    .with_extension("sym");
+                    .with_extension(mlc_manifest::SYMBOL_EXTENSION);
                 if !symbol.is_file() {
                     return Err(format!(
                         "Package declaration is not prepared. Run mlc setup.\nExpected path: {}",
@@ -378,7 +380,9 @@ impl PathResolver {
                 return Ok(symbol);
             }
         }
-        Ok(root.join(relative).with_extension("m2"))
+        Ok(root
+            .join(relative)
+            .with_extension(mlc_manifest::SOURCE_EXTENSION))
     }
     pub fn package_import(
         &self,
@@ -439,7 +443,7 @@ impl PathResolver {
                 return Err(format!("Cannot import non-public library module: {module}"));
             }
             let candidate = if package.library.is_some() {
-                package.symbols.join(relative).with_extension("sym")
+                package.symbols.join(relative).with_extension(mlc_manifest::SYMBOL_EXTENSION)
             } else {
                 self.package_source(&package.root, &relative, builtin)?
             };

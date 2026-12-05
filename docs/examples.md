@@ -1,11 +1,11 @@
 # 内置示例指南
 
-每份示例都是独立的 `.m2` 程序，无需 Project.toml。`mlc example list` 会显示当前示例总数。
+每份示例都是独立的 `.mml` 程序，无需 Project.toml。`mlc example list` 会显示当前示例总数。
 
 ```powershell
 mlc example list
-mlc example associated-generics > swap.m2
-mlc run swap.m2
+mlc example associated-generics > swap.mml
+mlc run swap.mml
 ```
 
 保存后的文件名可以任意指定；源码注释中的运行命令使用示例的原始文件名。

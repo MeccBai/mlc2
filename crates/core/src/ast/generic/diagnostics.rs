@@ -2,6 +2,13 @@
 use super::*;
 
 impl GenericIndex {
+    pub(crate) fn matches_with_reference(
+        self, ty: TypeIndex, symbols: &mut dyn Resolution, allow_reference: bool,
+    ) -> bool {
+        self.first_failure(ty, symbols).is_none()
+            || (allow_reference && ty.is_ref(symbols)
+                && ty.deref(symbols).is_some_and(|base| self.first_failure(base, symbols).is_none()))
+    }
     pub(crate) fn check_and_submit(
         self,
         param: TypeIndex,

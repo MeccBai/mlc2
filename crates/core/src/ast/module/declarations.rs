@@ -63,8 +63,10 @@ pub(super) fn parse(
 
     GenericRequire::lower_all(config, temp_generics, symbols);
 
+    let unit_spans: Vec<_> = units.iter().map(|unit| unit.name_span).collect();
     unit_indexs
-        .into_iter()
+        .iter()
+        .cloned()
         .zip(units.into_iter())
         .for_each(|(index, temp)| {
             if config.is_poisoned() {
@@ -83,6 +85,20 @@ pub(super) fn parse(
             }
         });
 
+    for (index, span) in unit_indexs.into_iter().zip(unit_spans) {
+        if config.is_poisoned() {
+            break;
+        }
+        let unit = match index {
+            EnumBool::True(index) => match symbols.get_type(index).unqualified() {
+                Unit(unit) => unit,
+                _ => unreachable!("registered Unit declaration"),
+            },
+            EnumBool::False(index) => symbols.get_generic_unit(index),
+        };
+        crate::ast::types::visibility::check_unit(config, symbols, unit, span);
+    }
+
     if !config.is_poisoned() {
         crate::ast::types::unit_type::prepare_deconstructs(symbols);
     }
@@ -95,6 +111,18 @@ pub(super) fn parse(
             }
             let (symbol, body) = temp_func.split();
             let (mut symbol, name_span) = FuncSymbol::new(&mut config, symbol, &mut symbols);
+            if symbol.exported && !config.is_poisoned() {
+                crate::ast::types::visibility::check_exported_types(
+                    config,
+                    symbols,
+                    symbol
+                        .params
+                        .iter()
+                        .map(|(ty, _)| *ty)
+                        .chain(symbol.ret_type),
+                    name_span,
+                );
+            }
             symbol.span = source_spans
                 .get(&name_span.start)
                 .copied()
@@ -135,6 +163,16 @@ pub(super) fn parse(
                 return None;
             }
             let (mut symbol, name_span) = InterfaceSymbol::new(&mut config, symbol, &mut symbols);
+            if symbol.exported && !config.is_poisoned() {
+                crate::ast::types::visibility::check_exported_types(
+                    config,
+                    symbols,
+                    std::iter::once(symbol.owner)
+                        .chain(symbol.params.iter().map(|(ty, _)| *ty))
+                        .chain(symbol.ret_type),
+                    name_span,
+                );
+            }
             symbol.span = source_spans
                 .get(&name_span.start)
                 .copied()

@@ -200,7 +200,7 @@ mod tests {
         ] {
             let text = format!(
                 "[Project]\nName='demo'\nVersion='1.0.0'\nOutputDir='build'\n\
-                 [[Project.Targets]]\nName='main'\nEntry='main.m2'\nType='{kind}'"
+                 [[Project.Targets]]\nName='main'\nEntry='main.mml'\nType='{kind}'"
             );
             let project: ProjectFile = toml::from_str(&text).unwrap();
             assert_eq!(project.project.targets[0].kind, expected);

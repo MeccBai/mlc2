@@ -40,9 +40,9 @@ fn source_line_table_is_shared_by_config_clones() {
         FileId::new(1),
         vec![],
         "sample".into(),
-        "sample.m2".into(),
-        ErrorHandle::new("sample.m2".into()),
-        WarningHandle::new("sample.m2".into()),
+        "sample.mml".into(),
+        ErrorHandle::new("sample.mml".into()),
+        WarningHandle::new("sample.mml".into()),
     );
     assert!(config.source_position((0..0).into()).is_none());
     config.set_source_lines(mlc_syntax::lexer::LineTable::new("first\r\n  second\n"));

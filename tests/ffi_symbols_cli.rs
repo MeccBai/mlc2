@@ -34,11 +34,11 @@ fn header_generates_targeted_symbols_and_imports_raw_c_names() {
     assert_eq!(artifact.manifest.config.object, artifacts::ObjectMode::None);
     assert_eq!(artifact.manifest.symbols.units[0].members.len(), 2);
     fs::write(
-        root.path().join("app.m2"),
+        root.path().join("app.mml"),
         "import native;func main()->i32{return native::abs(-7);}",
     )
     .unwrap();
-    success(&invoke(root.path(), &["ll", "app.m2", "-o", "ir"]));
+    success(&invoke(root.path(), &["ll", "app.mml", "-o", "ir"]));
     let ir = fs::read_to_string(
         root.path()
             .join("ir/ll/default")
@@ -74,9 +74,9 @@ fn unsupported_header_does_not_replace_previous_symbols() {
 #[test]
 fn source_declarations_are_rejected_but_c_abi_definitions_remain_valid() {
     let root = tempfile::tempdir().unwrap();
-    let input = root.path().join("app.m2");
+    let input = root.path().join("app.mml");
     fs::write(&input, "#[c_abi]# func abs(value:i32)->i32;func main(){}").unwrap();
-    let output = invoke(root.path(), &["ll", "app.m2"]);
+    let output = invoke(root.path(), &["ll", "app.mml"]);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("imported from .sym"));
     fs::write(
@@ -84,7 +84,7 @@ fn source_declarations_are_rejected_but_c_abi_definitions_remain_valid() {
         "#[c_abi]# export func twice(value:i32)->i32{return value*2;}",
     )
     .unwrap();
-    success(&invoke(root.path(), &["ll", "app.m2", "--type", "static"]));
+    success(&invoke(root.path(), &["ll", "app.mml", "--type", "static"]));
 }
 
 #[test]
@@ -103,12 +103,12 @@ fn declarations_cannot_be_used_for_another_target() {
                 .triplet(),
         ],
     ));
-    fs::write(root.path().join("app.m2"), "import native;func main(){}").unwrap();
+    fs::write(root.path().join("app.mml"), "import native;func main(){}").unwrap();
     let output = invoke(
         root.path(),
         &[
             "ll",
-            "app.m2",
+            "app.mml",
             "--triplet",
             mlc_manifest::Target::default().triplet(),
         ],
@@ -132,7 +132,7 @@ fn universal_fixed_width_headers_import_across_supported_targets() {
     let artifact = artifacts::load(&root.path().join("native.sym")).unwrap();
     assert!(artifact.manifest.config.target.is_empty());
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         "import native;func main()->i32{return native::atoi(const_c_str(\"42\"));}",
     )
     .unwrap();
@@ -154,7 +154,7 @@ fn universal_fixed_width_headers_import_across_supported_targets() {
     ] {
         success(&invoke(
             root.path(),
-            &["ll", "main.m2", "--triplet", target],
+            &["ll", "main.mml", "--triplet", target],
         ));
     }
 }
@@ -165,11 +165,11 @@ fn constant_functions_cannot_call_imported_c_symbols() {
     fs::write(root.path().join("native.h"), "int32_t abs(int32_t value);").unwrap();
     success(&invoke(root.path(), &["symbols", "native.h"]));
     fs::write(
-        root.path().join("app.m2"),
+        root.path().join("app.mml"),
         "import native;const func bad()->i32{return native::abs(-7);}func main(){}",
     )
     .unwrap();
-    let output = invoke(root.path(), &["ll", "app.m2"]);
+    let output = invoke(root.path(), &["ll", "app.mml"]);
     assert!(!output.status.success());
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("cannot call C functions"),

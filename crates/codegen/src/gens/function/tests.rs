@@ -28,7 +28,7 @@ fn parse(source: &str) -> (AbstractSyntaxTree, PackageSymbolTable) {
     if source.contains("test_range(") {
         let fixture = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../tests/fixtures/iterator.m2"
+            "/../../tests/fixtures/iterator.mml"
         ));
         let tokens = mlc_syntax::lexer::tokenize(fixture).unwrap();
         module.extend(

@@ -251,6 +251,7 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
                                 name: receiver.type_parameter.clone(),
                                 name_span: f.name_span,
                                 constraint: None,
+                                allow_reference: false,
                                 constraint_args: vec![],
                             },
                         ));

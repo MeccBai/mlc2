@@ -16,11 +16,11 @@ fn typed_enums_use_underlying_layout_and_value_has_no_call() {
 }
 fn ll(source: &str, expected: bool) -> (tempfile::TempDir, String) {
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("main.m2"), source).unwrap();
+    fs::write(root.path().join("main.mml"), source).unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
-        .args(["ll", "main.m2", "--default", "--config", "config.toml"])
+        .args(["ll", "main.mml", "--default", "--config", "config.toml"])
         .output()
         .unwrap();
     assert_eq!(

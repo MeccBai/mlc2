@@ -12,12 +12,24 @@ impl Expander<'_> {
         if self.reflection.is_none() && self.pack.is_none() {
             return Ok(false);
         }
-        let (value, mut cases, mut fallback) = match statement {
+        let (value, mut cases, mut fallback, allow_reference) = match statement {
             TempStmt::StaticIf {
                 condition,
                 then_scope,
                 else_scope,
             } => {
+                if let reflection::MacroValue::Bool(value) =
+                    self.macro_evaluator(constants, owner).evaluate(condition, 0)?
+                {
+                    let mut selected = if value {
+                        then_scope.clone()
+                    } else {
+                        else_scope.clone().unwrap_or_else(|| TempScope { statements: vec![] })
+                    };
+                    self.scope(&mut selected, owner, constants, depth + 1)?;
+                    *statement = TempStmt::Anonymous(selected);
+                    return Ok(true);
+                }
                 let TempExpr::Call { callee, args } = &condition.0 else {
                     return Err("static if expects std::meta::require_check(type, constraint)".into());
                 };
@@ -43,7 +55,8 @@ impl Expander<'_> {
                     };
                     return Ok(true);
                 }
-                if reflection::intrinsic(callee) != Some("require_check") {
+                let operation = reflection::intrinsic(callee);
+                if !matches!(operation, Some("require_check" | "require_ref_check")) {
                     return Err("static if expects std::meta::require_check(type, constraint)".into());
                 }
                 let [value, requirement] = args.as_slice() else {
@@ -58,6 +71,7 @@ impl Expander<'_> {
                     else_scope
                         .clone()
                         .unwrap_or(TempScope { statements: vec![] }),
+                    operation == Some("require_ref_check"),
                 )
             }
             TempStmt::StaticMatch { value, branches } => {
@@ -86,6 +100,7 @@ impl Expander<'_> {
                     value.clone(),
                     cases,
                     fallback.ok_or("static match requires a final _ arm")?,
+                    false,
                 )
             }
             TempStmt::Expression((TempExpr::Call { callee, args }, _)) if reflection::intrinsic(callee) == Some("assert") => {
@@ -127,24 +142,8 @@ impl Expander<'_> {
         if depth >= 64 {
             return Err("Macro static branches exceeded 64 nested scopes".into());
         }
-        let meta = self.macro_evaluator(constants, owner).evaluate(&value, 0)?;
-        let MacroValue::Type(field) = meta else {
-            return Err(meta.expected("std::meta::Type", "static branch"));
-        };
-        let at = self
-            .reflection
-            .as_ref()
-            .ok_or("Static type matching requires a type-bound macro")?
-            .binding_span;
-        let value = (
-            TempExpr::Member {
-                base: Box::new(expr("self", at)),
-                indirect: true,
-                name: field.name.clone(),
-                name_span: at,
-            },
-            at,
-        );
+        let value = self.meta_operand(&value, constants, owner, "static branch", true)?;
+        let at = value.1;
         for scope in cases
             .iter_mut()
             .map(|(_, scope)| scope)
@@ -153,6 +152,7 @@ impl Expander<'_> {
             self.expand_static_branch(scope, owner, constants, depth + 1, at);
         }
         *statement = TempStmt::MacroSelect {
+            allow_reference,
             value,
             cases,
             fallback,

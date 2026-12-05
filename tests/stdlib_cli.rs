@@ -15,13 +15,13 @@ fn compile_with_flags(source: &str, run: bool, flags: &[&str]) -> (tempfile::Tem
         .lock()
         .unwrap_or_else(|error| error.into_inner());
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("main.m2"), source).unwrap();
+    fs::write(root.path().join("main.mml"), source).unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
         .args([
             if run { "run" } else { "ll" },
-            "main.m2",
+            "main.mml",
             "--config",
             "config.toml",
         ])
@@ -262,8 +262,8 @@ import std;
 import std::base;
 import std::fmt;
 using format=std::format;
-unit Point{pub x:i32;};
-pub Point::func format(self)->std::String{return format!("Point({})",self->x);}
+export unit Point{pub x:i32;};
+api Point::func format(self)->std::String{return format!("Point({})",self->x);}
 func main()->i32{
     var view:mut str="中\0文";
     var s:std::String=std::String::from("hello");
@@ -299,8 +299,8 @@ import c_std::io;
 using format=std::format;
 global var calls:i32=0;
 func next()->i32{calls=calls+1;return calls;}
-unit Point{pub x:i32;};
-pub Point::func format(self)->std::String{return format!("Point({})",self->x);}
+export unit Point{pub x:i32;};
+api Point::func format(self)->std::String{return format!("Point({})",self->x);}
 func main()->i32{
     var empty=std::String::new();
     if(!empty.is_empty()){return 1;}

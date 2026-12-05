@@ -7,10 +7,10 @@ use std::path::Path;
 use std::{fs, process::Command};
 
 fn compile(source: &str, root: &Path) -> std::process::Output {
-    fs::write(root.join("main.m2"), source).unwrap();
+    fs::write(root.join("main.mml"), source).unwrap();
     Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root)
-        .args(["ll", "main.m2"])
+        .args(["ll", "main.mml"])
         .env("MLC", support::library())
         .output()
         .unwrap()

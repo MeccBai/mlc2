@@ -27,6 +27,7 @@ fn unconstrained_generic_is_kept_and_can_be_instantiated() {
             name: "T".into(),
             name_span: span,
             constraint: None,
+            allow_reference: false,
             constraint_args: vec![],
         }],
         members: Vec::new(),

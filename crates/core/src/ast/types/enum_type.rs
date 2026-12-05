@@ -4,6 +4,7 @@ use crate::parser::out::{Span, TempEnum};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnumType {
     pub name: String,
+    pub exported: bool,
     pub variants: Vec<String>,
     pub underlying: crate::ast::TypeIndex,
     pub values: Vec<crate::ast::expression::Expression>,
@@ -19,6 +20,7 @@ impl EnumType {
         (
             Self {
                 name: config.symbol_name(&prototype.name),
+                exported: prototype.visibility == crate::parser::out::TempVisibility::Export,
                 underlying,
                 values: Vec::new(),
                 variants: prototype

@@ -11,7 +11,7 @@ pub fn run(cli: Cli) -> Result<i32, String> {
     let path = executable
         .parent()
         .ok_or("Compiler has no installation directory")?
-        .join(format!("{worker}{}", std::env::consts::EXE_SUFFIX));
+        .join(format!("{worker}{}", mlc_manifest::EXE_SUFFIX));
     if !path.is_file() {
         return Err(format!(
             "Command worker not found: {}\nInstall mlc, mlc-build and mlc-fmt together; for source builds use cargo build --bins.",

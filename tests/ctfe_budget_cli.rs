@@ -4,13 +4,13 @@ use std::{
     time::{Duration, Instant},
 };
 fn project(root: &std::path::Path, budget: &str) {
-    fs::write(root.join("Project.toml"),format!("[Project]\nName='budget'\nVersion='0.1.0'\nOutputDir='build'\n[[Project.Targets]]\nName='main'\nEntry='main.m2'\nType='bin'\n[CTFE]\nMaxTime={budget}\n")).unwrap();
+    fs::write(root.join("Project.toml"),format!("[Project]\nName='budget'\nVersion='0.1.0'\nOutputDir='build'\n[[Project.Targets]]\nName='main'\nEntry='main.mml'\nType='bin'\n[CTFE]\nMaxTime={budget}\n")).unwrap();
 }
 #[test]
 fn project_ctfe_budget_terminates_infinite_evaluation_without_publishing_cache() {
     let root = tempfile::tempdir().unwrap();
     project(root.path(), "0.05");
-    fs::write(root.path().join("main.m2"),"const func spin()->i32{while(true){}return 1;}func main()->i32{const result=spin();return result;}").unwrap();
+    fs::write(root.path().join("main.mml"),"const func spin()->i32{while(true){}return 1;}func main()->i32{const result=spin();return result;}").unwrap();
     let started = Instant::now();
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
@@ -36,7 +36,7 @@ fn project_ctfe_budget_terminates_infinite_evaluation_without_publishing_cache()
     for entry in fs::read_dir(directory).unwrap() {
         assert!(!entry.unwrap().path().join("cache.toml").exists());
     }
-    fs::write(root.path().join("main.m2"),"const func answer()->i32{return 42;}func main()->i32{const result=answer();return result;}").unwrap();
+    fs::write(root.path().join("main.mml"),"const func answer()->i32{return 42;}func main()->i32{const result=answer();return result;}").unwrap();
     project(root.path(), "2.0");
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())

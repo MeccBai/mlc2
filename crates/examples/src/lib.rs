@@ -14,7 +14,7 @@ macro_rules! example {
         Example {
             name: $name,
             description: $description,
-            source: include_str!(concat!("../sources/", $file, ".m2")),
+            source: include_str!(concat!("../sources/", mlc_manifest::source_file!($file))),
             category: $category,
             expected_stdout: $stdout,
         }
@@ -263,8 +263,9 @@ pub fn find(name: &str) -> Option<&'static Example> {
 pub fn render(name: &str) -> Result<String, String> {
     if name == "list" {
         let mut output = format!(
-            "MLC examples ({} total, grouped in learning order)\nView source: mlc example <name>\nSave and run: mlc example hello-world > hello.m2\n              mlc run hello.m2\nEach source includes explanations and expected output.\n",
-            EXAMPLES.len()
+            "MLC examples ({} total, grouped in learning order)\nView source: mlc example <name>\nSave and run: mlc example hello-world > {file}\n              mlc run {file}\nEach source includes explanations and expected output.\n",
+            EXAMPLES.len(),
+            file = mlc_manifest::source_file!("hello"),
         );
         let mut category = "";
         for example in EXAMPLES {

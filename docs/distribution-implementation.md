@@ -23,9 +23,9 @@ MLC/
 std 和 c_std 与普通包使用相同的注册表和版本目录。工具链默认使用与编译器版本相同
 的标准包，普通源码无需添加 Requires。标准库和 C 声明的选择规则见 [CLI 与项目配置](cli.md)。
 
-标准包 source 目录中，std.m2 与 std/ 同级。std.m2 只对应 import std，库没有固定入口。
+标准包 source 目录中，std.mml 与 std/ 同级。std.mml 只对应 import std，库没有固定入口。
 c_std 是纯声明包，配置 DeclarationOnly=true，不生成 .lib/.a 或 DLL。
-例如 std::base 对应 std 的 source/std/base.m2，c_std::io 对应 c_std 的 source/c_std/io.h。
+例如 std::base 对应 std 的 source/std/base.mml，c_std::io 对应 c_std 的 source/c_std/io.h。
 平台声明放在 source/targets/<triplet>/ 下的同一模块路径，同名输入覆盖通用输入。
 包的 Public 列表控制外部可直接导入的模块，省略时全部为私有，Public = ["*"] 公开所有模块。
 

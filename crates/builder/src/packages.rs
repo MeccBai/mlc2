@@ -463,7 +463,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let directory = root.path().join("packages/a/1.0.0/source");
         fs::create_dir_all(&directory).unwrap();
-        fs::write(directory.join("main.m2"), "").unwrap();
+        fs::write(directory.join("main.mml"), "").unwrap();
         let requirement = Requirement {
             name: "a".into(),
             version: "1.0.0".into(),
@@ -526,10 +526,11 @@ pub fn module_inputs(
                 {
                     visit(root, &path, files)?;
                 }
-            } else if path
-                .extension()
-                .is_some_and(|e| e == "m2" || e == "h" || e == "toml")
-            {
+            } else if path.extension().is_some_and(|e| {
+                e == mlc_manifest::SOURCE_EXTENSION
+                    || e == mlc_manifest::C_HEADER_EXTENSION
+                    || e == mlc_manifest::TOML_EXTENSION
+            }) {
                 files.push(path.strip_prefix(root).unwrap().to_owned());
             }
         }
@@ -574,15 +575,15 @@ pub fn prepare_declarations_in(
     let mut count = 0;
     for (module, input, targeted) in module_inputs(root, name, triplet)? {
         let extension = input.extension().unwrap();
-        if extension == "m2" {
+        if extension == mlc_manifest::SOURCE_EXTENSION {
             continue;
         }
         let output = root
             .join(".compiled/declarations")
             .join(triplet)
             .join(module.split("::").collect::<PathBuf>())
-            .with_extension("sym");
-        if extension == "h" {
+            .with_extension(mlc_manifest::SYMBOL_EXTENSION);
+        if extension == mlc_manifest::C_HEADER_EXTENSION {
             crate::artifacts::convert_c_header(
                 &input,
                 &output,

@@ -1,7 +1,7 @@
 # MLC 语言语法与示例
 
 本文描述当前编译器已经支持的源码语法，不把设计草案当作已实现功能。
-源码文件使用 `.m2` 后缀。
+源码文件使用 `.mml` 后缀。
 标为 `rust` 的代码块是可独立检查的完整模块；标为 `text` 的代码块是语法片段、跨文件片段或故意错误的示例。
 构建与 CLI 参数见 [CLI 文档](cli.md)。
 
@@ -20,7 +20,7 @@ func main() -> i32 {
 ```
 
 普通输出使用 std::println!，不需要构造 C 字符串。常用 C API 声明模块见 [c_std](c_std.md)。
-可以用 `mlc build main.m2` 构建、`mlc run main.m2` 构建并运行，或 `mlc ll main.m2` 只生成 LLVM IR。
+可以用 `mlc build main.mml` 构建、`mlc run main.mml` 构建并运行，或 `mlc ll main.mml` 只生成 LLVM IR。
 
 构建模式及优化开关见 [CLI 文档](cli.md)。
 
@@ -323,9 +323,12 @@ Interface 可以带普通参数、泛型和返回类型；没有继承或虚方�
 | Unit 字段                                       | 私有         | 允许外部访问 | 非法                     | 非法               |
 | global 变量                                     | 当前模块内部 | 非法         | 非法                     | 非法               |
 
-pub 不等于 export；api 是 Interface 的两种可见性同时开启。
-仅支持一个可见性关键字，不写 pub export 组合。
-Interface 的私有成员访问使用 self；外部对象访问不能忽略 pub。
+`api` 同时开启 `pub` 与 `export`，声明只写一个可见性关键字。
+
+- 实例方法跨模块调用需要导入其定义模块，且方法必须带 `export` 或 `api`。通过普通对象调用还需要 `pub`，因此跨模块的 `x.f()` 和 `x->f()` 要求 `api`。如果导入方为同一个 Unit 实现了接口，可以通过当前接口的 `self` 调用 `export` 方法。
+- 无接收者的关联函数可在本模块通过类型路径调用，跨模块时需要 `export`。导出时，关联类型、参数和返回类型必须对外可见，检查也覆盖引用、数组、函数指针及泛型实参里的类型。
+- 泛型函数可以通过已验证的接口约束调用实参类型的方法。若实现定义在另一模块，该实现需要 `api`。
+- 导出 Unit 的字段类型必须对外可见。字段本身仍遵循 `pub` 访问规则。Union 可以包含未导出的变体类型，但此时只能在定义模块内按类型进行 `match`。
 
 ```rust
 export unit Device { value:i32; }
@@ -675,10 +678,10 @@ import module; 后使用 module::symbol，不把所有名称自动展开进本�
 跨文件示例：
 
 ```text
-// math.m2
+// math.mml
 export func twice(value:i32) -> i32 { return value * 2; }
 
-// main.m2
+// main.mml
 import math;
 func main() -> i32 { return math::twice(21); }
 ```

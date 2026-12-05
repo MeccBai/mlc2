@@ -16,7 +16,7 @@ pub fn archiver_path(cli: &Cli) -> Result<PathBuf, String> {
         .parent()
         .ok_or("Compiler has no parent")?
         .join(mlc_manifest::TOOLS_DIR)
-        .join(format!("llvm-ar{}", std::env::consts::EXE_SUFFIX)))
+        .join(format!("llvm-ar{}", mlc_manifest::EXE_SUFFIX)))
 }
 
 pub fn linker_path(cli: &Cli, triplet: &str) -> Result<PathBuf, String> {
@@ -28,7 +28,7 @@ pub fn linker_path(cli: &Cli, triplet: &str) -> Result<PathBuf, String> {
             .join(format!(
                 "{}{}",
                 targets::profile(triplet)?.linker,
-                std::env::consts::EXE_SUFFIX
+                mlc_manifest::EXE_SUFFIX
             )),
     ))
 }
@@ -62,19 +62,22 @@ pub fn runtime_identity(cli: &Cli, triplet: &str) -> Result<Vec<(PathBuf, String
 pub fn output_path(root: &Path, stem: &str, kind: TargetKind, triplet: &str) -> PathBuf {
     let windows = triplet.contains("windows");
     root.join(match kind {
-        TargetKind::Bin => format!("{stem}{}", if windows { ".exe" } else { "" }),
+        TargetKind::Bin if windows => format!("{stem}.{}", mlc_manifest::WINDOWS_EXE_EXTENSION),
+        TargetKind::Bin => stem.to_owned(),
         TargetKind::Static => {
             if windows {
-                format!("{stem}.lib")
+                format!("{stem}.{}", mlc_manifest::WINDOWS_LIBRARY_EXTENSION)
             } else {
-                format!("lib{stem}.a")
+                format!("lib{stem}.{}", mlc_manifest::UNIX_ARCHIVE_EXTENSION)
             }
         }
         TargetKind::Shared => {
             if windows {
-                format!("{stem}.dll")
+                format!("{stem}.{}", mlc_manifest::WINDOWS_SHARED_EXTENSION)
+            } else if triplet.ends_with("-apple-darwin") {
+                format!("lib{stem}.{}", mlc_manifest::DARWIN_SHARED_EXTENSION)
             } else {
-                format!("lib{stem}.so")
+                format!("lib{stem}.{}", mlc_manifest::ELF_SHARED_EXTENSION)
             }
         }
     })
@@ -107,7 +110,7 @@ pub fn link(
         let runtime = runtime_path(cli, triplet)?;
         command.args(targets::profile(triplet)?.arguments(&runtime, objects, &staged, kind)?);
         if debug {
-            let pdb = staged.with_extension("pdb");
+            let pdb = staged.with_extension(mlc_manifest::PDB_EXTENSION);
             if triplet.ends_with("msvc") {
                 command
                     .arg("/debug:full")
@@ -116,17 +119,17 @@ pub fn link(
                     .arg(format!("/pdb:{}", pdb.display()))
                     .arg(format!(
                         "/pdbaltpath:{}",
-                        output.with_extension("pdb").display()
+                        output.with_extension(mlc_manifest::PDB_EXTENSION).display()
                     ));
             } else {
                 command.arg(format!("--pdb={}", pdb.display())).arg(format!(
                     "--Xlink=/pdbaltpath:{}",
-                    output.with_extension("pdb").display()
+                    output.with_extension(mlc_manifest::PDB_EXTENSION).display()
                 ));
             }
         }
         if kind == TargetKind::Shared && triplet.contains("windows") {
-            let import = staged.with_extension("lib");
+            let import = staged.with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION);
             if triplet.ends_with("msvc") {
                 command.arg(format!("/implib:{}", import.display()));
             } else {
@@ -155,15 +158,23 @@ pub fn link(
     }
     if debug && kind != TargetKind::Static {
         let published = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-        std::fs::copy(staged.with_extension("pdb"), published.path()).map_err(|e| e.to_string())?;
+        std::fs::copy(
+            staged.with_extension(mlc_manifest::PDB_EXTENSION),
+            published.path(),
+        )
+        .map_err(|e| e.to_string())?;
         published
-            .persist(output.with_extension("pdb"))
+            .persist(output.with_extension(mlc_manifest::PDB_EXTENSION))
             .map_err(|e| e.to_string())?;
     }
     if kind == TargetKind::Shared && triplet.contains("windows") {
-        let import = staged.with_extension("lib");
+        let import = staged.with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION);
         if import.is_file() {
-            std::fs::copy(import, output.with_extension("lib")).map_err(|e| e.to_string())?;
+            std::fs::copy(
+                import,
+                output.with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION),
+            )
+            .map_err(|e| e.to_string())?;
         }
     }
     let published = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;

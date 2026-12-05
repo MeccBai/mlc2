@@ -123,7 +123,45 @@ impl Target {
 
 pub const LLVM_C_LIBRARY: &str = "LLVM-C";
 
-pub const SOURCE_SUFFIX: &str = ".m2";
+/// Build a source filename in a literal-only context such as `include_str!`.
+#[macro_export]
+macro_rules! source_file {
+    () => {
+        "mml"
+    };
+    ($stem:literal) => {
+        concat!($stem, ".", $crate::source_file!())
+    };
+}
+
+pub const SOURCE_EXTENSION: &str = source_file!();
+pub const SOURCE_SUFFIX: &str = source_file!("");
+pub const SYMBOL_EXTENSION: &str = "sym";
+pub const GENERIC_EXTENSION: &str = "mg";
+pub const LLVM_IR_EXTENSION: &str = "ll";
+pub const COFF_OBJECT_EXTENSION: &str = "obj";
+pub const UNIX_OBJECT_EXTENSION: &str = "o";
+pub const WINDOWS_EXE_EXTENSION: &str = "exe";
+pub const WINDOWS_LIBRARY_EXTENSION: &str = "lib";
+pub const WINDOWS_SHARED_EXTENSION: &str = "dll";
+pub const UNIX_ARCHIVE_EXTENSION: &str = "a";
+pub const ELF_SHARED_EXTENSION: &str = "so";
+pub const DARWIN_SHARED_EXTENSION: &str = "dylib";
+pub const PDB_EXTENSION: &str = "pdb";
+pub const C_HEADER_EXTENSION: &str = "h";
+pub const TOML_EXTENSION: &str = "toml";
+pub const JSON_EXTENSION: &str = "json";
+pub const LOG_EXTENSION: &str = "log";
+pub const ELF_EXTENSION: &str = "elf";
+pub const LINKER_SCRIPT_EXTENSION: &str = "ld";
+
+pub fn object_extension(target: &str) -> &'static str {
+    if target.split('-').any(|part| part == "windows") {
+        COFF_OBJECT_EXTENSION
+    } else {
+        UNIX_OBJECT_EXTENSION
+    }
+}
 
 pub const IR_RESERVE_SIZE: usize = 2 * 1000 * 1000;
 pub const ABI_DIRECT_SIZE_LIMIT: usize = 8;

@@ -13,6 +13,42 @@ use crate::parser::out::{
 };
 
 impl Expression {
+    pub(crate) fn interface_accessible(
+        config: &Config,
+        symbols: &dyn Resolution,
+        index: InterfaceIndex,
+        generic: bool,
+        receiver: bool,
+    ) -> bool {
+        let method = symbols.get_interface(index, generic);
+        (index.file_id() == config.file_id()
+            || (method.exported && symbols.imports_file(index.file_id())))
+            && (!method.has_self || receiver || method.public)
+    }
+
+    // A checked generic constraint supplies its method even when the concrete
+    // type's module is known only to the caller of the template.
+    pub(super) fn bound_method_accessible(
+        context: Option<&symbols::StatementContext>,
+        symbols: &dyn Resolution,
+        owner: crate::ast::TypeIndex,
+        name: &str,
+        index: InterfaceIndex,
+        generic: bool,
+    ) -> bool {
+        let method = symbols.get_interface(index, generic);
+        method.public && method.exported && context.is_some_and(|context| {
+            context.type_bindings().iter().any(|(parameter, ty)| {
+                owner.type_check(false, ty, symbols)
+                    && context.generic_parameter(parameter).is_some_and(|index| {
+                        symbols.get_generic(index).requires.iter().any(|requirement| {
+                            matches!(requirement, crate::ast::generic::Constraints::Interface(interface) if interface.name == name)
+                        })
+                    })
+            })
+        })
+    }
+
     pub(super) fn is_receiver(&self, context: Option<&symbols::StatementContext>) -> bool {
         matches!(self, Self::VarValueE(variable, ..) if context
             .and_then(|context| context.lookup("self"))
@@ -29,8 +65,7 @@ impl Expression {
             .associated_interface(owner_type, &interface_name)
             .map(|index| (index, false))
             .or_else(|| {
-                let types::CompileType::Unit(unit) =
-                    symbols.get_type(owner_type).unqualified()
+                let types::CompileType::Unit(unit) = symbols.get_type(owner_type).unqualified()
                 else {
                     return None;
                 };
@@ -113,7 +148,11 @@ impl Expression {
                         .submit_error(CompileError::Resolve(ResolveError::UnknownInterface), span);
                     return None;
                 };
-                if !receiver && !symbols.get_interface(index, generic).public {
+                if !Self::interface_accessible(config, symbols, index, generic, receiver)
+                    && !Self::bound_method_accessible(
+                        context, symbols, owner_type, &name, index, generic,
+                    )
+                {
                     config.submit_error(
                         CompileError::IllegalUse(IllegalUseError::MemberAccessViolation),
                         span,
@@ -160,12 +199,7 @@ impl Expression {
         use crate::ast::symbols::PathSymbol;
         let error = match symbols.resolve_path(config, &path, context) {
             Some(PathSymbol::Interface { index, generic }) if generic == requires_generic => {
-                let public = if generic {
-                    symbols.get_interface(index, true).public
-                } else {
-                    symbols.get_interface_regular(index).public
-                };
-                if !public {
+                if !Self::interface_accessible(config, symbols, index, generic, false) {
                     config.submit_error(
                         CompileError::IllegalUse(IllegalUseError::MemberAccessViolation),
                         span,

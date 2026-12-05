@@ -22,9 +22,9 @@ fn config() -> Config {
         FileId::new(0),
         vec![],
         String::new(),
-        "infer.m2".into(),
-        ErrorHandle::new("infer.m2".into()),
-        WarningHandle::new("infer.m2".into()),
+        "infer.mml".into(),
+        ErrorHandle::new("infer.mml".into()),
+        WarningHandle::new("infer.mml".into()),
     )
 }
 

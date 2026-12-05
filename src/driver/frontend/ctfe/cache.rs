@@ -43,13 +43,13 @@ impl Entry {
     }
     pub fn load(&self) -> Option<(Value, Vec<u8>)> {
         let record: Record =
-            toml::from_str(&fs::read_to_string(self.directory.join("cache.toml")).ok()?).ok()?;
+            toml::from_str(&fs::read_to_string(self.directory.join("cache").with_extension(mlc_manifest::TOML_EXTENSION)).ok()?).ok()?;
         if record.fingerprint != self.fingerprint {
             return None;
         }
         let library = fs::read(self.directory.join(&self.fingerprint.library_file)).ok()?;
-        let result = fs::read(self.directory.join("result.json")).ok()?;
-        let output = fs::read(self.directory.join("worker.log")).ok()?;
+        let result = fs::read(self.directory.join("result").with_extension(mlc_manifest::JSON_EXTENSION)).ok()?;
+        let output = fs::read(self.directory.join("worker").with_extension(mlc_manifest::LOG_EXTENSION)).ok()?;
         if content_hash(&library) != record.library_hash
             || content_hash(&result) != record.result_hash
             || content_hash(&output) != record.output_hash
@@ -68,8 +68,8 @@ impl Entry {
     pub fn publish(&self, staging: &Path, object: &str) -> Result<(), String> {
         let library =
             fs::read(staging.join(&self.fingerprint.library_file)).map_err(|e| e.to_string())?;
-        let result = fs::read(staging.join("result.json")).map_err(|e| e.to_string())?;
-        let output = fs::read(staging.join("worker.log")).map_err(|e| e.to_string())?;
+        let result = fs::read(staging.join("result").with_extension(mlc_manifest::JSON_EXTENSION)).map_err(|e| e.to_string())?;
+        let output = fs::read(staging.join("worker").with_extension(mlc_manifest::LOG_EXTENSION)).map_err(|e| e.to_string())?;
         let record = Record {
             fingerprint: self.fingerprint.clone(),
             library_hash: content_hash(&library),
@@ -80,9 +80,10 @@ impl Entry {
             &self.directory.join(&self.fingerprint.library_file),
             &library,
         )?;
-        atomic(&self.directory.join("result.json"), &result)?;
-        atomic(&self.directory.join("worker.log"), &output)?;
-        for file in [object, "layout.json"] {
+        atomic(&self.directory.join("result").with_extension(mlc_manifest::JSON_EXTENSION), &result)?;
+        atomic(&self.directory.join("worker").with_extension(mlc_manifest::LOG_EXTENSION), &output)?;
+        let layout = format!("layout.{}", mlc_manifest::JSON_EXTENSION);
+        for file in [object, layout.as_str()] {
             atomic(
                 &self.directory.join(file),
                 &fs::read(staging.join(file)).map_err(|e| e.to_string())?,
@@ -90,7 +91,7 @@ impl Entry {
         }
         // Publish the record after all files it describes have reached their destinations.
         atomic(
-            &self.directory.join("cache.toml"),
+            &self.directory.join("cache").with_extension(mlc_manifest::TOML_EXTENSION),
             toml::to_string_pretty(&record)
                 .map_err(|e| e.to_string())?
                 .as_bytes(),

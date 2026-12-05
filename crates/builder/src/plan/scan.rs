@@ -55,7 +55,10 @@ pub(super) fn discover(
             .ok_or("Library has no package name")?;
         let mut roots = crate::packages::module_inputs(&entry, name, &paths.triplet)?
             .into_iter()
-            .filter(|(_, file, _)| file.extension().is_some_and(|ext| ext == "m2"))
+            .filter(|(_, file, _)| {
+                file.extension()
+                    .is_some_and(|ext| ext == mlc_manifest::SOURCE_EXTENSION)
+            })
             .map(|(_, file, _)| file);
         let first = roots.next().ok_or_else(|| {
             format!(
@@ -118,7 +121,7 @@ impl Scanner<'_> {
                 .collect();
             return Err(format!("Import cycle: {}", cycle.join(" -> ")).into());
         }
-        let (input, imports, declared_name) = if file.extension().is_some_and(|ext| ext == "sym") {
+        let (input, imports, declared_name) = if file.extension().is_some_and(|ext| ext == mlc_manifest::SYMBOL_EXTENSION) {
             let manifest = crate::artifacts::load(&file)?.manifest;
             (
                 TargetInput::Declaration(manifest.clone()),

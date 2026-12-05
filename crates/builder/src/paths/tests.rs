@@ -7,7 +7,7 @@ use std::fs;
 mod universal;
 
 fn project(root: &Path) {
-    fs::write(root.join("Project.toml"), "[Project]\nName='demo'\nVersion='1'\nOutputDir='build'\nTriplet='project-triplet'\nLibDirs=['project-lib']\nLibCacheDir='project-cache'\n[[Project.Targets]]\nName='app'\nEntry='main.m2'\nType='bin'\nTriplet='target-triplet'\nLibDirs=['target-lib']\nLibCacheDir='target-cache'").unwrap();
+    fs::write(root.join("Project.toml"), "[Project]\nName='demo'\nVersion='1'\nOutputDir='build'\nTriplet='project-triplet'\nLibDirs=['project-lib']\nLibCacheDir='project-cache'\n[[Project.Targets]]\nName='app'\nEntry='main.mml'\nType='bin'\nTriplet='target-triplet'\nLibDirs=['target-lib']\nLibCacheDir='target-cache'").unwrap();
 }
 
 #[test]
@@ -107,8 +107,8 @@ fn imports_and_cache_fallback_are_target_specific() {
     project(root.path());
     let lib = root.path().join("target-lib/target-triplet");
     fs::create_dir_all(&lib).unwrap();
-    fs::write(lib.join("leaf.m2"), "export func leaf() {}").unwrap();
-    fs::write(root.path().join("main.m2"), "import leaf; func main() {}").unwrap();
+    fs::write(lib.join("leaf.mml"), "export func leaf() {}").unwrap();
+    fs::write(root.path().join("main.mml"), "import leaf; func main() {}").unwrap();
     // A file where a cache directory is expected deterministically simulates write failure.
     fs::write(root.path().join("target-cache"), "blocked").unwrap();
     let paths = PathResolver::new(
@@ -118,7 +118,7 @@ fn imports_and_cache_fallback_are_target_specific() {
         &GlobalConfig::default(),
     )
     .unwrap();
-    let plan = BuildPlan::discover_with_paths(&root.path().join("main.m2"), &paths).unwrap();
+    let plan = BuildPlan::discover_with_paths(&root.path().join("main.mml"), &paths).unwrap();
     let options = BuildOptions {
         optimize: false,
         module_options: Default::default(),
@@ -147,7 +147,7 @@ fn imports_and_cache_fallback_are_target_specific() {
 #[test]
 fn project_build_modes_follow_target_then_project_precedence() {
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("Project.toml"), "[Project]\nName='demo'\nVersion='1'\nOutputDir='build'\nMode='debug'\n[[Project.Targets]]\nName='app'\nEntry='main.m2'\nType='bin'\nMode='release'").unwrap();
+    fs::write(root.path().join("Project.toml"), "[Project]\nName='demo'\nVersion='1'\nOutputDir='build'\nMode='debug'\n[[Project.Targets]]\nName='app'\nEntry='main.mml'\nType='bin'\nMode='release'").unwrap();
     let global = GlobalConfig::default();
     let executable = root.path().join("mlc.exe");
     assert_eq!(
@@ -183,7 +183,7 @@ fn target_profile_overrides_legacy_modes_and_selects_output_layout() {
     ] {
         let project = format!(
             "[Project]\nName='demo'\nVersion='1'\nOutputDir='out'\nMode='debug'\n\
-             [[Project.Targets]]\nName='app'\nEntry='main.m2'\nType='bin'\n\
+             [[Project.Targets]]\nName='app'\nEntry='main.mml'\nType='bin'\n\
              Mode='release'\nProfile='{}'",
             mode.directory()
         );

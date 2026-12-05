@@ -8,7 +8,7 @@ use std::{fs, process::Command};
 fn union_match_move_and_active_payload_cleanup_run() {
     let root = tempfile::tempdir().unwrap();
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         r#"
 import std::mem;
 unit Inner { pub p:res $mut i32; };
@@ -53,7 +53,7 @@ func main()->i32 {
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
-        .args(["ll", "main.m2"])
+        .args(["ll", "main.mml"])
         .env("MLC", support::library())
         .output()
         .unwrap();

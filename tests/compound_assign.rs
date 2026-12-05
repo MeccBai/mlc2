@@ -2,11 +2,11 @@ use std::{fs, process::Command};
 
 fn compile(source: &str) -> std::process::Output {
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("main.m2"), source).unwrap();
+    fs::write(root.path().join("main.mml"), source).unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
-        .args(["ll", "main.m2", "--config", "config.toml"])
+        .args(["ll", "main.mml", "--config", "config.toml"])
         .output()
         .unwrap()
 }
@@ -48,7 +48,7 @@ fn arithmetic_and_places_run_with_single_target_evaluation() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         r#"
 unit Pair { pub value:i32; }
 func index(count:$mut i32)->i32 { $count += 1; return 0; }
@@ -86,7 +86,7 @@ func main()->i32 {
             .current_dir(root.path())
             .args([
                 "run",
-                "main.m2",
+                "main.mml",
                 "--config",
                 "config.toml",
                 mode,

@@ -30,12 +30,12 @@ fn init_creates_a_valid_project_and_never_overwrites_existing_files() {
     let project = root.path().join("demo");
     let config = ProjectFile::load(&project).unwrap().unwrap();
     assert_eq!(config.project.name, "demo");
-    assert_eq!(config.project.targets[0].entry, Path::new("src/main.m2"));
+    assert_eq!(config.project.targets[0].entry, Path::new("src/main.mml"));
     assert_eq!(
         config.project.targets[0].profile,
         Some(mlc_builder::project::BuildMode::Default)
     );
-    let source = project.join("src/main.m2");
+    let source = project.join("src/main.mml");
     let original = fs::read(&source).unwrap();
     assert!(!invoke(root.path(), &["init", "demo"]).status.success());
     assert_eq!(fs::read(&source).unwrap(), original);
@@ -43,7 +43,7 @@ fn init_creates_a_valid_project_and_never_overwrites_existing_files() {
     success(
         Command::new(env!("CARGO_BIN_EXE_mlc"))
             .current_dir(&project)
-            .args(["ll", "src/main.m2", "--config", "config.toml"])
+            .args(["ll", "src/main.mml", "--config", "config.toml"])
             .env("MLC", support::library())
             .output()
             .unwrap(),
@@ -65,10 +65,10 @@ fn missing_inputs_and_imports_report_expected_absolute_paths() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     for args in [
-        vec!["ll", "missing.m2", "--config", "config.toml"],
+        vec!["ll", "missing.mml", "--config", "config.toml"],
         vec!["symbols", "missing.h"],
         vec!["build"],
-        vec!["ll", "main.m2", "--config", "missing-config.toml"],
+        vec!["ll", "main.mml", "--config", "missing-config.toml"],
     ] {
         let result = invoke(root.path(), &args);
         assert!(!result.status.success());
@@ -77,7 +77,7 @@ fn missing_inputs_and_imports_report_expected_absolute_paths() {
         assert!(error.contains(root.path().to_str().unwrap()), "{error}");
     }
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         "import absent::leaf;func main(){}",
     )
     .unwrap();
@@ -85,7 +85,7 @@ fn missing_inputs_and_imports_report_expected_absolute_paths() {
         root.path(),
         &[
             "ll",
-            "main.m2",
+            "main.mml",
             "--config",
             "config.toml",
             "--lib-dir",
@@ -95,25 +95,22 @@ fn missing_inputs_and_imports_report_expected_absolute_paths() {
     let error = String::from_utf8_lossy(&result.stderr).replace('\\', "/");
     assert!(!result.status.success());
     assert!(
-        error.contains(
-            &root
-                .path()
-                .join("absent/leaf.m2")
-                .display()
-                .to_string()
-                .replace('\\', "/")
-        ),
+        error.lines().any(|line| {
+            let path = line.trim();
+            std::path::Path::new(path).is_absolute()
+                && path.ends_with(mlc_manifest::source_file!("/absent/leaf"))
+        }),
         "{error}"
     );
     assert!(
-        error.contains(
-            &root
-                .path()
-                .join("lib/x86_64-pc-windows-msvc/absent/leaf.sym")
-                .display()
-                .to_string()
-                .replace('\\', "/")
-        ),
+        error.lines().any(|line| {
+            let path = line.trim();
+            std::path::Path::new(path).is_absolute()
+                && path.ends_with(&format!(
+                    "/lib/x86_64-pc-windows-msvc/absent/leaf.{}",
+                    mlc_manifest::SYMBOL_EXTENSION
+                ))
+        }),
         "{error}"
     );
 }
@@ -129,7 +126,7 @@ fn setup_prepares_packages_and_reuses_objects() {
     )
     .unwrap();
     fs::write(
-        source.join("demo.m2"),
+        source.join("demo.mml"),
         "import demo::native;export func value()->i32{return demo::native::abs(-3);}",
     )
     .unwrap();

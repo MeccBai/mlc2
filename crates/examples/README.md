@@ -5,22 +5,22 @@ Each source explains its topic, run command, and expected output in English.
 
 ```powershell
 mlc example list
-mlc example hello-world > hello.m2
-mlc run hello.m2
-mlc example formatting > formatting.m2
-mlc run formatting.m2
-mlc example const-functions > const_functions.m2
-mlc run const_functions.m2
-mlc example pipelines > pipelines.m2
-mlc run pipelines.m2
-mlc example macros > macros.m2
-mlc run macros.m2
-mlc example type-bound-macros > type_bound_macros.m2
-mlc run type_bound_macros.m2
+mlc example hello-world > hello.mml
+mlc run hello.mml
+mlc example formatting > formatting.mml
+mlc run formatting.mml
+mlc example const-functions > const_functions.mml
+mlc run const_functions.mml
+mlc example pipelines > pipelines.mml
+mlc run pipelines.mml
+mlc example macros > macros.mml
+mlc run macros.mml
+mlc example type-bound-macros > type_bound_macros.mml
+mlc run type_bound_macros.mml
 ```
 
 Listing and printing source need no project, configuration, or LLVM initialization.
-For repository development, use `mlc run hello.m2 --lib-dir lib`. Installed mlc
+For repository development, use `mlc run hello.mml --lib-dir lib`. Installed mlc
 uses its sibling `lib` directory by default.
 
 Ordinary examples use `std::println!` and `std::print!`. The standard-library

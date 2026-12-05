@@ -12,7 +12,7 @@ fn binary_temp_roundtrip_preserves_recursive_nodes_and_rejects_corruption() {
     assert_eq!(from_binary::<TempModule>(&bytes).unwrap(), module);
     let text = mlc_syntax::serialization::to_toml(&GenericBundle {
         format_version: FORMAT_VERSION,
-        source_file: "test.m2".into(),
+        source_file: "test.mml".into(),
         module_name: "test".into(),
         module: module.clone(),
     })

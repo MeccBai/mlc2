@@ -3,5 +3,8 @@ name = "mlc_examples"
 version.workspace = true
 edition.workspace = true
 
+[dependencies]
+mlc_manifest.workspace = true
+
 [dev-dependencies]
 mlc_syntax.workspace = true

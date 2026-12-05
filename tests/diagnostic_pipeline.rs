@@ -3,7 +3,7 @@ use mlc_core::diagnostic::Severity;
 #[test]
 fn parser_failure_keeps_source_data_until_the_caller_renders_it() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("main.m2");
+    let path = root.path().join("main.mml");
     let text = "// 中文\r\nfunc main(){var n=;}";
     std::fs::write(&path, text).unwrap();
     let report = BuildPlan::discover(&path, &ImportResolver { lib_dirs: vec![] }).unwrap_err();

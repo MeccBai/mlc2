@@ -5,12 +5,12 @@ fn ll_exports_source_modules_and_generic_instances_without_linking() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     fs::write(
-        root.path().join("leaf.m2"),
+        root.path().join("leaf.mml"),
         "export func<T> id(x:T) -> T { return x; }",
     )
     .unwrap();
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         "import leaf; func main() -> i32 { return leaf::id(1); }",
     )
     .unwrap();
@@ -18,7 +18,7 @@ fn ll_exports_source_modules_and_generic_instances_without_linking() {
         .current_dir(root.path())
         .args([
             "ll",
-            "main.m2",
+            "main.mml",
             "--config",
             "config.toml",
             "-o",
@@ -71,14 +71,14 @@ fn ll_defaults_to_build_ll_and_emits_nothing_on_frontend_failure() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         "func main() -> i32 { return 0; }",
     )
     .unwrap();
     let run = |extra: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_mlc"))
             .current_dir(root.path())
-            .args(["ll", "main.m2", "--config", "config.toml"])
+            .args(["ll", "main.mml", "--config", "config.toml"])
             .args(extra)
             .output()
             .unwrap()
@@ -96,7 +96,7 @@ fn ll_defaults_to_build_ll_and_emits_nothing_on_frontend_failure() {
             .join("main.ll")
             .is_file()
     );
-    fs::write(root.path().join("main.m2"), "func main() { missing(); }").unwrap();
+    fs::write(root.path().join("main.mml"), "func main() { missing(); }").unwrap();
     assert!(!run(&["-o", "invalid-ir"]).status.success());
     assert!(!root.path().join("invalid-ir").exists());
 }

@@ -5,3 +5,6 @@ edition.workspace = true
 
 [dependencies]
 mlc_syntax.workspace = true
+
+[dev-dependencies]
+mlc_manifest.workspace = true

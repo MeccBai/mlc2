@@ -48,8 +48,8 @@ impl Statement {
         }
         let owner = reference.base;
         let mutable = reference.mut_base;
-        let Some(variant) = (match symbols.get_type(owner).unqualified() {
-            CompileType::Unit(unit) => unit.variant.clone(),
+        let Some((unit, variant)) = (match symbols.get_type(owner).unqualified() {
+            CompileType::Unit(unit) => unit.variant.as_ref().map(|variant| (unit, variant)),
             _ => None,
         }) else {
             config.submit_error(
@@ -60,6 +60,27 @@ impl Statement {
             );
             return Self::Poison;
         };
+        let declaring_file = unit
+            .application
+            .as_ref()
+            .map(|app| app.template.file_id())
+            .or_else(|| symbols.declaration_file(&unit.name))
+            .unwrap_or_else(|| owner.file_id());
+        if declaring_file != config.file_id()
+            && let Some(name) = variant
+                .candidates
+                .iter()
+                .find_map(|candidate| types::visibility::private_type(*candidate, symbols))
+        {
+            config.submit_error(
+                CompileError::IllegalUse(IllegalUseError::InvalidUnion {
+                    reason: format!("Cannot match a union with non-exported variant type `{name}` outside its module"),
+                }),
+                span,
+            );
+            return Self::Poison;
+        }
+        let variant = variant.clone();
         let mut parsed = Vec::new();
         let mut seen = std::collections::HashSet::new();
         let mut default = None;

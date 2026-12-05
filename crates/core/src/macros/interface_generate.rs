@@ -17,7 +17,7 @@ impl Expander<'_> {
                     .filter_map(move |(item, _)| match item {
                         TempGlobalStmt::Unit(unit) => Some((
                             format!("{}::{}", target.module_name, unit.name),
-                            (target.id, unit.clone()),
+                            unit.clone(),
                         )),
                         _ => None,
                     })
@@ -131,7 +131,7 @@ impl Expander<'_> {
         owner: usize,
         lookup_owner: usize,
         span: Span,
-        units: &HashMap<String, (usize, TempUnit)>,
+        units: &HashMap<String, TempUnit>,
     ) -> Result<TempInterface, String> {
         let mut symbol = binding.symbol;
         let name = self.binding_name(&binding.macro_name, lookup_owner)?;
@@ -170,6 +170,16 @@ impl Expander<'_> {
         let receiver_type = binding.receiver_type.ok_or("Missing macro receiver type")?;
         let (base, arguments) = owner_parts(&receiver_type.0)?;
         let unit_name = self.binding_name(base, owner)?;
+        let module = self.plan.targets[owner].module_name;
+        if !unit_name
+            .rsplit_once("::")
+            .is_some_and(|(defined_in, _)| defined_in == module)
+            || !(units.contains_key(&unit_name) || self.meta_enums.contains_key(&unit_name))
+        {
+            return Err(format!(
+                "Type-bound macro {name}! can only derive for a type defined in the current module, found {unit_name}"
+            ));
+        }
         if let Some((left, _)) = &symbol.owner {
             if self.binding_name(left, owner)? != unit_name
                 || !same_types(&symbol.owner_args, arguments)
@@ -183,13 +193,7 @@ impl Expander<'_> {
             symbol.owner_args = arguments.to_vec();
         }
         let unit = units.get(&unit_name);
-        if let Some((unit_owner, unit)) = unit {
-            if *unit_owner != owner
-                && (!self.visible[&owner].contains(unit_owner)
-                    || unit.visibility != TempVisibility::Export)
-            {
-                return Err(format!("Type {unit_name} is not imported or exported"));
-            }
+        if let Some(unit) = unit {
             if arguments.len() != unit.generics.len() {
                 return Err(format!(
                     "Macro {name}! requires a concrete instance of {unit_name}"
@@ -215,11 +219,12 @@ impl Expander<'_> {
             receiver_type,
             type_name,
             fields: unit
-                .filter(|(_, unit)| !unit.is_union)
-                .map(|(_, unit)| unit.members.iter().cloned().map(std::rc::Rc::new).collect()),
-            members: HashMap::new(),
+                .filter(|unit| !unit.is_union)
+                .map(|unit| unit.members.iter().cloned().map(std::rc::Rc::new).collect()),
             binding_span: span,
-            generics: unit.map(|(_, unit)| unit.generics.clone()).unwrap_or_default(),
+            generics: unit
+                .map(|unit| unit.generics.clone())
+                .unwrap_or_default(),
         };
         let mut macro_params = def.value.params;
         let mut macro_return = def.value.return_type;

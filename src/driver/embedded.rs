@@ -69,7 +69,7 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &Project) -> Result<i32, Repo
     let script = match (&project.linker_script, &board) {
         (Some(path), _) => root.join(path),
         (None, Some(board)) => {
-            let path = staging.path().join("board.ld");
+            let path = staging.path().join("board").with_extension(mlc_manifest::LINKER_SCRIPT_EXTENSION);
             fs::write(&path, board.linker_script()?).map_err(|e| e.to_string())?;
             path
         }
@@ -171,7 +171,7 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &Project) -> Result<i32, Repo
             .join(cli.output.as_ref().unwrap_or(&project.output_dir))
             .join(mode.directory());
         fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
-        let artifact = directory.join(format!("{}.elf", item.name));
+        let artifact = directory.join(format!("{}.{}", item.name, mlc_manifest::ELF_EXTENSION));
         let temporary = tempfile::NamedTempFile::new_in(&directory)
             .map_err(|e| e.to_string())?
             .into_temp_path();
@@ -179,7 +179,7 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &Project) -> Result<i32, Repo
             .linker
             .as_ref()
             .map(|p| root.join(p).into_os_string())
-            .unwrap_or_else(|| format!("ld.lld{}", std::env::consts::EXE_SUFFIX).into());
+            .unwrap_or_else(|| format!("ld.lld{}", mlc_manifest::EXE_SUFFIX).into());
         invoke(
             Command::new(linker)
                 .current_dir(root)

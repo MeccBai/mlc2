@@ -30,6 +30,12 @@ impl ResolveScope {
 
 /// The same parser works with a standalone table or a package-backed view.
 pub trait Resolution: TypeStorage {
+    fn imports_file(&self, _file: FileId) -> bool {
+        false
+    }
+    fn declaration_file(&self, _name: &str) -> Option<FileId> {
+        None
+    }
     fn local(&self) -> &SymbolTable;
     fn local_mut(&mut self) -> &mut SymbolTable;
     fn table(&self, file: FileId) -> &SymbolTable;
@@ -298,6 +304,12 @@ impl TypeStorage for ResolveContext<'_> {
     }
 }
 impl Resolution for ResolveContext<'_> {
+    fn declaration_file(&self, name: &str) -> Option<FileId> {
+        self.package.declared_file(name)
+    }
+    fn imports_file(&self, file: FileId) -> bool {
+        self.scope.imports.contains(&file)
+    }
     fn associated_interface(&self, owner: TypeIndex, name: &str) -> Option<InterfaceIndex> {
         let type_name = self.get_type(owner).unqualified().format(self);
         let file = self
@@ -351,6 +363,12 @@ impl Resolution for ResolveContext<'_> {
 }
 
 impl<T: Resolution + ?Sized> Resolution for &mut T {
+    fn declaration_file(&self, name: &str) -> Option<FileId> {
+        (**self).declaration_file(name)
+    }
+    fn imports_file(&self, file: FileId) -> bool {
+        (**self).imports_file(file)
+    }
     fn associated_interface(&self, owner: TypeIndex, name: &str) -> Option<InterfaceIndex> {
         (**self).associated_interface(owner, name)
     }

@@ -14,7 +14,7 @@ impl AnalyzedAst {
         if source.contains("test_range(") {
             let fixture = include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../../tests/fixtures/iterator.m2"
+                "/../../tests/fixtures/iterator.mml"
             ));
             let lexed = crate::lexer::tokenize(fixture).unwrap();
             module.extend(

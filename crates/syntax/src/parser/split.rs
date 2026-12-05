@@ -114,6 +114,7 @@ where
                 .map(|(path, args)| (Some(path), args))
                 .unwrap_or_default();
             GenericParam {
+                allow_reference: false,
                 name,
                 name_span,
                 constraint,

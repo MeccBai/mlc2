@@ -29,37 +29,37 @@ fn json_reports_lexer_parser_semantic_and_missing_file_errors() {
         "func main(){var n=unknown;}",
         "func main(){ \u{0001} }",
     ] {
-        fs::write(root.path().join("main.m2"), source).unwrap();
-        let output = invoke(root.path(), &["ll", "main.m2", "--json"]);
+        fs::write(root.path().join("main.mml"), source).unwrap();
+        let output = invoke(root.path(), &["ll", "main.mml", "--json"]);
         assert!(!output.status.success());
         let doc = document(&output);
         assert_eq!(doc["success"], false);
         assert_eq!(doc["command"], "ll");
         let diagnostic = &doc["diagnostics"][0];
         assert_eq!(diagnostic["severity"], "error");
-        assert!(diagnostic["file"].as_str().unwrap().ends_with("main.m2"));
+        assert!(diagnostic["file"].as_str().unwrap().ends_with("main.mml"));
         assert!(diagnostic["span"]["start"].is_number());
         assert!(!diagnostic["message"].as_str().unwrap().contains("-->"));
     }
-    let output = invoke(root.path(), &["--json", "build", "missing.m2"]);
+    let output = invoke(root.path(), &["--json", "build", "missing.mml"]);
     let doc = document(&output);
     assert!(!output.status.success());
     assert!(
         doc["diagnostics"][0]["message"]
             .as_str()
             .unwrap()
-            .contains("missing.m2")
+            .contains("missing.mml")
     );
 }
 #[test]
 fn json_reports_ir_artifacts_warnings_and_formatter_results() {
     let root = tempfile::tempdir().unwrap();
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         "func main()->i32{var unused=3;return 0;}",
     )
     .unwrap();
-    let output = invoke(root.path(), &["--json", "ll", "main.m2"]);
+    let output = invoke(root.path(), &["--json", "ll", "main.mml"]);
     assert!(output.status.success());
     let doc = document(&output);
     assert_eq!(doc["success"], true);
@@ -72,11 +72,11 @@ fn json_reports_ir_artifacts_warnings_and_formatter_results() {
             .iter()
             .any(|d| d["severity"] == "warning")
     );
-    let output = invoke(root.path(), &["fmt", "main.m2", "--json"]);
+    let output = invoke(root.path(), &["fmt", "main.mml", "--json"]);
     assert!(output.status.success());
     assert_eq!(document(&output)["command"], "fmt");
-    fs::write(root.path().join("main.m2"), "func main(){var n=;}").unwrap();
-    let output = invoke(root.path(), &["fmt", "main.m2", "--json"]);
+    fs::write(root.path().join("main.mml"), "func main(){var n=;}").unwrap();
+    let output = invoke(root.path(), &["fmt", "main.mml", "--json"]);
     assert!(!output.status.success());
     assert_eq!(document(&output)["diagnostics"][0]["severity"], "error");
 }
@@ -103,11 +103,11 @@ fn json_build_and_run_keep_program_output_inside_the_document() {
     assert!(output.status.success());
     assert_eq!(document(&output)["artifacts"][0]["kind"], "symbols");
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         "import native;func main()->i32{native::putchar(65);return 7;}",
     )
     .unwrap();
-    let output = invoke(root.path(), &["build", "main.m2", "--json"]);
+    let output = invoke(root.path(), &["build", "main.mml", "--json"]);
     assert!(
         output.status.success(),
         "{}",
@@ -116,7 +116,7 @@ fn json_build_and_run_keep_program_output_inside_the_document() {
     let doc = document(&output);
     assert_eq!(doc["command"], "build");
     assert_eq!(doc["artifacts"][0]["kind"], "linked");
-    let output = invoke(root.path(), &["run", "main.m2", "--json"]);
+    let output = invoke(root.path(), &["run", "main.mml", "--json"]);
     let doc = document(&output);
     assert_eq!(doc["run"]["stdout"], "A");
     assert_eq!(doc["run"]["exit_code"], 7);
@@ -127,13 +127,13 @@ fn json_build_and_run_keep_program_output_inside_the_document() {
 #[test]
 fn human_status_colors_respect_no_color() {
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("main.m2"), "func main()->i32{return 0;}").unwrap();
-    let forced = invoke(root.path(), &["ll", "main.m2"]);
+    fs::write(root.path().join("main.mml"), "func main()->i32{return 0;}").unwrap();
+    let forced = invoke(root.path(), &["ll", "main.mml"]);
     assert!(forced.status.success());
     assert!(String::from_utf8_lossy(&forced.stdout).contains("\u{1b}["));
     let plain = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
-        .args(["ll", "main.m2"])
+        .args(["ll", "main.mml"])
         .env("NO_COLOR", "1")
         .env_remove("CLICOLOR_FORCE")
         .output()

@@ -32,11 +32,6 @@ fn associated_inference_preserves_diagnostics() {
             "Type mismatch",
         ),
         (
-            "Base::func<T> f(a:T) {}",
-            "Base::f(1);",
-            "Invalid member access",
-        ),
-        (
             "generic Integer { std::generic::is_integer; }; pub Base::func<T:Integer> f(a:T) {}",
             "Base::f(1.0);",
             "std::generic::is_integer",

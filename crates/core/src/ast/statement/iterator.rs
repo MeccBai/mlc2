@@ -55,6 +55,14 @@ impl Statement {
                 };
                 return invalid_iterator(config, mode, &reason, span);
             };
+            if !Expression::interface_accessible(config, symbols, index, generic, false) {
+                return invalid_iterator(
+                    config,
+                    mode,
+                    &format!("{name}: iterator method is not accessible"),
+                    span,
+                );
+            }
             let receiver = if borrowed {
                 Expression::VarValueE(iterator.clone(), span)
             } else {

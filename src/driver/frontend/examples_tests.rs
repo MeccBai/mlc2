@@ -7,7 +7,7 @@ fn all_bundled_examples_build_and_run() {
         mlc_builder::llvm::IrCompiler::init(mlc_manifest::Target::default().triplet()).unwrap();
     for example in mlc_examples::EXAMPLES {
         let root = tempfile::tempdir().unwrap();
-        let entry = root.path().join("main.m2");
+        let entry = root.path().join("main.mml");
         std::fs::write(&entry, example.source).unwrap();
         let plan = super::test_support::plan(&entry);
         let generated = generate(

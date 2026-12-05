@@ -210,6 +210,7 @@ impl Constraints {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GenericRequire {
+    pub(crate) allow_reference: bool,
     pub name: String,
     pub requires: Vec<Constraints>,
     pub(crate) parameters: Vec<GenericIndex>,
@@ -225,6 +226,7 @@ impl GenericRequire {
             requires: Vec::new(),
             parameters: vec![],
             application: None,
+            allow_reference: false,
             attributes: Vec::new(),
             exported: false,
         }
@@ -306,6 +308,7 @@ impl GenericRequire {
                 requires,
                 parameters,
                 application: None,
+                allow_reference: false,
                 attributes: prototype.attributes,
                 exported: prototype.visibility.normal_export(config, &name_span),
             },
@@ -360,7 +363,7 @@ impl GenericIndex {
         self,
         config: &mut Config,
         params: &HashMap<GenericIndex, TypeIndex>,
-        symbols: &dyn Resolution,
+        symbols: &mut dyn Resolution,
         span: Span,
     ) -> Option<TypeIndex> {
         let param = match params.get(&self) {
@@ -371,8 +374,10 @@ impl GenericIndex {
             }
         };
 
-        (symbols.get_generic(self).application.is_some()
-            || self.check_and_submit(param, symbols, config, span))
+        let requirement = symbols.get_generic(self);
+        let allow_reference = requirement.allow_reference;
+        (requirement.application.is_some()
+            || self.check_bound_candidate(param, symbols, config, span, allow_reference))
         .then_some(param)
     }
 }

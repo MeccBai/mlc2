@@ -389,7 +389,8 @@ impl Expression {
                 }
                 value.normalize_initializer(target, symbols)
             }
-            TempExpr::MacroRequire { value, requirement } => {
+            TempExpr::MacroAutoCall { value, method } => Self::auto_call(config, *value, method, span, symbols, context),
+            TempExpr::MacroRequire { value, requirement, allow_reference } => {
                 use crate::ast::generic::GenericRequire;
                 let value = Self::new(config, *value, symbols, context);
                 if value.is_poisoned() { return Self::Poison(span); }
@@ -399,7 +400,7 @@ impl Expression {
                     return Self::Poison(span);
                 };
                 if ty.is_empty() { return Self::Poison(span); }
-                let result = index.first_failure(ty, symbols).is_none();
+                let result = index.matches_with_reference(ty, symbols, allow_reference);
                 Self::ConstValueE(ConstValue { value: result.to_string(), ty: symbols.get_base(DataType::Boolean, 1, false) }, span)
             }
             TempExpr::MacroContain { left, right } => {

@@ -32,7 +32,7 @@ fn hello_world_array_printf_compiles_links_runs_and_matches_stdout() {
     .unwrap();
     paths.package_root = support::library();
     paths.resolve_packages().unwrap();
-    let plan = BuildPlan::discover_with_paths(&root.join("tests/fixtures/hello_world.m2"), &paths)
+    let plan = BuildPlan::discover_with_paths(&root.join("tests/fixtures/hello_world.mml"), &paths)
         .unwrap();
     let mut package = PackageSymbolTable::new();
     let mut asts = vec![];

@@ -24,19 +24,21 @@ impl HostOs {
     pub fn current() -> Result<Self, String> {
         Self::for_os(std::env::consts::OS)
     }
-    pub fn library(self) -> &'static str {
-        match self {
-            Self::Windows => "constant.dll",
-            Self::Linux => "libconstant.so",
-            Self::Macos => "libconstant.dylib",
-        }
+    pub fn library(self) -> String {
+        let (stem, extension) = match self {
+            Self::Windows => ("constant", mlc_manifest::WINDOWS_SHARED_EXTENSION),
+            Self::Linux => ("libconstant", mlc_manifest::ELF_SHARED_EXTENSION),
+            Self::Macos => ("libconstant", mlc_manifest::DARWIN_SHARED_EXTENSION),
+        };
+        format!("{stem}.{extension}")
     }
-    pub fn object(self) -> &'static str {
-        if self == Self::Windows {
-            "constant.obj"
+    pub fn object(self) -> String {
+        let extension = if self == Self::Windows {
+            mlc_manifest::COFF_OBJECT_EXTENSION
         } else {
-            "constant.o"
-        }
+            mlc_manifest::UNIX_OBJECT_EXTENSION
+        };
+        format!("constant.{extension}")
     }
     pub fn export_attribute(self) -> &'static str {
         if self == Self::Windows {
@@ -159,7 +161,7 @@ impl HostOs {
     }
 }
 fn find_linker(name: &str, root: &Path, repository: &Path) -> Result<PathBuf, String> {
-    let filename = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    let filename = format!("{name}{}", mlc_manifest::EXE_SUFFIX);
     let mut candidates = vec![
         root.join("tools").join(&filename),
         repository.join("tools").join(&filename),

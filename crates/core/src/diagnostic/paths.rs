@@ -32,16 +32,16 @@ mod tests {
     fn normalizes_all_embedded_drive_and_unc_paths_without_changing_other_text() {
         assert_eq!(display_paths("plain message"), "plain message");
         assert_eq!(
-            display_paths(r"\\?\C:\Users\用户01\main.m2"),
-            r"C:\Users\用户01\main.m2"
+            display_paths(r"\\?\C:\Users\用户01\main.mml"),
+            r"C:\Users\用户01\main.mml"
         );
         assert_eq!(
-            display_paths(r"\\?\UNC\server\share\main.m2"),
-            r"\\server\share\main.m2"
+            display_paths(r"\\?\UNC\server\share\main.mml"),
+            r"\\server\share\main.mml"
         );
         assert_eq!(
-            display_paths("import not found\n  \\\\?\\C:\\main.m2\n  \\\\?\\UNC\\server\\main.sym"),
-            "import not found\n  C:\\main.m2\n  \\\\server\\main.sym"
+            display_paths("import not found\n  \\\\?\\C:\\main.mml\n  \\\\?\\UNC\\server\\main.sym"),
+            "import not found\n  C:\\main.mml\n  \\\\server\\main.sym"
         );
         assert_eq!(
             display_paths(r"literal \\?\example"),

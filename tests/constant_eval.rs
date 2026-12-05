@@ -6,14 +6,14 @@ use std::{
 };
 fn compile(source: &str, triplet: &str) -> (tempfile::TempDir, Output) {
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("main.m2"), source).unwrap();
+    fs::write(root.path().join("main.mml"), source).unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
         .env("MLC", support::library())
         .args([
             "ll",
-            "main.m2",
+            "main.mml",
             "--triplet",
             triplet,
             "--config",
@@ -150,7 +150,7 @@ func main()->i32 { const result=value(); return result; }
     assert!(!String::from_utf8_lossy(&silent.stdout).contains("CTFE-hello"));
     let visible = invoke_cached(
         root.path(),
-        &["ll", "main.m2", "--triplet", HOST, "--ctfe-out"],
+        &["ll", "main.mml", "--triplet", HOST, "--ctfe-out"],
     );
     success(&visible);
     assert!(String::from_utf8_lossy(&visible.stdout).contains("CTFE-hello"));
@@ -211,18 +211,18 @@ fn cross_compilation_allows_scalar_results_from_local_pointer_operations() {
 fn imported_constant_functions_have_native_bodies_available() {
     let root = tempfile::tempdir().unwrap();
     fs::write(
-        root.path().join("math.m2"),
+        root.path().join("math.mml"),
         "export const func twice(n:i32)->i32{return n*2;}",
     )
     .unwrap();
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         "import math;func main()->i32{const x=math::twice(21);return x;}",
     )
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
-        .args(["ll", "main.m2"])
+        .args(["ll", "main.mml"])
         .output()
         .unwrap();
     success(&output);
@@ -232,7 +232,7 @@ fn imported_constant_functions_have_native_bodies_available() {
 #[test]
 fn cached_nongeneric_constant_functions_keep_their_native_source_bodies() {
     let root = tempfile::tempdir().unwrap();
-    let source = root.path().join("math.m2");
+    let source = root.path().join("math.mml");
     fs::write(&source, "export const func twice(x:i32)->i32{return x*2;}").unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     fs::write(root.path().join("Project.toml"),"[Project]\nName='math'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='math'\nType='lib'\nPublic=['math']\n").unwrap();
@@ -258,9 +258,9 @@ fn cached_nongeneric_constant_functions_keep_their_native_source_bodies() {
             .is_file()
     );
     fs::remove_file(source).unwrap();
-    fs::write(root.path().join("Project.toml"),"[Project]\nName='consumer'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='app'\nEntry='main.m2'\nType='bin'\n[[Project.Targets.Requires]]\nName='math'\nVersion='1.0.0'\nType='Static'\n").unwrap();
+    fs::write(root.path().join("Project.toml"),"[Project]\nName='consumer'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='app'\nEntry='main.mml'\nType='bin'\n[[Project.Targets.Requires]]\nName='math'\nVersion='1.0.0'\nType='Static'\n").unwrap();
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         "import math;func main()->i32{const x=math::twice(21);return x;}",
     )
     .unwrap();
@@ -323,10 +323,10 @@ fn constant_evaluation_rejects_direct_c_abi_calls() {
 fn target_pointer_config_controls_malloc_size_t_width() {
     let target = "i686-pc-windows-msvc";
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("main.m2"),"import std::mem;func main()->i32{var p:res=std::mem::alloc<i32>(1);std::mem::dealloc<i32>(p);return 0;}").unwrap();
+    fs::write(root.path().join("main.mml"),"import std::mem;func main()->i32{var p:res=std::mem::alloc<i32>(1);std::mem::dealloc<i32>(p);return 0;}").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
-        .args(["ll", "main.m2", "--triplet", target])
+        .args(["ll", "main.mml", "--triplet", target])
         .env("MLC", support::library())
         .output()
         .unwrap();
@@ -390,26 +390,26 @@ fn persistent_constant_cache_skips_codegen_linking_and_worker_on_hits() {
     }
     let times = ["constant.dll", "result.json", "cache.toml"]
         .map(|name| fs::metadata(entry.join(name)).unwrap().modified().unwrap());
-    success(&invoke_cached(root.path(), &["ll", "main.m2"]));
+    success(&invoke_cached(root.path(), &["ll", "main.mml"]));
     assert_eq!(
         times,
         ["constant.dll", "result.json", "cache.toml"]
             .map(|name| fs::metadata(entry.join(name)).unwrap().modified().unwrap())
     );
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         format!("// whitespace changes positions, not the native AST\n{source}\n"),
     )
     .unwrap();
-    success(&invoke_cached(root.path(), &["ll", "main.m2"]));
+    success(&invoke_cached(root.path(), &["ll", "main.mml"]));
     assert_eq!(
         times,
         ["constant.dll", "result.json", "cache.toml"]
             .map(|name| fs::metadata(entry.join(name)).unwrap().modified().unwrap())
     );
     let source = source.replace("return x;}", "const y=twice(22);return x+y;}");
-    fs::write(root.path().join("main.m2"), &source).unwrap();
-    success(&invoke_cached(root.path(), &["ll", "main.m2"]));
+    fs::write(root.path().join("main.mml"), &source).unwrap();
+    success(&invoke_cached(root.path(), &["ll", "main.mml"]));
     assert_eq!(cache_directories(root.path()).len(), 2);
     // The cache now fingerprints the whole module, including the new call.
     assert_ne!(
@@ -419,8 +419,8 @@ fn persistent_constant_cache_skips_codegen_linking_and_worker_on_hits() {
             .unwrap(),
         times[2]
     );
-    fs::write(root.path().join("main.m2"), source.replace("x*2", "x*3")).unwrap();
-    success(&invoke_cached(root.path(), &["ll", "main.m2"]));
+    fs::write(root.path().join("main.mml"), source.replace("x*2", "x*3")).unwrap();
+    success(&invoke_cached(root.path(), &["ll", "main.mml"]));
     let updated: toml::Value =
         toml::from_str(&fs::read_to_string(entry.join("cache.toml")).unwrap()).unwrap();
     assert_ne!(record["temp_ast_hash"], updated["temp_ast_hash"]);
@@ -437,7 +437,7 @@ fn persistent_constant_cache_rebuilds_corruption_and_respects_output_roots() {
     let entry = cache_directories(root.path()).pop().unwrap();
     for name in ["constant.dll", "result.json", "cache.toml"] {
         fs::write(entry.join(name), "broken").unwrap();
-        success(&invoke_cached(root.path(), &["ll", "main.m2"]));
+        success(&invoke_cached(root.path(), &["ll", "main.mml"]));
         assert!(ir(&root, HOST).contains("store i32 42"));
         assert!(
             fs::read(entry.join("constant.dll"))
@@ -449,7 +449,7 @@ fn persistent_constant_cache_rebuilds_corruption_and_respects_output_roots() {
     }
     success(&invoke_cached(
         root.path(),
-        &["ll", "main.m2", "--release", "-o", "custom"],
+        &["ll", "main.mml", "--release", "-o", "custom"],
     ));
     let directory = root.path().join("custom/ctfe").join(HOST);
     assert_eq!(fs::read_dir(directory).unwrap().count(), 1);
@@ -474,13 +474,13 @@ fn constant_functions_can_read_global_constants_and_cache_tracks_changes() {
     success(&output);
     assert!(ir(&root, HOST).contains("store i32 42"));
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         source.replace("base=6", "base=8"),
     )
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
-        .args(["ll", "main.m2"])
+        .args(["ll", "main.mml"])
         .output()
         .unwrap();
     success(&output);
@@ -548,12 +548,12 @@ fn ctfe_cache_tracks_debug_semantics_and_ignores_optimization_overrides() {
     };
     let debug_times = times();
     for flag in ["--debug", "--default", "--no-optimize", "--optimize"] {
-        success(&invoke_cached(root.path(), &["ll", "main.m2", flag]));
+        success(&invoke_cached(root.path(), &["ll", "main.mml", flag]));
         assert_eq!(cache_directories(root.path()), entries);
         assert_eq!(debug_times, times(), "{flag}");
     }
     assert!(ir(&root, HOST).contains("i32 42"));
-    success(&invoke_cached(root.path(), &["ll", "main.m2", "--release"]));
+    success(&invoke_cached(root.path(), &["ll", "main.mml", "--release"]));
     let release_ir = fs::read_to_string(
         root.path()
             .join("build/ll/release")
@@ -568,14 +568,14 @@ fn ctfe_cache_tracks_debug_semantics_and_ignores_optimization_overrides() {
     assert_ne!(debug_times, times());
     let release_times = times();
     for args in [
-        vec!["ll", "main.m2", "--release"],
-        vec!["ll", "main.m2", "--rel-with-info"],
-        vec!["ll", "main.m2", "--release", "--no-optimize"],
+        vec!["ll", "main.mml", "--release"],
+        vec!["ll", "main.mml", "--rel-with-info"],
+        vec!["ll", "main.mml", "--release", "--no-optimize"],
     ] {
         success(&invoke_cached(root.path(), &args));
         assert_eq!(release_times, times(), "{args:?}");
     }
-    success(&invoke_cached(root.path(), &["ll", "main.m2", "--default"]));
+    success(&invoke_cached(root.path(), &["ll", "main.mml", "--default"]));
     assert!(ir(&root, HOST).contains("i32 42"));
     assert!(
         !root
@@ -589,7 +589,7 @@ fn ctfe_cache_tracks_debug_semantics_and_ignores_optimization_overrides() {
     let target = "x86_64-pc-windows-gnu";
     success(&invoke_cached(
         root.path(),
-        &["ll", "main.m2", "--triplet", target],
+        &["ll", "main.mml", "--triplet", target],
     ));
     assert_eq!(
         fs::read_dir(root.path().join("build/ctfe").join(HOST))

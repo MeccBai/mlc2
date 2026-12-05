@@ -1,32 +1,6 @@
 use super::*;
 
 #[test]
-fn publishing_derived_types_does_not_expose_private_foreign_names_in_inner() {
-    let mut package = PackageSymbolTable::new();
-    let mut b = ast(
-        1,
-        "b",
-        "unit Secret { pub x:i32; }; export func make() -> Secret { return Secret{1}; }",
-    );
-    publish(&mut package, &mut b);
-    analyze(&mut package, &mut b);
-    package.set_imports(FileId::new(2), [FileId::new(1)]);
-    let mut a = ast(
-        2,
-        "a",
-        "func main() { val first = b::make(); var second = first; }",
-    );
-    analyze(&mut package, &mut a);
-    publish(&mut package, &mut a);
-    let mut context = package.resolve_context(FileId::new(2));
-    let temp = TempType::Path(TempPath {
-        segments: vec!["b".into(), "Secret".into()],
-    });
-    assert!(resolve_type(&mut a.config, (temp, (0..1).into()), &mut context, None).is_none());
-    assert!(a.config.is_poisoned());
-}
-
-#[test]
 fn imported_types_functions_references_arrays_and_enum_values_build_real_ast() {
     let mut package = PackageSymbolTable::new();
     let mut b = ast(
@@ -127,7 +101,7 @@ fn imported_public_interfaces_work_but_private_members_stay_inaccessible() {
         let mut b = ast(
             1,
             "b",
-            "export unit P { x:i32; }; pub P::func get(self) -> i32 { return self->x; } P::func private(self) -> i32 { return self->x; }",
+            "export unit P { x:i32; }; api P::func get(self) -> i32 { return self->x; } P::func private(self) -> i32 { return self->x; }",
         );
         publish(&mut package, &mut b);
         analyze(&mut package, &mut b);
@@ -141,25 +115,4 @@ fn imported_public_interfaces_work_but_private_members_stay_inaccessible() {
             a.config.error_handle()
         );
     }
-}
-
-#[test]
-fn value_qualification_does_not_make_private_foreign_type_name_visible() {
-    let mut package = PackageSymbolTable::new();
-    let mut b = ast(
-        1,
-        "b",
-        "unit Secret { pub x:i32; }; export func make() -> Secret { return Secret{1}; }",
-    );
-    publish(&mut package, &mut b);
-    analyze(&mut package, &mut b);
-    package.set_imports(FileId::new(2), [FileId::new(1)]);
-    let mut a = ast(
-        2,
-        "a",
-        "func main() { val first = b::make(); var second = first; var hidden:b::Secret = second; }",
-    );
-    a.analysis(&mut package);
-    assert!(a.config.is_poisoned());
-    assert_eq!(a.config.error_handle().errors.len(), 1);
 }

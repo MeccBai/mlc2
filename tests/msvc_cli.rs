@@ -9,7 +9,7 @@ fn all_examples_link_and_run_with_msvc_ucrt() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     for example in mlc_examples::EXAMPLES {
-        let input = format!("{}.m2", example.name);
+        let input = format!("{}.mml", example.name);
         fs::write(root.path().join(&input), example.source).unwrap();
         let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
             .current_dir(root.path())

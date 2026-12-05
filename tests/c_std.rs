@@ -137,7 +137,7 @@ fn run_common_functions(config: mlc_manifest::Target) {
     let target = config.triplet();
     let root = tempfile::tempdir().unwrap();
     fs::write(
-        root.path().join("main.m2"),
+        root.path().join("main.mml"),
         r#"
 import c_std::lib;
 import c_std::io;
@@ -182,7 +182,7 @@ func main()->i32 {
     .unwrap();
     let result = std::process::Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
-        .args(["run", "main.m2", "--triplet", target])
+        .args(["run", "main.mml", "--triplet", target])
         .env("MLC", support::library())
         .arg("--linker")
         .arg(

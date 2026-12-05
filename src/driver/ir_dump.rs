@@ -31,7 +31,7 @@ pub(super) fn write(
             }
             relative.push(segment);
         }
-        relative.set_extension("ll");
+        relative.set_extension(mlc_manifest::LLVM_IR_EXTENSION);
         if !names.insert(relative.clone()) {
             return Err(format!("Duplicate IR output: {}", relative.display()));
         }
@@ -45,7 +45,8 @@ pub(super) fn write(
         ));
     }
     if let Some(ir) = generated.supplement {
-        let relative = PathBuf::from("__mlc_instances.ll");
+        let relative =
+            PathBuf::from("__mlc_instances").with_extension(mlc_manifest::LLVM_IR_EXTENSION);
         if !names.insert(relative.clone()) {
             return Err("IR module name conflicts with __mlc_instances".into());
         }

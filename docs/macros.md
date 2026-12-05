@@ -1,6 +1,6 @@
 # 宏函数
 
-`mlc example macros` 和 `mlc example type-bound-macros` 分别输出普通宏与类型绑定宏的独立程序。两份源码都可以保存为 `.m2` 后运行。
+`mlc example macros` 和 `mlc example type-bound-macros` 分别输出普通宏与类型绑定宏的独立程序。两份源码都可以保存为 `.mml` 后运行。
 
 `macro func` 在编译期展开。宏可以遍历异构参数包，展开后的函数体按普通语义规则检查。标准库的 `std::format!`、`std::print!` 和 `std::println!` 使用这套机制。
 
@@ -33,6 +33,29 @@ func main() {
 在 CTFE 中，显式导入 `std::ctfe` 后可用 `std::ctfe::print!(text)` 和 `std::ctfe::println!(text)` 输出单个 `str`。成功求值时用 `--ctfe-out` 显示输出，求值失败时会显示已经写出的内容。
 
 ## 类型绑定宏
+
+`std::meta::auto_call(arg, method)` 接受宏参数包或字段反射中的 `Arg`，以及一个零显式参数的实例方法名。它优先查实参原类型，找不到方法时尝试解引用一层。找到方法后按普通接口检查签名、可见性和可变性。
+
+`require_check(type, constraint)` 只检查原类型。`require_ref_check(type, constraint)` 在原类型不满足时再检查解引用一层后的类型。两者都可用在 `static if` 和 `std::meta::assert` 中。宏的约束参数包也接受单层引用适配，普通泛型约束仍严格检查。标准库格式化宏使用 `auto_call(arg, format)`。
+
+`std::meta` 提供编译期类型谓词，可用于 `static if` 和 `std::meta::assert`。每个谓词接受显式类型参数，例如 `is_enum<T>()`，也接受反射得到的类型值，例如 `is_ref(member.type)`。
+
+| 谓词 | 返回 `true` 的类型 |
+|---|---|
+| `is_enum` | Enum |
+| `is_unit` | Unit |
+| `is_union` | Union，包括 `std::Option<T>` |
+| `is_base` | 整数、浮点数和 `bool` |
+| `is_ref` | 引用类型，包括显式 `res` 引用 |
+| `is_func` | `func(...) -> T` 函数指针类型 |
+
+`std::meta::variants_of<T>()` 按声明顺序返回 Union 的 `Types` 序列。对于泛型 Union，序列中的元素使用实际类型实参。
+
+`std::meta::options_of<T>()` 按声明顺序返回 Enum 的 `Values` 序列，`Options` 是同一类型的别名。每个 `Value` 含 `.type` 和 `.literal`。在 `static for value in std::meta::options_of<T>()` 的循环体里，`std::meta::replace(value.literal)` 会插入当前枚举值的表达式。
+
+宏序列只允许通过 `static for` 逐项展开。可以读取 `.count`，使用下标会在展开时报错。
+
+派生只能针对绑定所在模块定义的类型，导入类型的别名也遵循这一规则。可以导入其他模块定义的宏，并将它绑定到本模块的类型。
 
 类型绑定宏统一用 `macro<T>` 声明。以下示例在绑定时读取目标类型的字段，为它生成一个只读接收者的 `dump` 方法。
 

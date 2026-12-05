@@ -68,7 +68,7 @@ impl Expression {
             }
         }
         let indirect = matches!(&callee.0, TempExpr::Member { indirect: true, .. });
-        let (owner, mut interface, generic) =
+        let (owner, interface, generic) =
             match Self::search_interface(config, callee, symbols, context) {
                 Some((owner, interface, generic)) => (owner, interface, generic),
                 None => {
@@ -77,6 +77,62 @@ impl Expression {
                     return Self::null();
                 }
             };
+        Self::call_method(config, owner, interface, generic, indirect, args, span, symbols, context)
+    }
+
+    pub(super) fn auto_call(
+        config: &mut Config,
+        value: Spanned<TempExpr>,
+        method: String,
+        span: Span,
+        symbols: &mut dyn Resolution,
+        context: Option<&StatementContext>,
+    ) -> Self {
+        use crate::ast::expression::{CompAtom, UnaryExpr, Operator};
+        let mut owner = Self::new(config, value, symbols, context);
+        if owner.is_poisoned() { return Self::Poison(span); }
+        let original = owner.type_inference(config, symbols).with_immutability(false, symbols);
+        if original.is_empty() { return Self::Poison(span); }
+        let mut indirect = false;
+        let mut candidate = Self::associated_candidate(original, &method, symbols);
+        if candidate.is_none() && original.is_ref(symbols) {
+            let owned = original.is_resource(symbols);
+            let target = original.deref(symbols).expect("reference has a base").with_immutability(false, symbols);
+            candidate = Self::associated_candidate(target, &method, symbols);
+            if owned {
+                owner = Self::UnaryExprE(UnaryExpr::Operator {
+                    op: Operator::Dereference,
+                    value: Box::new(CompAtom::from_expr(owner)),
+                }, span);
+            } else {
+                indirect = true;
+            }
+        }
+        let Some((index, generic)) = candidate else {
+            config.submit_error(CompileError::Resolve(ResolveError::UnknownInterface), span);
+            return Self::Poison(span);
+        };
+        if !symbols.get_interface(index, generic).has_self
+            || (!Self::interface_accessible(config, symbols, index, generic, false)
+                && !Self::bound_method_accessible(context, symbols, original, &method, index, generic))
+        {
+            config.submit_error(CompileError::IllegalUse(IllegalUseError::MemberAccessViolation), span);
+            return Self::Poison(span);
+        }
+        Self::call_method(config, owner, index, generic, indirect, vec![], span, symbols, context)
+    }
+
+    fn call_method(
+        config: &mut Config,
+        owner: Expression,
+        mut interface: crate::ast::arena::InterfaceIndex,
+        generic: bool,
+        indirect: bool,
+        args: Vec<Spanned<TempExpr>>,
+        span: Span,
+        symbols: &mut dyn Resolution,
+        context: Option<&StatementContext>,
+    ) -> Self {
         let symbol = symbols.get_interface(interface, generic).clone();
         let mut params = Vec::new();
         if let Some(receiver_type) = symbol.receiver_type {

@@ -9,12 +9,12 @@ fn invoke(source: &str) -> (tempfile::TempDir, Output) {
 }
 fn invoke_with_args(source: &str, args: &[&str]) -> (tempfile::TempDir, Output) {
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("main.m2"), source).unwrap();
+    fs::write(root.path().join("main.mml"), source).unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
         .env("MLC", support::library())
-        .args(["run", "main.m2", "--config", "config.toml"])
+        .args(["run", "main.mml", "--config", "config.toml"])
         .args(args)
         .output()
         .unwrap();
@@ -26,7 +26,7 @@ fn abort_reports_call_site_on_stderr() {
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(!result.status.success(), "{result:?}");
     assert!(
-        stderr.contains("main.m2:2:") && stderr.contains(": abort"),
+        stderr.contains("main.mml:2:") && stderr.contains(": abort"),
         "{result:?}"
     );
     assert!(!stderr.contains(r"\\?\"));
@@ -39,7 +39,7 @@ fn stderr_macros_and_source_location_report_call_site() {
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(result.status.success(), "{result:?}");
     assert!(
-        stderr.contains("main.m2:3:") && stderr.contains("failed 42 中文 {} %"),
+        stderr.contains("main.mml:3:") && stderr.contains("failed 42 中文 {} %"),
         "{result:?}"
     );
     assert!(
@@ -75,8 +75,8 @@ fn source_location_is_a_call_site_constant() {
     );
     let stdout = String::from_utf8_lossy(&result.stdout);
     assert!(result.status.success(), "{result:?}");
-    assert!(stdout.contains("main.m2:2:"), "{result:?}");
-    assert!(stdout.contains("main.m2:3:"), "{result:?}");
+    assert!(stdout.contains("main.mml:2:"), "{result:?}");
+    assert!(stdout.contains("main.mml:3:"), "{result:?}");
 }
 
 #[test]
@@ -92,7 +92,7 @@ fn source_location_survives_ctfe_and_stdio_streams_keep_their_newlines() {
         stderr.split_inclusive('\n').any(|line| {
             line.starts_with("err @ ")
                 && line.ends_with('\n')
-                && line.trim_end_matches(['\r', '\n']).ends_with("main.m2:2:37")
+                && line.trim_end_matches(['\r', '\n']).ends_with("main.mml:2:37")
         }),
         "{result:?}"
     );
@@ -107,7 +107,7 @@ fn abort_fails_ctfe_with_reason() {
         let stderr = String::from_utf8_lossy(&result.stderr);
         assert!(!result.status.success());
         assert!(
-            stderr.contains("Compile-time evaluation") && stderr.contains("main.m2:2:"),
+            stderr.contains("Compile-time evaluation") && stderr.contains("main.mml:2:"),
             "{result:?}"
         );
     }
@@ -130,7 +130,7 @@ fn std_string_failures_use_the_builtin_during_ctfe() {
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(!result.status.success());
     assert!(
-        stderr.contains("abort") && stderr.contains("base.m2:"),
+        stderr.contains("abort") && stderr.contains("base.mml:"),
         "{result:?}"
     );
     assert!(!stderr.contains("cannot call C functions"), "{result:?}");
@@ -163,7 +163,7 @@ fn abort_stderr_ir_supports_windows_linux_and_macos() {
     ] {
         let root = tempfile::tempdir().unwrap();
         fs::write(
-            root.path().join("main.m2"),
+            root.path().join("main.mml"),
             "func main(){std::builtin::abort();}",
         )
         .unwrap();
@@ -173,7 +173,7 @@ fn abort_stderr_ir_supports_windows_linux_and_macos() {
             .env("MLC", support::library())
             .args([
                 "ll",
-                "main.m2",
+                "main.mml",
                 "--triplet",
                 triplet,
                 "--config",
@@ -300,12 +300,12 @@ fn debug_vec_accessors_abort_on_invalid_index() {
 fn numbered_literals_and_hashed_initializers_link_across_modules() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
-    fs::write(root.path().join("dep.m2"), r#"global val text:str="module";export func greeting()->str{return text;}export func same()->str{return "same";}export func different()->str{return "different";}"#).unwrap();
-    fs::write(root.path().join("main.m2"), r#"import std;import dep;global val text:str="same";func same()->str{return "same";}func main(){std::println!("{} {} {} {} {}",text,same(),dep::same(),dep::different(),dep::greeting());}"#).unwrap();
+    fs::write(root.path().join("dep.mml"), r#"global val text:str="module";export func greeting()->str{return text;}export func same()->str{return "same";}export func different()->str{return "different";}"#).unwrap();
+    fs::write(root.path().join("main.mml"), r#"import std;import dep;global val text:str="same";func same()->str{return "same";}func main(){std::println!("{} {} {} {} {}",text,same(),dep::same(),dep::different(),dep::greeting());}"#).unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
         .env("MLC", support::library())
-        .args(["run", "main.m2", "--config", "config.toml"])
+        .args(["run", "main.mml", "--config", "config.toml"])
         .output()
         .unwrap();
     assert!(result.status.success(), "{result:?}");
@@ -318,7 +318,7 @@ fn numbered_literals_and_hashed_initializers_link_across_modules() {
     let generated = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
         .env("MLC", support::library())
-        .args(["ll", "main.m2", "--config", "config.toml"])
+        .args(["ll", "main.mml", "--config", "config.toml"])
         .output()
         .unwrap();
     assert!(generated.status.success(), "{generated:?}");

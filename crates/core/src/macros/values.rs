@@ -3,6 +3,11 @@ use super::*;
 use crate::ast::types::{CompileType, MacroType};
 use std::rc::Rc;
 
+pub(super) fn is_type_predicate(name: &str) -> bool {
+    matches!(name, "is_enum" | "is_unit" | "is_union" | "is_base" | "is_ref" | "is_func")
+}
+
+#[derive(Clone)]
 pub(crate) enum MacroValue {
     Args(MacroArgs),
     Count(u64),
@@ -17,7 +22,6 @@ pub(crate) enum MacroValue {
     Values(Vec<MetaLiteral>),
     Value(MetaLiteral),
     Literal(Spanned<TempExpr>),
-    Options { names: Vec<String>, values: Vec<MetaLiteral> },
     Str(String),
     Runtime,
 }
@@ -29,6 +33,7 @@ pub(crate) struct MetaLiteral { pub ty: Spanned<TempType>, pub literal: Spanned<
 pub(crate) enum MacroArgs {
     Reflected(Vec<Rc<TempUnitMember>>),
     Variadic {
+        first: usize,
         arguments: Rc<[Spanned<TempExpr>]>,
         requirement: Option<String>,
     },
@@ -46,11 +51,9 @@ impl MacroArgs {
 impl MacroValue {
     fn member(self, name: &str, reflection: Option<&Reflection>) -> Result<Self, String> {
         match (self, name) {
-            (Self::Options { names, .. }, "count") | (Self::Names(names), "count") => Ok(Self::Count(names.len() as u64)),
+            (Self::Names(names), "count") => Ok(Self::Count(names.len() as u64)),
             (Self::Types(types), "count") => Ok(Self::Count(types.len() as u64)),
             (Self::Values(values), "count") => Ok(Self::Count(values.len() as u64)),
-            (Self::Options { names, .. }, "names") => Ok(Self::Names(names)),
-            (Self::Options { values, .. }, "values") => Ok(Self::Values(values)),
             (Self::Values(values), "types") => Ok(Self::Types(values.into_iter().map(|value| value.ty).collect())),
             (Self::Value(value), "literal") => Ok(Self::Literal(value.literal)),
             (Self::Value(value), "type") => Ok(Self::ConcreteType(value.ty)),
@@ -90,7 +93,6 @@ impl MacroValue {
             Self::Types(_) => MacroType::Types,
             Self::Values(_) => MacroType::Values,
             Self::Value(_) => MacroType::Value,
-            Self::Options { .. } => MacroType::Options,
             Self::Generic(_) => MacroType::Generic,
             Self::Name(_) => MacroType::Name,
             Self::Str(_) => return Some(CompileType::Str),
@@ -114,6 +116,8 @@ impl MacroValue {
 }
 
 pub(crate) struct Evaluator<'a> {
+    pub loop_values: &'a HashMap<String, MacroValue>,
+    pub aliases: &'a HashMap<String, (String, bool)>,
     pub generic_names: &'a HashSet<String>,
     pub module: &'a str,
     pub units: &'a HashMap<String, TempUnit>,
@@ -124,6 +128,36 @@ pub(crate) struct Evaluator<'a> {
 }
 
 impl Evaluator<'_> {
+    fn test_type(&self, operation: &str, ty: &TempType) -> Result<bool, String> {
+        let kind = match ty {
+            TempType::Reference { .. } | TempType::Resource { .. } => "is_ref",
+            TempType::Function { .. } => "is_func",
+            TempType::Path(path) | TempType::Generic { base: path, .. } => {
+                let key = self.type_key(path)?;
+                if self.enums.contains_key(&key) {
+                    "is_enum"
+                } else if let Some(unit) = self.units.get(&key) {
+                    if unit.is_union {
+                        "is_union"
+                    } else {
+                        "is_unit"
+                    }
+                } else if let Some(name) = key.strip_prefix(&format!("{}::", self.module)) {
+                    match name {
+                        "bool" | "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "f32" | "f64" => "is_base",
+                        "str" => "",
+                        _ => return Err(format!("Unknown type in std::meta::{operation}: {key}")),
+                    }
+                } else {
+                    return Err(format!("Unknown type in std::meta::{operation}: {key}"));
+                }
+            }
+            TempType::InferredResource => return Err("Type predicate requires an explicit resource type".into()),
+            TempType::Array { .. } | TempType::MetaArray { .. } | TempType::ConstStr | TempType::MutableStr => "",
+        };
+        Ok(kind == operation)
+    }
+
     pub(crate) fn array_length(&self, expression: &Spanned<TempExpr>) -> Result<usize, String> {
         let mut value = expression;
         for _ in 0..64 {
@@ -180,6 +214,22 @@ impl Evaluator<'_> {
         if path.segments.len() == 1 { format!("{}::{name}", self.module) } else { name }
     }
 
+    fn type_key(&self, path: &TempPath) -> Result<String, String> {
+        let mut key = self.qualified(path);
+        let mut visited = HashSet::new();
+        while let Some((target, _)) = self.aliases.get(&key) {
+            if !visited.insert(key.clone()) {
+                return Err(format!("Cyclic type alias in std::meta: {key}"));
+            }
+            key = if target.contains("::") {
+                target.clone()
+            } else {
+                format!("{}::{target}", key.rsplit_once("::").expect("qualified alias").0)
+            };
+        }
+        Ok(key)
+    }
+
     pub(crate) fn requirement(&self, expression: &Spanned<TempExpr>) -> Result<TempPath, String> {
         match self.evaluate(expression, 0)? {
             MacroValue::Generic(Some(path)) => Ok(path),
@@ -201,18 +251,6 @@ impl Evaluator<'_> {
         }
         match &expression.0 {
             TempExpr::Group(inner) => self.evaluate(inner, depth + 1),
-            TempExpr::Binary { operands, operators } if operators.as_slice() == [mlc_syntax::operators::Operator::Add] => {
-                let [left, right] = operands.as_slice() else { return Ok(MacroValue::Runtime); };
-                match (self.evaluate(left, depth + 1)?, self.evaluate(right, depth + 1)?) {
-                    (MacroValue::Names(names), MacroValue::Values(values)) => {
-                        if names.len() != values.len() {
-                            return Err("Options requires the same number of names and values".into());
-                        }
-                        Ok(MacroValue::Options { names, values })
-                    }
-                    _ => Ok(MacroValue::Runtime),
-                }
-            }
             TempExpr::Binary { operands, operators } if matches!(operators.as_slice(), [
                 mlc_syntax::operators::Operator::Equal | mlc_syntax::operators::Operator::NotEqual |
                 mlc_syntax::operators::Operator::Less | mlc_syntax::operators::Operator::LessOrEqual |
@@ -244,30 +282,20 @@ impl Evaluator<'_> {
                 }))
             }
             TempExpr::Binary { operands, operators } if operators.as_slice() == [mlc_syntax::operators::Operator::Index] => {
-                let [collection, index] = operands.as_slice() else { return Ok(MacroValue::Runtime); };
+                let [collection, _] = operands.as_slice() else { return Ok(MacroValue::Runtime); };
                 let collection = self.evaluate(collection, depth + 1)?;
-                if !matches!(collection, MacroValue::Names(_) | MacroValue::Types(_) | MacroValue::Values(_)) {
-                    return Ok(MacroValue::Runtime);
+                if matches!(collection, MacroValue::Args(_) | MacroValue::Names(_) | MacroValue::Types(_) | MacroValue::Values(_)) {
+                    return Err("Macro sequences cannot be indexed; use static for".into());
                 }
-                let index = match (&index.0, self.evaluate(index, depth + 1)?) {
-                    (_, MacroValue::Count(index)) => usize::try_from(index).ok(),
-                    (TempExpr::Literal { kind: TempLiteralKind::Integer, text }, _) => text.parse().ok(),
-                    _ => None,
-                }.ok_or("Meta collection index must be a compile-time integer")?;
-                match collection {
-                    MacroValue::Names(names) => names.get(index).cloned().map(MacroValue::Name),
-                    MacroValue::Types(types) => types.get(index).cloned().map(MacroValue::ConcreteType),
-                    MacroValue::Values(values) => values.get(index).cloned().map(MacroValue::Value),
-                    _ => unreachable!(),
-                }.ok_or_else(|| "Meta collection index out of range".into())
+                Ok(MacroValue::Runtime)
             }
             TempExpr::Path(path) => {
                 if let [name] = path.segments.as_slice() {
+                    if let Some(value) = self.loop_values.get(name) {
+                        return Ok(value.clone());
+                    }
                     if let Some((_, args)) = self.pack.filter(|(pack, _)| *pack == name) {
                         return Ok(MacroValue::Args(args.clone()));
-                    }
-                    if let Some(field) = self.reflection.and_then(|r| r.members.get(name)) {
-                        return Ok(MacroValue::Arg(field.clone()));
                     }
                     if let Some(value) = self.constants.get(name) {
                         return self.evaluate(value, depth + 1);
@@ -299,7 +327,12 @@ impl Evaluator<'_> {
             } => crate::ast::expression::creator::string::decode(text)
                 .map(MacroValue::Str)
                 .ok_or_else(|| "Invalid string literal in macro expression".into()),
-            TempExpr::Call { callee, args } if matches!(intrinsic(callee), Some("members_of" | "options_of" | "type_name")) => {
+            TempExpr::Call { callee, args } if intrinsic(callee).is_some_and(is_type_predicate) => {
+                let operation = intrinsic(callee).unwrap();
+                let ty = self.query_type(callee, args, depth + 1)?;
+                Ok(MacroValue::Bool(self.test_type(operation, &ty.0)?))
+            }
+            TempExpr::Call { callee, args } if matches!(intrinsic(callee), Some("members_of" | "options_of" | "variants_of" | "type_name")) => {
                 let ty = self.query_type(callee, args, depth + 1)?;
                 let operation = intrinsic(callee).unwrap();
                 if operation == "type_name" { return Ok(MacroValue::Str(ty.0.dump())); }
@@ -307,7 +340,28 @@ impl Evaluator<'_> {
                     TempType::Path(path) | TempType::Generic { base: path, .. } => path,
                     _ => return Err(format!("std::meta::{operation} requires a named type")),
                 };
-                let key = self.qualified(path);
+                let key = self.type_key(path)?;
+                if operation == "variants_of" {
+                    let union = self.units.get(&key).filter(|unit| unit.is_union)
+                        .ok_or_else(|| format!("std::meta::variants_of requires a Union, found {}", ty.0.dump()))?;
+                    let args = match &ty.0 {
+                        TempType::Generic { args, .. } => args.as_slice(),
+                        _ => &[],
+                    };
+                    if union.generics.len() != args.len() {
+                        return Err(format!("std::meta::variants_of requires a concrete Union, found {}", ty.0.dump()));
+                    }
+                    let mut variants = Vec::with_capacity(union.members.len());
+                    for member in &union.members {
+                        let mut variant = member.ty.clone();
+                        super::substitute_type(&mut variant, &|name| {
+                            union.generics.iter().zip(args)
+                                .find_map(|(parameter, argument)| (parameter.name == name).then_some(&argument.0))
+                        });
+                        variants.push(variant);
+                    }
+                    return Ok(MacroValue::Types(variants));
+                }
                 if operation == "members_of" {
                     if let Some(fields) = self.reflection
                         .filter(|reflection| reflection.receiver_type.0 == ty.0)
@@ -320,13 +374,12 @@ impl Evaluator<'_> {
                     return Ok(MacroValue::Args(MacroArgs::Reflected(fields)));
                 }
                 let enumeration = self.enums.get(&key).ok_or_else(|| format!("std::meta::options_of requires an enum, found {}", ty.0.dump()))?;
-                let names: Vec<_> = enumeration.variants.iter().map(|(name, _)| name.clone()).collect();
-                let values = names.iter().map(|name| {
-                    let mut variant = path.clone();
+                let values = enumeration.variants.iter().map(|(name, _)| {
+                    let mut variant = super::path(&key);
                     variant.segments.push(name.clone());
                     MetaLiteral { ty: ty.clone(), literal: (TempExpr::Path(variant), expression.1) }
                 }).collect();
-                Ok(MacroValue::Options { names, values })
+                Ok(MacroValue::Values(values))
             }
             TempExpr::Call { callee: TempCallee::Expr(callee), args }
                 if matches!(&callee.0, TempExpr::Path(path) if path.segments == ["str", "len"]) =>

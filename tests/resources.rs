@@ -7,7 +7,7 @@ use std::{fs, process::Command};
 #[test]
 fn argument_error_does_not_hide_an_independent_resource_error() {
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("main.m2"), r#"
+    fs::write(root.path().join("main.mml"), r#"
 import std;
 import std::mem;
 func make(value:i32) -> i32 { return value; }
@@ -24,7 +24,7 @@ func main() {
 "#).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
-        .args(["ll", "main.m2"])
+        .args(["ll", "main.mml"])
         .env("MLC", support::library())
         .output()
         .unwrap();
@@ -52,13 +52,13 @@ fn resource_errors_are_reported_before_generation() {
         ("var p = @mut 1; var q:res $mut i32 = p;", "assignment"),
     ] {
         fs::write(
-            root.path().join("main.m2"),
+            root.path().join("main.mml"),
             format!("import std::mem; func main() {{ {body} }}"),
         )
         .unwrap();
         let compile = Command::new(env!("CARGO_BIN_EXE_mlc"))
             .current_dir(root.path())
-            .args(["ll", "main.m2"])
+            .args(["ll", "main.mml"])
             .env("MLC", &lib)
             .output()
             .unwrap();
@@ -131,14 +131,14 @@ func main() -> i32 {
 }
 "#;
     fs::write(
-        root.path().join("main.m2"),
-        format!("{source}{}", include_str!("fixtures/iterator.m2")),
+        root.path().join("main.mml"),
+        format!("{source}{}", include_str!("fixtures/iterator.mml")),
     )
     .unwrap();
     let lib = support::library();
     let compile = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
-        .args(["ll", "main.m2"])
+        .args(["ll", "main.mml"])
         .env("MLC", lib)
         .output()
         .unwrap();
