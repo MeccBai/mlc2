@@ -3,7 +3,7 @@ use crate::ast::types;
 use crate::ast::{
     TypeIndex,
     config::Config,
-    expression::{Expression, FuncCall},
+    expression::{CompAtom, Expression, FuncCall, Operator},
     symbols::{EnumBool, StatementContext, SymbolTable},
     types::CompileType,
 };
@@ -11,6 +11,37 @@ use crate::diagnostic::error::{CompileError, IllegalUseError, ResolveError};
 use crate::parser::out::{Span, Spanned, TempExpr};
 
 impl Expression {
+    pub(in crate::ast) fn resolve_call(
+        config: &mut Config,
+        callee: crate::parser::out::TempCallee,
+        args: Vec<Spanned<TempExpr>>,
+        span: Span,
+        symbols: &mut dyn Resolution,
+        context: Option<&StatementContext>,
+    ) -> Self {
+        let pipeline = matches!(&callee, crate::parser::out::TempCallee::Expr(callee) if callee.1.start > span.start);
+        let mut expression = match callee {
+            crate::parser::out::TempCallee::GenericPath {
+                path,
+                args: generic_args,
+            } => Self::new_generic_call(config, path, generic_args, args, span, symbols, context),
+            crate::parser::out::TempCallee::Associated { owner, name } => {
+                Self::new_associated_call(config, owner, name, args, span, symbols, context)
+            }
+            crate::parser::out::TempCallee::Expr(callee) => {
+                if matches!(callee.0, TempExpr::Member { .. }) {
+                    Self::new_member_callable(config, *callee, args, span, symbols, context)
+                } else {
+                    Self::new_function_call(config, *callee, args, span, symbols, context)
+                }
+            }
+        };
+        if let Self::FuncCallE(call, _) = &mut expression {
+            call.pipeline = pipeline;
+        }
+        expression
+    }
+
     pub(super) fn new_interface_call(
         config: &mut Config,
         callee: Spanned<TempExpr>,
@@ -58,10 +89,12 @@ impl Expression {
                         return Self::ConstValueE(value, span);
                     }
                     return Self::UnaryExprE(
-                        crate::ast::expression::UnaryExpr::Operator {
-                            op: crate::ast::expression::Operator::EnumValue,
-                            value: Box::new(crate::ast::expression::CompAtom::from_expr(owner)),
-                        },
+                        crate::ast::expression::UnaryExpr::checked_operator(
+                            Operator::EnumValue,
+                            CompAtom::from_expr(owner),
+                            ty,
+                            symbols,
+                        ),
                         span,
                     );
                 }
@@ -77,7 +110,9 @@ impl Expression {
                     return Self::null();
                 }
             };
-        Self::call_method(config, owner, interface, generic, indirect, args, span, symbols, context)
+        Self::call_method(
+            config, owner, interface, generic, indirect, args, span, symbols, context,
+        )
     }
 
     pub(super) fn auto_call(
@@ -88,22 +123,36 @@ impl Expression {
         symbols: &mut dyn Resolution,
         context: Option<&StatementContext>,
     ) -> Self {
-        use crate::ast::expression::{CompAtom, UnaryExpr, Operator};
+        use crate::ast::expression::{CompAtom, Operator, UnaryExpr};
         let mut owner = Self::new(config, value, symbols, context);
-        if owner.is_poisoned() { return Self::Poison(span); }
-        let original = owner.type_inference(config, symbols).with_immutability(false, symbols);
-        if original.is_empty() { return Self::Poison(span); }
+        if owner.is_poisoned() {
+            return Self::Poison(span);
+        }
+        let original = owner
+            .type_inference(config, symbols)
+            .with_immutability(false, symbols);
+        if original.is_empty() {
+            return Self::Poison(span);
+        }
         let mut indirect = false;
         let mut candidate = Self::associated_candidate(original, &method, symbols);
         if candidate.is_none() && original.is_ref(symbols) {
             let owned = original.is_resource(symbols);
-            let target = original.deref(symbols).expect("reference has a base").with_immutability(false, symbols);
+            let target = original
+                .deref(symbols)
+                .expect("reference has a base")
+                .with_immutability(false, symbols);
             candidate = Self::associated_candidate(target, &method, symbols);
             if owned {
-                owner = Self::UnaryExprE(UnaryExpr::Operator {
-                    op: Operator::Dereference,
-                    value: Box::new(CompAtom::from_expr(owner)),
-                }, span);
+                owner = Self::UnaryExprE(
+                    UnaryExpr::checked_operator(
+                        Operator::Dereference,
+                        CompAtom::from_expr(owner),
+                        original,
+                        symbols,
+                    ),
+                    span,
+                );
             } else {
                 indirect = true;
             }
@@ -114,12 +163,27 @@ impl Expression {
         };
         if !symbols.get_interface(index, generic).has_self
             || (!Self::interface_accessible(config, symbols, index, generic, false)
-                && !Self::bound_method_accessible(context, symbols, original, &method, index, generic))
+                && !Self::bound_method_accessible(
+                    context, symbols, original, &method, index, generic,
+                ))
         {
-            config.submit_error(CompileError::IllegalUse(IllegalUseError::MemberAccessViolation), span);
+            config.submit_error(
+                CompileError::IllegalUse(IllegalUseError::MemberAccessViolation),
+                span,
+            );
             return Self::Poison(span);
         }
-        Self::call_method(config, owner, index, generic, indirect, vec![], span, symbols, context)
+        Self::call_method(
+            config,
+            owner,
+            index,
+            generic,
+            indirect,
+            vec![],
+            span,
+            symbols,
+            context,
+        )
     }
 
     fn call_method(
@@ -147,15 +211,18 @@ impl Expression {
             let receiver = if indirect {
                 owner
             } else {
+                let owner_type = owner.type_inference(config, symbols);
                 Self::UnaryExprE(
-                    crate::ast::expression::UnaryExpr::Operator {
-                        op: if symbol.mutable {
+                    crate::ast::expression::UnaryExpr::checked_operator(
+                        if symbol.mutable {
                             crate::ast::expression::Operator::MutOf
                         } else {
                             crate::ast::expression::Operator::AddressOf
                         },
-                        value: Box::new(crate::ast::expression::CompAtom::from_expr(owner)),
-                    },
+                        CompAtom::from_expr(owner),
+                        owner_type,
+                        symbols,
+                    ),
                     owner_span,
                 )
             };

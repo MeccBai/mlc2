@@ -230,3 +230,35 @@ impl Expression {
         None
     }
 }
+
+pub(in crate::ast) fn variable(
+    config: &mut Config,
+    path: &crate::parser::out::TempPath,
+    symbols: &dyn Resolution,
+    context: Option<&crate::ast::symbols::StatementContext>,
+    span: crate::parser::out::Span,
+) -> Result<std::rc::Rc<crate::ast::statement::Variable>, ()> {
+    use crate::ast::symbols::PathSymbol;
+    let error = match symbols.resolve_path(config, path, context) {
+        Some(PathSymbol::Variable(variable)) => {
+            if variable.is_poisoned() {
+                config.propagate_poison();
+                return Err(());
+            }
+            variable.read_count.set(variable.read_count.get() + 1);
+            return Ok(variable);
+        }
+        Some(PathSymbol::EnumValue(_)) => {
+            CompileError::IllegalUse(IllegalUseError::EnumValueRequiresPrefix)
+        }
+        Some(PathSymbol::GenericParameter(_)) => {
+            CompileError::IllegalUse(IllegalUseError::TypeUsedAsValue)
+        }
+        Some(PathSymbol::Interface { .. } | PathSymbol::Function { .. }) => {
+            CompileError::IllegalUse(IllegalUseError::UnsupportedSymbolValue)
+        }
+        None => CompileError::Resolve(ResolveError::UnknownVariable),
+    };
+    config.submit_error(error, span);
+    Err(())
+}

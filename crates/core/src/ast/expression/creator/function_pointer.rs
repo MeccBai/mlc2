@@ -27,7 +27,8 @@ impl Expression {
         if config.is_poisoned() {
             return Self::Poison(span);
         }
-        let mut ty = owner.type_inference(config, symbols);
+        let owner_type = owner.type_inference(config, symbols);
+        let mut ty = owner_type;
         let indirect_ref = *indirect && !ty.is_empty() && ty.is_ref(symbols);
         if indirect_ref {
             ty = ty.deref(symbols).unwrap();
@@ -46,10 +47,12 @@ impl Expression {
             }
             let owner = if *indirect {
                 Self::UnaryExprE(
-                    UnaryExpr::Operator {
-                        op: crate::ast::expression::operators::Operator::Dereference,
-                        value: Box::new(CompAtom::from_expr(owner)),
-                    },
+                    UnaryExpr::checked_operator(
+                        crate::ast::expression::operators::Operator::Dereference,
+                        CompAtom::from_expr(owner),
+                        owner_type,
+                        symbols,
+                    ),
                     span,
                 )
             } else {

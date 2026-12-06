@@ -116,21 +116,29 @@ fn body_locals_and_uses_share_concrete_unit_instance() {
         .types
         .get_by_name(&ast.config.symbol_name("Box<i32>"))
         .unwrap();
-    let Statement::VariableDecl(local) = &instance.body[0] else {
+    let Statement::VariableDecl(local, _) = &instance.body[0] else {
         panic!("local expected");
     };
     assert_eq!(local.var_type, concrete);
-    let Statement::VariableDecl(frozen) = &instance.body[1] else {
+    let Statement::VariableDecl(frozen, _) = &instance.body[1] else {
         panic!("val expected");
     };
     assert_eq!(frozen.var_type.is_immutable(&ast.symbols.types), true);
     let Statement::ReturnBlock(ret) = &instance.body[2] else {
         panic!("return expected");
     };
-    let Some(Expression::VarValueE(value, ..)) = &ret.value else {
+    let Some(crate::ast::linear::OperandInput {
+        source:
+            crate::ast::linear::OperandSource::Result {
+                value: crate::ast::linear::ExprResult::Variable { id: value, .. },
+                ..
+            },
+        ..
+    }) = &ret.value
+    else {
         panic!("variable expected");
     };
-    assert!(Rc::ptr_eq(local, value));
+    assert_eq!(*value, crate::ast::linear::VariableId::from(local.as_ref()));
 }
 
 #[test]

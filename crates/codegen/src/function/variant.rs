@@ -1,11 +1,17 @@
 use super::*;
-use crate::ast::statement::VariantMatch;
+use mlc_core::ast::linear::VariableId;
 
 impl FunctionGenerator<'_> {
-    pub(super) fn variant_match(&mut self, statement: &VariantMatch) {
-        let value = self.expression(&statement.value);
+    pub(super) fn variant_match(
+        &mut self,
+        value: Expr,
+        owner: TypeIndex,
+        branches: &[(usize, VariableId, Vec<Stmt>)],
+        default: Option<&[Stmt]>,
+    ) {
+        let value = self.expression(value);
         let pointer = self.load(&value);
-        let llvm_type = IrGenerator::type_lowering(statement.owner, self.package);
+        let llvm_type = IrGenerator::type_lowering(owner, self.package);
         let tag_slot = self.allocate();
         self.code.push(Instruction::Gep {
             target: tag_slot,
@@ -49,8 +55,7 @@ impl FunctionGenerator<'_> {
         });
         let end = self.label("variant.end");
         let invalid = self.label("variant.invalid");
-        let labels = statement
-            .branches
+        let labels = branches
             .iter()
             .map(|_| self.label("variant.arm"))
             .collect::<Vec<_>>();
@@ -60,8 +65,7 @@ impl FunctionGenerator<'_> {
                 value: IrValue::Reg(tag),
             },
             default: invalid.clone(),
-            cases: statement
-                .branches
+            cases: branches
                 .iter()
                 .zip(&labels)
                 .map(|((index, _, _), label)| {
@@ -72,7 +76,7 @@ impl FunctionGenerator<'_> {
         });
         self.terminated = true;
         let mut falls = false;
-        for ((_, variable, body), label) in statement.branches.iter().zip(labels) {
+        for ((_, variable, body), label) in branches.iter().zip(labels) {
             self.block(label);
             let mark = self.variables.position();
             let storage = self.storage(LlvmType::Ptr);
@@ -84,13 +88,13 @@ impl FunctionGenerator<'_> {
                 },
                 align: None,
             });
-            self.bind(variable.name.clone(), variable.var_type, storage);
+            self.bind(variable.name.clone(), variable.ty, storage);
             falls |= self.scope(body, end.clone());
             self.bindings.remove(&variable.name);
             self.variables.restore(mark);
         }
         self.block(invalid);
-        if let Some(body) = &statement.default {
+        if let Some(body) = default {
             falls |= self.scope(body, end.clone());
         } else {
             self.code.push(Instruction::Unreachable);

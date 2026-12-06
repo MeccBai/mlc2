@@ -25,7 +25,7 @@ impl Statement {
                         Self::warn_unused(body, config);
                     }
                 }
-                Self::VariableDecl(variable) if variable.read_count.get() == 0 => {
+                Self::VariableDecl(variable, _) if variable.read_count.get() == 0 => {
                     config.submit_warning(
                         Warning::UnusedVariable {
                             name: variable.name.clone(),

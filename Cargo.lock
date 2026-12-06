@@ -472,7 +472,6 @@ dependencies = [
  "mlc_formatter",
  "mlc_macros",
  "mlc_manifest",
- "mlc_optimizer",
  "mlc_syntax",
  "serde",
  "serde_json",
@@ -506,7 +505,6 @@ dependencies = [
  "mlc_builder",
  "mlc_core",
  "mlc_manifest",
- "mlc_optimizer",
  "mlc_syntax",
 ]
 
@@ -529,7 +527,6 @@ dependencies = [
  "mlc_codegen",
  "mlc_core",
  "mlc_manifest",
- "mlc_optimizer",
  "mlc_syntax",
  "serde",
  "serde_json",
@@ -565,14 +562,6 @@ dependencies = [
 [[package]]
 name = "mlc_manifest"
 version = "0.2.5"
-
-[[package]]
-name = "mlc_optimizer"
-version = "0.2.5"
-dependencies = [
- "mlc_core",
- "mlc_syntax",
-]
 
 [[package]]
 name = "mlc_syntax"

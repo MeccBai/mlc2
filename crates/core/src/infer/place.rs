@@ -20,6 +20,14 @@ impl TypeInfer<'_> {
     }
     pub fn assignable(&mut self, expression: &Expression) -> bool {
         let ty = self.type_of(expression);
+        self.assignable_with_type(expression, ty)
+    }
+
+    pub(crate) fn assignable_with_type(
+        &mut self,
+        expression: &Expression,
+        ty: crate::ast::TypeIndex,
+    ) -> bool {
         if self.is_read_only_str(ty) {
             return false;
         }
@@ -37,43 +45,17 @@ impl TypeInfer<'_> {
             && matches!(self.symbols.get_type(ty).unqualified(), CompileType::Str)
     }
 
-    pub(crate) fn unary_assignable(&mut self, expression: &UnaryExpr) -> bool {
-        let config = &mut *self.config;
-        let symbols = &mut *self.symbols;
+    pub(crate) fn unary_assignable(&self, expression: &UnaryExpr) -> bool {
         match expression {
-            UnaryExpr::Operator {
-                op: Operator::Dereference,
-                value,
-            } => {
-                let ty = value.type_inference(config, symbols);
-                matches!(symbols.get_type(ty).unqualified(), CompileType::Ref(reference) if reference.mut_base)
-            }
-            UnaryExpr::Access(access) => access.is_left_value(config, symbols),
-            _ => false,
+            UnaryExpr::Operator { inferred, .. } => matches!(
+                inferred.category,
+                super::ValueCategory::Place { mutable: true }
+            ),
+            UnaryExpr::Access(access) => access.projection().writable,
+            UnaryExpr::Function { .. } => false,
         }
     }
-    pub(crate) fn access_assignable(&mut self, expression: &Access) -> bool {
-        let config = &mut *self.config;
-        let symbols = &mut *self.symbols;
-        match expression {
-            Access::Member { base, indirect, .. } => {
-                if *indirect {
-                    let ty = base.type_inference(config, symbols);
-                    matches!(
-                        symbols.get_type(ty).unqualified(),
-                        CompileType::Ref(reference) if reference.mut_base
-                    )
-                } else {
-                    base.is_left_value(config, symbols)
-                }
-            }
-            Access::Index { base, .. } => {
-                let ty = base.type_inference(config, symbols);
-                match symbols.get_type(ty).unqualified() {
-                    CompileType::Ref(reference) => reference.mut_base,
-                    _ => base.assignable(config, symbols),
-                }
-            }
-        }
+    pub(crate) fn access_assignable(&self, expression: &Access) -> bool {
+        expression.projection().writable
     }
 }

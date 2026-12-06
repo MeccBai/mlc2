@@ -12,7 +12,9 @@ fn borrowed_returns_require_a_reference_parameter_or_call() {
         "@x",
         CompileError::IllegalUse(IllegalUseError::ReferenceReturnWithoutSource),
     );
-    valid("func pass(p:$i32)->$i32 { return p; } func use_call()->$i8 { return const_c_str(\"x\"); }");
+    valid(
+        "func pass(p:$i32)->$i32 { return p; } func use_call()->$i8 { return const_c_str(\"x\"); }",
+    );
 }
 
 #[test]
@@ -27,34 +29,34 @@ fn assignment_left_sides_retain_variables_members_indices_and_dereferences() {
             _ => None,
         })
         .collect::<Vec<_>>();
+    use crate::ast::linear::{ExprResult, OperandSource};
     assert_eq!(assignments.len(), 4);
     assert!(matches!(
-        &*assignments[0].variable,
-        Expression::VarValueE(_, ..)
-    ));
-    assert!(matches!(
-        &*assignments[1].variable,
-        Expression::UnaryExprE(UnaryExpr::Access(Access::Member { .. }), ..)
-    ));
-    assert!(matches!(
-        &*assignments[2].variable,
-        Expression::UnaryExprE(UnaryExpr::Access(Access::Index { .. }), ..)
-    ));
-    assert!(matches!(
-        &*assignments[3].variable,
-        Expression::UnaryExprE(
-            UnaryExpr::Operator {
-                op: Operator::Dereference,
-                ..
-            },
+        assignments[0].variable.source,
+        OperandSource::Result {
+            value: ExprResult::Variable { .. },
             ..
-        )
+        }
     ));
-    assert!(
-        assignments
-            .iter()
-            .all(|assignment| matches!(&*assignment.value, Expression::ConstValueE(_, ..)))
-    );
+    assert!(matches!(
+        assignments[1].variable.source,
+        OperandSource::Member { .. }
+    ));
+    assert!(matches!(
+        assignments[2].variable.source,
+        OperandSource::Index { .. }
+    ));
+    assert!(matches!(
+        assignments[3].variable.source,
+        OperandSource::Deref { .. }
+    ));
+    assert!(assignments.iter().all(|assignment| matches!(
+        assignment.value.source,
+        OperandSource::Result {
+            value: ExprResult::Const { .. },
+            ..
+        }
+    )));
 }
 
 semantic_case!(

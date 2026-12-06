@@ -1,0 +1,96 @@
+use super::{ConstantData, Resolution, TypeIndex};
+use crate::ast::{
+    expression::ConstValue,
+    types::{CompileType, base_type::DataType},
+};
+
+fn scalar_source(value: &ConstValue, symbols: &dyn Resolution) -> Result<String, String> {
+    Ok(if value.ty.is_empty() {
+        "null".into()
+    } else {
+        match symbols.get_type(value.ty).unqualified() {
+            CompileType::Base(base) if base.data_type() == DataType::Boolean => value.value.clone(),
+            CompileType::Base(base) => {
+                let mut literal = value.value.clone();
+                if base.data_type() == DataType::Float && !literal.contains(['.', 'e', 'E']) {
+                    literal.push_str(".0");
+                }
+                format!("cast<{}>({literal})", base.name())
+            }
+            CompileType::Enum(enumeration) => {
+                let i: usize = value.value.parse().map_err(|_| "Invalid constant enum")?;
+                format!(
+                    "{}::{}",
+                    enumeration.name,
+                    enumeration.variants.get(i).ok_or("Invalid enum ordinal")?
+                )
+            }
+            _ => {
+                return Err(
+                    "Pointer constant arguments must be constructed inside the const function"
+                        .into(),
+                );
+            }
+        }
+    })
+}
+
+pub(super) fn data_source(
+    value: &ConstantData,
+    symbols: &dyn Resolution,
+) -> Result<String, String> {
+    let (ty, values, delimiters) = match value {
+        ConstantData::Scalar(literal) => return scalar_source(literal, symbols),
+        ConstantData::String(value) => return Ok(quote(value)),
+        ConstantData::Array { ty, values } if values.is_empty() => {
+            return Ok(format!("{}{{}}", type_source(*ty, symbols)));
+        }
+        ConstantData::Array { values, .. } => (None, values, ('[', ']')),
+        ConstantData::Unit { ty, values } => (Some(*ty), values, ('{', '}')),
+    };
+    let values = values
+        .iter()
+        .map(|value| data_source(value, symbols))
+        .collect::<Result<Vec<_>, _>>()?
+        .join(",");
+    let prefix = ty.map(|ty| type_source(ty, symbols)).unwrap_or_default();
+    let (open, close) = delimiters;
+    Ok(format!("{prefix}{open}{values}{close}"))
+}
+
+fn quote(value: &str) -> String {
+    let mut text = String::from("\"");
+    for c in value.chars() {
+        match c {
+            '\0' => text.push_str("\\0"),
+            '\n' => text.push_str("\\n"),
+            '\r' => text.push_str("\\r"),
+            '\t' => text.push_str("\\t"),
+            '\\' => text.push_str("\\\\"),
+            '"' => text.push_str("\\\""),
+            _ => text.push(c),
+        }
+    }
+    text.push('"');
+    text
+}
+
+pub(super) fn type_source(ty: TypeIndex, symbols: &dyn Resolution) -> String {
+    syntax_name(&symbols.get_type(ty).unqualified().format(symbols))
+}
+pub(super) fn syntax_name(name: &str) -> String {
+    let mut out = String::new();
+    let chars: Vec<_> = name.chars().collect();
+    for (i, c) in chars.iter().enumerate() {
+        let mut j = i + 1;
+        while j < chars.len() && chars[j].is_ascii_digit() {
+            j += 1;
+        }
+        out.push(if *c == ',' && j > i + 1 && chars.get(j) == Some(&']') {
+            ':'
+        } else {
+            *c
+        });
+    }
+    out
+}

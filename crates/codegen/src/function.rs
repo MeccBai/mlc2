@@ -7,11 +7,9 @@ use super::{
     instruction::{Instruction, InstructionBuffer, IrValue, LlvmType, TypedValue},
     variable_stack::{ExitKind, ScopeExit, StackPosition, VariableStack},
 };
-use crate::ast::{
-    Function, arena::TypeIndex, expression::Expression, statement::Statement,
-    symbols::PackageSymbolTable,
-};
+use crate::ast::{Function, arena::TypeIndex, symbols::PackageSymbolTable};
 use crate::func::SymbolIr;
+use mlc_core::ast::linear::{Expr, Stmt};
 use std::fmt::Write;
 
 mod control;
@@ -44,6 +42,7 @@ struct LoopTarget {
 
 pub struct FunctionGenerator<'a> {
     package: &'a PackageSymbolTable,
+    expressions: &'a mlc_core::ast::linear::LinearBody,
     strings: super::memory::StringPool,
     abi: LlvmFunc,
     next_reg: usize,
@@ -60,9 +59,13 @@ pub struct FunctionGenerator<'a> {
 }
 
 impl<'a> FunctionGenerator<'a> {
-    pub fn generate(function: &Function, package: &'a PackageSymbolTable) -> GeneratedFunction {
+    pub fn generate(function: &'a Function, package: &'a PackageSymbolTable) -> GeneratedFunction {
+        let eir = function
+            .eir()
+            .unwrap_or_else(|error| fail(&error.to_string()));
         Self::generate_for_debug(
             function,
+            eir,
             package,
             false,
             &super::memory::StringPool::default(),
@@ -70,39 +73,43 @@ impl<'a> FunctionGenerator<'a> {
     }
 
     pub(super) fn generate_for_debug(
-        function: &Function,
+        function: &'a Function,
+        eir: &'a mlc_core::ast::linear::LinearBody,
         package: &'a PackageSymbolTable,
         debug: bool,
         strings: &super::memory::StringPool,
     ) -> GeneratedFunction {
-        let (abi, params, body) = match function {
+        let (abi, params) = match function {
             Function::Func(function) => {
                 let symbol = package.get_function(function.symbol, false);
-                (symbol.llvm_func(package), &symbol.params, &function.body)
+                (symbol.llvm_func(package), &symbol.params)
             }
             Function::Interface(function) => {
                 let symbol = package.get_interface(function.symbol, false);
-                (symbol.llvm_func(package), &symbol.params, &function.body)
+                (symbol.llvm_func(package), &symbol.params)
             }
         };
         let abi = abi.unwrap_or_else(|error| error.abort_generation());
-        Self::generate_parts(abi, params, body, package, debug, strings)
+        Self::generate_parts(abi, params, eir, package, debug, strings)
     }
 
     /// The caller supplies the immutable ABI classification used for this definition.
     pub fn generate_with_abi(
-        function: &Function,
+        function: &'a Function,
         package: &'a PackageSymbolTable,
         abi: LlvmFunc,
     ) -> GeneratedFunction {
-        let (params, body) = match function {
-            Function::Func(f) => (&package.get_function(f.symbol, false).params, &f.body),
-            Function::Interface(f) => (&package.get_interface(f.symbol, false).params, &f.body),
+        let params = match function {
+            Function::Func(f) => &package.get_function(f.symbol, false).params,
+            Function::Interface(f) => &package.get_interface(f.symbol, false).params,
         };
+        let eir = function
+            .eir()
+            .unwrap_or_else(|error| fail(&error.to_string()));
         Self::generate_parts(
             abi,
             params,
-            body,
+            eir,
             package,
             false,
             &super::memory::StringPool::default(),
@@ -112,15 +119,15 @@ impl<'a> FunctionGenerator<'a> {
     fn generate_parts(
         abi: LlvmFunc,
         params: &[(TypeIndex, String)],
-        body: &[Statement],
+        eir: &'a mlc_core::ast::linear::LinearBody,
         package: &'a PackageSymbolTable,
         debug: bool,
         strings: &super::memory::StringPool,
     ) -> GeneratedFunction {
-        let mut generator = Self::new(abi, package);
+        let mut generator = Self::new(abi, package, eir);
         generator.strings = strings.clone();
         generator.parameters(params);
-        generator.statements(body);
+        generator.statements(eir.statements());
         if !generator.terminated {
             if generator.return_slot.is_some() {
                 // No definite-return check exists yet: never return uninitialized storage.
@@ -137,11 +144,16 @@ impl<'a> FunctionGenerator<'a> {
         generator.finish(debug)
     }
 
-    fn new(abi: LlvmFunc, package: &'a PackageSymbolTable) -> Self {
+    fn new(
+        abi: LlvmFunc,
+        package: &'a PackageSymbolTable,
+        expressions: &'a mlc_core::ast::linear::LinearBody,
+    ) -> Self {
         Self {
             next_reg: abi.parameters().count(),
             abi,
             package,
+            expressions,
             strings: super::memory::StringPool::default(),
             next_label: 0,
             entry: vec![],
@@ -210,7 +222,7 @@ impl<'a> FunctionGenerator<'a> {
         self.branch(target);
     }
 
-    fn scope(&mut self, statements: &[Statement], target: String) -> bool {
+    fn scope(&mut self, statements: &[Stmt], target: String) -> bool {
         let mark = self.variables.position();
         self.statements(statements);
         let falls_through = !self.terminated;
@@ -230,23 +242,27 @@ impl<'a> FunctionGenerator<'a> {
         falls_through
     }
 
-    fn expression(&mut self, expr: &Expression) -> LlvmValue {
-        self.expression_expected(expr, None)
+    fn expression(&mut self, expr: Expr) -> LlvmValue {
+        self.range_value(expr).0
     }
 
-    fn expression_expected(&mut self, expr: &Expression, expected: Option<TypeIndex>) -> LlvmValue {
+    fn range_value(&mut self, expr: Expr) -> (LlvmValue, bool) {
         self.code.push(Instruction::Location {
-            span: expr.span(),
+            span: self.expressions.span(expr),
             step_into: true,
         });
-        let (next, mut value) = IrGenerator::expression_expand_expected(
+        let (next, value, signed) = IrGenerator::emit_expression_range(
             self.next_reg,
+            &self.expressions,
             expr,
             self.package,
             &self.bindings,
-            expected,
             &self.strings,
         );
+        (self.accept_expression(next, value), signed)
+    }
+
+    fn accept_expression(&mut self, next: usize, mut value: LlvmValue) -> LlvmValue {
         self.next_reg = next;
         // Fixed storage belongs to entry, not a loop body: otherwise each
         // iteration allocates another slot until the function returns.

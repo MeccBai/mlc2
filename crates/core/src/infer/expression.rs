@@ -57,8 +57,7 @@ impl TypeInfer<'_> {
         let config = &mut *self.config;
         let symbols = &mut *self.symbols;
         if expression
-            .operators
-            .first()
+            .root_operator()
             .is_some_and(|op| op.changes_binary_result_type())
         {
             symbols.get_base(DataType::Boolean, 8, true)
@@ -71,87 +70,15 @@ impl TypeInfer<'_> {
                 })
         }
     }
-    pub(crate) fn unary_type(&mut self, expression: &UnaryExpr) -> TypeIndex {
-        let config = &mut *self.config;
-        let symbols = &mut *self.symbols;
+    pub(crate) fn unary_type(&self, expression: &UnaryExpr) -> TypeIndex {
         match expression {
             UnaryExpr::Function { ty, .. } => *ty,
-            UnaryExpr::Operator { op, value } => {
-                let value_type = value.type_inference(config, symbols);
-                match op {
-                    Operator::EnumValue => match symbols.get_type(value_type).unqualified() {
-                        CompileType::Enum(enumeration) => enumeration.underlying,
-                        _ => unreachable!("enum value requires an enum"),
-                    },
-                    Operator::BitPattern => {
-                        let CompileType::Base(base) = symbols.get_type(value_type).unqualified()
-                        else {
-                            unreachable!("bit pattern requires a base type")
-                        };
-                        if base.data_type() == DataType::Boolean {
-                            value_type.with_immutability(false, symbols)
-                        } else {
-                            symbols.get_base(DataType::Integer, base.bits(), false)
-                        }
-                    }
-                    Operator::AddressOf => value_type.make_ref(symbols, false),
-                    Operator::MutOf => value_type.make_ref(symbols, true),
-                    Operator::Dereference => value_type.deref(symbols).unwrap(),
-                    _ => value_type,
-                }
-            }
-            UnaryExpr::Access(access) => access.type_inference(config, symbols),
+            UnaryExpr::Operator { inferred, .. } => inferred.ty,
+            UnaryExpr::Access(access) => access.projection().ty,
         }
     }
-    pub(crate) fn access_type(&mut self, expression: &Access) -> TypeIndex {
-        let config = &mut *self.config;
-        let symbols = &mut *self.symbols;
-        match expression {
-            Access::Member {
-                base,
-                indirect,
-                name,
-            } => {
-                let mut base_type = base.type_inference(config, symbols);
-                if *indirect && base_type.is_ref(symbols) {
-                    base_type = base_type.deref(symbols).unwrap_or(TypeIndex::empty());
-                }
-                let value = base_type.is_immutable(symbols);
-                let member = match symbols.get_type(base_type).unqualified() {
-                    CompileType::Unit(unit) => unit
-                        .get_member(name)
-                        .map_or(TypeIndex::empty(), |member| member.member_type),
-                    _ => TypeIndex::empty(),
-                };
-                if value {
-                    member.with_immutability(true, symbols)
-                } else {
-                    member
-                }
-            }
-            Access::Index { base, .. } => {
-                let base_type = base.type_inference(config, symbols);
-                let value = base_type.is_immutable(symbols);
-                let element = match symbols.get_type(base_type).unqualified() {
-                    CompileType::List(list) => list.element_type(),
-                    CompileType::Ref(reference) => {
-                        let value = !reference.mut_base;
-                        let element = base_type.deref(symbols).unwrap_or(TypeIndex::empty());
-                        return if value {
-                            element.with_immutability(true, symbols)
-                        } else {
-                            element
-                        };
-                    }
-                    _ => TypeIndex::empty(),
-                };
-                if value {
-                    element.with_immutability(true, symbols)
-                } else {
-                    element
-                }
-            }
-        }
+    pub(crate) fn access_type(&self, expression: &Access) -> TypeIndex {
+        expression.projection().ty
     }
     pub(crate) fn call_result(expression: &FuncCall, symbols: &dyn Resolution) -> TypeIndex {
         match expression.func {

@@ -69,7 +69,7 @@ fn enum_values_preserve_type_and_ordinal_and_precede_globals() {
             .format(&ast.symbols.types),
         ast.config.symbol_name("State")
     );
-    let super::super::statement::Statement::VariableDecl(variable) = &main_body(&ast)[0] else {
+    let super::super::statement::Statement::VariableDecl(variable, _) = &main_body(&ast)[0] else {
         panic!("variable expected");
     };
     let super::super::expression::Expression::ConstValueE(initializer, ..) = &*variable.init_val

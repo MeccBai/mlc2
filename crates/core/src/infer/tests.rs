@@ -59,12 +59,15 @@ fn expression_inference_reports_value_place_and_reference_mutability() {
     let ty = symbols.get_base(DataType::Integer, 32, true);
     for mutable in [false, true] {
         let reference = ty.make_ref(&mut symbols, mutable);
-        let pointer = variable(reference.with_immutability(true, &mut symbols));
+        let pointer_type = reference.with_immutability(true, &mut symbols);
+        let pointer = variable(pointer_type);
         let dereference = Expression::UnaryExprE(
-            UnaryExpr::Operator {
-                op: Operator::Dereference,
-                value: Box::new(CompAtom::from_expr(pointer)),
-            },
+            UnaryExpr::checked_operator(
+                Operator::Dereference,
+                CompAtom::from_expr(pointer),
+                pointer_type,
+                &mut symbols,
+            ),
             (0..0).into(),
         );
         let Inference::Value(result) =

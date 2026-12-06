@@ -1,32 +1,34 @@
 use super::*;
-use crate::ast::{
-    expression::{CompAtom, Composite, operators::Operator},
-    statement::{ForStatement, IfStatement, MatchPattern, MatchStatement, WhileStatement},
-};
+use crate::instruction::{Condition, FloatCondition};
 
 impl FunctionGenerator<'_> {
-    pub(super) fn if_statement(&mut self, statement: &IfStatement) {
+    pub(super) fn if_statement(
+        &mut self,
+        condition: Expr,
+        then_branch: &[Stmt],
+        else_branch: &[Stmt],
+    ) {
         let yes = self.label("if.then");
         let no = self.label("if.else");
         let end = self.label("if.end");
-        self.condition(&statement.condition, yes.clone(), no.clone());
+        self.condition(condition, yes.clone(), no.clone());
         self.block(yes);
-        let then_falls = self.scope(&statement.then_branch, end.clone());
+        let then_falls = self.scope(then_branch, end.clone());
         self.block(no);
-        let else_falls = self.scope(statement.else_branch.as_deref().unwrap_or(&[]), end.clone());
+        let else_falls = self.scope(else_branch, end.clone());
         if then_falls || else_falls {
             self.block(end);
         }
     }
 
-    pub(super) fn while_statement(&mut self, statement: &WhileStatement) {
+    pub(super) fn while_statement(&mut self, predicate: Expr, statements: &[Stmt]) {
         let condition = self.label("while.condition");
         let body = self.label("while.body");
         let end = self.label("while.end");
         let mark = self.variables.position();
         self.branch(condition.clone());
         self.block(condition.clone());
-        self.condition(&statement.condition, body.clone(), end.clone());
+        self.condition(predicate, body.clone(), end.clone());
         self.loops.push(LoopTarget {
             break_label: end.clone(),
             continue_label: condition.clone(),
@@ -34,15 +36,21 @@ impl FunctionGenerator<'_> {
             continue_to: mark,
         });
         self.block(body);
-        self.scope(&statement.stmts, condition);
+        self.scope(statements, condition);
         self.loops.pop();
         self.block(end);
     }
 
-    pub(super) fn for_statement(&mut self, statement: &ForStatement) {
+    pub(super) fn for_statement(
+        &mut self,
+        init: Option<&Stmt>,
+        predicate: Expr,
+        execution: Option<&Stmt>,
+        statements: &[Stmt],
+    ) {
         let outer = self.variables.position();
-        if let Some(init) = &statement.init {
-            self.statements(std::slice::from_ref(&**init));
+        if let Some(init) = init {
+            self.statements(std::slice::from_ref(init));
         }
         if self.terminated {
             fail("For initializer terminated its block");
@@ -55,7 +63,7 @@ impl FunctionGenerator<'_> {
         let end = self.label("for.end");
         self.branch(condition.clone());
         self.block(condition.clone());
-        self.condition(&statement.condition, body.clone(), exit.clone());
+        self.condition(predicate, body.clone(), exit.clone());
         self.loops.push(LoopTarget {
             break_label: end.clone(),
             continue_label: step.clone(),
@@ -63,10 +71,10 @@ impl FunctionGenerator<'_> {
             continue_to: iteration,
         });
         self.block(body);
-        self.scope(&statement.stmts, step.clone());
+        self.scope(statements, step.clone());
         self.block(step);
-        if let Some(execution) = &statement.execution {
-            self.statements(std::slice::from_ref(&**execution));
+        if let Some(execution) = execution {
+            self.statements(std::slice::from_ref(execution));
         }
         if !self.terminated {
             self.branch(condition);
@@ -87,51 +95,48 @@ impl FunctionGenerator<'_> {
         self.block(end);
     }
 
-    pub(super) fn match_statement(&mut self, statement: &MatchStatement) {
+    pub(super) fn match_statement(&mut self, value: Expr, branches: &[(Option<Expr>, Vec<Stmt>)]) {
         // Evaluate the scrutinee once. Pattern expressions are evaluated only along
         // the unmatched path; default is the fallback regardless of source position.
-        let matched = self.expression(&statement.value);
+        let matched = self.expression(value);
         let operand = self.load(&matched);
-        let mut binding = matched.clone();
-        binding.reg = match operand {
-            IrValue::Reg(reg) => Some(reg),
-            _ => unreachable!(),
-        };
-        binding.in_reg = true;
-        let temporary = format!("$match.{}", self.next_label);
-        let temporary_type = self
-            .expression_type(&statement.value)
-            .unwrap_or_else(|| fail("Missing match scrutinee type"));
-        self.bindings.insert(temporary.clone(), binding);
-        let variable = std::rc::Rc::new(crate::ast::statement::Variable {
-            constant: false,
-            read_count: Default::default(),
-            declaration_span: (0..0).into(),
-            name: temporary.clone(),
-            var_type: temporary_type,
-            init_val: Box::new(Expression::Poison((0..0).into())),
-        });
         let end = self.label("match.end");
         let mut falls = false;
         let mut default = None;
-        for (pattern, body) in &statement.branches {
-            let MatchPattern::Value(pattern) = pattern else {
+        for (pattern, body) in branches {
+            let Some(pattern) = pattern else {
                 default = Some(body);
                 continue;
             };
             let yes = self.label("match.arm");
             let no = self.label("match.next");
-            let comparison = Expression::CompositeE(
-                Composite {
-                    members: vec![
-                        CompAtom::VarValueA(variable.clone(), (0..0).into()),
-                        CompAtom::from_expr(pattern.clone()),
-                    ],
-                    operators: vec![Operator::Equal],
+            let pattern = self.expression(*pattern);
+            let rhs = self.load(&pattern);
+            let target = self.allocate();
+            let lhs = operand.clone();
+            let ty = matched.ty.clone();
+            self.code.push(match ty {
+                LlvmType::Float | LlvmType::Double => Instruction::FloatCompare {
+                    target,
+                    condition: FloatCondition::OEq,
+                    ty,
+                    lhs,
+                    rhs,
                 },
-                (0..0).into(),
-            );
-            self.condition(&comparison, yes.clone(), no.clone());
+                _ => Instruction::Compare {
+                    target,
+                    condition: Condition::Eq,
+                    ty,
+                    lhs,
+                    rhs,
+                },
+            });
+            self.code.push(Instruction::ConditionalBranch {
+                condition: IrValue::Reg(target),
+                then_label: yes.clone(),
+                else_label: no.clone(),
+            });
+            self.terminated = true;
             self.block(yes);
             falls |= self.scope(body, end.clone());
             self.block(no);
@@ -142,13 +147,8 @@ impl FunctionGenerator<'_> {
             self.code.push(Instruction::Unreachable);
             self.terminated = true;
         }
-        self.bindings.remove(&temporary);
         if falls {
             self.block(end);
         }
-    }
-
-    fn expression_type(&self, expr: &Expression) -> Option<TypeIndex> {
-        IrGenerator::expression_type(expr, self.package)
     }
 }

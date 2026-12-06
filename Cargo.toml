@@ -27,7 +27,6 @@ members = [
     "crates/codegen",
     "crates/builder",
     "crates/examples",
-    "crates/optimizer",
     "crates/formatter",
     "crates/ffi_parser",
 ]
@@ -46,7 +45,6 @@ mlc_ctfe = { path = "crates/ctfe" }
 mlc_codegen = { path = "crates/codegen" }
 mlc_builder = { path = "crates/builder" }
 mlc_examples = { path = "crates/examples" }
-mlc_optimizer = { path = "crates/optimizer" }
 mlc_formatter = { path = "crates/formatter" }
 ffi_parser = { path = "crates/ffi_parser" }
 logos = "0.16.1"
@@ -66,7 +64,6 @@ mlc_manifest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 mlc_formatter.workspace = true
-mlc_optimizer.workspace = true
 mlc_syntax.workspace = true
 mlc_core.workspace = true
 mlc_macros.workspace = true

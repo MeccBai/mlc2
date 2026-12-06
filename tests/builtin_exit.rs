@@ -116,7 +116,7 @@ fn abort_fails_ctfe_with_reason() {
 #[test]
 fn eprintln_uses_custom_display_and_evaluates_arguments_once() {
     let (_, result) = invoke(
-        "import std;import std::builtin;export unit Point{pub x:i32;};pub Point::func format(self)->std::String{return std::format!(\"Point({})\",self->x);}global var counter:i32=0;func next()->i32{counter+=1;return counter;}func main(){std::eprintln!(\"{} {} {}\",Point{7},next(),true);}",
+        "import std;import std::builtin;export unit Point{pub x:i32;};api Point::func format(self)->std::String{return std::format!(\"Point({})\",self->x);}global var counter:i32=0;func next()->i32{counter+=1;return counter;}func main(){std::eprintln!(\"{} {} {}\",Point{7},next(),true);}",
     );
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(result.status.success(), "{result:?}");
@@ -272,8 +272,6 @@ fn abort_json_preserves_exit_code_reason_and_run_diagnostic() {
 #[test]
 fn debug_vec_accessors_abort_on_invalid_index() {
     for access in [
-        "values.get(index);",
-        "values.get_mut(index);",
         "values.set(index,1);",
         "var iter=values.iter();iter.get_ref();",
         "var iter=values.iter();iter.get_clone();",

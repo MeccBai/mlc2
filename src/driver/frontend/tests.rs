@@ -43,7 +43,7 @@ fn builtins_lower_without_external_language_symbols() {
     let ir = &generated.modules[0].1;
     assert!(ir.contains("declare ptr @malloc(i64)"), "{ir}");
     assert!(ir.contains("declare void @free(ptr)"), "{ir}");
-    assert!(ir.contains("44"), "{ir}");
+    assert!(ir.contains("trunc i32") && ir.contains("to i8"), "{ir}");
     assert!(!ir.contains("declare i8 @\"main::"), "{ir}");
     let object = root.path().join("main.obj");
     mlc_builder::llvm::IrCompiler::init(mlc_manifest::Target::default().triplet())
@@ -273,4 +273,75 @@ fn local_generic_instance_is_defined_only_in_supplement() {
     );
     let supplement = generated.supplement.unwrap();
     assert_eq!(definitions(&supplement), 1, "{supplement}");
+}
+
+#[test]
+fn control_flow_preserves_side_effects_and_unmatched_match_fallthrough() {
+    let root = tempfile::tempdir().unwrap();
+    let entry = root.path().join("main.mml");
+    std::fs::write(
+        &entry,
+        r#"
+        global var hits = 0;
+        func touch() -> bool { hits = hits+1; return true; }
+        func main() -> i32 {
+            if (1 < 2) { hits = hits+1; } else { hits = hits+100; }
+            if (false && touch()) { hits = hits+100; }
+            while (false) { touch(); }
+            for i in test_range(3, 1) { touch(); }
+            for j in test_range(0, 3) {
+                match (99) { 1 => { break; }, _ => {} }
+                hits = hits+1;
+            }
+            match (2) { _ => { hits = hits+100; }, 2 => { hits = hits+1; } }
+            if (touch() || true) { hits = hits+1; }
+            return hits-7;
+        }
+    "#,
+    )
+    .unwrap();
+    let source = std::fs::read_to_string(&entry).unwrap();
+    if source.contains("test_range(") {
+        std::fs::write(
+            &entry,
+            source + include_str!("../../../tests/fixtures/iterator.mml"),
+        )
+        .unwrap();
+    }
+    let plan = super::test_support::plan(&entry);
+    let generated = generate(
+        &plan,
+        mlc_manifest::Target::default().triplet(),
+        TargetKind::Bin,
+    )
+    .unwrap();
+    let compiler =
+        mlc_builder::llvm::IrCompiler::init(mlc_manifest::Target::default().triplet()).unwrap();
+    let mut objects = Vec::new();
+    let mut modules = generated.modules;
+    if let Some(ir) = generated.supplement {
+        modules.push((usize::MAX, ir));
+    }
+    for (id, ir) in modules {
+        let object = root.path().join(format!("module{id}.obj"));
+        compiler.emit(ir, &object).unwrap();
+        objects.push(object);
+    }
+    #[cfg(windows)]
+    {
+        let executable = root.path().join("main.exe");
+        let output = super::test_support::link(&objects, &executable);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            std::process::Command::new(executable)
+                .status()
+                .unwrap()
+                .code(),
+            Some(0)
+        );
+    }
 }

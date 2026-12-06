@@ -94,14 +94,6 @@ pub(super) fn build(
     } else {
         cli.optimize || mode.optimized()
     };
-    let mut optimize = if optimized {
-        mlc_optimizer::OptimizeConfig::enabled()
-    } else {
-        mlc_optimizer::OptimizeConfig::disabled()
-    };
-    if objects_only {
-        optimize.unused_function_elimination = false;
-    }
     let std_mode = paths.std_mode();
     let module_configs: HashMap<_, _> = plan
         .targets
@@ -115,22 +107,12 @@ pub(super) fn build(
             };
             let library_optimized = library_mode.optimized();
             let library_debug = library_mode.debug_info() && paths.triplet.contains("windows");
-            let mut optimize = if library_optimized {
-                mlc_optimizer::OptimizeConfig::enabled()
-            } else {
-                mlc_optimizer::OptimizeConfig::disabled()
-            };
-            // A shared library object must retain helpers independently of this consumer.
-            optimize.unused_function_elimination = false;
             (
                 target.id.0,
-                (
-                    optimize,
-                    mlc_codegen::CodegenConfig {
-                        debug_info: library_debug,
-                        optimized: library_optimized,
-                    },
-                ),
+                mlc_codegen::CodegenConfig {
+                    debug_info: library_debug,
+                    optimized: library_optimized,
+                },
             )
         })
         .collect();
@@ -139,7 +121,6 @@ pub(super) fn build(
         &plan,
         &paths.triplet,
         kind,
-        optimize,
         mlc_codegen::CodegenConfig {
             debug_info: debug,
             optimized,
@@ -209,14 +190,13 @@ pub(super) fn build(
     let global_inits: HashMap<_, _> = generated.global_inits.into_iter().collect();
     let module_options = module_configs
         .iter()
-        .map(|(id, (optimize, codegen))| {
+        .map(|(id, codegen)| {
             (
                 plan.targets[*id].module_name.clone(),
                 mlc_builder::schedule::ModuleOptions {
                     optimize: codegen.optimized,
                     compiler_options: vec![
                         format!("library-v2={},{}", codegen.optimized, codegen.debug_info),
-                        format!("optimizer={optimize:?}"),
                         format!("debug-lines-v3={}", codegen.debug_info),
                     ],
                 },
@@ -229,11 +209,7 @@ pub(super) fn build(
         output: paths.output.clone(),
         target: paths.triplet.clone(),
         compiler_id: format!("mlc-build-{}", mlc_manifest::BUILD_NUMBER),
-        compiler_options: vec![
-            format!("kind={kind:?}"),
-            format!("optimizer={optimize:?}"),
-            format!("debug-lines-v3={debug}"),
-        ],
+        compiler_options: vec![format!("kind={kind:?}"), format!("debug-lines-v3={debug}")],
         module_fingerprints,
         workers: cli.jobs.unwrap_or_else(|| {
             std::thread::available_parallelism()

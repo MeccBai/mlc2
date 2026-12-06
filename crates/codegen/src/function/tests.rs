@@ -1,6 +1,6 @@
 use mlc_manifest::SOURCE_SUFFIX;
-mod constant_control;
 mod function_pointer;
+mod linear;
 mod numeric_initialization;
 mod resources;
 mod union;
@@ -41,7 +41,6 @@ fn parse(source: &str) -> (AbstractSyntaxTree, PackageSymbolTable) {
     let mut package = PackageSymbolTable::new();
     ast.analysis(&mut package);
     assert!(!ast.config.is_poisoned(), "{:?}", ast.config.error_handle());
-    let ast = mlc_optimizer::Optimizer::new(Default::default()).optimize(ast, &mut package);
     (ast, package)
 }
 
@@ -61,6 +60,50 @@ fn emit(source: &str, suffix: &str) -> String {
     compiler.emit(ir.clone(), &path).unwrap();
     std::fs::remove_file(path).unwrap();
     ir
+}
+
+#[test]
+fn short_circuit_targets_are_absolute_across_expression_ranges() {
+    let ir = emit(
+        "func choose(a:bool, b:bool, c:bool) -> bool {
+             val first = a || b;
+             return first && c;
+         }",
+        "multiple-linear-ranges",
+    );
+    assert_eq!(ir.matches("br i1").count(), 2);
+}
+
+#[test]
+fn reference_index_snapshots_the_base_before_calling_for_the_index() {
+    let ir = emit(
+        "func choose() -> i32 { return 1; }
+         func at(a:$i32) -> i32 { return a[choose()]; }",
+        "index-call",
+    );
+    let load = ir.find("load ptr").expect("reference base load");
+    let index_call = ir
+        .lines()
+        .find(|line| line.contains("call i32") && line.contains("choose"))
+        .expect("index call");
+    let call = ir.find(index_call).unwrap();
+    let address = ir[call..].find("getelementptr").expect("element address");
+    assert!(load < call);
+    assert!(address > 0);
+}
+
+#[test]
+fn nested_array_initializers_and_calls_emit_valid_llvm() {
+    let ir = emit(
+        "func step(x:i32) -> i32 { return x + 1; }
+         func main() -> i32 {
+             var grid:[[i32:2]:2] = [[step(step(1)), 4], [5, 6]];
+             return grid[0][0];
+         }",
+        "nested-array",
+    );
+    assert_eq!(ir.matches("call i32 @").count(), 2);
+    assert!(ir.contains("[2 x [2 x i32]]"));
 }
 
 #[test]

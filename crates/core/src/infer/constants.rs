@@ -26,6 +26,7 @@ where
                 UnaryExpr::Operator {
                     op: Operator::EnumValue,
                     value,
+                    inferred,
                 },
                 ..,
             ) => {
@@ -44,6 +45,7 @@ where
                         UnaryExpr::Operator {
                             op: Operator::EnumValue,
                             value: Box::new(CompAtom::from_expr(value)),
+                            inferred,
                         },
                         span,
                     ),
@@ -67,6 +69,7 @@ where
                 UnaryExpr::Operator {
                     op: Operator::BitPattern,
                     value,
+                    inferred,
                 },
                 ..,
             ) => {
@@ -110,6 +113,7 @@ where
                     UnaryExpr::Operator {
                         op: Operator::BitPattern,
                         value: Box::new(value),
+                        inferred,
                     },
                     span,
                 )
@@ -118,6 +122,7 @@ where
                 UnaryExpr::Operator {
                     op: Operator::BitNot,
                     value,
+                    inferred,
                 },
                 ..,
             ) => {
@@ -162,6 +167,7 @@ where
                     UnaryExpr::Operator {
                         op: Operator::BitNot,
                         value: Box::new(value),
+                        inferred,
                     },
                     span,
                 )
@@ -242,15 +248,17 @@ where
                         }
                     }
                 }
-                if let Some(value) = crate::constant_eval::evaluate(&call, config, symbols, span) {
-                    return value;
+                match super::ctfe::try_ctfe_call(&call, config, symbols, span) {
+                    Ok(Some(value)) => super::ctfe::into_semantic_constant(value, span),
+                    Ok(None) => Expression::FuncCallE(call, span),
+                    Err(span) => Expression::Poison(span),
                 }
-                Expression::FuncCallE(call, span)
             }
             Expression::UnaryExprE(
                 UnaryExpr::Operator {
                     op: Operator::Negate,
                     value,
+                    inferred,
                 },
                 ..,
             ) => {
@@ -277,6 +285,7 @@ where
                     UnaryExpr::Operator {
                         op: Operator::Negate,
                         value: Box::new(value),
+                        inferred,
                     },
                     span,
                 )
@@ -286,24 +295,15 @@ where
                     base,
                     indirect: false,
                     name,
+                    field,
+                    projection,
                 }),
                 ..,
             ) => {
                 let folded = base.clone().to_expression().const_fold(config, symbols);
-                if let Expression::InitListE(
-                    InitialList::List {
-                        onwer: Some(owner),
-                        values,
-                    },
-                    ..,
-                ) = &folded
-                {
-                    if let CompileType::Unit(unit) = symbols.get_type(*owner).unqualified() {
-                        if let Some(index) = unit.members.iter().position(|m| m.name == name) {
-                            if let Some(value) = values.get(index) {
-                                return value.clone().with_span(span);
-                            }
-                        }
+                if let Expression::InitListE(InitialList::List { values, .. }, ..) = &folded {
+                    if let Some(value) = values.get(field) {
+                        return value.clone().with_span(span);
                     }
                 }
                 let base = if matches!(folded, Expression::InitListE(..)) {
@@ -316,11 +316,20 @@ where
                         base: Box::new(base),
                         indirect: false,
                         name,
+                        field,
+                        projection,
                     }),
                     span,
                 )
             }
-            Expression::UnaryExprE(UnaryExpr::Access(Access::Index { base, index }), ..) => {
+            Expression::UnaryExprE(
+                UnaryExpr::Access(Access::Index {
+                    base,
+                    index,
+                    projection,
+                }),
+                ..,
+            ) => {
                 let constant = base.is_const(symbols);
                 let base = base.const_fold(config, symbols);
                 let index = index.const_fold(config, symbols);
@@ -341,6 +350,7 @@ where
                     UnaryExpr::Access(Access::Index {
                         base: Box::new(base),
                         index: Box::new(index),
+                        projection,
                     }),
                     span,
                 )
@@ -351,26 +361,43 @@ where
                     UnaryExpr::Operator {
                         op: op @ (Operator::AddressOf | Operator::MutOf),
                         value,
-                    } => UnaryExpr::Operator { op, value },
-                    UnaryExpr::Operator { op, value } => UnaryExpr::Operator {
+                        inferred,
+                    } => UnaryExpr::Operator {
+                        op,
+                        value,
+                        inferred,
+                    },
+                    UnaryExpr::Operator {
+                        op,
+                        value,
+                        inferred,
+                    } => UnaryExpr::Operator {
                         op,
                         value: Box::new(fold_atom(*value, config, symbols)),
+                        inferred,
                     },
                     UnaryExpr::Access(Access::Member {
                         base,
                         indirect,
                         name,
+                        field,
+                        projection,
                     }) => UnaryExpr::Access(Access::Member {
                         base: Box::new(fold_atom(*base, config, symbols)),
                         indirect,
                         name,
+                        field,
+                        projection,
                     }),
-                    UnaryExpr::Access(Access::Index { base, index }) => {
-                        UnaryExpr::Access(Access::Index {
-                            base: Box::new(base.const_fold(config, symbols)),
-                            index: Box::new(index.const_fold(config, symbols)),
-                        })
-                    }
+                    UnaryExpr::Access(Access::Index {
+                        base,
+                        index,
+                        projection,
+                    }) => UnaryExpr::Access(Access::Index {
+                        base: Box::new(base.const_fold(config, symbols)),
+                        index: Box::new(index.const_fold(config, symbols)),
+                        projection,
+                    }),
                 },
                 span,
             ),

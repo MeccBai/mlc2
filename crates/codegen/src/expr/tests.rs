@@ -1,11 +1,12 @@
 use super::*;
 use crate::ast::{
-    config::FileId,
-    expression::{Composite, operators::Operator as AstOp},
-    types::base_type::DataType,
+    config::FileId, expression::operators::Operator as AstOp, types::base_type::DataType,
 };
 use crate::func::SymbolIr;
 use crate::instruction::{InstructionBuffer, Operator};
+use mlc_core::ast::linear::{
+    Callee, ExprResult, LinearBody, OperandInput, OperandSource, VariableId,
+};
 
 fn setup(signed: bool) -> (PackageSymbolTable, TypeIndex) {
     let mut package = PackageSymbolTable::new();
@@ -17,14 +18,61 @@ fn setup(signed: bool) -> (PackageSymbolTable, TypeIndex) {
         .get_base(DataType::Integer, 32, signed);
     (package, ty)
 }
-fn literal(ty: TypeIndex, text: &str) -> CompAtom {
-    CompAtom::ConstValueA(
-        ConstValue {
-            value: text.into(),
-            ty,
+fn literal(ty: TypeIndex, text: &str) -> OperandSource {
+    let span = (0..0).into();
+    OperandSource::Result {
+        value: ExprResult::Const {
+            literal: ConstValue {
+                value: text.into(),
+                ty,
+            },
+            span,
         },
-        (0..0).into(),
-    )
+        span,
+    }
+}
+
+fn variable(name: &str, ty: TypeIndex) -> OperandSource {
+    let span = (0..0).into();
+    OperandSource::Result {
+        value: ExprResult::Variable {
+            id: VariableId {
+                name: name.into(),
+                ty,
+                declaration: span,
+                constant: false,
+            },
+            span,
+        },
+        span,
+    }
+}
+
+fn input(source: OperandSource, target: Option<TypeIndex>) -> OperandInput {
+    OperandInput {
+        source,
+        target,
+        transfer: None,
+    }
+}
+
+fn emit(
+    start: usize,
+    source: OperandSource,
+    symbols: &PackageSymbolTable,
+    bindings: &ExpressionBindings,
+) -> (usize, LlvmValue) {
+    let mut body = LinearBody::default();
+    let range = body.append_operand(input(source, None));
+    let (next, value, _) = IrGenerator::emit_expression_range(
+        start,
+        &body,
+        range,
+        symbols,
+        bindings,
+        &Default::default(),
+    );
+    (next, value)
 }
 
 #[test]
@@ -36,14 +84,6 @@ fn reference_index_loads_pointer_and_uses_single_gep_index() {
         reference.format(&symbols.types),
         CompileType::Ref(reference),
     );
-    let variable = std::rc::Rc::new(crate::ast::statement::Variable {
-        constant: false,
-        read_count: Default::default(),
-        declaration_span: (0..0).into(),
-        name: "pointer".into(),
-        var_type: ty,
-        init_val: Box::new(Expression::Poison((0..0).into())),
-    });
     let bindings = HashMap::from([(
         "pointer".into(),
         LlvmValue {
@@ -53,14 +93,16 @@ fn reference_index_loads_pointer_and_uses_single_gep_index() {
             in_reg: false,
         },
     )]);
-    let expr = Expression::UnaryExprE(
-        UnaryExpr::Access(crate::ast::expression::Access::Index {
-            base: Box::new(Expression::VarValueE(variable, (0..0).into())),
-            index: Box::new(literal(element, "2").to_expression()),
-        }),
-        (0..0).into(),
-    );
-    let (_, value) = IrGenerator::expression_expand(1, &expr, &package, &bindings);
+    let expr = OperandSource::Index {
+        base: Box::new(variable("pointer", ty)),
+        index: Box::new(input(literal(element, "2"), None)),
+        owner: element,
+        element_type: element,
+        through_ref: true,
+        writable: true,
+        span: (0..0).into(),
+    };
+    let (_, value) = emit(1, expr, &package, &bindings);
     assert!(matches!(
         value.code.first(),
         Some(Instruction::Load {
@@ -71,14 +113,16 @@ fn reference_index_loads_pointer_and_uses_single_gep_index() {
     assert!(value.code.iter().any(|instruction| matches!(instruction,
         Instruction::Gep { ty: LlvmType::Int(32), indices, .. } if indices.len() == 1)));
 }
-fn expr(ty: TypeIndex, ops: Vec<AstOp>) -> Expression {
-    Expression::CompositeE(
-        Composite {
-            members: ["20", "3", "2"].map(|v| literal(ty, v)).to_vec(),
-            operators: ops,
-        },
-        (0..0).into(),
-    )
+fn composite(operands: Vec<OperandSource>, operators: Vec<AstOp>) -> OperandSource {
+    OperandSource::Composite {
+        operands,
+        operators,
+        span: (0..0).into(),
+    }
+}
+
+fn expr(ty: TypeIndex, ops: Vec<AstOp>) -> OperandSource {
+    composite(["20", "3", "2"].map(|v| literal(ty, v)).into(), ops)
 }
 fn operations(value: &LlvmValue) -> Vec<Operator> {
     value
@@ -94,16 +138,16 @@ fn operations(value: &LlvmValue) -> Vec<Operator> {
 #[test]
 fn precedence_climbing_and_associativity() {
     let (package, ty) = setup(true);
-    let (_, value) = IrGenerator::expression_expand(
+    let (_, value) = emit(
         5,
-        &expr(ty, vec![AstOp::Add, AstOp::Multiply]),
+        expr(ty, vec![AstOp::Add, AstOp::Multiply]),
         &package,
         &HashMap::new(),
     );
     assert_eq!(operations(&value), vec![Operator::Mul, Operator::Add]);
-    let (next, value) = IrGenerator::expression_expand(
+    let (next, value) = emit(
         5,
-        &expr(ty, vec![AstOp::Subtract, AstOp::Subtract]),
+        expr(ty, vec![AstOp::Subtract, AstOp::Subtract]),
         &package,
         &HashMap::new(),
     );
@@ -133,35 +177,15 @@ fn precedence_climbing_and_associativity() {
 #[test]
 fn grouping_and_unsigned_operations() {
     let (package, ty) = setup(false);
-    let group = CompAtom::CompositeA(
-        Composite {
-            members: vec![literal(ty, "20"), literal(ty, "3")],
-            operators: vec![AstOp::Add],
-        },
-        (0..0).into(),
-    );
-    let expression = Expression::CompositeE(
-        Composite {
-            members: vec![group, literal(ty, "2")],
-            operators: vec![AstOp::Divide],
-        },
-        (0..0).into(),
-    );
-    let (_, value) = IrGenerator::expression_expand(0, &expression, &package, &HashMap::new());
+    let group = composite(vec![literal(ty, "20"), literal(ty, "3")], vec![AstOp::Add]);
+    let expression = composite(vec![group, literal(ty, "2")], vec![AstOp::Divide]);
+    let (_, value) = emit(0, expression, &package, &HashMap::new());
     assert_eq!(operations(&value), vec![Operator::Add, Operator::UDiv]);
 }
 
 #[test]
 fn variable_binding_is_loaded_without_replaying_initialization() {
     let (package, ty) = setup(true);
-    let variable = std::rc::Rc::new(crate::ast::statement::Variable {
-        constant: false,
-        read_count: Default::default(),
-        declaration_span: (0..0).into(),
-        name: "a".into(),
-        var_type: ty,
-        init_val: Box::new(Expression::Poison((0..0).into())),
-    });
     let mut bindings = HashMap::new();
     bindings.insert(
         "a".into(),
@@ -172,17 +196,8 @@ fn variable_binding_is_loaded_without_replaying_initialization() {
             in_reg: false,
         },
     );
-    let expression = Expression::CompositeE(
-        Composite {
-            members: vec![
-                CompAtom::VarValueA(variable, (0..0).into()),
-                literal(ty, "2"),
-            ],
-            operators: vec![AstOp::Add],
-        },
-        (0..0).into(),
-    );
-    let (_, value) = IrGenerator::expression_expand(2, &expression, &package, &bindings);
+    let expression = composite(vec![variable("a", ty), literal(ty, "2")], vec![AstOp::Add]);
+    let (_, value) = emit(2, expression, &package, &bindings);
     assert!(matches!(
         value.code[0],
         Instruction::Load {
@@ -194,34 +209,23 @@ fn variable_binding_is_loaded_without_replaying_initialization() {
 }
 
 #[test]
-fn malformed_operands_and_overflow_are_collected() {
+fn invalid_llvm_operations_and_overflow_are_collected() {
     let (package, ty) = setup(true);
     let bindings = HashMap::new();
-    let malformed = Expression::CompositeE(
-        Composite {
-            members: vec![],
-            operators: vec![],
-        },
-        (0..0).into(),
-    );
     let invalid_operands = expr(ty, vec![AstOp::LogicalAnd, AstOp::LogicalOr]);
-    let literal = literal(ty, "1").to_expression();
+    let literal = literal(ty, "1");
     let mut handle = crate::error::GenerationErrorHandle::default();
-    for (start, expression) in [
-        (0, &malformed),
-        (0, &invalid_operands),
-        (usize::MAX, &literal),
-    ] {
+    for (start, expression) in [(0, invalid_operands), (usize::MAX, literal)] {
         assert!(
             handle
                 .collect("invalid expression", || {
-                    IrGenerator::expression_expand(start, expression, &package, &bindings)
+                    emit(start, expression, &package, &bindings)
                 })
                 .is_none()
         );
     }
     let errors = handle.finish(()).unwrap_err();
-    assert_eq!(errors.errors.len(), 3);
+    assert_eq!(errors.errors.len(), 2);
     assert!(
         errors
             .errors
@@ -237,21 +241,15 @@ fn nested_short_circuit_and_float_pass_llvm_verification() {
         .file_mut(FileId::new(0))
         .unwrap()
         .get_base(DataType::Boolean, 8, false);
-    let nested = CompAtom::CompositeA(
-        Composite {
-            members: vec![literal(bool_ty, "true"), literal(bool_ty, "false")],
-            operators: vec![AstOp::LogicalOr],
-        },
-        (0..0).into(),
+    let nested = composite(
+        vec![literal(bool_ty, "true"), literal(bool_ty, "false")],
+        vec![AstOp::LogicalOr],
     );
-    let expression = Expression::CompositeE(
-        Composite {
-            members: vec![literal(bool_ty, "false"), nested],
-            operators: vec![AstOp::LogicalAnd],
-        },
-        (0..0).into(),
+    let expression = composite(
+        vec![literal(bool_ty, "false"), nested],
+        vec![AstOp::LogicalAnd],
     );
-    let (_, value) = IrGenerator::expression_expand(0, &expression, &package, &HashMap::new());
+    let (_, value) = emit(0, expression, &package, &HashMap::new());
     assert_eq!(
         value
             .code
@@ -275,14 +273,11 @@ fn nested_short_circuit_and_float_pass_llvm_verification() {
         .file_mut(FileId::new(0))
         .unwrap()
         .get_base(DataType::Float, 32, true);
-    let float_expr = Expression::CompositeE(
-        Composite {
-            members: vec![literal(float_ty, "1.25"), literal(float_ty, "2.5")],
-            operators: vec![AstOp::Add],
-        },
-        (0..0).into(),
+    let float_expr = composite(
+        vec![literal(float_ty, "1.25"), literal(float_ty, "2.5")],
+        vec![AstOp::Add],
     );
-    let (_, value) = IrGenerator::expression_expand(0, &float_expr, &package, &HashMap::new());
+    let (_, value) = emit(0, float_expr, &package, &HashMap::new());
     assert_eq!(operations(&value), vec![Operator::FAdd]);
     let mut buffer = InstructionBuffer {
         instructions: value.code,
@@ -307,9 +302,9 @@ fn nested_short_circuit_and_float_pass_llvm_verification() {
 #[test]
 fn generated_arithmetic_passes_llvm_verification() {
     let (package, ty) = setup(true);
-    let (_, value) = IrGenerator::expression_expand(
+    let (_, value) = emit(
         0,
-        &expr(ty, vec![AstOp::Add, AstOp::Multiply]),
+        expr(ty, vec![AstOp::Add, AstOp::Multiply]),
         &package,
         &HashMap::new(),
     );
@@ -333,12 +328,7 @@ fn generated_arithmetic_passes_llvm_verification() {
 
 #[test]
 fn array_index_and_call_pass_llvm_verification() {
-    use crate::ast::{
-        expression::{Access, FuncCall},
-        function::FuncSymbol,
-        symbols::EnumBool,
-        types::ListType,
-    };
+    use crate::ast::{function::FuncSymbol, types::ListType};
     let (mut package, ty) = setup(true);
     let symbols = package.file_mut(FileId::new(0)).unwrap();
     let array_ty = symbols
@@ -356,33 +346,33 @@ fn array_index_and_call_pass_llvm_verification() {
         exported: false,
     };
     let func = symbols.functions.insert("f".into(), symbol);
-    let array = Expression::InitListE(
-        InitialList::Array {
-            ty: array_ty,
-            values: vec![
-                literal(ty, "3").to_expression(),
-                literal(ty, "7").to_expression(),
-            ],
-        },
-        (0..0).into(),
-    );
-    let argument = Expression::UnaryExprE(
-        UnaryExpr::Access(Access::Index {
-            base: Box::new(array),
-            index: Box::new(literal(ty, "1").to_expression()),
-        }),
-        (0..0).into(),
-    );
-    let expression = Expression::FuncCallE(
-        FuncCall {
-            pipeline: false,
-            callee: None,
-            func: EnumBool::False(func),
-            args: vec![argument],
-        },
-        (0..0).into(),
-    );
-    let (_, value) = IrGenerator::expression_expand(0, &expression, &package, &HashMap::new());
+    let span = (0..0).into();
+    let array = OperandSource::Aggregate {
+        owner: array_ty,
+        structure: false,
+        values: vec![
+            input(literal(ty, "3"), Some(ty)),
+            input(literal(ty, "7"), Some(ty)),
+        ],
+        span,
+    };
+    let argument = OperandSource::Index {
+        base: Box::new(array),
+        index: Box::new(input(literal(ty, "1"), None)),
+        owner: array_ty,
+        element_type: ty,
+        through_ref: false,
+        writable: false,
+        span,
+    };
+    let expression = OperandSource::Call {
+        result_type: Some(ty),
+        callee: Callee::Function(func),
+        pipeline: false,
+        values: vec![input(argument, Some(ty))],
+        span,
+    };
+    let (_, value) = emit(0, expression, &package, &HashMap::new());
     assert!(matches!(
         value
             .code

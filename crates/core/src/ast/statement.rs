@@ -1,16 +1,14 @@
 use mlc_syntax::parser::out;
 
 use crate::ast::TypeIndex;
-use crate::ast::expression::{Expression, FuncCall};
+use crate::ast::expression::Expression;
 use std::rc::Rc;
+mod assignment;
 mod compound;
 mod control;
-mod escape;
 pub mod creator;
 mod exits;
-mod tail_return;
 mod iterator;
-pub(crate) mod resources;
 mod usage;
 pub mod variable;
 mod variant;
@@ -29,46 +27,47 @@ pub struct Variable {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Assignment {
-    pub variable: Box<Expression>,
-    pub value: Box<Expression>,
+    pub variable: crate::ast::linear::OperandInput,
+    pub value: crate::ast::linear::OperandInput,
+    pub target_type: TypeIndex,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IfStatement {
-    pub condition: Box<Expression>,
+    pub condition: crate::ast::linear::OperandInput,
     pub then_branch: Vec<Statement>,
     pub else_branch: Option<Vec<Statement>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WhileStatement {
-    pub condition: Box<Expression>,
+    pub condition: crate::ast::linear::OperandInput,
     pub stmts: Vec<Statement>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForStatement {
     pub init: Option<Box<Statement>>,
-    pub condition: Box<Expression>,
+    pub condition: crate::ast::linear::OperandInput,
     pub execution: Option<Box<Statement>>,
     pub stmts: Vec<Statement>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MatchStatement {
-    pub value: Box<Expression>,
+    pub value: crate::ast::linear::OperandInput,
     pub branches: Vec<(MatchPattern, Vec<Statement>)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MatchPattern {
     Default,
-    Value(Expression),
+    Value(crate::ast::linear::OperandInput),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReturnStatement {
-    pub value: Option<Expression>,
+    pub value: Option<crate::ast::linear::OperandInput>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,24 +80,24 @@ pub enum Statement {
     /// A source statement boundary retained for debug builds only.
     SourcePosition(out::Span),
     VariantMatch(VariantMatch),
-    VariableDecl(Rc<Variable>),
+    VariableDecl(Rc<Variable>, crate::ast::linear::OperandInput),
     Assignment(Assignment),
-    FuncCall(FuncCall),
     IfBlock(IfStatement),
     WhileBlock(WhileStatement),
     ForBlock(ForStatement),
     ReturnBlock(ReturnStatement),
     MatchBlock(MatchStatement),
     AnonymousBlock(AnonymousBlock),
-    Expression(Expression),
+    Evaluate(crate::ast::linear::OperandInput),
     Continue,
     Break,
+    LoweringError(crate::ast::linear::EirError),
     Poison,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VariantMatch {
-    pub value: Box<Expression>,
+    pub value: crate::ast::linear::OperandInput,
     pub owner: TypeIndex,
     pub branches: Vec<(usize, Rc<Variable>, Vec<Statement>)>,
     pub default: Option<Vec<Statement>>,

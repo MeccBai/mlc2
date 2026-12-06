@@ -75,9 +75,14 @@ impl Variable {
             config.set_suppress_pointer_warning(true);
         }
         let init_val = match (array_length, temp_var.initializer.0) {
-            (Some(_), out::TempExpr::Init { ref target, ref values })
-                if !values.is_empty()
-                    || !matches!(target, Some((out::TempType::Array { .. }, _))) =>
+            (
+                Some(_),
+                out::TempExpr::Init {
+                    ref target,
+                    ref values,
+                },
+            ) if !values.is_empty()
+                || !matches!(target, Some((out::TempType::Array { .. }, _))) =>
             {
                 config.submit_error(
                     error::CompileError::IllegalUse(
@@ -320,3 +325,16 @@ impl Variable {
 
 #[cfg(test)]
 mod tests;
+
+impl super::Statement {
+    pub(super) fn declare_operand(variable: Rc<Variable>, symbols: &dyn Resolution) -> Self {
+        match crate::ast::linear::build::checked(
+            &variable.init_val,
+            symbols,
+            Some(variable.var_type),
+        ) {
+            Ok(initializer) => Self::VariableDecl(variable, initializer),
+            Err(error) => Self::LoweringError(error),
+        }
+    }
+}

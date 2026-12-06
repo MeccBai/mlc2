@@ -110,8 +110,10 @@ func main() -> i32 {
         if (e == 2) { continue; }
         total = total + e;
     }
-    for $e in std::range_step(cast<u64>(1), cast<u64>(6), cast<u64>(2)) { total = total + $e; }
+    for e in std::range_step(cast<u64>(1), cast<u64>(6), cast<u64>(2)) { total = total + e; }
     var value:u64 = 4;
+    var read_cursor = Cursor{@mut value, true};
+    for $e in @mut read_cursor { if ($e != 4) { return 3; } }
     var cursor = Cursor{@mut value, true};
     for $mut e in @mut cursor { $e = $e + cast<u64>(2); }
     for e in std::range_step(cast<u64>(0), cast<u64>(1), cast<u64>(0)) { return 1; }
@@ -122,7 +124,7 @@ func main() -> i32 {
 "#;
     success(&compile(source, true).1);
     let (_, invalid) = compile(
-        &source.replace("for $e in std::range_step", "for $mut e in std::range_step"),
+        &source.replace("for e in std::range_step", "for $mut e in std::range_step"),
         false,
     );
     assert!(!invalid.status.success());
@@ -607,7 +609,17 @@ func main() -> i32 {
     if (sum != 132) {
         return 2;
     }
-    return $(values.get(zero)) + $(values.get(one)) - 44;
+    val left = values.get(zero);
+    val right = values.get(one);
+    var result:i32 = 0;
+    match (item = @left) {
+        $i32 => { result = $($item); },
+        _ => { return 5; }
+    }
+    match (item = @right) {
+        $i32 => { return result + $($item) - 44; },
+        _ => { return 6; }
+    }
 }
 "#;
     success(&compile(source, true).1);

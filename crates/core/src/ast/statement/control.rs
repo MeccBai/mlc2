@@ -36,28 +36,6 @@ pub(super) fn child_context(
     child
 }
 
-fn condition(
-    config: &mut Config,
-    prototype: Spanned<TempExpr>,
-    symbols: &mut dyn Resolution,
-    context: Option<&StatementContext>,
-) -> Option<Expression> {
-    let span = prototype.1;
-    let expression = Expression::new(config, prototype, symbols, context);
-    if config.is_poisoned() {
-        return None;
-    }
-    let ty = expression.type_inference(config, symbols);
-    if ty.is_empty() || !expression.is_condition(config, symbols) {
-        config.submit_error(
-            CompileError::IllegalUse(IllegalUseError::ExpressionMustConditional),
-            span,
-        );
-        return None;
-    }
-    Some(expression)
-}
-
 fn same_type(
     config: &mut Config,
     expected: TypeIndex,
@@ -101,9 +79,11 @@ impl Statement {
         symbols: &mut dyn Resolution,
         context: Option<&StatementContext>,
     ) -> Self {
-        let Some(condition) = condition(config, prototype, symbols, context) else {
-            return Self::Poison;
-        };
+        let condition =
+            match crate::ast::linear::build::condition(config, prototype, symbols, context) {
+                Ok(input) => input,
+                Err(error) => return Self::LoweringError(error),
+            };
         let then_branch = Self::parse_scope(
             config,
             then_scope,
@@ -122,7 +102,7 @@ impl Statement {
             )
         });
         Self::IfBlock(IfStatement {
-            condition: Box::new(condition),
+            condition,
             then_branch,
             else_branch,
         })
@@ -135,19 +115,18 @@ impl Statement {
         symbols: &mut dyn Resolution,
         context: Option<&StatementContext>,
     ) -> Self {
-        let Some(condition) = condition(config, prototype, symbols, context) else {
-            return Self::Poison;
-        };
+        let condition =
+            match crate::ast::linear::build::condition(config, prototype, symbols, context) {
+                Ok(input) => input,
+                Err(error) => return Self::LoweringError(error),
+            };
         let stmts = Self::parse_scope(
             config,
             scope,
             symbols,
             &mut child_context(context, crate::ast::symbols::SupperScopeType::While),
         );
-        Self::WhileBlock(WhileStatement {
-            condition: Box::new(condition),
-            stmts,
-        })
+        Self::WhileBlock(WhileStatement { condition, stmts })
     }
 
     pub(super) fn create_match(
@@ -198,7 +177,7 @@ impl Statement {
                         return Self::Poison;
                     }
                     default_seen = true;
-                    MatchPattern::Default
+                    None
                 }
                 TempMatchPattern::Expression(prototype) => {
                     let span = prototype.1;
@@ -217,7 +196,7 @@ impl Statement {
                         );
                         return Self::Poison;
                     }
-                    MatchPattern::Value(pattern.const_fold(config, symbols))
+                    Some(pattern.const_fold(config, symbols))
                 }
             };
             let body = Self::parse_scope(
@@ -234,10 +213,17 @@ impl Statement {
         if !default_seen {
             let error = match symbols.get_type(ty).unqualified() {
                 CompileType::Enum(enumeration) => {
-                    let missing = enumeration.variants.iter().zip(&enumeration.values)
-                        .filter(|(_, value)| !parsed.iter().any(|(pattern, _)| {
-                            matches!(pattern, MatchPattern::Value(pattern) if matches_enum_value(pattern, value))
-                        }))
+                    let missing = enumeration
+                        .variants
+                        .iter()
+                        .zip(&enumeration.values)
+                        .filter(|(_, value)| {
+                            !parsed.iter().any(|(pattern, _)| {
+                                pattern
+                                    .as_ref()
+                                    .is_some_and(|pattern| matches_enum_value(pattern, value))
+                            })
+                        })
                         .map(|(name, _)| name.as_str())
                         .collect::<Vec<_>>();
                     (!missing.is_empty()).then(|| IllegalUseError::NonExhaustiveEnumMatch {
@@ -251,10 +237,24 @@ impl Statement {
                 return Self::Poison;
             }
         }
-        Self::MatchBlock(MatchStatement {
-            value: Box::new(value),
-            branches: parsed,
-        })
+        let value = match crate::ast::linear::build::checked(&value, symbols, None) {
+            Ok(input) => input,
+            Err(error) => return Self::LoweringError(error),
+        };
+        let mut branches = Vec::with_capacity(parsed.len());
+        for (pattern, body) in parsed {
+            let pattern = match pattern {
+                Some(pattern) => {
+                    match crate::ast::linear::build::checked(&pattern, symbols, None) {
+                        Ok(input) => MatchPattern::Value(input),
+                        Err(error) => return Self::LoweringError(error),
+                    }
+                }
+                None => MatchPattern::Default,
+            };
+            branches.push((pattern, body));
+        }
+        Self::MatchBlock(MatchStatement { value, branches })
     }
 }
 

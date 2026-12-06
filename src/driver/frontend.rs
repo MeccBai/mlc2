@@ -24,8 +24,6 @@ mod enum_tests;
 #[cfg(test)]
 mod examples_tests;
 mod names;
-#[cfg(test)]
-mod optimization_tests;
 mod startup;
 #[cfg(test)]
 mod startup_tests;
@@ -46,44 +44,11 @@ pub struct Generated {
 
 #[cfg(test)]
 pub fn generate(plan: &BuildPlan, triplet: &str, kind: TargetKind) -> Result<Generated, String> {
-    generate_with_options(
-        plan,
-        triplet,
-        kind,
-        mlc_optimizer::OptimizeConfig::default(),
-    )
-}
-
-#[cfg(test)]
-pub fn generate_with_options(
-    plan: &BuildPlan,
-    triplet: &str,
-    kind: TargetKind,
-    optimize: mlc_optimizer::OptimizeConfig,
-) -> Result<Generated, String> {
-    generate_with_config(
-        plan,
-        triplet,
-        kind,
-        optimize,
-        mlc_codegen::CodegenConfig::default(),
-    )
-}
-
-#[cfg(test)]
-pub fn generate_with_config(
-    plan: &BuildPlan,
-    triplet: &str,
-    kind: TargetKind,
-    optimize: mlc_optimizer::OptimizeConfig,
-    codegen: mlc_codegen::CodegenConfig,
-) -> Result<Generated, String> {
     generate_with_module_configs(
         plan,
         triplet,
         kind,
-        optimize,
-        codegen,
+        mlc_codegen::CodegenConfig::default(),
         false,
         &HashMap::new(),
         None,
@@ -98,10 +63,9 @@ pub fn generate_with_module_configs(
     plan: &BuildPlan,
     triplet: &str,
     kind: TargetKind,
-    optimize: mlc_optimizer::OptimizeConfig,
     codegen: mlc_codegen::CodegenConfig,
     release_build: bool,
-    module_configs: &HashMap<usize, (mlc_optimizer::OptimizeConfig, mlc_codegen::CodegenConfig)>,
+    module_configs: &HashMap<usize, mlc_codegen::CodegenConfig>,
     cache_root: Option<std::path::PathBuf>,
     ctfe_max_time: std::time::Duration,
     ctfe_out: bool,
@@ -179,10 +143,7 @@ pub fn generate_with_module_configs(
     for id in &plan.order {
         let target = &plan.targets[id.0];
         let module = parsed_modules.remove(&id.0).unwrap();
-        let codegen = module_configs
-            .get(&id.0)
-            .map(|config| config.1)
-            .unwrap_or(codegen);
+        let codegen = module_configs.get(&id.0).copied().unwrap_or(codegen);
         let file = match &target.input {
             TargetInput::Declaration(manifest)
                 if codegen.debug_info && !manifest.config.source_file.is_empty() =>
@@ -240,21 +201,6 @@ pub fn generate_with_module_configs(
             checked(ast)?;
         }
     }
-    let (source_ids, source_asts): (Vec<_>, Vec<_>) = asts
-        .into_iter()
-        .filter(|(id, _)| matches!(plan.targets[id.0].input, TargetInput::Source { .. }))
-        .unzip();
-    let optimized = mlc_optimizer::Optimizer::new(optimize).optimize_all_with_configs(
-        source_asts,
-        &mut package,
-        |file| {
-            module_configs
-                .get(&file.index())
-                .map(|config| config.0)
-                .unwrap_or(optimize)
-        },
-    );
-    let asts = source_ids.into_iter().zip(optimized);
     names::qualify(&mut package, plan, embedded_compiler.is_some())?;
     let mut modules = vec![];
     let mut initializers = vec![];
@@ -278,10 +224,7 @@ pub fn generate_with_module_configs(
         if !matches!(plan.targets[id.0].input, TargetInput::Source { .. }) {
             continue;
         }
-        let codegen = module_configs
-            .get(&id.0)
-            .map(|config| config.1)
-            .unwrap_or(codegen);
+        let codegen = module_configs.get(&id.0).copied().unwrap_or(codegen);
         let mut generator = IrGenerator::with_config(triplet.into(), codegen);
         generator.generate_globals(ast.config.file_id(), &package);
         let file_initializers = generator.global_initializers().to_vec();

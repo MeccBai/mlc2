@@ -4,6 +4,7 @@ use mlc_core::ast::{
     arena::{FuncIndex, InterfaceIndex},
     attribute::FuncAttribute,
     builtins::Builtin,
+    linear::{Callee, ExprInst, Intrinsic},
 };
 use std::collections::HashSet;
 
@@ -27,26 +28,18 @@ pub(super) fn collect(
         .flat_map(|ast| ast.body)
         .map(|function| (key(&function), function))
         .collect();
-    let globals: HashSet<_> = package
-        .arenas()
-        .iter()
-        .flat_map(|(_, file)| {
-            for body in file.function_instances.values() {
-                bodies
-                    .entry(Callable::Function(body.symbol))
-                    .or_insert_with(|| Function::Func(body.clone()));
-            }
-            for body in file.interface_instances.values() {
-                bodies
-                    .entry(Callable::Interface(body.symbol))
-                    .or_insert_with(|| Function::Interface(body.clone()));
-            }
-            file.globals
-                .values()
-                .filter(|(_, variable)| !variable.constant)
-                .map(|(_, variable)| variable.as_ref() as *const _)
-        })
-        .collect();
+    for (_, file) in package.arenas().iter() {
+        for body in file.function_instances.values() {
+            bodies
+                .entry(Callable::Function(body.symbol))
+                .or_insert_with(|| Function::Func(body.clone()));
+        }
+        for body in file.interface_instances.values() {
+            bodies
+                .entry(Callable::Interface(body.symbol))
+                .or_insert_with(|| Function::Interface(body.clone()));
+        }
+    }
     let mut pending = vec![(Callable::Function(entry), Vec::new())];
     let mut visited = HashSet::new();
     let mut reachable = Vec::new();
@@ -78,31 +71,32 @@ pub(super) fn collect(
         let function = bodies
             .remove(&callable)
             .ok_or_else(|| reject("CTFE requires a function body"))?;
-        let body = match &function {
-            Function::Func(body) => &body.body,
-            Function::Interface(body) => &body.body,
-        };
-        let mut error = None;
-        mlc_optimizer::visit_expressions(body, |expression| match expression {
-            Expression::FuncCallE(call, ..) if call.callee.is_some() => {
-                error = Some(reject("CTFE cannot make indirect calls"));
+        let eir = function.eir().map_err(|error| error.to_string())?;
+        for instruction in eir.instruction_stream() {
+            if instruction.mutable_global_span().is_some() {
+                return Err(reject("CTFE cannot access global var or val bindings"));
             }
-            Expression::FuncCallE(call, ..) => {
-                let next = match call.func {
-                    EnumBool::False(index) => Callable::Function(index),
-                    EnumBool::True(index) => Callable::Interface(index),
-                };
-                pending.push((next, chain.clone()));
+            match instruction {
+                ExprInst::Call { callee, .. } => match callee {
+                    Callee::Indirect { .. } => {
+                        return Err(reject("CTFE cannot make indirect calls"));
+                    }
+                    Callee::Function(index) => {
+                        pending.push((Callable::Function(*index), chain.clone()))
+                    }
+                    Callee::Interface(index) => {
+                        pending.push((Callable::Interface(*index), chain.clone()))
+                    }
+                    Callee::Builtin(_) => {}
+                },
+                ExprInst::Intrinsic {
+                    op: Intrinsic::Address { .. },
+                    ..
+                } => {
+                    return Err(reject("CTFE cannot construct arbitrary addresses"));
+                }
+                _ => {}
             }
-            Expression::VarValueE(variable, ..)
-                if globals.contains(&std::rc::Rc::as_ptr(variable)) =>
-            {
-                error = Some(reject("CTFE cannot access global var or val bindings"));
-            }
-            _ => {}
-        });
-        if let Some(error) = error {
-            return Err(error);
         }
         reachable.push(function);
     }

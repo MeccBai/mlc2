@@ -52,7 +52,10 @@ fn ctfe_updates_string_view_slots_in_a_stack_array() {
         HOST,
     );
     assert!(!output.status.success(), "{output:?}");
-    assert!(String::from_utf8_lossy(&output.stderr).contains("not writable"), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("not writable"),
+        "{output:?}"
+    );
 }
 
 fn ir(root: &tempfile::TempDir, target: &str) -> String {
@@ -338,9 +341,9 @@ fn target_pointer_config_controls_malloc_size_t_width() {
 }
 
 #[test]
-fn constant_arguments_support_boolean_expressions_and_aggregate_members() {
+fn constant_arguments_support_boolean_values_and_aggregate_members() {
     let (root, output) = compile(
-        "unit Pair{pub a:i32;pub b:i32;};const func pair()->Pair{return Pair{3,4};}const func pick(value:bool)->i32{if(value){return 30;}return 0;}const func add(x:i32)->i32{return x+1;}func main()->i32{const p=pair();const a=[5,6];const value=pick(2>1)+add(p.a)+add(a[0]);return value;}",
+        "unit Pair{pub a:i32;pub b:i32;};const func pair()->Pair{return Pair{3,4};}const func pick(value:bool)->i32{if(value){return 30;}return 0;}const func add(x:i32)->i32{return x+1;}func main()->i32{const p=pair();const a=[5,6];const value=pick(true)+add(p.a)+add(a[0]);return value;}",
         HOST,
     );
     success(&output);
@@ -553,7 +556,10 @@ fn ctfe_cache_tracks_debug_semantics_and_ignores_optimization_overrides() {
         assert_eq!(debug_times, times(), "{flag}");
     }
     assert!(ir(&root, HOST).contains("i32 42"));
-    success(&invoke_cached(root.path(), &["ll", "main.mml", "--release"]));
+    success(&invoke_cached(
+        root.path(),
+        &["ll", "main.mml", "--release"],
+    ));
     let release_ir = fs::read_to_string(
         root.path()
             .join("build/ll/release")
@@ -575,7 +581,10 @@ fn ctfe_cache_tracks_debug_semantics_and_ignores_optimization_overrides() {
         success(&invoke_cached(root.path(), &args));
         assert_eq!(release_times, times(), "{args:?}");
     }
-    success(&invoke_cached(root.path(), &["ll", "main.mml", "--default"]));
+    success(&invoke_cached(
+        root.path(),
+        &["ll", "main.mml", "--default"],
+    ));
     assert!(ir(&root, HOST).contains("i32 42"));
     assert!(
         !root
@@ -612,4 +621,18 @@ fn const_function_precondition_runs_with_the_actual_ctfe_argument() {
         String::from_utf8_lossy(&output.stderr).contains("precondition returned false"),
         "{output:?}"
     );
+}
+
+#[test]
+fn non_value_ctfe_argument_is_reported_at_the_argument() {
+    let source =
+        "const func pick(x:bool)->bool{return x;}\nfunc main(){const result=pick(!false);}";
+    let (_, output) = compile(source, HOST);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(
+        stderr.contains("const function arguments must evaluate to constant values"),
+        "{stderr}",
+    );
+    assert!(stderr.contains("main.mml:2:"), "{stderr}");
 }

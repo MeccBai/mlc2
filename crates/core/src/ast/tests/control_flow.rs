@@ -111,10 +111,10 @@ fn iterator_element_identity_survives_ast_build() {
     let Statement::ForBlock(block) = &main_body(&ast)[0] else {
         panic!("for expected");
     };
-    let Statement::VariableDecl(element) = &block.stmts[0] else {
+    let Statement::VariableDecl(element, _) = &block.stmts[0] else {
         panic!("element expected");
     };
-    let Statement::VariableDecl(local) = &block.stmts[1] else {
+    let Statement::VariableDecl(local, _) = &block.stmts[1] else {
         panic!("local expected");
     };
     let Expression::VarValueE(value, ..) = &*local.init_val else {

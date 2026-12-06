@@ -1,46 +1,64 @@
 use super::*;
-use crate::ast::{builtins::Builtin, function::FuncSymbol};
+use crate::ast::builtins::Builtin;
 use crate::instruction::{Cast, Operator};
+use mlc_core::ast::linear::Intrinsic;
 
 mod allocation;
 mod termination;
 mod text;
 
 impl Expander<'_> {
-    pub(super) fn builtin(
+    pub(super) fn emit_intrinsic(
         &mut self,
-        kind: Builtin,
-        symbol: &FuncSymbol,
-        arguments: &[Expression],
+        op: Intrinsic,
+        mut args: impl Iterator<Item = Lowered>,
     ) -> Lowered {
-        match kind {
-            Builtin::Abort | Builtin::Panic => self.terminate(kind, arguments),
-            Builtin::CtfePrint | Builtin::CtfePrintln => self.ctfe_output(kind, &arguments[0]),
-            Builtin::Dealloc => self.dealloc(symbol, &arguments[0]),
-            Builtin::StrFirstByte => self.str_first_byte(&arguments[0]),
-            Builtin::StrFromParts => self.str_from_parts(symbol, arguments),
-            Builtin::ConstCStr | Builtin::StrAsPtr | Builtin::StrLen => {
-                self.str_field(kind, &arguments[0])
+        let first = args.next().unwrap();
+        match op {
+            Intrinsic::Alloc {
+                element_type,
+                zeroed,
+            } => self.emit_alloc(element_type, zeroed, first),
+            Intrinsic::Dealloc { resource_type } => self.emit_dealloc(resource_type, first.value),
+            Intrinsic::Cast { target } => self.emit_numeric_cast(target, first),
+            Intrinsic::Address { .. } => self.emit_address(first),
+            Intrinsic::Abort => self.terminate(Builtin::Abort, None, first.value),
+            Intrinsic::Panic => self.terminate(
+                Builtin::Panic,
+                Some(first.value),
+                args.next().unwrap().value,
+            ),
+            Intrinsic::StrFirstByte => self.str_first_byte(first.value),
+            Intrinsic::StrLen => self.str_field(Builtin::StrLen, first.value),
+            Intrinsic::StrPtr => self.str_field(Builtin::StrAsPtr, first.value),
+            Intrinsic::StrFromParts => {
+                let length = args.next().unwrap();
+                self.str_from_parts(first.value, length.value, length.signed)
             }
-            Builtin::Address => self.address_cast(symbol, &arguments[0]),
-            Builtin::Cast => self.numeric_cast(symbol, &arguments[0]),
-            Builtin::Alloc | Builtin::ZeroAlloc => self.alloc(kind, symbol, &arguments[0]),
-            Builtin::IsDebug
-            | Builtin::HostOs
-            | Builtin::SourceLocation
-            | Builtin::Todo
-            | Builtin::Size
-            | Builtin::BitAnd
-            | Builtin::BitXor
-            | Builtin::BitOr
-            | Builtin::BitNot
-            | Builtin::BitShl
-            | Builtin::BitShr => unreachable!(),
         }
     }
 
-    fn address_cast(&mut self, symbol: &FuncSymbol, argument: &Expression) -> Lowered {
-        let mut input = self.expression_expected(argument, Some(symbol.params[0].0));
+    pub(super) fn emit_value_builtin(
+        &mut self,
+        kind: Builtin,
+        mut values: impl Iterator<Item = Lowered>,
+    ) -> Lowered {
+        let first = values.next().unwrap().value;
+        match kind {
+            Builtin::Abort => self.terminate(kind, None, first),
+            Builtin::Panic => self.terminate(kind, Some(first), values.next().unwrap().value),
+            Builtin::CtfePrint | Builtin::CtfePrintln => self.ctfe_output(kind, first),
+            Builtin::StrFirstByte => self.str_first_byte(first),
+            Builtin::StrFromParts => {
+                let length = values.next().unwrap();
+                self.str_from_parts(first, length.value, length.signed)
+            }
+            Builtin::ConstCStr | Builtin::StrAsPtr | Builtin::StrLen => self.str_field(kind, first),
+            _ => unreachable!("builtin requires specialized lowering"),
+        }
+    }
+
+    pub(super) fn emit_address(&mut self, mut input: Lowered) -> Lowered {
         let operand = self.load(&mut input.value);
         let target = self.allocate();
         input.value.code.push(Instruction::Cast {
@@ -59,12 +77,8 @@ impl Expander<'_> {
         input
     }
 
-    fn numeric_cast(&mut self, symbol: &FuncSymbol, argument: &Expression) -> Lowered {
-        let mut input = self.integer_input(argument, 128);
+    pub(super) fn emit_numeric_cast(&mut self, result: TypeIndex, mut input: Lowered) -> Lowered {
         let operand = self.load(&mut input.value);
-        let result = symbol
-            .ret_type
-            .unwrap_or_else(|| fail("Missing cast target"));
         let ty = IrGenerator::type_lowering(result, self.symbols);
         let signed = self.signed(result);
         let op = match (&input.value.ty, &ty) {
@@ -104,31 +118,22 @@ impl Expander<'_> {
         input
     }
 
-    fn integer_input(&mut self, argument: &Expression, width: u32) -> Lowered {
-        // Keep wide integer literals intact before converting to the target type.
-        if let Expression::ConstValueE(value, ..) = argument
-            && let Ok(integer) = value.value.parse::<i128>()
-            && value.ty.is_integer(self.symbols)
-            && (integer < i32::MIN as i128 || integer > i32::MAX as i128)
-        {
-            let target = self.allocate();
-            Lowered {
-                value: LlvmValue {
-                    code: vec![Instruction::Operation {
-                        target,
-                        op: Operator::Add,
-                        ty: LlvmType::Int(width),
-                        lhs: IrValue::Integer(0),
-                        rhs: IrValue::Integer(integer),
-                    }],
+    pub(super) fn emit_wide_integer(&mut self, integer: i128, width: u32) -> Lowered {
+        let target = self.allocate();
+        Lowered {
+            value: LlvmValue {
+                code: vec![Instruction::Operation {
+                    target,
+                    op: Operator::Add,
                     ty: LlvmType::Int(width),
-                    reg: Some(target),
-                    in_reg: true,
-                },
-                signed: integer < 0,
-            }
-        } else {
-            self.expression(argument)
+                    lhs: IrValue::Integer(0),
+                    rhs: IrValue::Integer(integer),
+                }],
+                ty: LlvmType::Int(width),
+                reg: Some(target),
+                in_reg: true,
+            },
+            signed: integer < 0,
         }
     }
 }

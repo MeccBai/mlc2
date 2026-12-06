@@ -290,7 +290,7 @@ func main()->i32 {
 }
 
 #[test]
-fn four_modes_control_ast_optimization_and_debug_metadata_independently() {
+fn four_modes_preserve_eir_arithmetic_and_report_debug_metadata() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     fs::write(
@@ -319,7 +319,7 @@ fn four_modes_control_ast_optimization_and_debug_metadata_independently() {
         )
         .unwrap();
         assert_eq!(ir.contains("!llvm.dbg.cu"), debug, "{flag}: {ir}");
-        assert_eq!(ir.contains(" = add i32"), !optimized, "{flag}: {ir}");
+        assert!(ir.contains(" = add i32"), "{flag}: {ir}");
         if debug {
             assert!(
                 ir.contains(&format!("isOptimized: {optimized}")),

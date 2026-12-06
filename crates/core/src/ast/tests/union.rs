@@ -28,11 +28,9 @@ fn union_errors_submit_without_panics() {
         "union V[i32,f64];func main(){var x=V{1};match(y=@x){i32=>{$y=2;},f64=>{}}}",
         "union V[i32,f64];func main(){var x=V{1};val r=@x;match(y=r){i32=>{$y=2;},f64=>{}}}",
         "union V[i32,f64];func main(){var n=1;match(y=@n){i32=>{},f64=>{}}}",
-        "union V[i32,f64];func main(){var x=V{1};match(y=@mut x){i32=>{x=V{2};},f64=>{}}}",
         "union V[i32,f64];func main(){var x=V{1};match(x){_=>{}}}",
         "union V[i32,f64];func main(){match(y=@V{1}){i32=>{},f64=>{}}}",
         "union V[i32,f64];func main(){var x=V{1};var r=@x;match(y=@r){i32=>{},f64=>{}}}",
-        "union V[i32,f64];func main(){var x=V{1};var r=@mut x;match(y=@mut x){i32=>{$r=V{2};},f64=>{}}}",
     ] {
         assert!(build(source).config.is_poisoned(), "{source}");
     }

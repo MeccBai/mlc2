@@ -10,16 +10,19 @@ impl<'a> FunctionGenerator<'a> {
         strings: &super::super::memory::StringPool,
     ) -> GeneratedFunction {
         let name = SymbolName::global_initializer(file);
-        let mut generator = Self::new(LlvmFunc::initializer(name), package);
-        generator.strings = strings.clone();
         let symbols = package
             .file(file)
             .unwrap_or_else(|| fail("Missing global initialization arena"));
-        for variable in symbols.ordered_globals() {
-            let target =
-                generator.expression(&Expression::VarValueE(variable.clone(), (0..0).into()));
-            let signed = generator.source_signed(&variable.init_val);
-            let value = generator.expression_expected(&variable.init_val, Some(variable.var_type));
+        let initializers = symbols
+            .global_initializers
+            .as_ref()
+            .unwrap_or_else(|error| fail(&error.to_string()));
+        let mut generator =
+            FunctionGenerator::new(LlvmFunc::initializer(name), package, &initializers.body);
+        generator.strings = strings.clone();
+        for &(target, value) in &initializers.assignments {
+            let target = generator.expression(target);
+            let (value, signed) = generator.range_value(value);
             generator.store(&target, value, signed);
         }
         generator.exit(

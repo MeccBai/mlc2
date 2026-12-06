@@ -6,7 +6,7 @@ fn enums_keep_identity_and_expose_constant_underlying_values() {
     let ast = valid(
         "enum Bool(i32){True(1),False(0)};func main(){const a=Bool::True;const b=a.value();const n=size<Bool>();}",
     );
-    let Statement::VariableDecl(b) = &main_body(&ast)[1] else {
+    let Statement::VariableDecl(b, _) = &main_body(&ast)[1] else {
         panic!()
     };
     assert!(matches!(&*b.init_val, Expression::ConstValueE(v,_) if v.value=="1"));
@@ -35,7 +35,7 @@ fn bit_builtins_fold_bits_without_numeric_conversion() {
         "false",
         "false",
     ]) {
-        let Statement::VariableDecl(variable) = statement else {
+        let Statement::VariableDecl(variable, _) = statement else {
             panic!("expected variable")
         };
         let Expression::ConstValueE(value, _) = &*variable.init_val else {
@@ -83,7 +83,7 @@ fn size_builtin_replaces_type_queries_with_target_layout_literals() {
             .iter()
             .zip([4, 12, 16, std::mem::size_of::<usize>(), 2])
     {
-        let Statement::VariableDecl(variable) = statement else {
+        let Statement::VariableDecl(variable, _) = statement else {
             panic!("expected variable")
         };
         let Expression::ConstValueE(value, _) = &*variable.init_val else {
@@ -112,7 +112,7 @@ fn size_builtin_uses_target_pointer_width_instead_of_host_width() {
     assert!(errors.is_empty());
     let ast = AnalyzedAst::new(config, module.unwrap());
     assert!(!ast.config.is_poisoned());
-    let Statement::VariableDecl(variable) = &main_body(&ast)[0] else {
+    let Statement::VariableDecl(variable, _) = &main_body(&ast)[0] else {
         panic!("expected variable")
     };
     let Expression::ConstValueE(value, _) = &*variable.init_val else {

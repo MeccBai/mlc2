@@ -5,50 +5,11 @@ use mlc_manifest::Target;
 use std::{fs, process::Command};
 
 #[test]
-fn argument_error_does_not_hide_an_independent_resource_error() {
-    let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("main.mml"), r#"
-import std;
-import std::mem;
-func make(value:i32) -> i32 { return value; }
-func consume(value:i32) {}
-func main() {
-    for i in std::range(0, 10) {
-        val invalid = make();
-        consume(invalid);
-    }
-    var resource:res = std::mem::alloc<i32>(1);
-    std::mem::dealloc<i32>(resource);
-    resource[0] = 1;
-}
-"#).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
-        .current_dir(root.path())
-        .args(["ll", "main.mml"])
-        .env("MLC", support::library())
-        .output()
-        .unwrap();
-    let error = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success());
-    assert!(error.contains("Argument count does not match"), "{error}");
-    assert!(error.contains("has been moved or destroyed"), "{error}");
-    assert!(error.contains("2 errors generated."), "{error}");
-}
-
-#[test]
 fn resource_errors_are_reported_before_generation() {
     let root = tempfile::tempdir().unwrap();
     let lib = support::library();
     for (body, message) in [
         ("var p = std::mem::alloc<i32>(1);", "explicit res owner"),
-        (
-            "var p:res $mut i32 = std::mem::alloc<i32>(1); std::mem::dealloc<i32>(p); $p = 1;",
-            "has been moved or destroyed",
-        ),
-        (
-            "var p:res $mut i32 = std::mem::alloc<i32>(1); var q = p; std::mem::dealloc<i32>(p);",
-            "while it is borrowed",
-        ),
         ("var p = @mut 1; var q:res $mut i32 = p;", "assignment"),
     ] {
         fs::write(
@@ -74,7 +35,7 @@ fn resources_move_return_and_cleanup_run_with_gnu_ucrt() {
     let source = r#"
 import std::mem;
 unit Outer { inner:Inner; extra:i64; };
-unit Inner { p:res $mut i32; };
+unit Inner { pub p:res $mut i32; };
 unit Box<T> { value:T; };
 unit ArrayOwner { items:[Inner:2]; };
 func consume_outer(value:Outer) {}
@@ -102,7 +63,10 @@ func main() -> i32 {
     var old:res = std::mem::alloc<i32>(1);
     var replaced_unit = Inner{old};
     var fresh:res = std::mem::alloc<i32>(1);
+    fresh[0] = 42;
     replaced_unit = Inner{fresh};
+    var member:res = replaced_unit.p;
+    if (member[0] != 42) { return 2; }
     var a:res $mut i32 = make();
     var b:res = a;
     val sum = consume(b);

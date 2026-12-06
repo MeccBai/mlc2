@@ -34,13 +34,13 @@ impl TypeInfer<'_> {
                 return false;
             }
         }
+        let actual = self.type_of(expression);
         let accepted = if mode == super::CheckMode::Argument {
-            let actual = self.type_of(expression);
             let integer_argument = !actual.is_empty()
                 && actual.is_integer(self.symbols)
                 && target.is_integer(self.symbols);
-            let can_promote = integer_argument
-                && target.size(self.symbols) >= actual.size(self.symbols);
+            let can_promote =
+                integer_argument && target.size(self.symbols) >= actual.size(self.symbols);
             if integer_argument {
                 self.check_constant_range(expression, target, expression.span());
                 if self.config.is_poisoned() {
@@ -56,10 +56,9 @@ impl TypeInfer<'_> {
             let constant = self.constant(expression.clone());
             self.compatible(&constant, target)
         } else {
-            self.compatible(expression, target)
+            self.compatible_with_type(expression, actual, target)
         };
         if !accepted && !self.config.is_poisoned() {
-            let actual = self.type_of(expression);
             self.config.submit_error(
                 crate::diagnostic::error::CompileError::IllegalUse(
                     crate::diagnostic::error::IllegalUseError::TypeMismatched {
@@ -106,27 +105,35 @@ impl TypeInfer<'_> {
     }
 
     pub fn compatible(&mut self, expression: &Expression, target: TypeIndex) -> bool {
+        let actual = self.type_of(expression);
+        self.compatible_with_type(expression, actual, target)
+    }
+
+    pub(crate) fn compatible_with_type(
+        &mut self,
+        expression: &Expression,
+        actual: TypeIndex,
+        target: TypeIndex,
+    ) -> bool {
+        if self.config.is_poisoned() || expression.is_poisoned() {
+            return false;
+        }
+        if expression.contextual_todo(target, self.symbols) {
+            return true;
+        }
+        if let Some(accepted) = self.numeric_compatible_with_type(expression, actual, target) {
+            return accepted;
+        }
         let config = &mut *self.config;
         let symbols = &mut *self.symbols;
         let target = &target;
-        if config.is_poisoned() || expression.is_poisoned() {
-            return false;
-        }
-        if expression.contextual_todo(*target, symbols) {
-            return true;
-        }
-        if let Some(accepted) = expression.numeric_initialization(*target, config, symbols) {
-            return accepted;
-        }
         match expression {
             Expression::Poison(..) => false,
             Expression::VarValueE(var, ..) => target.type_check(true, &var.var_type, symbols),
             Expression::ConstValueE(const_value, ..) => {
                 target.type_check(true, &const_value.ty, symbols)
             }
-            Expression::UnaryExprE(unary, ..) => unary
-                .type_inference(config, symbols)
-                .type_check(true, &target, symbols),
+            Expression::UnaryExprE(..) => actual.type_check(true, target, symbols),
             Expression::InitListE(init_list, ..) => match init_list {
                 InitialList::List { onwer, values } => match onwer {
                     Some(ty) => ty == target,
@@ -211,12 +218,9 @@ impl TypeInfer<'_> {
                     list.element_type.type_check(false, &string_type, symbols)
                 }
             },
-            Expression::CompositeE(composite, ..) => composite
-                .type_inference(config, symbols)
-                .type_check(false, &target, symbols),
-            Expression::FuncCallE(func_call, ..) => func_call
-                .type_inference(symbols)
-                .type_check(false, &target, symbols),
+            Expression::CompositeE(..) | Expression::FuncCallE(..) => {
+                actual.type_check(false, target, symbols)
+            }
         }
     }
 }

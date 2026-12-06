@@ -1,12 +1,9 @@
 use super::*;
-use crate::ast::{
-    statement::{Assignment, ReturnStatement},
-    types::{CompileType, base_type::DataType},
-};
+use crate::ast::types::{CompileType, base_type::DataType};
 use crate::instruction::Cast;
 
 impl FunctionGenerator<'_> {
-    pub(super) fn statements(&mut self, statements: &[Statement]) {
+    pub(super) fn statements(&mut self, statements: &[Stmt]) {
         for statement in statements {
             if self.terminated {
                 break;
@@ -15,55 +12,52 @@ impl FunctionGenerator<'_> {
         }
     }
 
-    fn statement(&mut self, statement: &Statement) {
+    fn statement(&mut self, statement: &Stmt) {
         match statement {
-            Statement::SourcePosition(span) => self.code.push(Instruction::Location {
+            Stmt::SourcePosition(span) => self.code.push(Instruction::Location {
                 span: *span,
                 step_into: true,
             }),
-            Statement::VariantMatch(statement) => self.variant_match(statement),
-            Statement::Poison => fail("Poison statement reached function generation"),
-            Statement::VariableDecl(variable) => {
-                let signed = self.source_signed(&variable.init_val);
-                let value = self.expression_expected(&variable.init_val, Some(variable.var_type));
-                let storage =
-                    self.storage(IrGenerator::type_lowering(variable.var_type, self.package));
-                self.store(&storage, value, signed);
-                // Initialization must complete before this variable enters the cleanup history.
-                self.bind(variable.name.clone(), variable.var_type, storage);
+            Stmt::VariantMatch {
+                value,
+                owner,
+                branches,
+                default,
+            } => {
+                self.variant_match(*value, *owner, branches, default.as_deref());
             }
-            Statement::Assignment(Assignment { variable, value }) => {
-                let signed = self.source_signed(value);
-                let target = self.expression(variable);
-                if target.in_reg {
-                    fail("Assignment target does not identify storage");
-                }
-                let value = self.expression_expected(
-                    value,
-                    IrGenerator::expression_type(variable, self.package),
-                );
-                if let Some(ty) = IrGenerator::expression_type(variable, self.package)
-                    .filter(|ty| ty.has_res(self.package))
-                {
-                    self.drop_owned(ty, &target);
+            Stmt::Declare {
+                binding,
+                initializer,
+            } => {
+                let (value, signed) = self.range_value(*initializer);
+                let storage = self.storage(IrGenerator::type_lowering(binding.ty, self.package));
+                self.store(&storage, value, signed);
+                self.bind(binding.name.clone(), binding.ty, storage);
+            }
+            Stmt::Assign {
+                left,
+                right,
+                target_type,
+            } => {
+                let target = self.expression(*left);
+                let (value, signed) = self.range_value(*right);
+                if target_type.has_res(self.package) {
+                    self.drop_owned(*target_type, &target);
                 }
                 self.store(&target, value, signed);
             }
-            Statement::Expression(expression) => {
-                self.expression(expression);
+            Stmt::Evaluate(expression) => {
+                self.expression(*expression);
             }
-            Statement::FuncCall(call) => {
-                self.expression(&Expression::FuncCallE(call.clone(), (0..0).into()));
-            }
-            Statement::ReturnBlock(ReturnStatement { value }) => {
-                match (self.return_slot.clone(), value) {
-                    (Some(storage), Some(expression)) => {
-                        let signed = self.source_signed(expression);
-                        let value = self.expression_expected(expression, self.abi.result().source);
-                        self.store(&storage, value, signed);
-                    }
-                    (None, None) => {}
-                    _ => fail("Return statement does not match its checked signature"),
+            Stmt::Return(value) => {
+                if let Some(expression) = value {
+                    let storage = self
+                        .return_slot
+                        .clone()
+                        .expect("checked return value has storage");
+                    let (value, signed) = self.range_value(*expression);
+                    self.store(&storage, value, signed);
                 }
                 self.exit(
                     ExitKind::Return,
@@ -71,12 +65,12 @@ impl FunctionGenerator<'_> {
                     "function.return".into(),
                 );
             }
-            Statement::Break | Statement::Continue => {
+            Stmt::Break | Stmt::Continue => {
                 let target = self
                     .loops
                     .last()
                     .unwrap_or_else(|| fail("Loop exit without a loop"));
-                let (kind, to, label) = if matches!(statement, Statement::Break) {
+                let (kind, to, label) = if matches!(statement, Stmt::Break) {
                     (ExitKind::Break, target.break_to, target.break_label.clone())
                 } else {
                     (
@@ -87,17 +81,28 @@ impl FunctionGenerator<'_> {
                 };
                 self.exit(kind, to, label);
             }
-            Statement::AnonymousBlock(block) => {
-                self.anonymous_scope(&block.statements);
-            }
-            Statement::IfBlock(statement) => self.if_statement(statement),
-            Statement::WhileBlock(statement) => self.while_statement(statement),
-            Statement::ForBlock(statement) => self.for_statement(statement),
-            Statement::MatchBlock(statement) => self.match_statement(statement),
+            Stmt::Block(body) => self.anonymous_scope(body),
+            Stmt::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => self.if_statement(
+                *condition,
+                then_branch,
+                else_branch.as_deref().unwrap_or(&[]),
+            ),
+            Stmt::While { condition, body } => self.while_statement(*condition, body),
+            Stmt::For {
+                init,
+                condition,
+                execution,
+                body,
+            } => self.for_statement(init.as_deref(), *condition, execution.as_deref(), body),
+            Stmt::Match { value, branches } => self.match_statement(*value, branches),
         }
     }
 
-    pub(super) fn anonymous_scope(&mut self, statements: &[Statement]) {
+    pub(super) fn anonymous_scope(&mut self, statements: &[Stmt]) {
         if statements.is_empty() {
             return;
         }
@@ -105,14 +110,6 @@ impl FunctionGenerator<'_> {
         if self.scope(statements, next.clone()) {
             self.block(next);
         }
-    }
-
-    pub(super) fn source_signed(&self, expression: &Expression) -> bool {
-        IrGenerator::expression_type(expression, self.package).is_some_and(|ty| {
-            !ty.is_empty()
-                && matches!(self.package.get_type(ty).unqualified(), CompileType::Base(base)
-                if base.data_type() == DataType::Integer && base.signed())
-        })
     }
 
     pub(super) fn store(&mut self, storage: &LlvmValue, value: LlvmValue, signed: bool) {
@@ -152,16 +149,8 @@ impl FunctionGenerator<'_> {
         });
     }
 
-    pub(super) fn condition(
-        &mut self,
-        expression: &Expression,
-        then_label: String,
-        else_label: String,
-    ) {
+    pub(super) fn condition(&mut self, expression: Expr, then_label: String, else_label: String) {
         let value = self.expression(expression);
-        if value.ty != LlvmType::Int(1) {
-            fail("Checked condition did not lower to i1");
-        }
         let condition = self.load(&value);
         self.code.push(Instruction::ConditionalBranch {
             condition,

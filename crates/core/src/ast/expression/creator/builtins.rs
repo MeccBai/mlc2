@@ -119,6 +119,7 @@ impl Expression {
                 return Self::Poison(span);
             }
             let mut bits = None;
+            let mut types = Vec::with_capacity(values.len());
             for value in &values {
                 let ty = value.type_inference(config, symbols);
                 if ty.is_empty() {
@@ -131,27 +132,27 @@ impl Expression {
                     return Self::invalid_builtin(config, definition.name, span);
                 }
                 bits = Some(base.bits());
+                types.push(ty);
             }
             let mut members: Vec<_> = values
                 .into_iter()
-                .map(|value| {
+                .zip(types)
+                .map(|(value, ty)| {
                     CompAtom::UnaryExprA(
-                        UnaryExpr::Operator {
-                            op: crate::ast::expression::operators::Operator::BitPattern,
-                            value: Box::new(CompAtom::from_expr(value)),
-                        },
+                        UnaryExpr::checked_operator(
+                            crate::ast::expression::operators::Operator::BitPattern,
+                            CompAtom::from_expr(value),
+                            ty,
+                            symbols,
+                        ),
                         span,
                     )
                 })
                 .collect();
             return if kind == Builtin::BitNot {
-                Self::UnaryExprE(
-                    UnaryExpr::Operator {
-                        op,
-                        value: Box::new(members.remove(0)),
-                    },
-                    span,
-                )
+                let value = members.remove(0);
+                let ty = value.type_inference(config, symbols);
+                Self::UnaryExprE(UnaryExpr::checked_operator(op, value, ty, symbols), span)
             } else {
                 Self::CompositeE(
                     Composite {

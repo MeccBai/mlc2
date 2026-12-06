@@ -1,8 +1,7 @@
 //! Lower compound assignment without evaluating its place expression twice.
-use crate::parser::out::{Span, Spanned, TempExpr, TempPath, TempScope, TempStmt, TempVar};
+use crate::parser::out::{Span, Spanned, TempExpr, TempPath, TempVar};
 use mlc_syntax::{language::ValueType, operators::Operator};
 
-use super::Statement;
 use crate::{
     ast::{
         config::Config,
@@ -13,28 +12,13 @@ use crate::{
     diagnostic::error::{CompileError, IllegalUseError},
 };
 
-pub(super) fn check(
-    mut statement: Statement,
+pub(super) fn normalize(
+    value: &mut Expression,
+    target: crate::ast::TypeIndex,
     config: &mut Config,
     symbols: &mut dyn Resolution,
     span: Span,
-) -> Statement {
-    if config.is_poisoned() {
-        return Statement::Poison;
-    }
-    let Statement::AnonymousBlock(block) = &mut statement else {
-        return statement;
-    };
-    // Debug builds interleave SourcePosition markers; find the synthesized assignment.
-    let Some(Statement::Assignment(assignment)) = block
-        .statements
-        .iter_mut()
-        .rev()
-        .find(|statement| matches!(statement, Statement::Assignment(_)))
-    else {
-        return statement;
-    };
-    let target = assignment.variable.type_inference(config, symbols);
+) -> bool {
     if !matches!(symbols.get_type(target).unqualified(), CompileType::Base(base)
         if matches!(base.data_type(), DataType::Integer | DataType::Float))
     {
@@ -42,10 +26,10 @@ pub(super) fn check(
             CompileError::IllegalUse(IllegalUseError::InvalidAssignment),
             span,
         );
-        return Statement::Poison;
+        return false;
     }
-    let Expression::CompositeE(composite, _) = &mut *assignment.value else {
-        return statement;
+    let Expression::CompositeE(composite, _) = value else {
+        unreachable!("compound assignment must produce a binary expression");
     };
     let Some(rhs) = normalize_rhs(
         composite.members[1].clone().to_expression(),
@@ -54,10 +38,10 @@ pub(super) fn check(
         symbols,
         span,
     ) else {
-        return Statement::Poison;
+        return false;
     };
     composite.members[1] = CompAtom::from_expr(rhs);
-    statement
+    true
 }
 
 fn normalize_rhs(
@@ -105,7 +89,7 @@ pub(super) fn lower(
     op: Operator,
     value: Spanned<TempExpr>,
     span: Span,
-) -> TempStmt {
+) -> (TempVar, Spanned<TempExpr>, Spanned<TempExpr>) {
     // '$' cannot occur in a source identifier, so this binding cannot shadow user names.
     let name = "$compound_place".to_owned();
     let place = (
@@ -121,37 +105,28 @@ pub(super) fn lower(
         },
         span,
     );
-    TempStmt::Anonymous(TempScope {
-        statements: vec![
-            (
-                TempStmt::Variable(TempVar {
-                    value_type: ValueType::Final,
-                    name,
-                    name_span: span,
-                    ty: None,
-                    initializer: (
-                        TempExpr::Unary {
-                            op: Operator::MutOf,
-                            value: Box::new(target),
-                        },
-                        span,
-                    ),
-                }),
-                span,
-            ),
-            (
-                TempStmt::Assignment {
-                    target: dereference.clone(),
-                    value: (
-                        TempExpr::Binary {
-                            operands: vec![dereference, (TempExpr::Group(Box::new(value)), span)],
-                            operators: vec![op],
-                        },
-                        span,
-                    ),
-                },
-                span,
-            ),
-        ],
-    })
+    let binding = TempVar {
+        value_type: ValueType::Final,
+        name,
+        name_span: span,
+        ty: None,
+        initializer: (
+            TempExpr::Unary {
+                op: Operator::MutOf,
+                value: Box::new(target),
+            },
+            span,
+        ),
+    };
+    let value = (
+        TempExpr::Binary {
+            operands: vec![
+                dereference.clone(),
+                (TempExpr::Group(Box::new(value)), span),
+            ],
+            operators: vec![op],
+        },
+        span,
+    );
+    (binding, dereference, value)
 }

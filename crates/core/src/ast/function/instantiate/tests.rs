@@ -42,10 +42,17 @@ fn recursive_generic_body_reuses_registered_instance() {
     let Statement::ReturnBlock(ret) = &instance.body[0] else {
         panic!("return expected");
     };
-    let Some(Expression::FuncCallE(call, ..)) = &ret.value else {
+    let Some(crate::ast::linear::OperandInput {
+        source: crate::ast::linear::OperandSource::Call { callee, .. },
+        ..
+    }) = &ret.value
+    else {
         panic!("call expected");
     };
-    assert_eq!(call.func, EnumBool::False(instance.symbol));
+    assert_eq!(
+        *callee,
+        crate::ast::linear::Callee::Function(instance.symbol)
+    );
 }
 
 #[test]
@@ -70,16 +77,24 @@ fn concrete_local_declaration_and_use_share_rc() {
     );
     assert_eq!(ast.symbols.function_instances.len(), 1);
     let instance = ast.symbols.function_instances.values().next().unwrap();
-    let Statement::VariableDecl(local) = &instance.body[0] else {
+    let Statement::VariableDecl(local, _) = &instance.body[0] else {
         panic!("local expected");
     };
     let Statement::ReturnBlock(ret) = &instance.body[1] else {
         panic!("return expected");
     };
-    let Some(Expression::VarValueE(value, ..)) = &ret.value else {
+    let Some(crate::ast::linear::OperandInput {
+        source:
+            crate::ast::linear::OperandSource::Result {
+                value: crate::ast::linear::ExprResult::Variable { id: value, .. },
+                ..
+            },
+        ..
+    }) = &ret.value
+    else {
         panic!("variable expected");
     };
-    assert!(Rc::ptr_eq(local, value));
+    assert_eq!(*value, crate::ast::linear::VariableId::from(local.as_ref()));
     assert_eq!(local.var_type.format(&ast.symbols.types), "i32");
 }
 
@@ -114,7 +129,7 @@ fn interface_body_uses_new_symbol_and_concrete_parameter_variables() {
     assert!(symbol.generics.is_empty());
     let body = &ast.symbols.interface_instances[&instance];
     assert_eq!(body.symbol, instance);
-    let Statement::VariableDecl(local) = &body.body[0] else {
+    let Statement::VariableDecl(local, _) = &body.body[0] else {
         panic!("local expected");
     };
     assert_eq!(local.var_type, concrete);
@@ -126,10 +141,18 @@ fn interface_body_uses_new_symbol_and_concrete_parameter_variables() {
     let Statement::ReturnBlock(ret) = &body.body[1] else {
         panic!("return expected");
     };
-    let Some(Expression::VarValueE(value, ..)) = &ret.value else {
+    let Some(crate::ast::linear::OperandInput {
+        source:
+            crate::ast::linear::OperandSource::Result {
+                value: crate::ast::linear::ExprResult::Variable { id: value, .. },
+                ..
+            },
+        ..
+    }) = &ret.value
+    else {
         panic!("variable expected");
     };
-    assert!(Rc::ptr_eq(local, value));
+    assert_eq!(*value, crate::ast::linear::VariableId::from(local.as_ref()));
     assert_eq!(
         template.instantiation(
             &mut ast.config,
@@ -205,15 +228,23 @@ fn function_body_parameters_belong_to_the_new_symbol_not_the_template() {
         let Statement::ReturnBlock(ret) = &instance.body[0] else {
             panic!("return expected");
         };
-        let Some(Expression::VarValueE(parameter, ..)) = &ret.value else {
+        let Some(crate::ast::linear::OperandInput {
+            source:
+                crate::ast::linear::OperandSource::Result {
+                    value: crate::ast::linear::ExprResult::Variable { id: parameter, .. },
+                    ..
+                },
+            ..
+        }) = &ret.value
+        else {
             panic!("parameter expected");
         };
-        assert_eq!(parameter.var_type, symbol.params[0].0);
-        assert_eq!(symbol.ret_type, Some(parameter.var_type));
+        assert_eq!(parameter.ty, symbol.params[0].0);
+        assert_eq!(symbol.ret_type, Some(parameter.ty));
         variables.push(parameter.clone());
     }
     assert_eq!(variables.len(), 2);
-    assert!(!Rc::ptr_eq(&variables[0], &variables[1]));
+    assert_ne!(variables[0].ty, variables[1].ty);
 }
 
 #[test]

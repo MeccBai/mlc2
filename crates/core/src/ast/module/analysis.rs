@@ -29,6 +29,12 @@ pub(super) fn parse(
             symbols.local_mut().globals.insert(name, (order, var));
         });
 
+    if !config.is_poisoned() {
+        let initializers = crate::ast::linear::EirPlanner::new(&*symbols)
+            .globals(symbols.local().ordered_globals());
+        symbols.local_mut().global_initializers = initializers;
+    }
+
     temp_funcs.into_iter().for_each(|(index, temp_body)| {
         if config.is_poisoned() {
             return;

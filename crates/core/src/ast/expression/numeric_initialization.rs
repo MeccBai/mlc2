@@ -1,17 +1,8 @@
 //! Value-aware scalar initialization. Runtime conversions must preserve the full domain.
 use super::Expression;
-use crate::ast::{TypeIndex, config::Config, symbols::Resolution};
+use crate::ast::{TypeIndex, symbols::Resolution};
 
 impl Expression {
-    pub(crate) fn numeric_initialization(
-        &self,
-        target: TypeIndex,
-        config: &mut Config,
-        symbols: &mut dyn Resolution,
-    ) -> Option<bool> {
-        crate::TypeInfer::new(config, symbols).numeric_compatible(self, target)
-    }
-
     pub(crate) fn numeric_constant_loss(
         &self,
         target: TypeIndex,

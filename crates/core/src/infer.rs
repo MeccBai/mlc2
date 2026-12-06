@@ -8,6 +8,7 @@ use std::ops::Deref;
 mod check;
 mod constantness;
 mod constants;
+mod ctfe;
 mod expression;
 pub(crate) mod generics;
 mod numeric;
@@ -93,7 +94,7 @@ impl<'a> TypeInfer<'a> {
                 )
         ) {
             ValueCategory::Place {
-                mutable: self.assignable(expression),
+                mutable: self.assignable_with_type(expression, ty),
             }
         } else {
             ValueCategory::Value

@@ -32,15 +32,15 @@ fn fixed_array_type_retains_element_length_and_span() {
 
 #[test]
 fn invalid_or_overflowed_array_lengths_report_parser_errors() {
-    for length in [
-        "-1",
-        "N",
-        "1.5",
-        "999999999999999999999999999999999999999999",
-    ] {
+    for length in ["-1", "1.5", "999999999999999999999999999999999999999999"] {
         let source = format!("func main() {{ var x:[i8:{length}] = \"x\"; }}");
         let lexed = tokenize(&source).unwrap();
         let (_, errors) = parse(&lexed.tokens, source.len());
         assert!(!errors.is_empty(), "{length}");
     }
+}
+
+#[test]
+fn named_array_length_is_left_for_semantic_resolution() {
+    parse_ok("func main() { var bytes:[i8:N] = []; }");
 }

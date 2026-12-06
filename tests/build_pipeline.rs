@@ -155,10 +155,12 @@ fn package_backed_cross_file_ast_and_generic_instances_emit_valid_llvm_object() 
     // Instances created after the defining AST's analysis remain package-owned.
     for (_, file) in package.arenas().iter() {
         for body in file.function_instances.values() {
-            generator.generate(&package, Function::Func(body.clone()));
+            let function = Function::Func(body.clone());
+            generator.generate(&package, function);
         }
         for body in file.interface_instances.values() {
-            generator.generate(&package, Function::Interface(body.clone()));
+            let function = Function::Interface(body.clone());
+            generator.generate(&package, function);
         }
     }
     let ir = generator.finish().unwrap();

@@ -1,8 +1,8 @@
 use super::{ReturnStatement, Statement};
 use crate::ast::{
-    symbols::Resolution,
     config::Config,
     expression::Expression,
+    symbols::Resolution,
     symbols::{EnumBool, StatementContext, SymbolTable},
 };
 use crate::diagnostic::error::{CompileError, IllegalUseError};
@@ -36,12 +36,6 @@ impl Statement {
         if config.is_poisoned() {
             return Self::Poison;
         }
-        if let (Some(expected), Some(value)) = (expected, &value) {
-            value.check_constant_range(expected, config, symbols, value_span);
-            if config.is_poisoned() {
-                return Self::Poison;
-            }
-        }
         match (expected, &value) {
             (Some(_), None) => config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::ReturnValueRequired),
@@ -51,23 +45,29 @@ impl Statement {
                 CompileError::IllegalUse(IllegalUseError::UnexpectedReturnValue),
                 value_span,
             ),
-            (Some(expected), Some(value)) if !value.type_check(&expected, config, symbols) => {
-                let found = value.type_inference(config, symbols);
-                let found = if found.is_empty() {
-                    "void".into()
-                } else {
-                    found.format(symbols)
-                };
-                config.submit_error(
-                    CompileError::IllegalUse(IllegalUseError::TypeMismatched {
-                        expected: expected.format(symbols),
-                        found,
-                    }),
+            (Some(expected), Some(value)) => {
+                if !crate::TypeInfer::new(config, symbols).check(
+                    value,
+                    expected,
+                    crate::infer::CheckMode::Return,
                     value_span,
-                );
+                ) {
+                    return Self::Poison;
+                }
             }
             _ => {}
         }
+        if config.is_poisoned() {
+            return Self::Poison;
+        }
+        let value = match value
+            .as_ref()
+            .map(|value| crate::ast::linear::build::checked(value, symbols, expected))
+            .transpose()
+        {
+            Ok(value) => value,
+            Err(error) => return Self::LoweringError(error),
+        };
         Self::ReturnBlock(ReturnStatement { value })
     }
 }

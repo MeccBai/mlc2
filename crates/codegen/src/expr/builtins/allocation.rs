@@ -2,9 +2,7 @@ use super::*;
 use crate::instruction::Condition;
 
 impl Expander<'_> {
-    pub(super) fn dealloc(&mut self, symbol: &FuncSymbol, argument: &Expression) -> Lowered {
-        let resource = symbol.params[0].0;
-        let mut value = self.expression_expected(argument, Some(resource)).value;
+    pub(super) fn emit_dealloc(&mut self, resource: TypeIndex, mut value: LlvmValue) -> Lowered {
         let IrValue::Reg(slot) = self.address(&mut value) else {
             unreachable!()
         };
@@ -26,21 +24,14 @@ impl Expander<'_> {
         };
     }
 
-    pub(super) fn alloc(
+    pub(super) fn emit_alloc(
         &mut self,
-        kind: Builtin,
-        symbol: &FuncSymbol,
-        argument: &Expression,
+        element: TypeIndex,
+        zeroed: bool,
+        mut input: Lowered,
     ) -> Lowered {
-        let mut input = self.integer_input(argument, 64);
         let operand = self.load(&mut input.value);
-        let result = symbol
-            .ret_type
-            .unwrap_or_else(|| fail("Missing allocation type"));
-        let CompileType::Ref(reference) = self.symbols.get_type(result).unqualified() else {
-            fail("Invalid allocation result");
-        };
-        let size = reference.base.size(self.symbols.arenas());
+        let size = element.size(self.symbols.arenas());
         let bits =
             (mlc_core::ast::types::TypeLookup::target_layout(self.symbols).ptr_size * 8) as u32;
         let maximum = (1u128 << bits) - 1;
@@ -114,21 +105,14 @@ impl Expander<'_> {
             },
             Instruction::Call {
                 target: Some(result),
-                func: IrValue::Global(
-                    if kind == Builtin::ZeroAlloc {
-                        "calloc"
-                    } else {
-                        "malloc"
-                    }
-                    .into(),
-                ),
+                func: IrValue::Global(if zeroed { "calloc" } else { "malloc" }.into()),
                 return_type: LlvmType::Ptr,
                 args: [TypedValue {
                     ty: LlvmType::Int(bits),
                     value: IrValue::Reg(bytes),
                 }]
                 .into_iter()
-                .chain((kind == Builtin::ZeroAlloc).then_some(TypedValue {
+                .chain(zeroed.then_some(TypedValue {
                     ty: LlvmType::Int(bits),
                     value: IrValue::Integer(1),
                 }))

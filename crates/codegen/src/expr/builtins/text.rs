@@ -2,8 +2,7 @@ use super::*;
 use crate::instruction::Condition;
 
 impl Expander<'_> {
-    pub(super) fn ctfe_output(&mut self, kind: Builtin, argument: &Expression) -> Lowered {
-        let mut text = self.expression(argument).value;
+    pub(super) fn ctfe_output(&mut self, kind: Builtin, mut text: LlvmValue) -> Lowered {
         if self.symbols.ctfe_worker {
             let operand = self.load(&mut text);
             let aggregate = TypedValue {
@@ -58,22 +57,14 @@ impl Expander<'_> {
 
     pub(super) fn str_from_parts(
         &mut self,
-        symbol: &FuncSymbol,
-        arguments: &[Expression],
+        mut pointer: LlvmValue,
+        mut length: LlvmValue,
+        signed: bool,
     ) -> Lowered {
-        let argument = &arguments[0];
-        let mut pointer = self.expression(argument).value;
-        let mut length = self
-            .expression_expected(&arguments[1], Some(symbol.params[1].0))
-            .value;
         let pointer_operand = self.load(&mut pointer);
         let length_operand = self.load(&mut length);
-        let length_operand = self.convert_initializer(
-            &mut length,
-            length_operand,
-            &LlvmType::Int(64),
-            &arguments[1],
-        );
+        let length_operand =
+            self.convert_initializer(&mut length, length_operand, &LlvmType::Int(64), signed);
         let mut code = pointer.code;
         code.extend(length.code);
         let ty = LlvmType::Struct(vec![LlvmType::Ptr, LlvmType::Int(64)]);
@@ -114,8 +105,7 @@ impl Expander<'_> {
         };
     }
 
-    pub(super) fn str_field(&mut self, kind: Builtin, argument: &Expression) -> Lowered {
-        let mut value = self.expression(argument).value;
+    pub(super) fn str_field(&mut self, kind: Builtin, mut value: LlvmValue) -> Lowered {
         let operand = self.load(&mut value);
         let target = self.allocate();
         value.code.push(Instruction::ExtractValue {
@@ -141,8 +131,7 @@ impl Expander<'_> {
         };
     }
 
-    pub(super) fn str_first_byte(&mut self, argument: &Expression) -> Lowered {
-        let mut value = self.expression(argument).value;
+    pub(super) fn str_first_byte(&mut self, mut value: LlvmValue) -> Lowered {
         let operand = self.load(&mut value);
         let aggregate = TypedValue {
             ty: value.ty,

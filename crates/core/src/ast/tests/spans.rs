@@ -12,7 +12,7 @@ fn variable<'a>(ast: &'a AnalyzedAst, name: &str) -> &'a Variable {
             Function::Interface(function) => &function.body,
         })
         .find_map(|statement| match statement {
-            Statement::VariableDecl(variable) if variable.name == name => Some(&**variable),
+            Statement::VariableDecl(variable, _) if variable.name == name => Some(&**variable),
             _ => None,
         })
         .unwrap_or_else(|| panic!("missing variable {name}"))
@@ -49,7 +49,7 @@ fn fragments<'a>(expression: &Expression, source: &'a str, result: &mut Vec<&'a 
         Expression::UnaryExprE(UnaryExpr::Access(Access::Member { base, .. }), _) => {
             fragments(&base.clone().to_expression(), source, result)
         }
-        Expression::UnaryExprE(UnaryExpr::Access(Access::Index { base, index }), _) => {
+        Expression::UnaryExprE(UnaryExpr::Access(Access::Index { base, index, .. }), _) => {
             fragments(base, source, result);
             fragments(index, source, result);
         }

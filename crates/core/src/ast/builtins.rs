@@ -482,7 +482,7 @@ impl expression::Expression {
             E::UnaryExprE(UnaryExpr::Access(Access::Member { base, .. }), ..) => {
                 base.clone().to_expression().contains_todo(symbols)
             }
-            E::UnaryExprE(UnaryExpr::Access(Access::Index { base, index }), ..) => {
+            E::UnaryExprE(UnaryExpr::Access(Access::Index { base, index, .. }), ..) => {
                 base.contains_todo(symbols) || index.contains_todo(symbols)
             }
             E::InitListE(

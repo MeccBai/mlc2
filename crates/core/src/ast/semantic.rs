@@ -121,17 +121,12 @@ pub fn expression(config: &mut Config, value: &Expression, symbols: &mut dyn Res
         }
         Expression::UnaryExprE(
             UnaryExpr::Access(Access::Member {
-                base,
-                name,
-                indirect,
+                name, projection, ..
             }),
             _,
         ) => {
             occurrence.kind = "property";
-            let mut owner = base.type_inference(config, symbols);
-            if *indirect && !owner.is_empty() {
-                owner = owner.deref(symbols).unwrap_or(owner);
-            }
+            let owner = projection.owner;
             if !owner.is_empty() {
                 if let CompileType::Unit(unit) = symbols.get_type(owner).unqualified() {
                     occurrence.symbol = Some(format!("{}::{name}", unit.name));
@@ -159,6 +154,26 @@ pub fn expression(config: &mut Config, value: &Expression, symbols: &mut dyn Res
         .unwrap()
         .borrow_mut()
         .push(occurrence);
+}
+
+pub(super) fn value(
+    config: &mut Config,
+    symbols: &dyn Resolution,
+    span: crate::parser::out::Span,
+    ty: TypeIndex,
+    kind: &'static str,
+    declaration: Option<crate::parser::out::Span>,
+) {
+    if let Some(semantic) = &config.semantic {
+        semantic.borrow_mut().push(Occurrence {
+            symbol: None,
+            span,
+            ty: display_type(ty, symbols),
+            kind,
+            definition: declaration.map(|span| (config.file_id(), span)),
+            parameters: vec![],
+        });
+    }
 }
 
 /// Source-facing names omit module qualifiers; internal identity remains unchanged.

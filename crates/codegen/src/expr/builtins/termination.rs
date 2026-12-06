@@ -1,23 +1,21 @@
 use super::*;
 
 impl Expander<'_> {
-    pub(super) fn terminate(&mut self, kind: Builtin, arguments: &[Expression]) -> Lowered {
+    pub(super) fn terminate(
+        &mut self,
+        kind: Builtin,
+        message: Option<LlvmValue>,
+        mut location: LlvmValue,
+    ) -> Lowered {
         let mut code = Vec::new();
         // Evaluate the reason once before writing the diagnostic.
-        let message = if kind == Builtin::Panic {
-            let mut text = self.expression(&arguments[0]).value;
+        let message = if let Some(mut text) = message {
             let value = self.load(&mut text);
             code.extend(text.code);
             Some(TypedValue { ty: text.ty, value })
         } else {
             None
         };
-        let location = if kind == Builtin::Abort {
-            &arguments[0]
-        } else {
-            &arguments[1]
-        };
-        let mut location = self.expression(location).value;
         let location_value = self.load(&mut location);
         code.extend(location.code);
         self.write_stderr(
@@ -32,11 +30,7 @@ impl Expander<'_> {
         } else {
             ": panic: "
         };
-        let literal = Expression::InitListE(
-            crate::ast::expression::InitialList::from_string(text.into()),
-            self.current_span,
-        );
-        let mut prefix = self.expression(&literal).value;
+        let mut prefix = self.string(text, None).value;
         let prefix_value = self.load(&mut prefix);
         code.extend(prefix.code);
         self.write_stderr(
@@ -48,11 +42,7 @@ impl Expander<'_> {
         );
         if let Some(message) = message {
             self.write_stderr(&mut code, message);
-            let literal = Expression::InitListE(
-                crate::ast::expression::InitialList::from_string("\n".into()),
-                self.current_span,
-            );
-            let mut newline = self.expression(&literal).value;
+            let mut newline = self.string("\n", None).value;
             let value = self.load(&mut newline);
             code.extend(newline.code);
             self.write_stderr(
@@ -115,14 +105,11 @@ impl Expander<'_> {
         });
     }
 
-    pub(in crate::expr) fn todo(
+    pub(in crate::expr) fn emit_todo(
         &mut self,
-        argument: &Expression,
+        message: &str,
         expected: Option<TypeIndex>,
     ) -> Lowered {
-        let Expression::InitListE(InitialList::String { value: message }, ..) = argument else {
-            unreachable!()
-        };
         let mut bytes = message.as_bytes().to_vec();
         bytes.push(0);
         let name = self.strings.name(&bytes);

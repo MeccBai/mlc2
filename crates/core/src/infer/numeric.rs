@@ -17,14 +17,13 @@ enum Number {
 
 use super::TypeInfer;
 impl TypeInfer<'_> {
-    pub(crate) fn numeric_compatible(
-        &mut self,
+    pub(crate) fn numeric_compatible_with_type(
+        &self,
         expression: &Expression,
+        source: TypeIndex,
         target: TypeIndex,
     ) -> Option<bool> {
-        let config = &mut *self.config;
-        let symbols = &mut *self.symbols;
-        let source = expression.type_inference(config, symbols);
+        let symbols = &*self.symbols;
         if target.is_empty() || source.is_empty() {
             return None;
         }
@@ -150,6 +149,7 @@ fn number(
             UnaryExpr::Operator {
                 op: Operator::Negate,
                 value,
+                ..
             },
             ..,
         ) => {

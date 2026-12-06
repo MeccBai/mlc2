@@ -2,7 +2,8 @@ use super::FuncBody;
 use crate::ast::{
     Config, TypeIndex,
     expression::{Access, CompAtom, Expression, FuncCall, InitialList, UnaryExpr},
-    statement::{MatchPattern, Statement, Variable},
+    linear::{Callee, ExprInst, LinearBody},
+    statement::Variable,
     symbols::{EnumBool, Resolution, StatementContext},
     types::CompileType,
 };
@@ -58,10 +59,7 @@ pub(crate) fn validate_call(
         return Err(("const functions cannot call C functions".into(), span));
     }
     if call.callee.is_some() {
-        return Err((
-            "const functions cannot make indirect calls".into(),
-            span,
-        ));
+        return Err(("const functions cannot make indirect calls".into(), span));
     }
     Ok(())
 }
@@ -127,7 +125,7 @@ fn expression(
         }
         Expression::UnaryExprE(UnaryExpr::Operator { value, .. }, ..) => atom(value)?,
         Expression::UnaryExprE(UnaryExpr::Access(Access::Member { base, .. }), ..) => atom(base)?,
-        Expression::UnaryExprE(UnaryExpr::Access(Access::Index { base, index }), ..) => {
+        Expression::UnaryExprE(UnaryExpr::Access(Access::Index { base, index, .. }), ..) => {
             expression(base, symbols, local)?;
             expression(index, symbols, local)?;
         }
@@ -180,123 +178,54 @@ impl Expression {
         }
     }
 }
-fn local_names(body: &[Statement], names: &mut HashSet<String>) {
-    for statement in body {
-        match statement {
-            Statement::VariableDecl(v) => {
-                names.insert(v.name.clone());
-            }
-            Statement::IfBlock(s) => {
-                local_names(&s.then_branch, names);
-                if let Some(body) = &s.else_branch {
-                    local_names(body, names);
-                }
-            }
-            Statement::WhileBlock(s) => local_names(&s.stmts, names),
-            Statement::ForBlock(s) => {
-                if let Some(init) = &s.init {
-                    local_names(std::slice::from_ref(init.as_ref()), names);
-                }
-                local_names(&s.stmts, names);
-            }
-            Statement::MatchBlock(s) => {
-                for (_, body) in &s.branches {
-                    local_names(body, names);
-                }
-            }
-            Statement::VariantMatch(s) => {
-                for (_, binding, body) in &s.branches {
-                    names.insert(binding.name.clone());
-                    local_names(body, names);
-                }
-                if let Some(body) = &s.default {
-                    local_names(body, names);
-                }
-            }
-            Statement::AnonymousBlock(s) => local_names(&s.statements, names),
-            _ => (),
-        }
-    }
-}
-fn statements(
-    body: &[Statement],
-    symbols: &dyn Resolution,
-    local: &dyn Fn(&Rc<Variable>) -> bool,
-    span: Span,
-) -> Result<(), Failure> {
-    for statement in body {
-        match statement {
-            Statement::VariableDecl(v) => expression(&v.init_val, symbols, local)?,
-            Statement::Assignment(s) => {
-                expression(&s.variable, symbols, local)?;
-                expression(&s.value, symbols, local)?;
-            }
-            Statement::FuncCall(s) => call(s, symbols, local, span)?,
-            Statement::Expression(s) => expression(s, symbols, local)?,
-            Statement::ReturnBlock(s) => {
-                if let Some(value) = &s.value {
-                    expression(value, symbols, local)?;
-                }
-            }
-            Statement::IfBlock(s) => {
-                expression(&s.condition, symbols, local)?;
-                statements(&s.then_branch, symbols, local, span)?;
-                if let Some(body) = &s.else_branch {
-                    statements(body, symbols, local, span)?;
-                }
-            }
-            Statement::WhileBlock(s) => {
-                expression(&s.condition, symbols, local)?;
-                statements(&s.stmts, symbols, local, span)?;
-            }
-            Statement::ForBlock(s) => {
-                if let Some(init) = &s.init {
-                    statements(std::slice::from_ref(init.as_ref()), symbols, local, span)?;
-                }
-                expression(&s.condition, symbols, local)?;
-                if let Some(step) = &s.execution {
-                    statements(std::slice::from_ref(step.as_ref()), symbols, local, span)?;
-                }
-                statements(&s.stmts, symbols, local, span)?;
-            }
-            Statement::MatchBlock(s) => {
-                expression(&s.value, symbols, local)?;
-                for (pattern, body) in &s.branches {
-                    if let MatchPattern::Value(value) = pattern {
-                        expression(value, symbols, local)?;
-                    }
-                    statements(body, symbols, local, span)?;
-                }
-            }
-            Statement::VariantMatch(s) => {
-                expression(&s.value, symbols, local)?;
-                for (_, _, body) in &s.branches {
-                    statements(body, symbols, local, span)?;
-                }
-                if let Some(body) = &s.default {
-                    statements(body, symbols, local, span)?;
-                }
-            }
-            Statement::AnonymousBlock(s) => statements(&s.statements, symbols, local, span)?,
-            _ => (),
-        }
-    }
-    Ok(())
-}
 impl FuncBody {
+    #[cfg(test)]
     pub fn constant_check(&self, symbols: &dyn Resolution, config: &mut Config) -> bool {
-        let symbol = symbols.get_function_regular(self.symbol);
-        if !symbol.constant {
+        Self::check_constants(self.symbol, self.eir.as_deref().unwrap(), symbols, config)
+    }
+
+    pub(super) fn check_constants(
+        index: crate::ast::FuncIndex,
+        body: &LinearBody,
+        symbols: &dyn Resolution,
+        config: &mut Config,
+    ) -> bool {
+        use crate::ast::attribute::FuncAttribute;
+
+        if !symbols.get_function_regular(index).constant {
             return true;
         }
-        let mut names: HashSet<_> = symbol.params.iter().map(|p| p.1.clone()).collect();
-        local_names(&self.body, &mut names);
-        if !report(
-            statements(&self.body, symbols, &|v| names.contains(&v.name), self.span),
-            config,
-        ) {
-            return false;
+        for instruction in body.instruction_stream() {
+            if let Some(span) = instruction.mutable_global_span() {
+                return report(
+                    Err((
+                        "const functions cannot access global var or val bindings".into(),
+                        span,
+                    )),
+                    config,
+                );
+            }
+            let ExprInst::Call { callee, span, .. } = instruction else {
+                continue;
+            };
+            let attributes = match callee {
+                Callee::Function(index) => &symbols.get_function_regular(*index).attributes,
+                Callee::Interface(index) => &symbols.get_interface_regular(*index).attributes,
+                Callee::Builtin(_) => continue,
+                Callee::Indirect { .. } => {
+                    return report(
+                        Err(("const functions cannot make indirect calls".into(), *span)),
+                        config,
+                    );
+                }
+            };
+            if attributes.contains(&FuncAttribute::Cabi) {
+                return report(
+                    Err(("const functions cannot call C functions".into(), *span)),
+                    config,
+                );
+            }
         }
-        !config.is_poisoned()
+        true
     }
 }

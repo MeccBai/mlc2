@@ -5,7 +5,6 @@ mod source;
 mod worker;
 
 use layout::Layout;
-use source::{Bindings, expression, source, syntax_name, type_source};
 pub use worker::worker;
 use worker::{read_worker_result, worker_path};
 mod platform;
@@ -16,8 +15,8 @@ use mlc_core::{
     ast::{
         self, AbstractSyntaxTree, TypeIndex,
         config::{Config, FileId, TargetLayout},
-        expression::{ConstValue, Expression, FuncCall, InitialList},
-        symbols::{EnumBool, PackageSymbolTable, Resolution},
+        expression::ConstValue,
+        symbols::{PackageSymbolTable, Resolution},
         types::{CompileType, TypeLookup, base_type::DataType},
     },
     diagnostic::{
@@ -261,8 +260,6 @@ impl Executor {
             .functions
             .get_mut(wrapper_index)
             .exported = true;
-        let asts = mlc_optimizer::Optimizer::new(mlc_optimizer::OptimizeConfig::enabled())
-            .optimize_all(asts, &mut package);
         (self.services.qualify)(&mut package, &self.plan)?;
         let abi = package
             .get_function(wrapper_index, false)
@@ -407,13 +404,12 @@ impl Executor {
     }
 }
 impl mlc_core::constant_eval::Executor for Executor {
-    fn evaluate(
+    fn ctfe_call(
         &self,
-        call: &FuncCall,
+        call: mlc_core::constant_eval::CtfeCall<'_>,
         symbols: &dyn Resolution,
         config: &mut Config,
-        span: Span,
-    ) -> Result<Option<Expression>, String> {
+    ) -> Result<Option<mlc_core::ast::linear::ConstantData>, String> {
         if self.running.replace(true) {
             return Ok(None);
         }
@@ -424,13 +420,8 @@ impl mlc_core::constant_eval::Executor for Executor {
             }
         }
         let _reset = Reset(&self.running);
-        let EnumBool::False(index) = call.func else {
-            return Ok(None);
-        };
-        let function = symbols.get_function_regular(index);
-        let Some(result_type) = function.ret_type else {
-            return Ok(None);
-        };
+        let result_type = call.result_type;
+        let span = call.span;
         let layout = Layout::of(result_type, symbols)?;
         if layout.pointers() {
             config.submit_warning(Warning::ConstantPointer, span);
@@ -444,33 +435,17 @@ impl mlc_core::constant_eval::Executor for Executor {
                 span,
             );
         }
-        let mut bindings = Bindings::default();
-        let arguments = call
-            .args
-            .iter()
-            .map(|a| source(a, symbols, &mut bindings))
-            .collect::<Result<Vec<_>, _>>()?;
-        let returns = type_source(result_type, symbols);
-        let source = format!(
-            "func __mlc_ctfe_value()->{returns} {{{}return {}({});}}",
-            bindings.statements.join(""),
-            syntax_name(&function.name),
-            arguments.join(",")
-        );
-        let key = format!("{}:{source}", index.file_id().index());
+        let source = call.worker_source(symbols)?;
+        let file = call.function.file_id().index();
+        let key = format!("{file}:{source}");
         let cached = self.cache.borrow().get(&key).cloned();
         let value = if let Some(value) = cached {
             value
         } else {
-            let value = self.execute(
-                index.file_id().index(),
-                source,
-                &layout,
-                config.evaluating_precondition,
-            )?;
+            let value = self.execute(file, source, &layout, config.evaluating_precondition)?;
             self.cache.borrow_mut().insert(key, value.clone());
             value
         };
-        Ok(Some(expression(result_type, &value, symbols)?))
+        Ok(Some(source::constant_data(result_type, &value, symbols)?))
     }
 }

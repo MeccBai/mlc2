@@ -23,9 +23,9 @@ fn build_body(
     symbols: &mut dyn Resolution,
     actives: &InstantiationActives,
     span: Span,
-) -> Vec<Statement> {
+) -> (Vec<Statement>, Option<Span>) {
     let Some(scope) = scope else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
     let types = generic_map
         .iter()
@@ -43,9 +43,9 @@ fn build_body(
     context.set_instantiation_actives(actives.clone());
     // Each statement is built once, with concrete parameter variables and the
     // newly registered symbol as its owner. No post-build substitution pass.
-    let body = Statement::parse_scope(config, scope, symbols, &mut context);
+    let (body, tail) = Statement::parse_scope_with_tail(config, scope, symbols, &mut context);
     Statement::warn_unused(&body, config);
-    body
+    (body, tail)
 }
 
 impl FuncBody {
@@ -61,7 +61,7 @@ impl FuncBody {
         let parameters = symbols.get_function_regular(symbol).params.clone();
         let generic_map = symbols.get_function(template, true).generic_map.clone();
         let scope = symbols.function_template(template);
-        let body = build_body(
+        let (body, tail) = build_body(
             config,
             scope,
             EnumBool::False(symbol),
@@ -73,13 +73,7 @@ impl FuncBody {
             actives,
             span,
         );
-        let result = Self {
-            span: symbols.get_function_regular(symbol).span,
-            symbol,
-            body,
-        };
-        result.constant_check(symbols, config);
-        result
+        Self::checked(symbol, body, tail, symbols, config)
     }
 }
 
@@ -97,7 +91,7 @@ impl Interface {
         let generic_map = symbols.get_interface(template, true).generic_map.clone();
         let scope = symbols.interface_template(template);
         let receiver = concrete.receiver_type;
-        let body = build_body(
+        let (body, tail) = build_body(
             config,
             scope,
             EnumBool::True(symbol),
@@ -109,10 +103,6 @@ impl Interface {
             actives,
             span,
         );
-        Self {
-            span: symbols.get_interface_regular(symbol).span,
-            symbol,
-            body,
-        }
+        Self::checked(symbol, body, tail, symbols, config)
     }
 }

@@ -214,6 +214,8 @@ impl IrGenerator {
             }
             let generated = function::FunctionGenerator::generate_for_debug(
                 &func,
+                func.eir()
+                    .unwrap_or_else(|error| crate::error::fail(&error.to_string())),
                 package,
                 generator.debug.is_some(),
                 &generator.strings,

@@ -51,14 +51,6 @@ pub enum IllegalUseError {
     },
     ResourceRequiresOwner,
     ResourceInferenceRequiresInitializer,
-    ResourceUseAfterMove {
-        name: String,
-    },
-    ResourceMoveWhileBorrowed {
-        name: String,
-    },
-    ResourceEscapesScope,
-    ResourceLoopMove,
     UnsupportedResourceOperation,
     ResourceAggregateUnsupported,
     EnumValueRequiresPrefix,

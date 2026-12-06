@@ -1,47 +1,37 @@
 use super::*;
 use crate::memory;
+use mlc_core::ast::linear::ConstantData;
 
 impl Expander<'_> {
-    pub(super) fn initializer(&mut self, list: &InitialList) -> Lowered {
-        self.initializer_expected(list, None)
+    pub(super) fn emit_constant_data(&mut self, value: &ConstantData) -> Lowered {
+        let (ty, values, structure) = match value {
+            ConstantData::Scalar(literal) => return self.constant(literal),
+            ConstantData::String(value) => return self.string(value, None),
+            ConstantData::Array { ty, values } => (*ty, values, false),
+            ConstantData::Unit { ty, values } => (*ty, values, true),
+        };
+        let fields = values
+            .iter()
+            .map(|child| {
+                let mut value = self.emit_constant_data(child).value;
+                let operand = self.load(&mut value);
+                (
+                    value.code,
+                    TypedValue {
+                        ty: value.ty,
+                        value: operand,
+                    },
+                )
+            })
+            .collect();
+        self.emit_aggregate(ty, structure, fields)
     }
-
-    pub(super) fn initializer_expected(
+    pub(super) fn emit_aggregate(
         &mut self,
-        list: &InitialList,
-        expected: Option<TypeIndex>,
+        owner: TypeIndex,
+        structure: bool,
+        initializers: Vec<(Vec<Instruction>, TypedValue)>,
     ) -> Lowered {
-        if let InitialList::String { value } = list {
-            return self.string(value, expected);
-        }
-        let (owner, values) = match list {
-            InitialList::Array { ty, values } => (*ty, values),
-            InitialList::List { onwer, values } => (
-                onwer
-                    .or(expected)
-                    .unwrap_or_else(|| fail("Initializer has no checked destination type")),
-                values,
-            ),
-            InitialList::String { .. } => unreachable!(),
-        };
-        if owner.is_empty() {
-            fail("Initializer has an empty destination type");
-        }
-        if let CompileType::Enum(enumeration) = self.symbols.get_type(owner).unqualified() {
-            return self.expression_expected(&values[0], Some(enumeration.underlying));
-        }
-        if matches!(self.symbols.get_type(owner).unqualified(), CompileType::Unit(unit) if unit.variant.is_some())
-        {
-            return self.variant_initializer(owner, values);
-        }
-        let (fields, structure) = match self.symbols.get_type(owner).unqualified() {
-            CompileType::List(list) => (vec![list.element_type; list.length], false),
-            CompileType::Unit(unit) => (unit.members.iter().map(|m| m.member_type).collect(), true),
-            _ => fail("Initializer destination is not an aggregate"),
-        };
-        if values.len() > fields.len() || (structure && values.len() != fields.len()) {
-            fail("Checked initializer field count mismatch");
-        }
         let ty = IrGenerator::type_lowering(owner, self.symbols);
         let slot = self.allocate();
         let mut code = vec![Instruction::Alloca {
@@ -56,12 +46,8 @@ impl Expander<'_> {
                 owner.size(self.symbols.arenas()),
             ));
         }
-        for (index, (expression, field)) in values.iter().zip(fields).enumerate() {
-            let mut value = self.expression_expected(expression, Some(field)).value;
-            let operand = self.load(&mut value);
-            let field_ty = IrGenerator::type_lowering(field, self.symbols);
-            let operand = self.convert_initializer(&mut value, operand, &field_ty, expression);
-            code.extend(value.code);
+        for (index, (instructions, value)) in initializers.into_iter().enumerate() {
+            code.extend(instructions);
             let target = self.allocate();
             code.push(Instruction::Gep {
                 target,
@@ -81,10 +67,7 @@ impl Expander<'_> {
             });
             code.push(Instruction::Store {
                 pointer: IrValue::Reg(target),
-                value: TypedValue {
-                    ty: field_ty,
-                    value: operand,
-                },
+                value,
                 align: None,
             });
         }
@@ -104,15 +87,12 @@ impl Expander<'_> {
         value: &mut LlvmValue,
         operand: IrValue,
         to: &LlvmType,
-        expression: &Expression,
+        signed: bool,
     ) -> IrValue {
         use crate::instruction::Cast;
         if &value.ty == to {
             return operand;
         }
-        let signed = self
-            .expression_type(expression)
-            .is_some_and(|ty| self.signed(ty));
         let op = match (&value.ty, to) {
             (LlvmType::Int(a), LlvmType::Int(b)) if a > b => Cast::Trunc,
             (LlvmType::Int(_), LlvmType::Int(_)) if signed => Cast::SExt,
@@ -136,7 +116,7 @@ impl Expander<'_> {
         IrValue::Reg(target)
     }
 
-    fn string(&mut self, value: &str, expected: Option<TypeIndex>) -> Lowered {
+    pub(super) fn string(&mut self, value: &str, expected: Option<TypeIndex>) -> Lowered {
         if expected
             .is_none_or(|ty| matches!(self.symbols.get_type(ty).unqualified(), CompileType::Str))
         {

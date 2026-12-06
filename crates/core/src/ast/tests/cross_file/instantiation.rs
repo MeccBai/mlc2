@@ -324,10 +324,17 @@ fn foreign_recursive_function_reuses_active_owner_instance() {
     let Statement::ReturnBlock(ret) = &instance.body[0] else {
         panic!("return expected")
     };
-    let Some(Expression::FuncCallE(call, ..)) = &ret.value else {
+    let Some(crate::ast::linear::OperandInput {
+        source: crate::ast::linear::OperandSource::Call { callee, .. },
+        ..
+    }) = &ret.value
+    else {
         panic!("call expected")
     };
-    assert_eq!(call.func, crate::ast::EnumBool::False(instance.symbol));
+    assert_eq!(
+        *callee,
+        crate::ast::linear::Callee::Function(instance.symbol)
+    );
 }
 
 #[test]
@@ -383,8 +390,12 @@ fn foreign_generic_spans_belong_to_the_definition_file() {
     let crate::ast::statement::Statement::ReturnBlock(returned) = &instance.body[0] else {
         panic!()
     };
-    assert_eq!(
-        &source[returned.value.as_ref().unwrap().span().into_range()],
-        "x"
-    );
+    let Some(crate::ast::linear::OperandInput {
+        source: crate::ast::linear::OperandSource::Result { span, .. },
+        ..
+    }) = &returned.value
+    else {
+        panic!("return operand expected");
+    };
+    assert_eq!(&source[span.into_range()], "x");
 }

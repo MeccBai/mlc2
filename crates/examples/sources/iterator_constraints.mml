@@ -3,14 +3,23 @@
 // Expected output: first=7
 import std;
 
+unit Cursor {
+    value: $u64;
+    pending: bool;
+};
+
+pub Cursor::func has_next(self) -> bool { return self->pending; }
+pub Cursor::func to_next(mut self) { self->pending = false; }
+pub Cursor::func get_ref(self) -> $u64 { return self->value; }
+pub Cursor::func get_clone(self) -> u64 { return $(self->value); }
+
 func<T, I: std::collection::iter::Iterator<T>> first(iter: I) -> T {
     return iter.get_clone();
 }
 
 func main() -> i32 {
-    const start: u64 = 7;
-    const end: u64 = 10;
-    var iter = std::range(start, end);
-    std::println!("first={}", first<u64, std::RangeIter>(iter));
+    val value: u64 = 7;
+    val iter = Cursor{@value, true};
+    std::println!("first={}", first<u64, Cursor>(iter));
     return 0;
 }

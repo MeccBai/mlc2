@@ -5,6 +5,7 @@ pub mod config;
 pub mod expression;
 pub mod function;
 pub mod generic;
+pub mod linear;
 pub mod statement;
 pub mod symbol_name;
 pub mod symbols;
@@ -39,6 +40,14 @@ pub enum Function {
 }
 
 impl Function {
+    pub fn eir(&self) -> Result<&linear::LinearBody, linear::EirError> {
+        match self {
+            Self::Func(function) => function.eir.as_deref(),
+            Self::Interface(function) => function.eir.as_deref(),
+        }
+        .map_err(|error| *error)
+    }
+
     pub fn span(&self) -> out::Span {
         match self {
             Self::Func(function) => function.span,

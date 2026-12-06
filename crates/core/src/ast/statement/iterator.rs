@@ -67,14 +67,16 @@ impl Statement {
                 Expression::VarValueE(iterator.clone(), span)
             } else {
                 Expression::UnaryExprE(
-                    UnaryExpr::Operator {
-                        op: if mutable_self {
+                    UnaryExpr::checked_operator(
+                        if mutable_self {
                             Operator::MutOf
                         } else {
                             Operator::AddressOf
                         },
-                        value: Box::new(CompAtom::VarValueA(iterator.clone(), span)),
-                    },
+                        CompAtom::VarValueA(iterator.clone(), span),
+                        iterator.var_type,
+                        symbols,
+                    ),
                     span,
                 )
             };
@@ -168,12 +170,20 @@ impl Statement {
         if !child.declare(config, element.clone(), binding.1) {
             return Self::Poison;
         }
-        let mut stmts = vec![Statement::VariableDecl(element)];
+        let mut stmts = vec![Self::declare_operand(element, symbols)];
         stmts.extend(Self::parse_scope(config, scope, symbols, &mut child));
+        let execution = match crate::ast::linear::build::checked(&advance, symbols, None) {
+            Ok(input) => Statement::Evaluate(input),
+            Err(error) => Statement::LoweringError(error),
+        };
+        let condition = match crate::ast::linear::build::checked(&condition, symbols, None) {
+            Ok(input) => input,
+            Err(error) => return Self::LoweringError(error),
+        };
         Self::ForBlock(ForStatement {
-            init: Some(Box::new(Statement::VariableDecl(iterator))),
-            condition: Box::new(condition),
-            execution: Some(Box::new(Statement::Expression(advance))),
+            init: Some(Box::new(Self::declare_operand(iterator, symbols))),
+            condition,
+            execution: Some(Box::new(execution)),
             stmts,
         })
     }

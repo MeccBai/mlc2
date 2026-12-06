@@ -66,5 +66,4 @@ separate algorithms. Structural leaf-type compatibility remains on the types.
 No additional persistent AST representation or global inference cache is added.
 
 Core's mandatory constant evaluation for `const`, range checking and annotations
-still runs independently of optimizer configuration. Optional AST folding in
-`mlc_optimizer` reaches the same implementation through the convenience API.
+still runs during semantic analysis.

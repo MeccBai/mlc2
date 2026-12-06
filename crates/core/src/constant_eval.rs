@@ -1,20 +1,41 @@
-use crate::ast::{
-    Config,
-    expression::{Expression, FuncCall},
-    symbols::{EnumBool, Resolution},
-};
-use crate::diagnostic::error::{CompileError, IllegalUseError};
+use crate::ast::{Config, FuncIndex, TypeIndex, linear::ConstantData, symbols::Resolution};
 use crate::parser::out::Span;
 use std::{cell::RefCell, rc::Rc};
 
+mod source;
+
+/// A checked call selected for compile-time execution.
+pub struct CtfeCall<'a> {
+    pub function: FuncIndex,
+    pub name: &'a str,
+    pub result_type: TypeIndex,
+    pub arguments: &'a [ConstantData],
+    pub span: Span,
+}
+
+impl CtfeCall<'_> {
+    pub fn worker_source(&self, symbols: &dyn Resolution) -> Result<String, String> {
+        let arguments = self
+            .arguments
+            .iter()
+            .map(|argument| source::data_source(argument, symbols))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(",");
+        let returns = source::type_source(self.result_type, symbols);
+        Ok(format!(
+            "func __mlc_ctfe_value()->{returns} {{return {}({arguments});}}",
+            source::syntax_name(self.name),
+        ))
+    }
+}
+
 pub trait Executor {
-    fn evaluate(
+    fn ctfe_call(
         &self,
-        call: &FuncCall,
+        call: CtfeCall<'_>,
         symbols: &dyn Resolution,
         config: &mut Config,
-        span: Span,
-    ) -> Result<Option<Expression>, String>;
+    ) -> Result<Option<ConstantData>, String>;
 }
 thread_local! { static EXECUTOR: RefCell<Option<Rc<dyn Executor>>> = RefCell::new(None); }
 pub struct Guard(Option<Rc<dyn Executor>>);
@@ -28,41 +49,6 @@ impl Drop for Guard {
         });
     }
 }
-pub(crate) fn evaluate(
-    call: &FuncCall,
-    config: &mut Config,
-    symbols: &dyn Resolution,
-    span: Span,
-) -> Option<Expression> {
-    let EnumBool::False(index) = call.func else {
-        return None;
-    };
-    if call.callee.is_some()
-        || !symbols.get_function_regular(index).constant
-        || !call.args.iter().all(|a| a.is_const(symbols))
-    {
-        return None;
-    }
-    if let Err((reason, span)) = crate::ast::function::constant::validate_call(call, symbols, span)
-    {
-        config.submit_error(
-            CompileError::IllegalUse(IllegalUseError::ConstantEvaluation { reason }),
-            span,
-        );
-        return Some(Expression::Poison(span));
-    }
-    if call.args.iter().any(|a| a.contains_todo(symbols)) {
-        return None;
-    }
-    let executor = EXECUTOR.with(|slot| slot.borrow().clone())?;
-    match executor.evaluate(call, symbols, config, span) {
-        Ok(value) => value.map(|value| value.with_span(span)),
-        Err(reason) => {
-            config.submit_error(
-                CompileError::IllegalUse(IllegalUseError::ConstantEvaluation { reason }),
-                span,
-            );
-            Some(Expression::Poison(span))
-        }
-    }
+pub(crate) fn executor() -> Option<Rc<dyn Executor>> {
+    EXECUTOR.with(|slot| slot.borrow().clone())
 }

@@ -30,6 +30,7 @@ where
                         UnaryExpr::Operator {
                             op: Operator::Negate,
                             value,
+                            ..
                         },
                         ..,
                     ) => match value.as_ref() {

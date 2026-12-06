@@ -50,7 +50,7 @@ impl TypeInfer<'_> {
     pub(crate) fn access_is_constant(expression: &Access, symbols: &dyn Resolution) -> bool {
         match expression {
             Access::Member { base, .. } => base.is_const(symbols),
-            Access::Index { base, index } => base.is_const(symbols) && index.is_const(symbols),
+            Access::Index { base, index, .. } => base.is_const(symbols) && index.is_const(symbols),
         }
     }
 

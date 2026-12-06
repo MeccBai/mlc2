@@ -1,9 +1,12 @@
 use crate::ast::symbols::Resolution;
 use crate::visibility::TempVisibilityExt;
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 
 use crate::ast::arena::{FuncIndex, InterfaceIndex, get_ident};
-use crate::ast::attribute::{self, validate, Attribute, FuncAttribute};
+use crate::ast::attribute::{self, Attribute, FuncAttribute, validate};
 use crate::ast::symbol_name::SymbolName;
 use crate::ast::types::{self, resolve_type};
 use crate::ast::{Config, GenericIndex, TypeIndex, builtins};
@@ -25,6 +28,8 @@ pub use instantiate::InstantiationActives;
 pub struct FuncBody {
     pub span: Span,
     pub symbol: FuncIndex,
+    pub(super) eir: Result<Rc<super::linear::LinearBody>, super::linear::EirError>,
+    #[cfg(test)]
     pub body: Vec<Statement>,
 }
 
@@ -45,6 +50,8 @@ pub struct FuncSymbol {
 pub struct Interface {
     pub span: Span,
     pub symbol: InterfaceIndex,
+    pub(super) eir: Result<Rc<super::linear::LinearBody>, super::linear::EirError>,
+    #[cfg(test)]
     pub body: Vec<Statement>,
 }
 
@@ -138,7 +145,7 @@ impl FuncBody {
         prototype: Option<Scope>,
         symbols: &mut dyn Resolution,
     ) -> Self {
-        let body = if let Some(prototype) = prototype {
+        let (body, tail) = if let Some(prototype) = prototype {
             let symbol = symbols.get_function_regular(index).clone();
             let mut context = bindings::context(
                 config,
@@ -149,19 +156,49 @@ impl FuncBody {
                 None,
                 (0..0).into(),
             );
-            Statement::parse_scope(config, prototype, symbols, &mut context)
+            Statement::parse_scope_with_tail(config, prototype, symbols, &mut context)
         } else {
-            Vec::new()
+            (Vec::new(), None)
         };
 
         Statement::warn_unused(&body, config);
-        let result = Self {
-            span: symbols.get_function_regular(index).span,
+        Self::checked(index, body, tail, symbols, config)
+    }
+
+    fn checked(
+        index: FuncIndex,
+        body: Vec<Statement>,
+        tail: Option<Span>,
+        symbols: &dyn Resolution,
+        config: &mut Config,
+    ) -> Self {
+        let symbol = symbols.get_function_regular(index);
+        let span = symbol.span;
+        #[cfg(test)]
+        let syntax_body = body.clone();
+        let eir = plan_checked_body(config, symbols, body, symbol.ret_type, tail.unwrap_or(span))
+            .and_then(|eir| {
+                super::linear::escape::check(
+                    &eir,
+                    symbol.ret_type,
+                    &symbol.params,
+                    None,
+                    config,
+                    symbols,
+                )?;
+                Self::check_constants(index, &eir, symbols, config);
+                if config.is_poisoned() {
+                    return Err(super::linear::EirError { span });
+                }
+                Ok(eir)
+            });
+        Self {
+            span,
             symbol: index,
-            body,
-        };
-        result.constant_check(symbols, config);
-        result
+            eir,
+            #[cfg(test)]
+            body: syntax_body,
+        }
     }
 }
 
@@ -312,7 +349,7 @@ impl Interface {
         prototype: Option<Scope>,
         symbols: &mut dyn Resolution,
     ) -> Self {
-        let body = if let Some(prototype) = prototype {
+        let (body, tail) = if let Some(prototype) = prototype {
             let symbol = symbols.get_interface_regular(index).clone();
             let receiver = symbol.receiver_type;
             let mut context = bindings::context(
@@ -324,18 +361,68 @@ impl Interface {
                 receiver,
                 (0..0).into(),
             );
-            Statement::parse_scope(config, prototype, symbols, &mut context)
+            Statement::parse_scope_with_tail(config, prototype, symbols, &mut context)
         } else {
-            Vec::new()
+            (Vec::new(), None)
         };
 
         Statement::warn_unused(&body, config);
+        Self::checked(index, body, tail, symbols, config)
+    }
+
+    fn checked(
+        index: InterfaceIndex,
+        body: Vec<Statement>,
+        tail: Option<Span>,
+        symbols: &dyn Resolution,
+        config: &mut Config,
+    ) -> Self {
+        let symbol = symbols.get_interface_regular(index);
+        let span = symbol.span;
+        #[cfg(test)]
+        let syntax_body = body.clone();
+        let eir = plan_checked_body(config, symbols, body, symbol.ret_type, tail.unwrap_or(span))
+            .and_then(|eir| {
+                super::linear::escape::check(
+                    &eir,
+                    symbol.ret_type,
+                    &symbol.params,
+                    symbol.receiver_type,
+                    config,
+                    symbols,
+                )?;
+                Ok(eir)
+            });
         Self {
-            span: symbols.get_interface_regular(index).span,
+            span,
             symbol: index,
-            body,
+            eir,
+            #[cfg(test)]
+            body: syntax_body,
         }
     }
+}
+
+fn plan_checked_body(
+    config: &mut Config,
+    symbols: &dyn Resolution,
+    body: Vec<Statement>,
+    return_type: Option<TypeIndex>,
+    span: Span,
+) -> Result<Rc<super::linear::LinearBody>, super::linear::EirError> {
+    if config.is_poisoned() {
+        return Err(super::linear::EirError { span });
+    }
+    let eir = super::linear::LinearBody::from_statements(body)?;
+    if return_type.is_some() && !super::linear::tail_return::check(&eir, symbols) {
+        use crate::diagnostic::error::IllegalUseError;
+        config.submit_error(
+            CompileError::IllegalUse(IllegalUseError::TailReturnRequired),
+            span,
+        );
+        return Err(super::linear::EirError { span });
+    }
+    Ok(Rc::new(eir))
 }
 
 #[cfg(test)]

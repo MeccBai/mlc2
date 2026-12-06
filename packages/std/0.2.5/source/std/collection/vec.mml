@@ -49,25 +49,25 @@ func check_index(index: u64, length: u64) {
 
 
 api Vec < T >::func get(self, index: u64) -> std::utils::Option<$T> {
-    if (index < length) {
-        return Option<$T>{
+    if (index < self->length) {
+        return std::utils::Option<$T>{
             @self->data[index]
         };
     }
     else {
-        return Option<$T>(std::utils::None);
+        return std::utils::Option<$T>{std::utils::None{}};
     }
 }
 
 
 api Vec<T>::func get_mut(mut self, index: u64) ->  std::utils::Option<$mut T> {
-    if (index < length) {
-        return Option<$mut T>{
+    if (index < self->length) {
+        return std::utils::Option<$mut T>{
             @mut self -> data[index]
         };
     }
     else {
-        return Option<$T>(std::utils::None);
+        return std::utils::Option<$mut T>{std::utils::None{}};
     }
 }
 

@@ -69,7 +69,10 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &Project) -> Result<i32, Repo
     let script = match (&project.linker_script, &board) {
         (Some(path), _) => root.join(path),
         (None, Some(board)) => {
-            let path = staging.path().join("board").with_extension(mlc_manifest::LINKER_SCRIPT_EXTENSION);
+            let path = staging
+                .path()
+                .join("board")
+                .with_extension(mlc_manifest::LINKER_SCRIPT_EXTENSION);
             fs::write(&path, board.linker_script()?).map_err(|e| e.to_string())?;
             path
         }
@@ -116,18 +119,10 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &Project) -> Result<i32, Repo
             &root.join(&item.entry),
             &ImportResolver { lib_dirs: vec![] },
         )?;
-        let mut optimization = if optimize {
-            mlc_optimizer::OptimizeConfig::enabled()
-        } else {
-            mlc_optimizer::OptimizeConfig::disabled()
-        };
-        // IRQ roots are referenced from startup assembly, outside the MLC call graph.
-        optimization.unused_function_elimination = false;
         let generated = super::frontend::generate_with_module_configs(
             &plan,
             triplet,
             TargetKind::Bin,
-            optimization,
             mlc_codegen::CodegenConfig {
                 debug_info: false,
                 optimized: optimize,

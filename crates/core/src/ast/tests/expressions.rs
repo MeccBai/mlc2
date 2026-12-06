@@ -1,6 +1,8 @@
 use super::*;
 use crate::ast::{
-    expression::{Expression, InitialList}, statement::Statement, types::{self, ValueType},
+    expression::{Expression, InitialList},
+    statement::Statement,
+    types::{self, ValueType},
 };
 
 valid_case!(
@@ -129,7 +131,7 @@ fn variable_value_qualifiers_survive_source_to_ast() {
             .iter()
             .zip([ValueType::Flex, ValueType::Final, ValueType::Constant])
     {
-        let Statement::VariableDecl(variable) = statement else {
+        let Statement::VariableDecl(variable, _) = statement else {
             panic!("variable expected");
         };
         assert_eq!(
@@ -144,7 +146,7 @@ fn variable_value_qualifiers_survive_source_to_ast() {
 #[test]
 fn typed_initializer_preserves_resolved_target() {
     let ast = valid("unit Point { x:i32; }; func main() { var point = Point{1}; }");
-    let Statement::VariableDecl(variable) = &main_body(&ast)[0] else {
+    let Statement::VariableDecl(variable, _) = &main_body(&ast)[0] else {
         panic!("variable expected");
     };
     let Expression::InitListE(
@@ -167,7 +169,7 @@ fn native_str_bindings_distinguish_immutability_and_constantness() {
         r#"func main(){var inferred="中\0文";val typed:str=inferred;const empty:str="";const length:u64=str::len("中\0文");}"#,
     );
     for (statement, constant) in main_body(&ast)[..3].iter().zip([false, false, true]) {
-        let Statement::VariableDecl(variable) = statement else {
+        let Statement::VariableDecl(variable, _) = statement else {
             panic!("variable expected")
         };
         assert!(matches!(
@@ -177,7 +179,7 @@ fn native_str_bindings_distinguish_immutability_and_constantness() {
         assert_eq!(variable.var_type.is_immutable(&ast.symbols.types), true);
         assert_eq!(variable.constant, constant);
     }
-    let Statement::VariableDecl(length) = &main_body(&ast)[3] else {
+    let Statement::VariableDecl(length, _) = &main_body(&ast)[3] else {
         panic!("variable expected")
     };
     assert!(matches!(&*length.init_val,Expression::ConstValueE(value, ..) if value.value=="7"));
@@ -198,7 +200,7 @@ fn immutable_bindings_and_constant_bindings_share_types_but_not_constantness() {
     let variables = main_body(&ast)
         .iter()
         .map(|statement| {
-            let Statement::VariableDecl(variable) = statement else {
+            let Statement::VariableDecl(variable, _) = statement else {
                 panic!("variable expected")
             };
             variable
@@ -225,3 +227,8 @@ semantic_case!(
     immutable_reference_does_not_make_its_contents_constant,
     "func main(){val a=1;val p=@a;const b=$p;}"
 );
+
+#[test]
+fn mixed_precedence_comparison_infers_boolean_result() {
+    valid("func check(n:i32) -> bool { var result = n + 2 == 3; return result; }");
+}

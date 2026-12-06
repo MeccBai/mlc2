@@ -1,0 +1,418 @@
+use super::*;
+use crate::ast::expression::InfixStep;
+
+impl LinearBody {
+    fn aggregate(
+        &mut self,
+        owner: TypeIndex,
+        structure: bool,
+        values: impl IntoIterator<Item = OperandInput>,
+        span: Span,
+    ) -> ExprResult {
+        let values = self.prepare_values(values);
+        let dst = self.temp();
+        self.instructions.push(ExprInst::Initialize {
+            dst,
+            init: Init::Aggregate { owner, structure },
+            values,
+            span,
+        });
+        ExprResult::TypedPlace(temporary(dst, owner))
+    }
+
+    pub(super) fn prepare_values(
+        &mut self,
+        values: impl IntoIterator<Item = OperandInput>,
+    ) -> Vec<ExprResult> {
+        values
+            .into_iter()
+            .map(|input| self.prepare_value(input))
+            .collect()
+    }
+
+    fn prepare_value(&mut self, input: OperandInput) -> ExprResult {
+        let target = input.target;
+        let (source, _) = self.lower_input(input);
+        let dst = self.temp();
+        self.instructions.push(ExprInst::Prepare {
+            dst,
+            source,
+            target,
+        });
+        value_result(dst, target)
+    }
+
+    pub(super) fn lower_input(&mut self, input: OperandInput) -> (ExprResult, Span) {
+        let (source, span) = self.lower_operand_source(input.source);
+        let source = match input.transfer {
+            Some(transfer) => self.lower_transfer(source, transfer, span),
+            None => source,
+        };
+        (source, span)
+    }
+
+    pub(super) fn lower_operand_source(&mut self, source: OperandSource) -> (ExprResult, Span) {
+        match source {
+            OperandSource::Prepared(input, span) => (self.prepare_value(*input), span),
+            OperandSource::Composite {
+                operands,
+                operators,
+                span,
+            } => {
+                let mut operands = operands.into_iter();
+                let value = self.infix(
+                    crate::ast::expression::infix_steps(&operators),
+                    |body, _| body.lower_operand_source(operands.next().unwrap()).0,
+                );
+                (value, span)
+            }
+            OperandSource::Unary {
+                op,
+                input,
+                ty,
+                span,
+            } => {
+                let (input, _) = self.lower_operand_source(*input);
+                (self.push_unary(op, input, ty, span), span)
+            }
+            OperandSource::IndirectCall {
+                result_type,
+                pointer,
+                signature,
+                pipeline,
+                values,
+                span,
+            } => {
+                let (pointer, _) = self.lower_operand_source(*pointer);
+                let pointer = self.read(pointer);
+                let args = self.prepare_values(values);
+                let dst = self.temp();
+                self.instructions.push(ExprInst::Call {
+                    dst,
+                    result_type,
+                    callee: Callee::Indirect { pointer, signature },
+                    args,
+                    pipeline,
+                    span,
+                });
+                (value_result(dst, result_type), span)
+            }
+            OperandSource::Todo {
+                message,
+                result_type,
+                span,
+            } => {
+                let dst = self.temp();
+                self.instructions.push(ExprInst::Todo {
+                    dst,
+                    message,
+                    result_type,
+                    span,
+                });
+                (ExprResult::Place(dst), span)
+            }
+            OperandSource::WideInt { value, bits, span } => {
+                (ExprResult::WideInt { value, bits, span }, span)
+            }
+            OperandSource::Intrinsic {
+                result_type,
+                op,
+                values,
+                span,
+            } => {
+                let args = self.prepare_values(values);
+                let dst = self.temp();
+                self.instructions.push(ExprInst::Intrinsic {
+                    dst,
+                    result_type,
+                    op,
+                    args,
+                    span,
+                });
+                (value_result(dst, result_type), span)
+            }
+            OperandSource::Member {
+                base,
+                owner,
+                member_type,
+                through_ref,
+                writable,
+                field,
+                span,
+            } => {
+                let (base, _) = self.lower_operand_source(*base);
+                let dst = ExprIdent {
+                    id: self.temp(),
+                    ty: member_type,
+                    writable,
+                };
+                self.instructions.push(ExprInst::MemberAddress {
+                    dst,
+                    base,
+                    owner,
+                    through_ref,
+                    field,
+                    span,
+                });
+                (ExprResult::TypedPlace(dst), span)
+            }
+            OperandSource::Deref {
+                source,
+                pointee,
+                writable,
+                span,
+            } => {
+                let (source, _) = self.lower_operand_source(*source);
+                let dst = ExprIdent {
+                    id: self.temp(),
+                    ty: pointee,
+                    writable,
+                };
+                self.instructions
+                    .push(ExprInst::DerefAddress { dst, source, span });
+                (ExprResult::TypedPlace(dst), span)
+            }
+            OperandSource::Index {
+                base,
+                owner,
+                element_type,
+                through_ref,
+                writable,
+                index,
+                span,
+            } => {
+                let (source, _) = self.lower_operand_source(*base);
+                let pointer = self.temp();
+                self.instructions.push(ExprInst::IndexBase {
+                    dst: pointer,
+                    source,
+                    through_ref,
+                });
+                let index = self.prepare_value(*index);
+                let dst = ExprIdent {
+                    id: self.temp(),
+                    ty: element_type,
+                    writable,
+                };
+                self.instructions.push(ExprInst::IndexAddress {
+                    dst,
+                    pointer,
+                    owner,
+                    through_ref,
+                    index,
+                    span,
+                });
+                (ExprResult::TypedPlace(dst), span)
+            }
+            OperandSource::Union {
+                owner,
+                tag,
+                payload,
+                span,
+            } => {
+                let payload = self.prepare_value(*payload);
+                let dst = self.temp();
+                self.instructions.push(ExprInst::InitializeUnion {
+                    dst,
+                    owner,
+                    tag,
+                    payload,
+                    span,
+                });
+                (ExprResult::TypedPlace(temporary(dst, owner)), span)
+            }
+            OperandSource::Result { value, span } => (value, span),
+            OperandSource::FunctionAddress { function, ty, span } => {
+                let dst = self.temp();
+                self.instructions.push(ExprInst::FunctionAddress {
+                    dst,
+                    function,
+                    ty,
+                    span,
+                });
+                (ExprResult::TypedValue(temporary(dst, ty)), span)
+            }
+            OperandSource::Call {
+                result_type,
+                callee,
+                pipeline,
+                values,
+                span,
+            } => {
+                let args = self.prepare_values(values);
+                let dst = self.temp();
+                self.instructions.push(ExprInst::Call {
+                    dst,
+                    result_type,
+                    callee,
+                    args,
+                    pipeline,
+                    span,
+                });
+                (value_result(dst, result_type), span)
+            }
+            OperandSource::Aggregate {
+                owner,
+                structure,
+                values,
+                span,
+            } => (self.aggregate(owner, structure, values, span), span),
+            OperandSource::String {
+                value,
+                expected,
+                span,
+            } => {
+                let dst = self.temp();
+                self.instructions.push(ExprInst::Initialize {
+                    dst,
+                    init: Init::String { value, expected },
+                    values: Vec::new(),
+                    span,
+                });
+                (ExprResult::Value(dst), span)
+            }
+        }
+    }
+
+    fn lower_transfer(&mut self, source: ExprResult, transfer: Transfer, span: Span) -> ExprResult {
+        let id = self.temp();
+        let (dst, instruction) = match transfer {
+            Transfer::Move { ty } => {
+                let dst = temporary(id, ty);
+                (dst, ExprInst::Move { dst, source, span })
+            }
+            Transfer::RefCopy { ty, mutable } => {
+                let dst = temporary(id, ty);
+                (
+                    dst,
+                    ExprInst::RefCopy {
+                        dst,
+                        source,
+                        mutable,
+                        span,
+                    },
+                )
+            }
+        };
+        self.instructions.push(instruction);
+        ExprResult::TypedValue(dst)
+    }
+    fn read(&mut self, source: ExprResult) -> ExprResult {
+        match source {
+            ExprResult::Place(_)
+            | ExprResult::TypedPlace(_)
+            | ExprResult::Variable { .. }
+            | ExprResult::Global { .. } => {
+                let dst = self.temp();
+                self.instructions.push(ExprInst::Read { dst, source });
+                ExprResult::Value(dst)
+            }
+            value => value,
+        }
+    }
+
+    fn infix<'a>(
+        &mut self,
+        steps: impl IntoIterator<Item = InfixStep<'a>>,
+        mut operand: impl FnMut(&mut Self, usize) -> ExprResult,
+    ) -> ExprResult {
+        let mut values = Vec::new();
+        let mut shortcuts = Vec::new();
+        for step in steps {
+            match step {
+                InfixStep::Operand(index) => values.push(operand(self, index)),
+                InfixStep::BeforeRight(op) => {
+                    let left = self.read(values.pop().unwrap());
+                    if matches!(op, Operator::LogicalAnd | Operator::LogicalOr) {
+                        let dst = self.temp();
+                        self.instructions.push(ExprInst::Copy {
+                            dst,
+                            source: left.clone(),
+                        });
+                        let branch = self.instructions.len();
+                        self.instructions.push(ExprInst::ShortCircuit {
+                            condition: left,
+                            when: *op == Operator::LogicalOr,
+                            target: 0,
+                        });
+                        shortcuts.push((dst, branch));
+                    } else {
+                        values.push(left);
+                    }
+                }
+                InfixStep::Apply(op) => {
+                    let right = self.read(values.pop().unwrap());
+                    let dst = if matches!(op, Operator::LogicalAnd | Operator::LogicalOr) {
+                        let (dst, branch) = shortcuts.pop().unwrap();
+                        self.instructions
+                            .push(ExprInst::Copy { dst, source: right });
+                        let end = self.instructions.len();
+                        let ExprInst::ShortCircuit { target, .. } = &mut self.instructions[branch]
+                        else {
+                            unreachable!()
+                        };
+                        *target = end;
+                        dst
+                    } else {
+                        let dst = self.temp();
+                        self.instructions.push(ExprInst::Binary {
+                            dst,
+                            left: values.pop().unwrap(),
+                            op: op.clone(),
+                            right,
+                        });
+                        dst
+                    };
+                    values.push(ExprResult::Value(dst));
+                }
+            }
+        }
+        values.pop().unwrap()
+    }
+
+    fn push_unary(
+        &mut self,
+        op: Operator,
+        input: ExprResult,
+        ty: TypeIndex,
+        span: Span,
+    ) -> ExprResult {
+        let dst = ExprIdent {
+            id: self.temp(),
+            ty,
+            writable: false,
+        };
+
+        let instruction = match op {
+            Operator::AddressOf | Operator::MutOf => ExprInst::RefOf {
+                dst,
+                place: input,
+                mutable: op == Operator::MutOf,
+                span,
+            },
+            Operator::EnumValue => ExprInst::EnumPayload { dst, source: input },
+            op => ExprInst::Unary {
+                dst,
+                op,
+                input,
+                span,
+            },
+        };
+        self.instructions.push(instruction);
+        ExprResult::TypedValue(dst)
+    }
+}
+
+fn temporary(id: TempId, ty: TypeIndex) -> ExprIdent {
+    ExprIdent {
+        id,
+        ty,
+        writable: false,
+    }
+}
+
+fn value_result(id: TempId, ty: Option<TypeIndex>) -> ExprResult {
+    ty.map_or(ExprResult::Value(id), |ty| {
+        ExprResult::TypedValue(temporary(id, ty))
+    })
+}

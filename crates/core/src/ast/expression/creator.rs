@@ -5,7 +5,8 @@ mod function_args;
 mod function_pointer;
 mod generic_call;
 mod inferred_call;
-mod lookup;
+mod initializers;
+pub(in crate::ast) mod lookup;
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -33,8 +34,6 @@ use crate::parser::out::{
     TempLiteralKind::{Boolean, Float, Integer, Null},
 };
 
-use crate::ast::symbols::PathSymbol;
-
 impl Expression {
     pub fn null() -> Self {
         Expression::ConstValueE(ConstValue::null(), (0..0).into())
@@ -51,6 +50,16 @@ impl Expression {
             return Self::Poison(span);
         }
         let expression = Self::create(config, temp_expr, symbols, context);
+        Self::finish(config, expression, span, symbols, context)
+    }
+
+    pub(in crate::ast) fn finish(
+        config: &mut Config,
+        expression: Self,
+        span: crate::parser::out::Span,
+        symbols: &mut dyn Resolution,
+        context: Option<&crate::ast::symbols::StatementContext>,
+    ) -> Self {
         if !config.is_poisoned() {
             if let Self::FuncCallE(call, span) = &expression {
                 if call.callee.is_none()
@@ -165,28 +174,10 @@ impl Expression {
                     };
                 }
 
-                let error = match symbols.resolve_path(config, &path, context) {
-                    Some(PathSymbol::Variable(variable)) => {
-                        if variable.is_poisoned() {
-                            config.propagate_poison();
-                            return Self::Poison(span);
-                        }
-                        variable.read_count.set(variable.read_count.get() + 1);
-                        return Self::VarValueE(variable, span);
-                    }
-                    Some(PathSymbol::EnumValue(_)) => {
-                        CompileError::IllegalUse(IllegalUseError::EnumValueRequiresPrefix)
-                    }
-                    Some(PathSymbol::GenericParameter(_)) => {
-                        CompileError::IllegalUse(IllegalUseError::TypeUsedAsValue)
-                    }
-                    Some(PathSymbol::Interface { .. } | PathSymbol::Function { .. }) => {
-                        CompileError::IllegalUse(IllegalUseError::UnsupportedSymbolValue)
-                    }
-                    None => CompileError::Resolve(ResolveError::UnknownVariable),
-                };
-                config.submit_error(error, span);
-                Self::Poison(span)
+                match lookup::variable(config, &path, symbols, context, span) {
+                    Ok(variable) => Self::VarValueE(variable, span),
+                    Err(()) => Self::Poison(span),
+                }
             }
             Unary { op, value } => {
                 let expr = Self::new(config, *value, symbols, context);
@@ -216,7 +207,10 @@ impl Expression {
                     );
                     return Self::Poison(span);
                 }
-                if op == Operator::MutOf && !expr.assignable(config, symbols) {
+                if op == Operator::MutOf
+                    && !crate::TypeInfer::new(config, symbols)
+                        .assignable_with_type(&expr, unary_type)
+                {
                     config.submit_error(
                         CompileError::IllegalUse(IllegalUseError::InvalidAssignment),
                         span,
@@ -234,22 +228,18 @@ impl Expression {
                     return Self::Poison(span);
                 }
                 if op == Operator::Dereference {
-                    let ty = expr.type_inference(config, symbols);
-                    if !ty.is_empty() && !ty.is_ref(symbols) {
+                    if !unary_type.is_ref(symbols) {
                         config.submit_error(
                             CompileError::IllegalUse(IllegalUseError::InvalidDereference),
                             span,
                         );
-                        return Self::null();
+                        return Self::Poison(span);
                     }
                 }
                 let value = CompAtom::from_expr(expr);
 
                 Expression::UnaryExprE(
-                    UnaryExpr::Operator {
-                        op,
-                        value: Box::new(value),
-                    },
+                    UnaryExpr::checked_operator(op, value, unary_type, symbols),
                     span,
                 )
             }
@@ -262,22 +252,53 @@ impl Expression {
                     let base = Self::new(config, operands.pop().unwrap(), symbols, context);
                     let base_type = base.type_inference(config, symbols);
                     let index_type = index.type_inference(config, symbols);
-                    if (!base_type.is_empty()
-                        && !matches!(
-                            symbols.get_type(base_type).unqualified(),
-                            CompileType::List(_) | CompileType::Ref(_)
-                        ))
-                        || (!index_type.is_empty() && !index_type.is_integer(symbols))
-                    {
+                    if config.is_poisoned() {
+                        return Self::Poison(span);
+                    }
+                    let access = match symbols.get_type(base_type).unqualified() {
+                        CompileType::List(list) => Some((list.element_type, None)),
+                        CompileType::Ref(reference) => {
+                            Some((TypeIndex::empty(), Some(reference.mut_base)))
+                        }
+                        _ => None,
+                    };
+                    let Some((element, reference)) =
+                        access.filter(|_| index_type.is_integer(symbols))
+                    else {
                         config.submit_error(
                             CompileError::IllegalUse(IllegalUseError::InvalidIndexAccess),
                             span,
                         );
-                    }
+                        return Self::Poison(span);
+                    };
+                    let (owner, ty, writable) = if let Some(writable) = reference {
+                        let owner = base_type.deref(symbols).expect("checked reference element");
+                        let ty = if writable {
+                            owner
+                        } else {
+                            owner.with_immutability(true, symbols)
+                        };
+                        (owner, ty, writable)
+                    } else {
+                        let writable = crate::TypeInfer::new(config, symbols)
+                            .assignable_with_type(&base, base_type);
+                        let ty = if base_type.is_immutable(symbols) {
+                            element.with_immutability(true, symbols)
+                        } else {
+                            element
+                        };
+                        (base_type, ty, writable)
+                    };
                     return Self::UnaryExprE(
                         UnaryExpr::Access(Access::Index {
                             base: Box::new(base),
                             index: Box::new(index),
+                            projection: super::Projection {
+                                owner,
+                                ty,
+                                through_ref: reference.is_some(),
+                                writable,
+                            },
                         }),
                         span,
                     );
@@ -371,16 +392,41 @@ impl Expression {
                     span,
                 )
             }
-            TempExpr::MacroLiteral { target, literal, check_only } => {
-                let Some(target) = resolve_type(config, *target, symbols, context.map(|cx| cx as &dyn crate::ast::types::TypeContext)) else { return Self::Poison(span); };
+            TempExpr::MacroLiteral {
+                target,
+                literal,
+                check_only,
+            } => {
+                let Some(target) = resolve_type(
+                    config,
+                    *target,
+                    symbols,
+                    context.map(|cx| cx as &dyn crate::ast::types::TypeContext),
+                ) else {
+                    return Self::Poison(span);
+                };
                 let mut probe = config.clone();
                 probe.semantic = None;
                 let checking = if check_only { &mut probe } else { config };
-                let value = Self::new(checking, *literal, symbols, context).const_fold(checking, symbols);
-                let literal = matches!(value, Self::ConstValueE(..) | Self::InitListE(..)) && value.is_const(symbols);
-                let valid = literal && crate::TypeInfer::new(checking, symbols).check(&value, target, crate::infer::CheckMode::Initialization, span);
+                let value =
+                    Self::new(checking, *literal, symbols, context).const_fold(checking, symbols);
+                let literal = matches!(value, Self::ConstValueE(..) | Self::InitListE(..))
+                    && value.is_const(symbols);
+                let valid = literal
+                    && crate::TypeInfer::new(checking, symbols).check(
+                        &value,
+                        target,
+                        crate::infer::CheckMode::Initialization,
+                        span,
+                    );
                 if check_only {
-                    return Self::ConstValueE(ConstValue { value: valid.to_string(), ty: symbols.get_base(DataType::Boolean, 1, false) }, span);
+                    return Self::ConstValueE(
+                        ConstValue {
+                            value: valid.to_string(),
+                            ty: symbols.get_base(DataType::Boolean, 1, false),
+                        },
+                        span,
+                    );
                 }
                 if !valid {
                     checking.submit_error(CompileError::IllegalUse(IllegalUseError::ConstantEvaluation { reason: "std::meta::insert requires a literal compatible with the target type".into() }), span);
@@ -388,19 +434,36 @@ impl Expression {
                 }
                 value.normalize_initializer(target, symbols)
             }
-            TempExpr::MacroAutoCall { value, method } => Self::auto_call(config, *value, method, span, symbols, context),
-            TempExpr::MacroRequire { value, requirement, allow_reference } => {
+            TempExpr::MacroAutoCall { value, method } => {
+                Self::auto_call(config, *value, method, span, symbols, context)
+            }
+            TempExpr::MacroRequire {
+                value,
+                requirement,
+                allow_reference,
+            } => {
                 use crate::ast::generic::GenericRequire;
                 let value = Self::new(config, *value, symbols, context);
-                if value.is_poisoned() { return Self::Poison(span); }
+                if value.is_poisoned() {
+                    return Self::Poison(span);
+                }
                 let ty = value.type_inference(config, symbols);
                 let Some(index) = GenericRequire::find(config, &requirement, symbols) else {
-                    config.submit_error(CompileError::Resolve(ResolveError::UnknownConstraint), span);
+                    config
+                        .submit_error(CompileError::Resolve(ResolveError::UnknownConstraint), span);
                     return Self::Poison(span);
                 };
-                if ty.is_empty() { return Self::Poison(span); }
+                if ty.is_empty() {
+                    return Self::Poison(span);
+                }
                 let result = index.matches_with_reference(ty, symbols, allow_reference);
-                Self::ConstValueE(ConstValue { value: result.to_string(), ty: symbols.get_base(DataType::Boolean, 1, false) }, span)
+                Self::ConstValueE(
+                    ConstValue {
+                        value: result.to_string(),
+                        ty: symbols.get_base(DataType::Boolean, 1, false),
+                    },
+                    span,
+                )
             }
             TempExpr::MacroContain { left, right } => {
                 use crate::ast::generic::GenericRequire;
@@ -437,36 +500,7 @@ impl Expression {
             }
             Group(inner) => Expression::new(config, *inner, symbols, context),
             Call { callee, args } => {
-                let pipeline =
-                    matches!(&callee, TempCallee::Expr(callee) if callee.1.start > span.start);
-                let mut expression = match callee {
-                    TempCallee::GenericPath {
-                        path,
-                        args: generic_args,
-                    } => Self::new_generic_call(
-                        config,
-                        path,
-                        generic_args,
-                        args,
-                        span,
-                        symbols,
-                        context,
-                    ),
-                    TempCallee::Associated { owner, name } => {
-                        Self::new_associated_call(config, owner, name, args, span, symbols, context)
-                    }
-                    TempCallee::Expr(callee) => {
-                        if matches!(callee.0, Member { .. }) {
-                            Self::new_member_callable(config, *callee, args, span, symbols, context)
-                        } else {
-                            Self::new_function_call(config, *callee, args, span, symbols, context)
-                        }
-                    }
-                };
-                if let Self::FuncCallE(call, _) = &mut expression {
-                    call.pipeline = pipeline;
-                }
-                expression
+                Self::resolve_call(config, callee, args, span, symbols, context)
             }
             Member {
                 base,
@@ -480,6 +514,10 @@ impl Expression {
                 }
                 let receiver = owner.is_receiver(context);
                 let mut owner_type = owner.type_inference(config, symbols);
+                let source_type = owner_type;
+                if config.is_poisoned() {
+                    return Self::Poison(span);
+                }
                 if !owner_type.is_empty() && indirect {
                     if !owner_type.is_ref(symbols) {
                         config.submit_error(
@@ -490,146 +528,54 @@ impl Expression {
                     }
                     owner_type = owner_type.deref(symbols).unwrap();
                 }
-                if !owner_type.is_empty()
-                    && !matches!(
-                        symbols.get_type(owner_type).unqualified(),
-                        CompileType::Unit(unit) if unit.get_member(&name).is_some_and(|member| receiver || member.public)
-                    )
-                {
+                let member = match symbols.get_type(owner_type).unqualified() {
+                    CompileType::Unit(unit) => unit
+                        .members
+                        .iter()
+                        .enumerate()
+                        .find(|(_, member)| member.name == name && (receiver || member.public))
+                        .map(|(field, member)| (field, member.member_type)),
+                    _ => None,
+                };
+                let Some((field, ty)) = member else {
                     config.submit_error(
                         CompileError::IllegalUse(IllegalUseError::MemberAccessViolation),
                         name_span,
                     );
-                    return Self::null();
-                }
+                    return Self::Poison(span);
+                };
+                let writable = if indirect {
+                    matches!(symbols.get_type(source_type).unqualified(), CompileType::Ref(reference) if reference.mut_base)
+                } else {
+                    crate::TypeInfer::new(config, symbols).assignable_with_type(&owner, owner_type)
+                };
+                let ty = if owner_type.is_immutable(symbols) {
+                    ty.with_immutability(true, symbols)
+                } else {
+                    ty
+                };
                 Self::UnaryExprE(
                     UnaryExpr::Access(Access::Member {
                         base: Box::new(CompAtom::from_expr(owner)),
                         indirect,
                         name,
+                        field,
+                        projection: super::Projection {
+                            owner: owner_type,
+                            ty,
+                            through_ref: indirect,
+                            writable,
+                        },
                     }),
                     span,
                 )
             }
             Init { target, values } => {
-                let values = values
-                    .into_iter()
-                    .map(|value| {
-                        let expr = Expression::new(config, value, symbols, context);
-                        expr
-                    })
-                    .collect::<Vec<_>>();
-
-                let ty = match target {
-                    Some(t) => resolve_type(
-                        config,
-                        t,
-                        symbols,
-                        context.map(|context| context as &dyn crate::ast::types::TypeContext),
-                    ),
-                    None => None,
-                };
-
-                if let Some(owner) = ty {
-                    if values.is_empty() && let CompileType::List(array) = symbols.get_type(owner).unqualified() {
-                        if array.length > 0 && array.element_type.contains_function_pointer(symbols) {
-                            config.submit_error(CompileError::IllegalUse(IllegalUseError::FunctionPointerRequiresInitializer), span);
-                            return Self::Poison(span);
-                        }
-                        return InitListE(InitialList::Array { ty: owner, values }, span);
-                    }
-                    if let CompileType::Unit(unit) = symbols.get_type(owner).unqualified() {
-                        if let Some(variant) = &unit.variant {
-                            let candidates = variant.candidates.clone();
-                            if values.len() != 1 {
-                                config.submit_error(CompileError::IllegalUse(IllegalUseError::InvalidUnion { reason: "Union construction requires exactly one candidate value".into() }), span);
-                                return Self::Poison(span);
-                            }
-                            let source = values[0].type_inference(config, symbols);
-                            if source.is_empty()
-                                || !candidates.iter().any(|candidate| {
-                                    symbols.get_type(*candidate).unqualified().format(symbols)
-                                        == symbols.get_type(source).unqualified().format(symbols)
-                                })
-                            {
-                                config.submit_error(CompileError::IllegalUse(IllegalUseError::InvalidUnion { reason: "Initializer type is not a union candidate; use an explicit cast if necessary".into() }), span);
-                                return Self::Poison(span);
-                            }
-                        }
-                    }
-                }
-
-                // Typed unit constructors must validate fields before normalization.
-                if let Some(owner) = ty {
-                    if let CompileType::Unit(unit) = symbols.get_type(owner).unqualified() {
-                        if unit.variant.is_none() {
-                            let members: Vec<_> = unit
-                                .members
-                                .iter()
-                                .map(|member| member.member_type)
-                                .collect();
-                            for (value, member) in values.iter().zip(members) {
-                                let float_field = matches!(symbols.get_type(member).unqualified(), CompileType::Base(base)
-                                    if base.data_type() == crate::ast::types::base_type::DataType::Float);
-                                if float_field
-                                    && !crate::TypeInfer::new(config, symbols).check(
-                                        value,
-                                        member,
-                                        crate::infer::CheckMode::Initialization,
-                                        span,
-                                    )
-                                {
-                                    return Self::Poison(span);
-                                }
-                            }
-                        }
-                    }
-                }
-
-                InitListE(
-                    InitialList::List {
-                        onwer: ty,
-                        values: values,
-                    },
-                    span,
-                )
+                Self::resolve_initializer(config, target, values, span, symbols, context)
+                    .map_or_else(|| Self::Poison(span), |list| InitListE(list, span))
             }
-            Array(values) => {
-                let values = values
-                    .into_iter()
-                    .map(|value| {
-                        let expr = Expression::new(config, value, symbols, context);
-                        expr
-                    })
-                    .collect::<Vec<_>>();
-
-                let ty = if let Some(first) = values.first() {
-                    let element_type = first
-                        .type_inference(config, symbols)
-                        .with_immutability(false, symbols);
-                    if element_type.is_empty() {
-                        TypeIndex::empty()
-                    } else {
-                        let list = ListType::new(element_type, values.len());
-                        let name = list.format(symbols);
-                        symbols
-                            .local_mut()
-                            .types
-                            .insert(name, CompileType::List(list))
-                    }
-                } else {
-                    config.submit_error(CompileError::Resolve(ResolveError::MissingType), span);
-                    TypeIndex::empty()
-                };
-
-                InitListE(
-                    InitialList::Array {
-                        ty: ty,
-                        values: values,
-                    },
-                    span,
-                )
-            }
+            Array(values) => Self::resolve_array(config, values, span, symbols, context)
+                .map_or_else(|| Self::Poison(span), |list| InitListE(list, span)),
         }
     }
 }

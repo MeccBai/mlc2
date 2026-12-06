@@ -1,39 +1,11 @@
 use super::*;
-use crate::ast::expression::{Composite, operators::Operator as AstOp};
+use crate::ast::expression::operators::Operator as AstOp;
 use crate::instruction::{Condition, FloatCondition, Operator as IrOp};
 
 impl Expander<'_> {
-    pub(super) fn composite(&mut self, c: &Composite) -> Lowered {
-        if c.members.is_empty() || c.members.len() != c.operators.len() + 1 {
-            fail("Malformed checked Composite");
-        }
-        let mut cursor = 0;
-        self.climb(c, &mut cursor, 0)
-    }
-
-    fn climb(&mut self, c: &Composite, cursor: &mut usize, min: u8) -> Lowered {
-        let mut left = self.atom(&c.members[*cursor]);
-        while let Some(op) = c.operators.get(*cursor) {
-            let priority = op.precedence();
-            if priority < min {
-                break;
-            }
-            // Snapshot the left operand before evaluating a potentially side-effecting RHS.
-            self.load(&mut left.value);
-            *cursor += 1;
-            // +1 implements left associativity for equal-precedence operators.
-            let right = self.climb(c, cursor, priority + 1);
-            left = self.binary(left, op, right);
-        }
-        left
-    }
-
-    fn binary(&mut self, mut left: Lowered, op: &AstOp, mut right: Lowered) -> Lowered {
+    pub(super) fn binary(&mut self, mut left: Lowered, op: &AstOp, mut right: Lowered) -> Lowered {
         if left.value.ty != right.value.ty || left.signed != right.signed {
             fail("Checked expression has inconsistent lowering types");
-        }
-        if matches!(op, AstOp::LogicalAnd | AstOp::LogicalOr) {
-            return self.short_circuit(left, op, right);
         }
         let ty = left.value.ty.clone();
         let float = matches!(ty, LlvmType::Float | LlvmType::Double);
@@ -88,103 +60,7 @@ impl Expander<'_> {
         }
     }
 
-    fn short_circuit(&mut self, mut left: Lowered, op: &AstOp, mut right: Lowered) -> Lowered {
-        if left.value.ty != LlvmType::Int(1) {
-            fail("Checked expression has inconsistent lowering types");
-        }
-        let lhs = self.load(&mut left.value);
-        let rhs = self.load(&mut right.value);
-        let slot = self.allocate();
-        let target = self.allocate();
-        let rhs_label = format!("expr.r{slot}.rhs");
-        let short_label = format!("expr.r{slot}.short");
-        let end_label = format!("expr.r{slot}.end");
-        let is_and = *op == AstOp::LogicalAnd;
-        let mut code = left.value.code;
-        code.push(Instruction::Alloca {
-            target: slot,
-            ty: LlvmType::Int(1),
-            count: None,
-            align: None,
-        });
-        code.push(Instruction::ConditionalBranch {
-            condition: lhs,
-            then_label: if is_and {
-                rhs_label.clone()
-            } else {
-                short_label.clone()
-            },
-            else_label: if is_and {
-                short_label.clone()
-            } else {
-                rhs_label.clone()
-            },
-        });
-        code.push(Instruction::BasicBlock { label: rhs_label });
-        code.extend(right.value.code);
-        code.push(Instruction::Store {
-            pointer: IrValue::Reg(slot),
-            value: TypedValue {
-                ty: LlvmType::Int(1),
-                value: rhs,
-            },
-            align: None,
-        });
-        code.push(Instruction::Branch {
-            label: end_label.clone(),
-        });
-        code.push(Instruction::BasicBlock { label: short_label });
-        code.push(Instruction::Store {
-            pointer: IrValue::Reg(slot),
-            value: TypedValue {
-                ty: LlvmType::Int(1),
-                value: IrValue::Bool(!is_and),
-            },
-            align: None,
-        });
-        code.push(Instruction::Branch {
-            label: end_label.clone(),
-        });
-        code.push(Instruction::BasicBlock { label: end_label });
-        code.push(Instruction::Load {
-            target,
-            ty: LlvmType::Int(1),
-            pointer: IrValue::Reg(slot),
-            align: None,
-        });
-        Lowered {
-            signed: false,
-            value: LlvmValue {
-                code,
-                ty: LlvmType::Int(1),
-                reg: Some(target),
-                in_reg: true,
-            },
-        }
-    }
-
-    pub(super) fn unary(&mut self, op: &AstOp, atom: &CompAtom) -> Lowered {
-        let mut operand = self.atom(atom);
-        if *op == AstOp::Dereference {
-            let source = self
-                .atom_type(atom)
-                .unwrap_or_else(|| fail("Checked expression has inconsistent lowering types"));
-            let CompileType::Ref(reference) = self.symbols.get_type(source).unqualified() else {
-                fail("Checked expression has inconsistent lowering types");
-            };
-            let base = reference.base;
-            self.reference_pointer(&mut operand.value);
-            operand.value.ty = if reference.deref_reference().is_some() {
-                LlvmType::Ptr
-            } else if reference.level == 1 {
-                IrGenerator::type_lowering(base, self.symbols)
-            } else {
-                fail("Checked reference has zero indirection levels");
-            };
-            operand.value.in_reg = false;
-            operand.signed = reference.level == 1 && self.signed(base);
-            return operand;
-        }
+    pub(super) fn emit_unary(&mut self, op: &AstOp, mut operand: Lowered) -> Lowered {
         if matches!(op, AstOp::AddressOf | AstOp::MutOf) {
             if operand.value.in_reg {
                 unsupported("address of SSA-only value");
@@ -192,9 +68,6 @@ impl Expander<'_> {
             operand.value.ty = LlvmType::Ptr;
             operand.value.in_reg = true;
             operand.signed = false;
-            return operand;
-        }
-        if *op == AstOp::EnumValue {
             return operand;
         }
         if *op == AstOp::BitPattern {

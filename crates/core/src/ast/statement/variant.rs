@@ -172,8 +172,12 @@ impl Statement {
             );
             return Self::Poison;
         }
+        let value = match crate::ast::linear::build::checked(&value, symbols, None) {
+            Ok(input) => input,
+            Err(error) => return Self::LoweringError(error),
+        };
         Self::VariantMatch(VariantMatch {
-            value: Box::new(value),
+            value,
             owner,
             branches: parsed,
             default,

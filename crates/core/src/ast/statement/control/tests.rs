@@ -74,7 +74,7 @@ fn if_comparison_returns_boolean_and_branches_are_independent() {
     };
     assert_eq!(block.then_branch.len(), 1);
     assert_eq!(block.else_branch.as_ref().unwrap().len(), 1);
-    assert!(matches!(body(&ast)[1], Statement::VariableDecl(_)));
+    assert!(matches!(body(&ast)[1], Statement::VariableDecl(_, _)));
 }
 
 #[test]
@@ -97,19 +97,25 @@ fn for_captures_the_iterator_and_binds_a_fresh_element() {
     let Statement::ForBlock(block) = &body(&ast)[0] else {
         panic!("for expected");
     };
-    let Statement::VariableDecl(iterator) = block.init.as_deref().unwrap() else {
+    let Statement::VariableDecl(iterator, _) = block.init.as_deref().unwrap() else {
         panic!("iterator expected");
     };
     assert_eq!(iterator.var_type.format(&ast.symbols.types), "::TestRange");
-    assert!(matches!(&*block.condition, Expression::FuncCallE(..)));
+    assert!(matches!(
+        block.condition.source,
+        crate::ast::linear::OperandSource::Call { .. }
+    ));
     assert!(matches!(
         block.execution.as_deref(),
-        Some(Statement::Expression(Expression::FuncCallE(..)))
+        Some(Statement::Evaluate(crate::ast::linear::OperandInput {
+            source: crate::ast::linear::OperandSource::Call { .. },
+            ..
+        }))
     ));
-    let Statement::VariableDecl(element) = &block.stmts[0] else {
+    let Statement::VariableDecl(element, _) = &block.stmts[0] else {
         panic!("element expected");
     };
-    let Statement::VariableDecl(local) = &block.stmts[1] else {
+    let Statement::VariableDecl(local, _) = &block.stmts[1] else {
         panic!("local expected");
     };
     let Expression::VarValueE(value, ..) = &*local.init_val else {
@@ -235,7 +241,11 @@ fn abort_calls_can_end_non_void_bodies() {
         func direct()->i32 { std::builtin::abort(); }
     ";
     let ast = compile(source);
-    assert!(ast.config.error_handle().errors.is_empty(), "{:?}", ast.config.error_handle());
+    assert!(
+        ast.config.error_handle().errors.is_empty(),
+        "{:?}",
+        ast.config.error_handle()
+    );
     let ast = compile(&source.replace("#[abort]#", ""));
     assert!(format!("{:?}", ast.config.error_handle()).contains("TailReturnRequired"));
 }
