@@ -133,7 +133,7 @@ fn interface_body_uses_new_symbol_and_concrete_parameter_variables() {
         panic!("local expected");
     };
     assert_eq!(local.var_type, concrete);
-    let Expression::VarValueE(parameter, ..) = &*local.init_val else {
+    let Expression::VarValueE(parameter, ..) = local.legacy_initializer() else {
         panic!("parameter expected");
     };
     assert_eq!(parameter.name, "value");

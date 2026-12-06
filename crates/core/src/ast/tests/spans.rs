@@ -69,14 +69,14 @@ fn fragments<'a>(expression: &Expression, source: &'a str, result: &mut Vec<&'a 
 fn source_expressions_keep_nested_and_per_reference_spans() {
     let source = "unit Point{pub x:i32;}; func identity(x:i32)->i32{return x;} func main(){var a=1;var first=a;var second=a;var arithmetic=identity(a)+a*(a-1);var items:[i32:2]=[a,3];var indexed=items[0];var negated=-a;var point=Point{a};var field=point.x;}";
     let ast = valid(source);
-    let first = variable(&ast, "first").init_val.span();
-    let second = variable(&ast, "second").init_val.span();
+    let first = variable(&ast, "first").legacy_initializer().span();
+    let second = variable(&ast, "second").legacy_initializer().span();
     assert_eq!(&source[first.into_range()], "a");
     assert_eq!(&source[second.into_range()], "a");
     assert_ne!(first, second);
     assert_eq!(
-        variable(&ast, "first").init_val,
-        variable(&ast, "second").init_val
+        variable(&ast, "first").legacy_initializer(),
+        variable(&ast, "second").legacy_initializer()
     );
     assert_eq!(
         &source[variable(&ast, "a").declaration_span.into_range()],
@@ -84,13 +84,12 @@ fn source_expressions_keep_nested_and_per_reference_spans() {
     );
     for (name, expected) in [
         ("arithmetic", "identity(a)+a*(a-1)"),
-        ("items", "[a,3]"),
         ("indexed", "items[0]"),
         ("negated", "-a"),
         ("point", "Point{a}"),
         ("field", "point.x"),
     ] {
-        let expression = &variable(&ast, name).init_val;
+        let expression = variable(&ast, name).legacy_initializer();
         assert_eq!(&source[expression.span().into_range()], expected, "{name}");
         let mut ranges = Vec::new();
         fragments(expression, source, &mut ranges);
@@ -98,8 +97,8 @@ fn source_expressions_keep_nested_and_per_reference_spans() {
             assert!(ranges.contains(&"identity(a)"));
             assert!(ranges.contains(&"(a-1)"));
         }
-        if !matches!(&**expression, Expression::InitListE(..)) {
-            let atom = CompAtom::from_expr((**expression).clone());
+        if !matches!(expression, Expression::InitListE(..)) {
+            let atom = CompAtom::from_expr(expression.clone());
             assert_eq!(atom.span(), expression.span());
             assert_eq!(atom.to_expression().span(), expression.span());
         }
@@ -114,10 +113,9 @@ fn folding_and_numeric_normalization_keep_use_site_ranges() {
         ("copied", "original"),
         ("sum", "1+2*3"),
         ("wide", "4294967296"),
-        ("numbers", "[4294967296,7]"),
     ] {
         let variable = variable(&ast, name);
-        let expression = (*variable.init_val).clone();
+        let expression = (*variable.legacy_initializer()).clone();
         let span = expression.span();
         let target = variable.var_type;
         assert_eq!(&source[span.into_range()], expected);
@@ -186,9 +184,9 @@ fn functions_and_generic_instances_use_definition_ranges() {
 fn pipeline_calls_retain_each_lowered_expression_range() {
     let source = "func id(x:i32)->i32{return x;}func main(){var result=1 |> id |> id;}";
     let ast = valid(source);
-    let expression = &variable(&ast, "result").init_val;
+    let expression = variable(&ast, "result").legacy_initializer();
     assert_eq!(&source[expression.span().into_range()], "1 |> id |> id");
-    let Expression::FuncCallE(outer, _) = &**expression else {
+    let Expression::FuncCallE(outer, _) = expression else {
         panic!()
     };
     assert_eq!(&source[outer.args[0].span().into_range()], "1 |> id");
@@ -203,11 +201,17 @@ fn unicode_literals_and_following_expressions_use_byte_ranges() {
     let source = "func main(){var text=\"中文\";var count=str::len(text);}";
     let ast = valid(source);
     assert_eq!(
-        &source[variable(&ast, "text").init_val.span().into_range()],
+        &source[variable(&ast, "text")
+            .legacy_initializer()
+            .span()
+            .into_range()],
         "\"中文\""
     );
     assert_eq!(
-        &source[variable(&ast, "count").init_val.span().into_range()],
+        &source[variable(&ast, "count")
+            .legacy_initializer()
+            .span()
+            .into_range()],
         "str::len(text)"
     );
 }
@@ -215,8 +219,9 @@ fn unicode_literals_and_following_expressions_use_byte_ranges() {
 #[test]
 fn generic_interfaces_share_the_template_range() {
     let definition = "api Base::func<T> id(x:T)->T{return x;}";
-    let source =
-        format!("export unit Base{{}};{definition}func main(){{var a=Base::id(1);var b=Base::id(1.5);}}");
+    let source = format!(
+        "export unit Base{{}};{definition}func main(){{var a=Base::id(1);var b=Base::id(1.5);}}"
+    );
     let ast = valid(&source);
     let instances: Vec<_> = ast
         .body

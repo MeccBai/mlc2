@@ -22,8 +22,7 @@ impl<'a> FunctionGenerator<'a> {
         generator.strings = strings.clone();
         for &(target, value) in &initializers.assignments {
             let target = generator.expression(target);
-            let (value, signed) = generator.range_value(value);
-            generator.store(&target, value, signed);
+            generator.store_range(value, &target, false);
         }
         generator.exit(
             ExitKind::Return,

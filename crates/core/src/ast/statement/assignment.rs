@@ -22,21 +22,11 @@ impl Statement {
         if right_expr.is_poisoned() {
             return Self::Poison;
         }
-        let left_expr = Expression::new(config, target, symbols, ctxt);
-        if left_expr.is_poisoned() {
-            return Self::Poison;
-        }
-        let crate::infer::Inference::Value(crate::infer::Inferred {
-            ty: target_type,
-            category: crate::infer::ValueCategory::Place { mutable: true },
-        }) = crate::TypeInfer::new(config, symbols).infer(&left_expr)
-        else {
-            config.submit_error(
-                CompileError::IllegalUse(IllegalUseError::InvalidAssignment),
-                span,
-            );
-            return Self::Poison;
-        };
+        let (variable, target_type) =
+            match crate::ast::linear::build::place(config, target, symbols, ctxt, span) {
+                Ok(place) => place,
+                Err(error) => return Self::LoweringError(error),
+            };
         let source_type = right_expr.type_inference(config, symbols);
         let checked_type = [target_type, source_type].iter().any(|ty| {
             !ty.is_empty()
@@ -69,10 +59,6 @@ impl Statement {
         if compound && !super::compound::normalize(&mut value, target_type, config, symbols, span) {
             return Self::Poison;
         }
-        let variable = match crate::ast::linear::build::checked(&left_expr, symbols, None) {
-            Ok(input) => input,
-            Err(error) => return Self::LoweringError(error),
-        };
         let value = match crate::ast::linear::build::checked(&value, symbols, Some(target_type)) {
             Ok(input) => input,
             Err(error) => return Self::LoweringError(error),

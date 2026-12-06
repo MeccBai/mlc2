@@ -1,4 +1,5 @@
 use crate::ast::symbols::Resolution;
+mod constant_data;
 pub mod cosnt_fold;
 pub mod creator;
 mod location;
@@ -59,7 +60,7 @@ impl Composite {
     }
 }
 
-pub(super) fn infix_steps(operators: &[Operator]) -> Vec<InfixStep<'_>> {
+pub(crate) fn infix_steps(operators: &[Operator]) -> Vec<InfixStep<'_>> {
     let mut steps = Vec::with_capacity(1 + operators.len() * 3);
     let mut pending: Vec<&Operator> = Vec::new();
     steps.push(InfixStep::Operand(0));
@@ -234,18 +235,6 @@ impl CompAtom {
         crate::TypeInfer::new(config, symbols).atom_type(self)
     }
 
-    pub fn is_condition(&self, config: &mut Config, symbols: &mut dyn Resolution) -> bool {
-        let boolean = symbols.get_base(DataType::Boolean, 8, true);
-        if self
-            .clone()
-            .to_expression()
-            .contextual_todo(boolean, symbols)
-        {
-            return true;
-        }
-        self.clone().to_expression().is_condition(config, symbols)
-    }
-
     pub fn is_left_value(&self, config: &mut Config, symbols: &mut dyn Resolution) -> bool {
         crate::TypeInfer::new(config, symbols).atom_assignable(self)
     }
@@ -280,28 +269,12 @@ impl Expression {
         crate::TypeInfer::new(config, symbols).compatible(self, *target)
     }
 
-    pub fn is_condition(&self, config: &mut Config, symbols: &mut dyn Resolution) -> bool {
-        let boolean = symbols.get_base(DataType::Boolean, 8, true);
-        if self.contextual_todo(boolean, symbols) {
-            return true;
-        }
-        let ty = self.type_inference(config, symbols);
-        if ty.is_empty() {
-            return false;
-        }
-        ty.type_check(false, &boolean, symbols)
-    }
-
     pub fn assignable(&self, config: &mut Config, symbols: &mut dyn Resolution) -> bool {
         crate::TypeInfer::new(config, symbols).assignable(self)
     }
 
     pub fn is_const(&self, symbols: &dyn Resolution) -> bool {
         crate::TypeInfer::is_constant(self, symbols)
-    }
-
-    pub fn ref_calculate_check(&self) -> bool {
-        true
     }
 }
 
@@ -321,6 +294,44 @@ impl FuncCall {
     }
 }
 
+pub(crate) fn operator_type(
+    op: &Operator,
+    operand: TypeIndex,
+    symbols: &mut dyn Resolution,
+) -> crate::infer::Inferred {
+    use crate::infer::ValueCategory;
+    let mut category = ValueCategory::Value;
+    let ty = match op {
+        Operator::EnumValue => match symbols.get_type(operand).unqualified() {
+            CompileType::Enum(value) => value.underlying,
+            _ => unreachable!("enum value requires an enum"),
+        },
+        Operator::BitPattern => {
+            let CompileType::Base(base) = symbols.get_type(operand).unqualified() else {
+                unreachable!("bit pattern requires a base type")
+            };
+            if base.data_type() == DataType::Boolean {
+                operand.with_immutability(false, symbols)
+            } else {
+                symbols.get_base(DataType::Integer, base.bits(), false)
+            }
+        }
+        Operator::AddressOf => operand.make_ref(symbols, false),
+        Operator::MutOf => operand.make_ref(symbols, true),
+        Operator::Dereference => {
+            let CompileType::Ref(reference) = symbols.get_type(operand).unqualified() else {
+                unreachable!("checked dereference requires a reference");
+            };
+            category = ValueCategory::Place {
+                mutable: reference.mut_base,
+            };
+            operand.deref(symbols).expect("checked reference base")
+        }
+        _ => operand,
+    };
+    crate::infer::Inferred { ty, category }
+}
+
 impl UnaryExpr {
     pub(crate) fn checked_operator(
         op: Operator,
@@ -328,40 +339,11 @@ impl UnaryExpr {
         operand: TypeIndex,
         symbols: &mut dyn Resolution,
     ) -> Self {
-        use crate::infer::ValueCategory;
-        let mut category = ValueCategory::Value;
-        let ty = match op {
-            Operator::EnumValue => match symbols.get_type(operand).unqualified() {
-                CompileType::Enum(value) => value.underlying,
-                _ => unreachable!("enum value requires an enum"),
-            },
-            Operator::BitPattern => {
-                let CompileType::Base(base) = symbols.get_type(operand).unqualified() else {
-                    unreachable!("bit pattern requires a base type")
-                };
-                if base.data_type() == DataType::Boolean {
-                    operand.with_immutability(false, symbols)
-                } else {
-                    symbols.get_base(DataType::Integer, base.bits(), false)
-                }
-            }
-            Operator::AddressOf => operand.make_ref(symbols, false),
-            Operator::MutOf => operand.make_ref(symbols, true),
-            Operator::Dereference => {
-                let CompileType::Ref(reference) = symbols.get_type(operand).unqualified() else {
-                    unreachable!("checked dereference requires a reference");
-                };
-                category = ValueCategory::Place {
-                    mutable: reference.mut_base,
-                };
-                operand.deref(symbols).expect("checked reference base")
-            }
-            _ => operand,
-        };
+        let inferred = operator_type(&op, operand, symbols);
         Self::Operator {
             op,
             value: Box::new(value),
-            inferred: crate::infer::Inferred { ty, category },
+            inferred,
         }
     }
     pub(crate) fn type_inference(

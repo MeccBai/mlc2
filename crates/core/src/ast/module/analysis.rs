@@ -16,6 +16,7 @@ pub(super) fn parse(
         interfaces: temp_interfaces,
     } = pending;
     let mut body = Vec::new();
+    let mut initializers = Ok(crate::ast::linear::GlobalInitializers::default());
     globals
         .into_iter()
         .enumerate()
@@ -25,13 +26,21 @@ pub(super) fn parse(
             }
             let name = temp_variable.name.clone();
             temp_variable.name = config.symbol_name(&name);
-            let var = Variable::new(&mut config, temp_variable, &mut symbols, None);
-            symbols.local_mut().globals.insert(name, (order, var));
+            if let Some(declaration) = Variable::declare(config, temp_variable, symbols, None) {
+                if let Ok(globals) = &mut initializers {
+                    match declaration.initializer {
+                        Ok(initializer) => globals.push(&declaration.binding, initializer),
+                        Err(error) => initializers = Err(error),
+                    }
+                }
+                symbols
+                    .local_mut()
+                    .globals
+                    .insert(name, (order, declaration.binding));
+            }
         });
 
     if !config.is_poisoned() {
-        let initializers = crate::ast::linear::EirPlanner::new(&*symbols)
-            .globals(symbols.local().ordered_globals());
         symbols.local_mut().global_initializers = initializers;
     }
 

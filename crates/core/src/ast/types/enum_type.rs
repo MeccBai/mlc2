@@ -7,7 +7,7 @@ pub struct EnumType {
     pub exported: bool,
     pub variants: Vec<String>,
     pub underlying: crate::ast::TypeIndex,
-    pub values: Vec<crate::ast::expression::Expression>,
+    pub values: Vec<crate::ast::linear::ConstantData>,
 }
 
 impl EnumType {

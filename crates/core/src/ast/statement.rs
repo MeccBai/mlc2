@@ -22,7 +22,10 @@ pub struct Variable {
     pub declaration_span: out::Span,
     pub name: String,
     pub var_type: TypeIndex,
-    pub init_val: Box<Expression>,
+    pub(crate) invalid: bool,
+    pub(crate) constant_source: Option<crate::ast::linear::ConstantData>,
+    #[cfg(test)]
+    pub init_val: Option<Box<Expression>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

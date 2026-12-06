@@ -1,6 +1,8 @@
 //! Function-local expression instructions with structured statement boundaries.
 pub(super) mod build;
+pub(super) mod check;
 pub(super) mod escape;
+mod globals;
 mod lower;
 mod operands;
 mod planner;
@@ -26,16 +28,7 @@ use crate::ast::{
 use crate::parser::out::Span;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Expr {
-    start: usize,
-    end: usize,
-}
-
-impl Expr {
-    pub fn range(self) -> Range<usize> {
-        self.start..self.end
-    }
-}
+pub struct Expr(usize);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TempId(pub usize);
@@ -370,10 +363,6 @@ pub enum ExprInst {
         when: bool,
         target: usize,
     },
-    Result {
-        value: ExprResult,
-        span: Span,
-    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -420,42 +409,65 @@ pub enum Stmt {
     Continue,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ExpressionInfo {
+    result: ExprResult,
+    span: Span,
+    temps: Range<usize>,
+    instructions: Range<usize>,
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct LinearBody {
     instructions: Vec<ExprInst>,
     statements: Vec<Stmt>,
     first_value_return: Option<Expr>,
     temp_count: usize,
-    temp_ranges: Vec<(usize, Range<usize>)>,
+    expressions: Vec<ExpressionInfo>,
 }
 
 impl LinearBody {
     pub fn append_operand(&mut self, input: OperandInput) -> Expr {
         let start = self.instructions.len();
         let temp_start = self.temp_count;
-        let (value, span) = self.lower_input(input);
-        self.instructions.push(ExprInst::Result { value, span });
-        self.temp_ranges.push((start, temp_start..self.temp_count));
-        Expr {
-            start,
-            end: self.instructions.len(),
-        }
+        let (result, span) = self.lower_input(input);
+        let index = self.expressions.len();
+        self.expressions.push(ExpressionInfo {
+            result,
+            span,
+            temps: temp_start..self.temp_count,
+            instructions: start..self.instructions.len(),
+        });
+        Expr(index)
+    }
+
+    pub fn range(&self, expr: Expr) -> Range<usize> {
+        self.expressions[expr.0].instructions.clone()
     }
 
     pub fn temp_range(&self, expr: Expr) -> Range<usize> {
-        let index = self
-            .temp_ranges
-            .binary_search_by_key(&expr.start, |(start, _)| *start)
-            .unwrap();
-        self.temp_ranges[index].1.clone()
+        self.expressions[expr.0].temps.clone()
     }
 
     pub fn span(&self, expr: Expr) -> Span {
-        let ExprInst::Result { span, .. } = self.instructions[expr.end - 1] else {
-            unreachable!("expression interval ends with Result")
-        };
-        span
+        self.expressions[expr.0].span
     }
+
+    pub fn result(&self, expr: Expr) -> &ExprResult {
+        &self.expressions[expr.0].result
+    }
+
+    pub fn mutable_global_span(&self) -> Option<Span> {
+        self.instructions
+            .iter()
+            .find_map(ExprInst::mutable_global_span)
+            .or_else(|| {
+                self.expressions
+                    .iter()
+                    .find_map(|expr| expr.result.mutable_global_span())
+            })
+    }
+
     pub(super) fn from_statements(
         statements: Vec<super::statement::Statement>,
     ) -> Result<Self, EirError> {
@@ -469,7 +481,7 @@ impl LinearBody {
     }
 
     pub fn instructions(&self, expression: Expr) -> &[ExprInst] {
-        &self.instructions[expression.range()]
+        &self.instructions[self.range(expression)]
     }
 
     pub fn instruction_stream(&self) -> &[ExprInst] {

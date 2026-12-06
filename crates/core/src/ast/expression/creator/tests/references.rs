@@ -33,7 +33,10 @@ fn address_of_preserves_mutability_in_type_identity() {
                 declaration_span: (0..0).into(),
                 name: "a".into(),
                 var_type: base_type,
-                init_val: Box::new(Expression::null()),
+                invalid: false,
+                constant_source: None,
+                #[cfg(test)]
+                init_val: Some(Box::new(Expression::null())),
             }),
         ),
     );
@@ -124,7 +127,10 @@ fn val_can_only_produce_immutable_reference() {
                 declaration_span: (0..0).into(),
                 name: "fixed".into(),
                 var_type: final_type,
-                init_val: Box::new(Expression::null()),
+                invalid: false,
+                constant_source: None,
+                #[cfg(test)]
+                init_val: Some(Box::new(Expression::null())),
             }),
         ),
     );
@@ -187,7 +193,10 @@ fn final_binding_does_not_freeze_mutable_reference_target() {
                 declaration_span: (0..0).into(),
                 name: "reference".into(),
                 var_type: reference,
-                init_val: Box::new(Expression::null()),
+                invalid: false,
+                constant_source: None,
+                #[cfg(test)]
+                init_val: Some(Box::new(Expression::null())),
             }),
         ),
     );

@@ -71,6 +71,7 @@ fn emit(
         symbols,
         bindings,
         &Default::default(),
+        None,
     );
     (next, value)
 }

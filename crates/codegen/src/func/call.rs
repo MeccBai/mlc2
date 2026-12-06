@@ -142,31 +142,42 @@ impl LlvmFunc {
     /// Input arguments exclude the hidden return pointer. start is the first
     /// free SSA ID; the returned ID is the next free ID after this expression.
     pub fn call(&self, start: usize, args: &[TypedValue]) -> Result<(usize, LlvmValue), CallError> {
+        self.call_into(start, args, None)
+    }
+
+    pub(super) fn call_into(
+        &self,
+        start: usize,
+        args: &[TypedValue],
+        result_slot: Option<usize>,
+    ) -> Result<(usize, LlvmValue), CallError> {
         if self.result.hidden.len() > 1 {
             return Err(CallError::UnsupportedReturnMapping);
         }
         let indirect = self.result.hidden.first();
         let has_result = indirect.is_some() || self.result.ty != LlvmType::Void;
-        let next = if has_result {
+        let next = if has_result && result_slot.is_none() {
             start.checked_add(1).ok_or(CallError::RegisterOverflow)?
         } else {
             start
         };
-        let reg = has_result.then_some(start);
+        let reg = result_slot.or_else(|| has_result.then_some(start));
         let target = if indirect.is_some() { None } else { reg };
         let mut lowered = Vec::with_capacity(args.len() + usize::from(indirect.is_some()));
         let mut code = Vec::with_capacity(2);
         let ty = if let Some(output) = indirect {
             lowered.push(TypedValue {
                 ty: LlvmType::Ptr,
-                value: IrValue::Reg(start),
+                value: IrValue::Reg(reg.expect("indirect result slot")),
             });
-            code.push(Instruction::Alloca {
-                target: start,
-                ty: output.ty.clone(),
-                count: None,
-                align: Some(output.align),
-            });
+            if result_slot.is_none() {
+                code.push(Instruction::Alloca {
+                    target: start,
+                    ty: output.ty.clone(),
+                    count: None,
+                    align: Some(output.align),
+                });
+            }
             output.ty.clone()
         } else {
             self.result.ty.clone()

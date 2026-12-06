@@ -72,7 +72,7 @@ fn enum_values_preserve_type_and_ordinal_and_precede_globals() {
     let super::super::statement::Statement::VariableDecl(variable, _) = &main_body(&ast)[0] else {
         panic!("variable expected");
     };
-    let super::super::expression::Expression::ConstValueE(initializer, ..) = &*variable.init_val
+    let super::super::expression::Expression::ConstValueE(initializer, ..) = variable.legacy_initializer()
     else {
         panic!("enum initializer must be a typed constant");
     };

@@ -184,6 +184,16 @@ impl LlvmFunc {
         values: &[LlvmValue],
         package: &PackageSymbolTable,
     ) -> (usize, LlvmValue) {
+        self.call_values_into(start, values, package, None)
+    }
+
+    pub(crate) fn call_values_into(
+        &self,
+        start: usize,
+        values: &[LlvmValue],
+        package: &PackageSymbolTable,
+        destination: Option<crate::expr::Destination<'_>>,
+    ) -> (usize, LlvmValue) {
         let mappings: Vec<_> = self.receiver.iter().chain(&self.params).collect();
         if values.len() < mappings.len() || (!self.variadic && values.len() != mappings.len()) {
             fail("Checked call argument count mismatch");
@@ -228,8 +238,13 @@ impl LlvmFunc {
                 });
             }
         }
+        let result_slot = self
+            .result
+            .hidden
+            .first()
+            .and_then(|out| destination.and_then(|target| target.address(&out.ty)));
         let (next, mut result) = self
-            .call(adapter.next, &args)
+            .call_into(adapter.next, &args, result_slot)
             .unwrap_or_else(|e| fail(&e.to_string()));
         adapter.next = next;
         adapter.code.append(&mut result.code);

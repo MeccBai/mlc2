@@ -9,7 +9,7 @@ fn enums_keep_identity_and_expose_constant_underlying_values() {
     let Statement::VariableDecl(b, _) = &main_body(&ast)[1] else {
         panic!()
     };
-    assert!(matches!(&*b.init_val, Expression::ConstValueE(v,_) if v.value=="1"));
+    assert!(matches!(b.legacy_initializer(), Expression::ConstValueE(v,_) if v.value=="1"));
     valid(
         "enum Text(str){Hello(\"hello\")};enum Pair([i32:2]){Both([1,2])};func main(){var t=Text::Hello;var text=t.value();var p=Pair::Both;var pair=p.value();}",
     );
@@ -38,8 +38,8 @@ fn bit_builtins_fold_bits_without_numeric_conversion() {
         let Statement::VariableDecl(variable, _) = statement else {
             panic!("expected variable")
         };
-        let Expression::ConstValueE(value, _) = &*variable.init_val else {
-            panic!("expected bit literal: {:?}", variable.init_val)
+        let Expression::ConstValueE(value, _) = variable.legacy_initializer() else {
+            panic!("expected bit literal: {:?}", variable.legacy_initializer())
         };
         assert_eq!(value.value, expected);
     }
@@ -86,7 +86,7 @@ fn size_builtin_replaces_type_queries_with_target_layout_literals() {
         let Statement::VariableDecl(variable, _) = statement else {
             panic!("expected variable")
         };
-        let Expression::ConstValueE(value, _) = &*variable.init_val else {
+        let Expression::ConstValueE(value, _) = variable.legacy_initializer() else {
             panic!("size must lower directly to a literal")
         };
         assert_eq!(value.value, expected.to_string());
@@ -115,7 +115,7 @@ fn size_builtin_uses_target_pointer_width_instead_of_host_width() {
     let Statement::VariableDecl(variable, _) = &main_body(&ast)[0] else {
         panic!("expected variable")
     };
-    let Expression::ConstValueE(value, _) = &*variable.init_val else {
+    let Expression::ConstValueE(value, _) = variable.legacy_initializer() else {
         panic!("expected size literal")
     };
     assert_eq!(value.value, "4");

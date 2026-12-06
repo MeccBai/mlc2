@@ -19,12 +19,16 @@ impl Statement {
         context: Option<&StatementContext>,
     ) -> Self {
         let span = value.1;
-        let value = Expression::new(config, value, symbols, context);
-        if config.is_poisoned() {
-            return Self::Poison;
-        }
-        let ty = value.type_inference(config, symbols);
+        let value = match crate::ast::linear::build::resolve(config, value, symbols, context) {
+            Ok(value) => value,
+            Err(error) => return Self::LoweringError(error),
+        };
+        let ty = value.ty;
         if ty.is_empty() {
+            config.submit_error(
+                CompileError::IllegalUse(IllegalUseError::CannotInferType),
+                span,
+            );
             return Self::Poison;
         }
         let CompileType::Ref(reference) = symbols.get_type(ty).unqualified() else {
@@ -144,7 +148,10 @@ impl Statement {
                 declaration_span: binding.1,
                 name: binding.0.clone(),
                 var_type,
-                init_val: Box::new(Expression::null()),
+                invalid: false,
+                constant_source: None,
+                #[cfg(test)]
+                init_val: Some(Box::new(Expression::null())),
             });
             if !child.declare(config, variable.clone(), binding.1) {
                 return Self::Poison;
@@ -172,7 +179,7 @@ impl Statement {
             );
             return Self::Poison;
         }
-        let value = match crate::ast::linear::build::checked(&value, symbols, None) {
+        let value = match value.into_input(span) {
             Ok(input) => input,
             Err(error) => return Self::LoweringError(error),
         };

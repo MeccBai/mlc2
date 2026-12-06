@@ -1,6 +1,6 @@
 use crate::ast::{
     Config,
-    expression::{Expression, FuncCall, InitialList},
+    expression::FuncCall,
     linear::ConstantData,
     symbols::{EnumBool, Resolution},
 };
@@ -44,7 +44,7 @@ pub(super) fn try_ctfe_call(
     };
     let mut arguments = Vec::with_capacity(call.args.len());
     for arg in &call.args {
-        let Some(value) = literal_data(arg) else {
+        let Some(value) = super::constant_value::immediate(arg) else {
             let span = arg.span();
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
@@ -73,50 +73,4 @@ pub(super) fn try_ctfe_call(
             Err(span)
         }
     }
-}
-
-pub(super) fn into_semantic_constant(value: ConstantData, span: Span) -> Expression {
-    let initializer = match value {
-        ConstantData::Scalar(literal) => return Expression::ConstValueE(literal, span),
-        ConstantData::String(value) => InitialList::String { value },
-        ConstantData::Array { ty, values } => InitialList::Array {
-            ty,
-            values: values
-                .into_iter()
-                .map(|value| into_semantic_constant(value, span))
-                .collect(),
-        },
-        ConstantData::Unit { ty, values } => InitialList::List {
-            onwer: Some(ty),
-            values: values
-                .into_iter()
-                .map(|value| into_semantic_constant(value, span))
-                .collect(),
-        },
-    };
-    Expression::InitListE(initializer, span)
-}
-
-fn literal_data(expr: &Expression) -> Option<ConstantData> {
-    Some(match expr {
-        Expression::ConstValueE(literal, ..) => ConstantData::Scalar(literal.clone()),
-        Expression::InitListE(InitialList::String { value }, ..) => {
-            ConstantData::String(value.clone())
-        }
-        Expression::InitListE(InitialList::Array { ty, values }, ..) => ConstantData::Array {
-            ty: *ty,
-            values: values.iter().map(literal_data).collect::<Option<_>>()?,
-        },
-        Expression::InitListE(
-            InitialList::List {
-                onwer: Some(ty),
-                values,
-            },
-            ..,
-        ) => ConstantData::Unit {
-            ty: *ty,
-            values: values.iter().map(literal_data).collect::<Option<_>>()?,
-        },
-        _ => return None,
-    })
 }

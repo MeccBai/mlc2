@@ -18,12 +18,16 @@ fn scalar_source(value: &ConstValue, symbols: &dyn Resolution) -> Result<String,
                 format!("cast<{}>({literal})", base.name())
             }
             CompileType::Enum(enumeration) => {
-                let i: usize = value.value.parse().map_err(|_| "Invalid constant enum")?;
-                format!(
-                    "{}::{}",
-                    enumeration.name,
-                    enumeration.variants.get(i).ok_or("Invalid enum ordinal")?
-                )
+                let variant = enumeration
+                    .variants
+                    .iter()
+                    .zip(&enumeration.values)
+                    .find_map(|(name, payload)| match payload {
+                        ConstantData::Scalar(payload) if payload.value == value.value => Some(name),
+                        _ => None,
+                    })
+                    .ok_or("Enum constant does not match a declared value")?;
+                format!("{}::{variant}", enumeration.name)
             }
             _ => {
                 return Err(

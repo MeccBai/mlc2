@@ -37,6 +37,24 @@ struct Expander<'a> {
     bindings: &'a ExpressionBindings,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Destination<'a> {
+    pub slot: &'a LlvmValue,
+    pub fresh: bool,
+}
+
+impl Destination<'_> {
+    pub(super) fn address(self, ty: &LlvmType) -> Option<usize> {
+        (!self.slot.in_reg && &self.slot.ty == ty)
+            .then_some(self.slot.reg)
+            .flatten()
+    }
+
+    pub(super) fn contains(self, value: &LlvmValue) -> bool {
+        !value.in_reg && value.reg.is_some() && self.address(&value.ty) == value.reg
+    }
+}
+
 impl IrGenerator {
     pub(super) fn emit_expression_range(
         start: usize,
@@ -45,6 +63,7 @@ impl IrGenerator {
         symbols: &PackageSymbolTable,
         bindings: &ExpressionBindings,
         strings: &super::memory::StringPool,
+        destination: Option<Destination<'_>>,
     ) -> (usize, LlvmValue, bool) {
         let mut expander = Expander {
             current_span: body.span(range),
@@ -53,7 +72,7 @@ impl IrGenerator {
             bindings,
             strings,
         };
-        let value = expander.emit_linear_range(body, range);
+        let value = expander.emit_linear_range(body, range, destination);
         (expander.next, value.value, value.signed)
     }
 }

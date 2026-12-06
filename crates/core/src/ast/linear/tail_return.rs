@@ -5,7 +5,7 @@ pub(in crate::ast) fn check(body: &LinearBody, symbols: &dyn Resolution) -> bool
     let exits = |statement: &Stmt| match statement {
         Stmt::Return(_) => true,
         Stmt::Evaluate(value) => {
-            // The root operation immediately precedes the range's result marker.
+            // The root operation is the last instruction in the range.
             match body.instructions(*value) {
                 [
                     ..,
@@ -13,10 +13,9 @@ pub(in crate::ast) fn check(body: &LinearBody, symbols: &dyn Resolution) -> bool
                         op: Intrinsic::Abort | Intrinsic::Panic,
                         ..
                     },
-                    ExprInst::Result { .. },
                 ]
-                | [.., ExprInst::Todo { .. }, ExprInst::Result { .. }] => true,
-                [.., ExprInst::Call { callee, .. }, ExprInst::Result { .. }] => match callee {
+                | [.., ExprInst::Todo { .. }] => true,
+                [.., ExprInst::Call { callee, .. }] => match callee {
                     Callee::Function(index) => symbols
                         .get_function_regular(*index)
                         .attributes

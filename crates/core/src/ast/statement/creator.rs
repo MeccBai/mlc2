@@ -370,19 +370,20 @@ impl Statement {
             TempStmt::Variable(temp_var) => {
                 let span = temp_var.name_span;
                 let name = temp_var.name.clone();
-                let variable = Variable::new(config, temp_var, symbols, context.as_deref_mut());
-                if variable.is_poisoned() {
+                let Some(declaration) =
+                    Variable::declare(config, temp_var, symbols, context.as_deref_mut())
+                else {
                     if let Some(context) = context {
                         context.remember_failed_binding(name, span);
                     }
                     return Self::Poison;
-                }
+                };
                 if let Some(context) = context {
-                    if !context.declare(config, variable.clone(), span) {
+                    if !context.declare(config, declaration.binding.clone(), span) {
                         return Self::Poison;
                     }
                 }
-                Self::declare_operand(variable, symbols)
+                Self::declare_operand(declaration.binding, declaration.initializer)
             }
             TempStmt::MacroFor { .. }
             | TempStmt::MacroAssert(_)

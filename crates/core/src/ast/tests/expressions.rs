@@ -155,7 +155,7 @@ fn typed_initializer_preserves_resolved_target() {
             values,
         },
         ..,
-    ) = &*variable.init_val
+    ) = variable.legacy_initializer()
     else {
         panic!("typed initializer expected");
     };
@@ -182,7 +182,7 @@ fn native_str_bindings_distinguish_immutability_and_constantness() {
     let Statement::VariableDecl(length, _) = &main_body(&ast)[3] else {
         panic!("variable expected")
     };
-    assert!(matches!(&*length.init_val,Expression::ConstValueE(value, ..) if value.value=="7"));
+    assert!(matches!(length.legacy_initializer(),Expression::ConstValueE(value, ..) if value.value=="7"));
 
     valid(
         r#"func greeting()->str{return "hello";}func main(){var text:mut str=greeting(); text="world";}"#,
@@ -214,8 +214,8 @@ fn immutable_bindings_and_constant_bindings_share_types_but_not_constantness() {
         let value = Expression::VarValueE((*variable).clone(), (0..0).into());
         assert_eq!(value.is_const(&ast.symbols), constant);
     }
-    assert!(!variables[0].init_val.is_const(&ast.symbols));
-    assert!(variables[2].init_val.is_const(&ast.symbols));
+    assert!(!variables[0].legacy_initializer().is_const(&ast.symbols));
+    assert!(variables[2].legacy_initializer().is_const(&ast.symbols));
 }
 
 semantic_case!(

@@ -42,21 +42,9 @@ where
                     _ => None,
                 };
                 if let Some(value) = value {
-                    let bits = ty.bits();
-                    let (min, max) = if ty.signed() {
-                        (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1)
-                    } else {
-                        (0, (1i128 << bits) - 1)
-                    };
-                    if value < min || value > max {
-                        config.submit_error(
-                            CompileError::IllegalUse(IllegalUseError::IntegerConstantOutOfRange {
-                                value: value.to_string(),
-                                target: ty.format(),
-                            }),
-                            span,
-                        );
-                    }
+                    super::constant_value::check_integer_range(
+                        value, target, config, symbols, span,
+                    );
                 }
             }
             (

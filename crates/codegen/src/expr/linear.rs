@@ -34,8 +34,19 @@ impl<T> std::ops::IndexMut<usize> for TempTable<T> {
 }
 
 impl Expander<'_> {
-    pub(super) fn emit_linear_range(&mut self, body: &LinearBody, expr: Expr) -> Lowered {
+    pub(super) fn emit_linear_range(
+        &mut self,
+        body: &LinearBody,
+        expr: Expr,
+        destination: Option<Destination<'_>>,
+    ) -> Lowered {
         let instructions = body.instructions(expr);
+        let result_operand = body.result(expr);
+        let result = match result_operand {
+            ExprResult::Value(id) | ExprResult::Place(id) => Some(*id),
+            ExprResult::TypedValue(id) | ExprResult::TypedPlace(id) => Some(id.id),
+            _ => None,
+        };
         let targets: HashSet<_> = instructions
             .iter()
             .filter_map(|inst| match inst {
@@ -47,7 +58,9 @@ impl Expander<'_> {
         let window = body.temp_range(expr);
         let mut temps = TempTable::new(window.start, window.end);
         let label = format!("expr.linear.r{}", self.next);
-        for (index, inst) in expr.range().zip(instructions) {
+        let range = body.range(expr);
+        let end = range.end;
+        for (index, inst) in range.zip(instructions) {
             if targets.contains(&index) {
                 let label = format!("{label}.{index}");
                 code.push(Instruction::Branch {
@@ -61,13 +74,9 @@ impl Expander<'_> {
                     let value = self.load(&mut src.value);
                     code.append(&mut src.value.code);
                     let slot = temps[dst.0].get_or_insert_with(|| {
-                        let reg = self.allocate();
-                        code.push(Instruction::Alloca {
-                            target: reg,
-                            ty: src.value.ty.clone(),
-                            count: None,
-                            align: None,
-                        });
+                        let target =
+                            destination.filter(|target| target.fresh && result == Some(*dst));
+                        let reg = self.initializer_slot(&mut code, &src.value.ty, 1, target);
                         Lowered {
                             signed: src.signed,
                             value: LlvmValue {
@@ -114,33 +123,49 @@ impl Expander<'_> {
                     code.push(Instruction::BasicBlock { label: rhs });
                     continue;
                 }
-                ExprInst::Result { value, .. } => {
-                    let mut result = self.linear_operand(value, &temps);
-                    if matches!(value, ExprResult::Value(_) | ExprResult::TypedValue(_))
-                        && result.value.reg.is_some()
-                    {
-                        self.load(&mut result.value);
-                    }
-                    code.append(&mut result.value.code);
-                    result.value.code = code;
-                    return result;
-                }
                 ExprInst::IndexAddress { .. }
                 | ExprInst::MemberAddress { .. }
                 | ExprInst::DerefAddress { .. } => self.emit_linear_projection(inst, &temps),
-                _ => self.emit_linear_value(inst, &temps),
+                _ => {
+                    let final_destination = destination.filter(|_| index + 1 == end);
+                    self.emit_linear_value(inst, &temps, final_destination.zip(result))
+                }
             };
             code.append(&mut value.value.code);
             temps[dst.0] = Some(value);
         }
-        unreachable!("expression range must end with a result")
+        if targets.contains(&end) {
+            let label = format!("{label}.{end}");
+            code.push(Instruction::Branch {
+                label: label.clone(),
+            });
+            code.push(Instruction::BasicBlock { label });
+        }
+        let mut result = self.linear_operand(result_operand, &temps);
+        if matches!(
+            result_operand,
+            ExprResult::Value(_) | ExprResult::TypedValue(_)
+        ) && result.value.reg.is_some()
+            && !destination.is_some_and(|dst| dst.contains(&result.value))
+        {
+            self.load(&mut result.value);
+        }
+        code.append(&mut result.value.code);
+        result.value.code = code;
+        result
     }
 
     fn emit_linear_value(
         &mut self,
         inst: &ExprInst,
         temps: &TempTable<Lowered>,
+        destination: Option<(Destination<'_>, crate::ast::linear::TempId)>,
     ) -> (mlc_core::ast::linear::TempId, Lowered) {
+        let destination_for = |dst| {
+            destination
+                .filter(|(_, result)| dst == *result)
+                .map(|(target, _)| target)
+        };
         match inst {
             ExprInst::Todo {
                 dst,
@@ -225,7 +250,14 @@ impl Expander<'_> {
                     .map(|arg| self.linear_operand(arg, temps).value)
                     .collect();
                 let previous = std::mem::replace(&mut self.current_span, *span);
-                let value = self.emit_call(func, *result_type, &values, indirect, *pipeline);
+                let value = self.emit_call(
+                    func,
+                    *result_type,
+                    &values,
+                    indirect,
+                    *pipeline,
+                    destination_for(*dst).filter(|target| target.fresh),
+                );
                 self.current_span = previous;
                 (*dst, value)
             }
@@ -249,13 +281,19 @@ impl Expander<'_> {
                         )
                     })
                     .collect();
-                (*dst, self.emit_aggregate(*owner, *structure, fields))
+                (
+                    *dst,
+                    self.emit_aggregate(*owner, *structure, fields, destination_for(*dst)),
+                )
             }
             ExprInst::Initialize {
                 dst,
                 init: Init::String { value, expected },
                 ..
-            } => (*dst, self.string(value, *expected)),
+            } => (
+                *dst,
+                self.string_into(value, *expected, destination_for(*dst)),
+            ),
             ExprInst::InitializeUnion {
                 dst,
                 owner,
@@ -264,7 +302,10 @@ impl Expander<'_> {
                 ..
             } => {
                 let payload = self.linear_operand(payload, temps).value;
-                (*dst, self.emit_union(*owner, *tag, payload))
+                (
+                    *dst,
+                    self.emit_union(*owner, *tag, payload, destination_for(*dst)),
+                )
             }
             ExprInst::Read { dst, source } => {
                 let mut value = self.linear_operand(source, temps);

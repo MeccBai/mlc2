@@ -36,38 +36,6 @@ impl<'a> EirPlanner<'a> {
         Self { symbols }
     }
 
-    pub fn globals(
-        &self,
-        variables: impl IntoIterator<Item = &'a std::rc::Rc<Variable>>,
-    ) -> Result<GlobalInitializers, EirError> {
-        let mut body = LinearBody::default();
-        let mut initializers = Vec::new();
-        for variable in variables {
-            let span = variable.declaration_span;
-            let target = body.append_operand(OperandInput {
-                source: OperandSource::Result {
-                    value: ExprResult::Global {
-                        id: variable.as_ref().into(),
-                        span,
-                    },
-                    span,
-                },
-                target: None,
-                transfer: None,
-            });
-            let input = self
-                .operand(&variable.init_val, Some(variable.var_type))
-                .ok_or(EirError {
-                    span: variable.init_val.span(),
-                })?;
-            initializers.push((target, body.append_operand(input)));
-        }
-        Ok(GlobalInitializers {
-            body,
-            assignments: initializers,
-        })
-    }
-
     pub fn operand(&self, expr: &Expression, target: Option<TypeIndex>) -> Option<OperandInput> {
         let span = expr.span();
         let source = match expr {
@@ -79,51 +47,14 @@ impl<'a> EirPlanner<'a> {
             Expression::VarValueE(variable, ..) => self.variable(variable, span),
             Expression::ConstValueE(..) => self.leaf(expr, target),
         };
-        let transfer = if matches!(source, OperandSource::Todo { .. }) {
-            None
-        } else {
-            target.and_then(|target| self.transfer(expr, target))
-        };
+        let transfer = self
+            .expression_type(expr)
+            .and_then(|ty| super::operands::transfer(&source, ty, target, self.symbols));
         Some(OperandInput {
             source,
             target,
             transfer,
         })
-    }
-
-    fn transfer(&self, expr: &Expression, target: TypeIndex) -> Option<Transfer> {
-        let source = self.expression_type(expr).filter(|ty| !ty.is_empty())?;
-        if target.has_res(self.symbols)
-            && source.has_res(self.symbols)
-            && matches!(
-                expr,
-                Expression::VarValueE(..)
-                    | Expression::UnaryExprE(
-                        UnaryExpr::Access(_)
-                            | UnaryExpr::Operator {
-                                op: Operator::Dereference,
-                                ..
-                            },
-                        ..
-                    )
-            )
-        {
-            return Some(Transfer::Move { ty: source });
-        }
-        match (
-            self.symbols.get_type(target).unqualified(),
-            self.symbols.get_type(source).unqualified(),
-        ) {
-            (CompileType::Ref(destination), CompileType::Ref(source))
-                if !destination.ownership && source.ownership =>
-            {
-                Some(Transfer::RefCopy {
-                    ty: target,
-                    mutable: destination.mut_base,
-                })
-            }
-            _ => None,
-        }
     }
 
     fn leaf(&self, expr: &Expression, target: Option<TypeIndex>) -> OperandSource {

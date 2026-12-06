@@ -163,7 +163,10 @@ pub(super) fn context(
                 declaration_span: (0..0).into(),
                 name: "self".into(),
                 var_type: ty,
-                init_val: Box::new(Expression::null()),
+                invalid: false,
+                constant_source: None,
+                #[cfg(test)]
+                init_val: Some(Box::new(Expression::null())),
             }),
             span,
         );
@@ -187,7 +190,10 @@ pub(super) fn context(
                 declaration_span: (0..0).into(),
                 name: name.clone(),
                 var_type: *ty,
-                init_val: Box::new(Expression::null()),
+                invalid: false,
+                constant_source: None,
+                #[cfg(test)]
+                init_val: Some(Box::new(Expression::null())),
             }),
             span,
         );

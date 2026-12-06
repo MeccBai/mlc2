@@ -2,7 +2,7 @@
 use super::{
     IrGenerator, LlvmValue,
     error::{fail, unsupported},
-    expr::ExpressionBindings,
+    expr::{Destination, ExpressionBindings},
     func::LlvmFunc,
     instruction::{Instruction, InstructionBuffer, IrValue, LlvmType, TypedValue},
     variable_stack::{ExitKind, ScopeExit, StackPosition, VariableStack},
@@ -247,6 +247,14 @@ impl<'a> FunctionGenerator<'a> {
     }
 
     fn range_value(&mut self, expr: Expr) -> (LlvmValue, bool) {
+        self.range_value_into(expr, None)
+    }
+
+    fn range_value_into(
+        &mut self,
+        expr: Expr,
+        destination: Option<Destination<'_>>,
+    ) -> (LlvmValue, bool) {
         self.code.push(Instruction::Location {
             span: self.expressions.span(expr),
             step_into: true,
@@ -258,6 +266,7 @@ impl<'a> FunctionGenerator<'a> {
             self.package,
             &self.bindings,
             &self.strings,
+            destination,
         );
         (self.accept_expression(next, value), signed)
     }
@@ -296,12 +305,16 @@ impl<'a> FunctionGenerator<'a> {
     }
 
     fn storage(&mut self, ty: LlvmType) -> LlvmValue {
+        self.storage_aligned(ty, None)
+    }
+
+    fn storage_aligned(&mut self, ty: LlvmType, align: Option<usize>) -> LlvmValue {
         let target = self.allocate();
         self.entry.push(Instruction::Alloca {
             target,
             ty: ty.clone(),
             count: None,
-            align: None,
+            align,
         });
         LlvmValue {
             code: vec![],

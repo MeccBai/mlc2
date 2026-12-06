@@ -8,10 +8,11 @@ use std::ops::Deref;
 mod check;
 mod constantness;
 mod constants;
+pub(crate) mod constant_value;
 mod ctfe;
 mod expression;
 pub(crate) mod generics;
-mod numeric;
+pub(crate) mod numeric;
 mod place;
 mod range;
 mod resolve;
@@ -36,6 +37,7 @@ pub struct Inferred {
     pub category: ValueCategory,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Inference {
     Value(Inferred),
@@ -66,6 +68,7 @@ impl<'a> TypeInfer<'a> {
         self
     }
 
+    #[cfg(test)]
     pub fn infer(&mut self, expression: &Expression) -> Inference {
         if self.config.is_poisoned() || expression.is_poisoned() {
             return Inference::Poison;

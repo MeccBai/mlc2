@@ -11,7 +11,10 @@ fn variable(name: &str) -> Rc<Variable> {
         declaration_span: (0..0).into(),
         name: name.into(),
         var_type: TypeIndex::empty(),
-        init_val: Box::new(Expression::null()),
+        invalid: false,
+        constant_source: None,
+        #[cfg(test)]
+        init_val: Some(Box::new(Expression::null())),
     })
 }
 

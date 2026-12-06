@@ -176,6 +176,28 @@ pub(super) fn value(
     }
 }
 
+pub(super) fn property(
+    config: &mut Config,
+    symbols: &dyn Resolution,
+    span: Span,
+    name: &str,
+    projection: super::expression::Projection,
+) {
+    if let Some(semantic) = &config.semantic {
+        let CompileType::Unit(unit) = symbols.get_type(projection.owner).unqualified() else {
+            unreachable!("checked property belongs to a unit");
+        };
+        semantic.borrow_mut().push(Occurrence {
+            symbol: Some(format!("{}::{name}", unit.name)),
+            span,
+            ty: display_type(projection.ty, symbols),
+            kind: "property",
+            definition: None,
+            parameters: vec![],
+        });
+    }
+}
+
 /// Source-facing names omit module qualifiers; internal identity remains unchanged.
 pub fn short_name(text: &str) -> String {
     let mut out = String::new();

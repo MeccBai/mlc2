@@ -1,0 +1,360 @@
+use super::*;
+use crate::ast::types::{CompileType, ListType, TypeContext, UnionType, resolve_type};
+use crate::diagnostic::error::ResolveError;
+use crate::parser::out::TempType;
+
+pub(super) fn array(
+    config: &mut Config,
+    values: Vec<Spanned<TempExpr>>,
+    span: Span,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
+    let values = children(config, values, symbols, context)?;
+    let Some((_, first)) = values.first() else {
+        config.submit_error(CompileError::Resolve(ResolveError::MissingType), span);
+        return Err(EirError { span });
+    };
+    if first.ty.is_empty() {
+        return Err(illegal(config, IllegalUseError::InvalidAssignment, span));
+    }
+    let element = first.ty.with_immutability(false, symbols);
+    let list = ListType::new(element, values.len());
+    let name = list.format(symbols);
+    let owner = symbols
+        .local_mut()
+        .types
+        .insert(name, CompileType::List(list));
+    let fields = vec![element; values.len()];
+    aggregate(config, owner, false, fields, values, span, symbols)
+}
+
+pub(in crate::ast) fn declared_array(
+    config: &mut Config,
+    owner: TypeIndex,
+    values: Vec<Spanned<TempExpr>>,
+    span: Span,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
+    let CompileType::List(list) = symbols.get_type(owner).unqualified() else {
+        unreachable!("declared array initializer has an array type");
+    };
+    let length = list.length;
+    let element = list.element_type;
+    if values.len() > length {
+        return Err(illegal(
+            config,
+            IllegalUseError::TypeMismatched {
+                expected: format!("at most {length} array elements"),
+                found: format!("{} array elements", values.len()),
+            },
+            span,
+        ));
+    }
+    if values.len() < length {
+        if element.contains_function_pointer(symbols) {
+            return Err(illegal(
+                config,
+                IllegalUseError::FunctionPointerRequiresInitializer,
+                span,
+            ));
+        }
+        config.submit_warning(
+            crate::diagnostic::warning::Warning::ArrayInitializerZeroFilled {
+                supplied: values.len(),
+                length,
+            },
+            span,
+        );
+    }
+    let mut resolved = Vec::with_capacity(values.len());
+    for value in values {
+        let child_span = value.1;
+        let child = match value.0 {
+            TempExpr::Array(values)
+                if matches!(
+                    symbols.get_type(element).unqualified(),
+                    CompileType::List(_)
+                ) =>
+            {
+                declared_array(config, element, values, child_span, symbols, context)?
+            }
+            node => resolve(config, (node, child_span), symbols, context)?,
+        };
+        resolved.push((child_span, child));
+    }
+    let fields = vec![element; resolved.len()];
+    aggregate(config, owner, false, fields, resolved, span, symbols)
+}
+
+pub(super) fn initializer(
+    config: &mut Config,
+    target: Option<Spanned<TempType>>,
+    values: Vec<Spanned<TempExpr>>,
+    span: Span,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
+    let values = children(config, values, symbols, context)?;
+    let Some(target) = target else {
+        config.submit_error(CompileError::Resolve(ResolveError::MissingType), span);
+        return Err(EirError { span });
+    };
+    let owner = resolve_type(
+        config,
+        target,
+        symbols,
+        context.map(|ctx| ctx as &dyn TypeContext),
+    )
+    .ok_or(EirError { span })?;
+    match symbols.get_type(owner).unqualified() {
+        CompileType::Unit(unit) if unit.variant.is_some() => union(
+            config,
+            owner,
+            &unit.variant.as_ref().unwrap().candidates,
+            values,
+            span,
+            symbols,
+        ),
+        CompileType::Unit(unit) => {
+            let fields = unit
+                .members
+                .iter()
+                .map(|member| member.member_type)
+                .collect();
+            aggregate(config, owner, true, fields, values, span, symbols)
+        }
+        CompileType::List(list) => {
+            if !values.is_empty() {
+                return Err(illegal(
+                    config,
+                    IllegalUseError::ArrayInitializerRequiresBrackets,
+                    span,
+                ));
+            }
+            if list.length > 0 && list.element_type.contains_function_pointer(symbols) {
+                return Err(illegal(
+                    config,
+                    IllegalUseError::FunctionPointerRequiresInitializer,
+                    span,
+                ));
+            }
+            aggregate(config, owner, false, Vec::new(), values, span, symbols)
+        }
+        CompileType::Enum(enumeration) if values.len() == 1 => {
+            let (child_span, value) = values.into_iter().next().unwrap();
+            let (payload, constant) =
+                prepare(config, value, enumeration.underlying, child_span, symbols)?;
+            let mut operand =
+                ResolvedOperand::value(OperandSource::Prepared(Box::new(payload), span), owner);
+            operand.constant = constant;
+            Ok(operand)
+        }
+        _ => Err(illegal(config, IllegalUseError::InvalidAssignment, span)),
+    }
+}
+
+type Child = (Span, ResolvedOperand);
+
+fn children(
+    config: &mut Config,
+    values: Vec<Spanned<TempExpr>>,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<Vec<Child>, EirError> {
+    values
+        .into_iter()
+        .map(|value| {
+            let span = value.1;
+            resolve(config, value, symbols, context).map(|value| (span, value))
+        })
+        .collect()
+}
+
+fn aggregate(
+    config: &mut Config,
+    owner: TypeIndex,
+    structure: bool,
+    fields: Vec<TypeIndex>,
+    children: Vec<Child>,
+    span: Span,
+    symbols: &dyn Resolution,
+) -> Result<ResolvedOperand, EirError> {
+    if fields.len() != children.len() {
+        return Err(illegal(
+            config,
+            IllegalUseError::TypeMismatched {
+                expected: format!("{} initializer fields", fields.len()),
+                found: format!("{} initializer fields", children.len()),
+            },
+            span,
+        ));
+    }
+    let (values, constants): (Vec<_>, Vec<_>) = children
+        .into_iter()
+        .zip(fields)
+        .map(|((span, child), field)| prepare(config, child, field, span, symbols))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .unzip();
+    crate::ast::semantic::value(config, symbols, span, owner, "variable", None);
+    let mut operand = ResolvedOperand::value(
+        OperandSource::Aggregate {
+            owner,
+            structure,
+            values,
+            span,
+        },
+        owner,
+    );
+    operand.initializer = true;
+    operand.constant = constants
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .map(|values| ConstantValue::Aggregate(owner, structure, values));
+    Ok(operand)
+}
+
+fn union(
+    config: &mut Config,
+    owner: TypeIndex,
+    candidates: &[TypeIndex],
+    mut children: Vec<Child>,
+    span: Span,
+    symbols: &dyn Resolution,
+) -> Result<ResolvedOperand, EirError> {
+    let invalid = |config, reason: &str| {
+        illegal(
+            config,
+            IllegalUseError::InvalidUnion {
+                reason: reason.into(),
+            },
+            span,
+        )
+    };
+    if children.len() != 1 {
+        return Err(invalid(
+            config,
+            "Union construction requires exactly one candidate value",
+        ));
+    }
+    let (child_span, child) = children.pop().unwrap();
+    if child.ty.is_empty() {
+        return Err(invalid(
+            config,
+            "Union construction requires a candidate value",
+        ));
+    }
+    let source = symbols.get_type(child.ty).unqualified().format(symbols);
+    let (index, candidate) = candidates
+        .iter()
+        .copied()
+        .enumerate()
+        .find(|(_, candidate)| symbols.get_type(*candidate).unqualified().format(symbols) == source)
+        .ok_or_else(|| {
+            invalid(
+                config,
+                "Initializer type is not a union candidate; use an explicit cast if necessary",
+            )
+        })?;
+    let (payload, _) = prepare(config, child, candidate, child_span, symbols)?;
+    crate::ast::semantic::value(config, symbols, span, owner, "variable", None);
+    let mut operand = ResolvedOperand::value(
+        OperandSource::Union {
+            owner,
+            tag: UnionType::tag_for_index(index),
+            payload: Box::new(payload),
+            span,
+        },
+        owner,
+    );
+    operand.initializer = true;
+    Ok(operand)
+}
+
+pub(super) fn prepare(
+    config: &mut Config,
+    mut value: ResolvedOperand,
+    target: TypeIndex,
+    span: Span,
+    symbols: &dyn Resolution,
+) -> Result<(OperandInput, Option<ConstantValue>), EirError> {
+    let actual = value.ty;
+    let mut constant = value.constant.take();
+    let mut input = value.into_input(span)?;
+    if actual != target
+        && numeric(actual, symbols)
+        && numeric(target, symbols)
+        && !matches!(input.source, OperandSource::Result { .. })
+        && let Some(recipe) = &constant
+        && recipe.is_inline()
+        && let Some(literal) = recipe.clone().scalar(config, symbols)
+    {
+        input.source = OperandSource::Result {
+            value: ExprResult::Const { literal, span },
+            span,
+        };
+    }
+    match &mut input.source {
+        OperandSource::Todo { result_type, .. } => *result_type = Some(target),
+        OperandSource::Result {
+            value: ExprResult::Const { literal, .. },
+            ..
+        } if literal.ty.is_empty()
+            && matches!(symbols.get_type(target).unqualified(), CompileType::Ref(_)) => {}
+
+        OperandSource::Result {
+            value: ExprResult::Const { literal, .. },
+            ..
+        } if numeric(actual, symbols) && numeric(target, symbols) => {
+            if actual.is_integer(symbols)
+                && target.is_integer(symbols)
+                && let Ok(number) = literal.value.parse::<i128>()
+                && !crate::infer::constant_value::check_integer_range(
+                    number, target, config, symbols, span,
+                )
+            {
+                return Err(EirError { span });
+            }
+            *literal = crate::infer::numeric::normalize_scalar(literal, target, symbols)
+                .ok_or_else(|| {
+                    illegal(
+                        config,
+                        IllegalUseError::NumericConstantLoss {
+                            target: target.format(symbols),
+                        },
+                        span,
+                    )
+                })?;
+            constant = Some(ConstantValue::Immediate(ConstantData::Scalar(
+                literal.clone(),
+            )));
+        }
+        _ if actual.is_empty() || !target.type_check(true, &actual, symbols) => {
+            return Err(illegal(
+                config,
+                IllegalUseError::TypeMismatched {
+                    expected: target.format(symbols),
+                    found: if actual.is_empty() {
+                        "void".into()
+                    } else {
+                        actual.format(symbols)
+                    },
+                },
+                span,
+            ));
+        }
+        _ => {}
+    }
+    input.transfer = super::super::operands::transfer(&input.source, actual, Some(target), symbols);
+    input.target = Some(target);
+    Ok((input, constant))
+}
+
+fn numeric(ty: TypeIndex, symbols: &dyn Resolution) -> bool {
+    use crate::ast::types::base_type::DataType;
+    !ty.is_empty()
+        && matches!(symbols.get_type(ty).unqualified(), CompileType::Base(base)
+        if matches!(base.data_type(), DataType::Integer | DataType::Float))
+}

@@ -32,7 +32,10 @@ fn const_requires_constant_initializer() {
                 declaration_span: (0..0).into(),
                 name: "runtime".into(),
                 var_type: i32_type,
-                init_val: Box::new(Expression::null()),
+                invalid: false,
+                constant_source: None,
+                #[cfg(test)]
+                init_val: Some(Box::new(Expression::null())),
             }),
         ),
     );
@@ -44,7 +47,7 @@ fn const_requires_constant_initializer() {
         initializer: (initializer, span),
         value_type: ValueType::Constant,
     };
-    let constant = Variable::new(
+    let constant = Variable::declare(
         &mut config,
         declaration(
             "constant",
@@ -55,12 +58,14 @@ fn const_requires_constant_initializer() {
         ),
         &mut symbols,
         None,
-    );
+    )
+    .unwrap()
+    .binding;
     assert_eq!(constant.var_type.is_immutable(&symbols.types), true);
     assert!(constant.constant);
     assert!(config.error_handle().errors.is_empty());
 
-    Variable::new(
+    Variable::declare(
         &mut config,
         declaration(
             "invalid",

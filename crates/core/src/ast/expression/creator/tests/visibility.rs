@@ -62,7 +62,10 @@ fn fields_and_interfaces_enforce_receiver_and_public_rules() {
                         } else {
                             owner
                         },
-                        init_val: Box::new(Expression::null()),
+                        invalid: false,
+                        constant_source: None,
+                        #[cfg(test)]
+                        init_val: Some(Box::new(Expression::null())),
                     });
                     let span = (0..1).into();
                     if receiver {

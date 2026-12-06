@@ -24,30 +24,29 @@ impl Expander<'_> {
                 )
             })
             .collect();
-        self.emit_aggregate(ty, structure, fields)
+        self.emit_aggregate(ty, structure, fields, None)
     }
     pub(super) fn emit_aggregate(
         &mut self,
         owner: TypeIndex,
         structure: bool,
-        initializers: Vec<(Vec<Instruction>, TypedValue)>,
+        mut initializers: Vec<(Vec<Instruction>, TypedValue)>,
+        destination: Option<Destination<'_>>,
     ) -> Lowered {
         let ty = IrGenerator::type_lowering(owner, self.symbols);
-        let slot = self.allocate();
-        let mut code = vec![Instruction::Alloca {
-            target: slot,
-            ty: ty.clone(),
-            count: None,
-            align: Some(owner.align(self.symbols.arenas())),
-        }];
+        let mut code = Vec::new();
+        // Read all fields before writing to a destination that may alias them.
+        for (instructions, _) in &mut initializers {
+            code.append(instructions);
+        }
+        let slot = self.initializer_slot(&mut code, &ty, owner.align(self.symbols), destination);
         if !structure {
             code.push(memory::zero(
                 IrValue::Reg(slot),
                 owner.size(self.symbols.arenas()),
             ));
         }
-        for (index, (instructions, value)) in initializers.into_iter().enumerate() {
-            code.extend(instructions);
+        for (index, (_, value)) in initializers.into_iter().enumerate() {
             let target = self.allocate();
             code.push(Instruction::Gep {
                 target,
@@ -116,7 +115,36 @@ impl Expander<'_> {
         IrValue::Reg(target)
     }
 
+    pub(super) fn initializer_slot(
+        &mut self,
+        code: &mut Vec<Instruction>,
+        ty: &LlvmType,
+        align: usize,
+        destination: Option<Destination<'_>>,
+    ) -> usize {
+        if let Some(slot) = destination.and_then(|target| target.address(ty)) {
+            return slot;
+        }
+        let target = self.allocate();
+        code.push(Instruction::Alloca {
+            target,
+            ty: ty.clone(),
+            count: None,
+            align: Some(align),
+        });
+        target
+    }
+
     pub(super) fn string(&mut self, value: &str, expected: Option<TypeIndex>) -> Lowered {
+        self.string_into(value, expected, None)
+    }
+
+    pub(super) fn string_into(
+        &mut self,
+        value: &str,
+        expected: Option<TypeIndex>,
+        destination: Option<Destination<'_>>,
+    ) -> Lowered {
         if expected
             .is_none_or(|ty| matches!(self.symbols.get_type(ty).unqualified(), CompileType::Str))
         {
@@ -193,19 +221,11 @@ impl Expander<'_> {
             element: Box::new(LlvmType::Int(8)),
             length,
         };
-        let slot = self.allocate();
-        let mut code = vec![
-            Instruction::StringConstant {
-                name: name.clone(),
-                bytes: bytes.clone(),
-            },
-            Instruction::Alloca {
-                target: slot,
-                ty: ty.clone(),
-                count: None,
-                align: Some(1),
-            },
-        ];
+        let mut code = vec![Instruction::StringConstant {
+            name: name.clone(),
+            bytes: bytes.clone(),
+        }];
+        let slot = self.initializer_slot(&mut code, &ty, 1, destination);
         if length > bytes.len() {
             code.push(memory::zero(IrValue::Reg(slot), length));
         }

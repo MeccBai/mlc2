@@ -470,7 +470,6 @@ impl expression::Expression {
             return true;
         }
         match self {
-            E::VarValueE(v, ..) => v.init_val.contains_todo(symbols),
             E::CompositeE(c, ..) => c
                 .members
                 .iter()

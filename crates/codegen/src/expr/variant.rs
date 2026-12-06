@@ -6,27 +6,20 @@ impl Expander<'_> {
         owner: TypeIndex,
         tag: i128,
         mut value: LlvmValue,
+        destination: Option<Destination<'_>>,
     ) -> Lowered {
         let ty = IrGenerator::type_lowering(owner, self.symbols);
-        let slot = self.allocate();
-        let mut code = vec![
-            Instruction::Alloca {
-                target: slot,
-                ty: ty.clone(),
-                count: None,
-                align: Some(owner.align(self.symbols)),
-            },
-            Instruction::Store {
-                pointer: IrValue::Reg(slot),
-                value: TypedValue {
-                    ty: ty.clone(),
-                    value: IrValue::ZeroInitializer,
-                },
-                align: None,
-            },
-        ];
         let operand = self.load(&mut value);
-        code.extend(value.code);
+        let mut code = value.code;
+        let slot = self.initializer_slot(&mut code, &ty, owner.align(self.symbols), destination);
+        code.push(Instruction::Store {
+            pointer: IrValue::Reg(slot),
+            value: TypedValue {
+                ty: ty.clone(),
+                value: IrValue::ZeroInitializer,
+            },
+            align: None,
+        });
         for (field, value) in [
             (
                 0,

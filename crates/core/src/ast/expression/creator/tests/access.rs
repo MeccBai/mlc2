@@ -62,7 +62,10 @@ fn reference_index_uses_pointee_mutability_not_binding_mutability() {
                     declaration_span: (0..0).into(),
                     name: "pointer".into(),
                     var_type: ty,
-                    init_val: Box::new(Expression::null()),
+                    invalid: false,
+                    constant_source: None,
+                    #[cfg(test)]
+                    init_val: Some(Box::new(Expression::null())),
                 }),
             ),
         );
@@ -104,7 +107,10 @@ fn list_index_becomes_unary_access_with_element_type() {
                 declaration_span: (0..0).into(),
                 name: "values".into(),
                 var_type: list_type,
-                init_val: Box::new(Expression::null()),
+                invalid: false,
+                constant_source: None,
+                #[cfg(test)]
+                init_val: Some(Box::new(Expression::null())),
             }),
         ),
     );

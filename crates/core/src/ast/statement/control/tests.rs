@@ -118,7 +118,7 @@ fn for_captures_the_iterator_and_binds_a_fresh_element() {
     let Statement::VariableDecl(local, _) = &block.stmts[1] else {
         panic!("local expected");
     };
-    let Expression::VarValueE(value, ..) = &*local.init_val else {
+    let Expression::VarValueE(value, ..) = local.legacy_initializer() else {
         panic!("element use expected");
     };
     assert!(Rc::ptr_eq(element, value));

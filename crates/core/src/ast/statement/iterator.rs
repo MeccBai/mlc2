@@ -30,13 +30,18 @@ impl Statement {
         let Some((owner, borrowed)) = iterator_owner(ty, symbols) else {
             return invalid_iterator(config, mode, "a mutable iterator is required", span);
         };
+        let ty = ty.with_immutability(false, symbols);
+        let iterator_init = crate::ast::linear::build::checked(&iterator, symbols, Some(ty));
         let iterator = Rc::new(Variable {
             constant: false,
             read_count: Cell::new(3),
             declaration_span: span,
             name: format!("$for.{}.{}", binding.0, binding.1.start),
-            var_type: ty.with_immutability(false, symbols),
-            init_val: Box::new(iterator),
+            var_type: ty,
+            invalid: false,
+            constant_source: None,
+            #[cfg(test)]
+            init_val: Some(Box::new(iterator)),
         });
         let mut calls = Vec::new();
         let mut methods = Vec::new();
@@ -158,19 +163,23 @@ impl Statement {
                 return invalid_iterator(config, mode, &format!("{name}: {reason}"), span);
             }
         }
+        let element_init = crate::ast::linear::build::checked(&value, symbols, Some(element_type));
         let element = Rc::new(Variable {
             constant: false,
             read_count: Default::default(),
             declaration_span: binding.1,
             name: binding.0,
             var_type: element_type,
-            init_val: Box::new(value),
+            invalid: false,
+            constant_source: None,
+            #[cfg(test)]
+            init_val: Some(Box::new(value)),
         });
         let mut child = super::control::child_context(context, SupperScopeType::For);
         if !child.declare(config, element.clone(), binding.1) {
             return Self::Poison;
         }
-        let mut stmts = vec![Self::declare_operand(element, symbols)];
+        let mut stmts = vec![Self::declare_operand(element, element_init)];
         stmts.extend(Self::parse_scope(config, scope, symbols, &mut child));
         let execution = match crate::ast::linear::build::checked(&advance, symbols, None) {
             Ok(input) => Statement::Evaluate(input),
@@ -181,7 +190,7 @@ impl Statement {
             Err(error) => return Self::LoweringError(error),
         };
         Self::ForBlock(ForStatement {
-            init: Some(Box::new(Self::declare_operand(iterator, symbols))),
+            init: Some(Box::new(Self::declare_operand(iterator, iterator_init))),
             condition,
             execution: Some(Box::new(execution)),
             stmts,

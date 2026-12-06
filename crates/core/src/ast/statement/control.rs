@@ -3,22 +3,16 @@ use crate::ast::{
     self, TypeIndex,
     arena::FuncIndex,
     config::Config,
-    expression::{Expression, InitialList},
+    linear::{ConstantData, ExprResult, OperandInput, OperandSource},
     symbols::{self, EnumBool, Resolution, StatementContext, SymbolTable},
     types::{self, CompileType, ValueType},
 };
 use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::parser::out::{Span, Spanned, TempExpr, TempMatchPattern, TempScope};
 
-fn matches_enum_value(pattern: &Expression, value: &Expression) -> bool {
-    let pattern = match pattern {
-        Expression::InitListE(InitialList::List { values, .. }, _) if values.len() == 1 => {
-            &values[0]
-        }
-        _ => pattern,
-    };
+fn matches_enum_value(pattern: &ConstantData, value: &ConstantData) -> bool {
     match (pattern, value) {
-        (Expression::ConstValueE(pattern, _), Expression::ConstValueE(value, _)) => {
+        (ConstantData::Scalar(pattern), ConstantData::Scalar(value)) => {
             pattern.value == value.value
         }
         _ => pattern == value,
@@ -137,11 +131,11 @@ impl Statement {
         context: Option<&StatementContext>,
     ) -> Self {
         let span = prototype.1;
-        let value = Expression::new(config, prototype, symbols, context);
-        if config.is_poisoned() {
-            return Self::Poison;
-        }
-        let ty = value.type_inference(config, symbols);
+        let value = match crate::ast::linear::build::resolve(config, prototype, symbols, context) {
+            Ok(value) => value,
+            Err(error) => return Self::LoweringError(error),
+        };
+        let ty = value.ty;
         if ty.is_empty() {
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::CannotInferType),
@@ -181,22 +175,22 @@ impl Statement {
                 }
                 TempMatchPattern::Expression(prototype) => {
                     let span = prototype.1;
-                    let pattern = Expression::new(config, prototype, symbols, context);
-                    if config.is_poisoned() {
+                    let pattern =
+                        match ast::linear::build::resolve(config, prototype, symbols, context) {
+                            Ok(pattern) => pattern,
+                            Err(error) => return Self::LoweringError(error),
+                        };
+                    if !same_type(config, ty, pattern.ty, symbols, span) {
                         return Self::Poison;
                     }
-                    let branch_ty = pattern.type_inference(config, symbols);
-                    if !same_type(config, ty, branch_ty, symbols, span) {
-                        return Self::Poison;
-                    }
-                    if !pattern.is_const(symbols) {
+                    let Some(pattern) = pattern.into_constant(config, symbols) else {
                         config.submit_error(
                             CompileError::IllegalUse(IllegalUseError::NonConstantMatchCase),
                             span,
                         );
                         return Self::Poison;
-                    }
-                    Some(pattern.const_fold(config, symbols))
+                    };
+                    Some((pattern, span))
                 }
             };
             let body = Self::parse_scope(
@@ -221,7 +215,7 @@ impl Statement {
                             !parsed.iter().any(|(pattern, _)| {
                                 pattern
                                     .as_ref()
-                                    .is_some_and(|pattern| matches_enum_value(pattern, value))
+                                    .is_some_and(|(pattern, _)| matches_enum_value(pattern, value))
                             })
                         })
                         .map(|(name, _)| name.as_str())
@@ -237,18 +231,26 @@ impl Statement {
                 return Self::Poison;
             }
         }
-        let value = match crate::ast::linear::build::checked(&value, symbols, None) {
+        let value = match value.into_input(span) {
             Ok(input) => input,
             Err(error) => return Self::LoweringError(error),
         };
         let mut branches = Vec::with_capacity(parsed.len());
         for (pattern, body) in parsed {
             let pattern = match pattern {
-                Some(pattern) => {
-                    match crate::ast::linear::build::checked(&pattern, symbols, None) {
-                        Ok(input) => MatchPattern::Value(input),
-                        Err(error) => return Self::LoweringError(error),
-                    }
+                Some((pattern, span)) => {
+                    let value = match pattern {
+                        ConstantData::Scalar(mut literal) => {
+                            literal.ty = ty;
+                            ExprResult::Const { literal, span }
+                        }
+                        value => ExprResult::ConstantData { value, span },
+                    };
+                    MatchPattern::Value(OperandInput {
+                        source: OperandSource::Result { value, span },
+                        target: None,
+                        transfer: None,
+                    })
                 }
                 None => MatchPattern::Default,
             };

@@ -262,3 +262,34 @@ pub(in crate::ast) fn variable(
     config.submit_error(error, span);
     Err(())
 }
+
+pub(in crate::ast) fn enum_constant(
+    config: &mut Config,
+    path: &crate::parser::out::TempPath,
+    symbols: &dyn Resolution,
+    span: crate::parser::out::Span,
+) -> Option<(crate::ast::TypeIndex, crate::ast::linear::ConstantData)> {
+    let value = match symbols.enum_value(config, path) {
+        Ok(value) => value,
+        Err(error) => {
+            config.submit_error(CompileError::Resolve(error), span);
+            return None;
+        }
+    };
+    let types::CompileType::Enum(enumeration) = symbols.get_type(value.enum_type).unqualified()
+    else {
+        unreachable!("enum lookup returned a non-enum type");
+    };
+    match enumeration.values.get(value.value) {
+        Some(initializer) => Some((value.enum_type, initializer.clone())),
+        None => {
+            config.submit_error(
+                CompileError::IllegalUse(IllegalUseError::InvalidBuiltinArgument {
+                    name: "enum value is not initialized".into(),
+                }),
+                span,
+            );
+            None
+        }
+    }
+}

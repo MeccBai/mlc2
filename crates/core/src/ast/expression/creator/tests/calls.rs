@@ -151,7 +151,10 @@ fn member_call_resolves_interface_and_prepends_owner() {
                 declaration_span: (0..0).into(),
                 name: "point".into(),
                 var_type: point_type,
-                init_val: Box::new(Expression::null()),
+                invalid: false,
+                constant_source: None,
+                #[cfg(test)]
+                init_val: Some(Box::new(Expression::null())),
             }),
         ),
     );

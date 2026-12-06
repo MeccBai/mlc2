@@ -10,8 +10,9 @@ impl Expander<'_> {
         values: &[LlvmValue],
         indirect: Option<(LlvmValue, IrValue)>,
         pipeline: bool,
+        destination: Option<Destination<'_>>,
     ) -> Lowered {
-        let (next, mut value) = func.call_values(self.next, values, self.symbols);
+        let (next, mut value) = func.call_values_into(self.next, values, self.symbols, destination);
         if let Some((pointer, target)) = indirect {
             let index = value
                 .code

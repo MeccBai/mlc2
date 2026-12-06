@@ -17,14 +17,12 @@ fn mutable_reference_from_val_still_dereferences_to_a_place() {
         panic!("unexpected statements: {:?}", body.statements());
     };
     assert!(matches!(
-        body.instructions(*initializer),
-        [ExprInst::RefOf { mutable: true, dst, .. },
-         ExprInst::Result { value: ExprResult::TypedValue(result), .. }] if dst == result
+        (body.instructions(*initializer), body.result(*initializer)),
+        ([ExprInst::RefOf { mutable: true, dst, .. }], ExprResult::TypedValue(result)) if dst == result
     ));
     assert!(matches!(
-        body.instructions(*left),
-        [ExprInst::DerefAddress { dst, .. },
-         ExprInst::Result { value: ExprResult::TypedPlace(place), .. }] if dst == place && place.writable
+        (body.instructions(*left), body.result(*left)),
+        ([ExprInst::DerefAddress { dst, .. }], ExprResult::TypedPlace(place)) if dst == place && place.writable
     ));
 }
 
@@ -41,23 +39,23 @@ fn assignment_keeps_separate_contiguous_ranges() {
     else {
         panic!("unexpected statements: {:?}", body.statements())
     };
-    assert_eq!(initializer.range(), 0..1);
-    assert_eq!(initializer.range().end, left.range().start);
-    assert_eq!(left.range().end, right.range().start);
-    assert_eq!(right.range().end, ret.range().start);
+    assert_eq!(body.range(*initializer), 0..0);
+    assert_eq!(body.range(*initializer).end, body.range(*left).start);
+    assert_eq!(body.range(*left).end, body.range(*right).start);
+    assert_eq!(body.range(*right).end, body.range(*ret).start);
     let offset = source.find("x = x").unwrap();
     assert!(matches!(
-        body.instructions(*left),
-        [ExprInst::Result { value: ExprResult::Variable { span, .. }, .. }]
+        body.result(*left),
+        ExprResult::Variable { span, .. }
             if *span == (offset..offset + 1).into()
     ));
     assert!(matches!(
-        body.instructions(*right),
-        [ExprInst::Read { dst: left, .. },
+        (body.instructions(*right), body.result(*right)),
+        ([ExprInst::Read { dst: left, .. },
          ExprInst::Binary { dst: product, op: Operator::Multiply, .. },
          ExprInst::Binary { dst: sum, left: ExprResult::Value(lhs), op: Operator::Add,
-             right: ExprResult::Value(rhs) },
-         ExprInst::Result { value: ExprResult::Value(result), .. }]
+             right: ExprResult::Value(rhs) }],
+         ExprResult::Value(result))
             if left == lhs && product == rhs && sum == result
     ));
     assert_eq!(body.temp_count(), 3);
@@ -84,7 +82,7 @@ fn short_circuit_uses_forward_offsets_in_the_same_range() {
         panic!("expected OR followed by AND, got {branches:?}")
     };
     assert!(*or < *after_or && *after_or <= *and && *and < *after_and);
-    assert!(expr.range().contains(after_and));
+    assert_eq!(*after_and, body.range(*expr).end);
 }
 
 #[test]
@@ -101,13 +99,13 @@ fn expression_statements_preserve_resolved_leaf_operands() {
         panic!("expected three expression statements");
     };
     assert!(matches!(
-        body.instructions(*variable),
-        [ExprInst::Result { value: ExprResult::Variable { id, span }, .. }]
+        body.result(*variable),
+        ExprResult::Variable { id, span, .. }
             if id.name == "x" && &source[span.into_range()] == "x"
     ));
     assert!(matches!(
-        body.instructions(*integer),
-        [ExprInst::Result { value: ExprResult::Const { literal, .. }, .. }]
+        body.result(*integer),
+        ExprResult::Const { literal, .. }
             if literal.value == "1"
     ));
     assert!(matches!(
@@ -144,7 +142,104 @@ fn calls_aggregates_and_enum_payloads_have_distinct_instructions() {
         )));
     }
     assert!(matches!(
-        body.instructions(*payload),
-        [ExprInst::EnumPayload { dst, .. }, ExprInst::Result { value: ExprResult::TypedValue(result), .. }] if dst == result
+        (body.instructions(*payload), body.result(*payload)),
+        ([ExprInst::EnumPayload { dst, .. }], ExprResult::TypedValue(result)) if dst == result
     ));
+}
+
+#[test]
+fn nested_aggregate_fields_emit_typed_instructions_before_initialization() {
+    let (ast, package) = parse(
+        "unit Pair { pub x:i64; }; func main(x:i64)->bool { if (Pair{x+(1+2)}.x > 0) { return true; } return false; }",
+    );
+    let ir = super::FunctionGenerator::generate(&ast.body[0], &package).ir;
+    assert!(
+        ir.contains("add i64") && ir.contains("icmp sgt i64"),
+        "{ir}"
+    );
+}
+
+#[test]
+fn declared_array_initialization_resolves_direct_and_indirect_calls() {
+    let source = "func id(x:i64)->i64{return x;} func main(f:func(i64)->i64){var a:[i64:4]=[id(1),f(2),4294967296];}";
+    let (ast, _) = parse(source);
+    let body = ast.body.last().unwrap().eir().unwrap();
+    let [Stmt::Declare { initializer, .. }] = body.statements() else {
+        panic!("expected an array declaration");
+    };
+    let instructions = body.instructions(*initializer);
+    assert_eq!(
+        &source[body.span(*initializer).into_range()],
+        "[id(1),f(2),4294967296]"
+    );
+    assert!(
+        instructions
+            .iter()
+            .any(|inst| matches!(inst, ExprInst::Call { .. }))
+    );
+    assert!(instructions.iter().any(|inst| matches!(
+        inst,
+        ExprInst::Call {
+            callee: crate::ast::linear::Callee::Indirect { .. },
+            ..
+        }
+    )));
+    assert!(matches!(
+        instructions.last(),
+        Some(ExprInst::Initialize { .. })
+    ));
+}
+
+#[test]
+fn terminal_aggregate_initializers_write_directly_to_the_destination() {
+    let (ast, package) =
+        parse("func main()->i32 { var a = [1,2]; a = [a[1],a[0]]; return a[0]*10+a[1]; }");
+    let ir = super::FunctionGenerator::generate(&ast.body[0], &package).ir;
+    assert_eq!(ir.matches("alloca [2 x i32]").count(), 1, "{ir}");
+}
+
+#[test]
+fn indirect_return_writes_into_a_fresh_binding() {
+    let (ast, package) = parse(
+        "func make()->[i32:5] { return [1,2,3,4,5]; } func main()->i32 { var a = make(); return a[1]; }",
+    );
+    let ir = super::FunctionGenerator::generate(ast.body.last().unwrap(), &package).ir;
+    assert_eq!(ir.matches("alloca [5 x i32]").count(), 1, "{ir}");
+    assert!(ir.contains("sret([5 x i32])"), "{ir}");
+}
+
+#[test]
+fn short_circuit_uses_fresh_boolean_binding_as_its_merge_slot() {
+    let (ast, package) =
+        parse("func main(a:bool,b:bool)->bool { var result=a && b; return result; }");
+    let ir = super::FunctionGenerator::generate(&ast.body[0], &package).ir;
+    assert_eq!(ir.matches("alloca i1").count(), 4, "{ir}");
+}
+
+#[test]
+fn grouped_index_and_member_form_one_mutable_place() {
+    let source = "unit Point{pub x:i32;};func main(){var a=[Point{1}]; @mut (a[0].x);}";
+    let (ast, _) = parse(source);
+    let body = ast.body[0].eir().unwrap();
+    let [Stmt::Declare { .. }, Stmt::Evaluate(expr)] = body.statements() else {
+        panic!("expected a declaration and a projection");
+    };
+    assert!(matches!(
+        body.instructions(*expr),
+        [.., ExprInst::MemberAddress { dst, .. }, ExprInst::RefOf { place: ExprResult::TypedPlace(place), mutable: true, .. }]
+            if dst == place && place.writable
+    ));
+    assert_eq!(&source[body.span(*expr).into_range()], "@mut (a[0].x)");
+}
+
+#[test]
+fn boolean_condition_widens_a_nested_immediate_integer_before_lowering() {
+    let (ast, package) =
+        parse("func main(x:i64)->bool { if (x + (1+2) > 9) { return true; } return false; }");
+    let ir = super::FunctionGenerator::generate(&ast.body[0], &package).ir;
+    assert!(
+        ir.contains("add i64") && ir.contains("icmp sgt i64"),
+        "{ir}"
+    );
+    assert!(ir.contains("store i64 3,"), "{ir}");
 }

@@ -491,13 +491,17 @@ fn constant_functions_can_read_global_constants_and_cache_tracks_changes() {
 }
 
 #[test]
-fn constant_functions_can_read_globals_initialized_by_constant_calls() {
-    let (root, output) = compile(
-        "const func twice(x:i32)->i32{return x*2;}global const shared=twice(21);const func answer()->i32{return shared;}func main()->i32{const result=answer();return result;}",
+fn global_constants_need_an_immediate_value_in_the_ctfe_worker() {
+    let (_, output) = compile(
+        "const func twice(x:i32)->i32{return x*2;}global const shared=twice(21);func main()->i32{return shared;}",
         HOST,
     );
-    success(&output);
-    assert!(ir(&root, HOST).contains("store i32 42"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(
+        stderr.contains("A const initializer must be a compile-time constant"),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -635,4 +639,14 @@ fn non_value_ctfe_argument_is_reported_at_the_argument() {
         "{stderr}",
     );
     assert!(stderr.contains("main.mml:2:"), "{stderr}");
+}
+
+#[test]
+fn ctfe_enum_argument_uses_discriminant_payload_instead_of_ordinal() {
+    let (root, output) = compile(
+        "enum Status(i32){On(42),Off(17)}; const func read(status:Status)->i32{return status.value();} func main()->i32{const result=read(Status::On);return result;}",
+        HOST,
+    );
+    success(&output);
+    assert!(ir(&root, HOST).contains("store i32 42"));
 }

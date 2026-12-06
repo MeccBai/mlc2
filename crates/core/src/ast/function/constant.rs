@@ -195,16 +195,16 @@ impl FuncBody {
         if !symbols.get_function_regular(index).constant {
             return true;
         }
+        if let Some(span) = body.mutable_global_span() {
+            return report(
+                Err((
+                    "const functions cannot access global var or val bindings".into(),
+                    span,
+                )),
+                config,
+            );
+        }
         for instruction in body.instruction_stream() {
-            if let Some(span) = instruction.mutable_global_span() {
-                return report(
-                    Err((
-                        "const functions cannot access global var or val bindings".into(),
-                        span,
-                    )),
-                    config,
-                );
-            }
             let ExprInst::Call { callee, span, .. } = instruction else {
                 continue;
             };

@@ -115,7 +115,14 @@ fn only_const_variables_are_expanded() {
             declaration_span: (0..0).into(),
             name: "a".into(),
             var_type: base.with_immutability(state != ValueType::Flex, &mut symbols.types),
-            init_val: Box::new(literal("5", &symbols).to_expression()),
+            invalid: false,
+            constant_source: (state == ValueType::Constant).then(|| {
+                literal("5", &symbols)
+                    .to_expression()
+                    .constant_data()
+                    .unwrap()
+            }),
+            init_val: Some(Box::new(literal("5", &symbols).to_expression())),
         });
         let expr = Expression::VarValueE(variable, (0..0).into());
         if state == ValueType::Constant {
@@ -162,7 +169,7 @@ fn variable_construction_preserves_runtime_initializer_for_optimizer() {
     let mut symbols = SymbolTable::new();
     let mut config = config();
     let span = (0..1).into();
-    let variable = Variable::new(
+    let variable = Variable::declare(
         &mut config,
         TempVar {
             name: "a".into(),
@@ -189,10 +196,12 @@ fn variable_construction_preserves_runtime_initializer_for_optimizer() {
         },
         &mut symbols,
         None,
-    );
+    )
+    .unwrap()
+    .binding;
     assert!(config.error_handle().errors.is_empty());
-    assert!(matches!(&*variable.init_val, Expression::CompositeE(_, ..)));
-    let folded = (*variable.init_val)
+    assert!(matches!(variable.legacy_initializer(), Expression::CompositeE(_, ..)));
+    let folded = (*variable.legacy_initializer())
         .clone()
         .const_fold(&mut config, &symbols);
     let Expression::ConstValueE(value, ..) = &folded else {

@@ -37,10 +37,7 @@ impl TypeInfer<'_> {
             return None;
         }
         // Floating-point narrowing requires an explicit cast, even for exact constants.
-        if to.data_type() == DataType::Float
-            && from.data_type() == DataType::Float
-            && to.bits() < from.bits()
-        {
+        if float_narrows(from, to) {
             return Some(false);
         }
         Some(match number(expression, symbols) {
@@ -64,21 +61,10 @@ impl TypeInfer<'_> {
         symbols: &(impl crate::ast::types::TypeLookup + ?Sized),
     ) -> Expression {
         let span = expression.span();
-        if let CompileType::Base(to) = symbols.get_type(target).unqualified() {
-            if numeric(to) {
-                if let Some(value) =
-                    number(&expression, symbols).filter(|value| representable(value, to))
-                {
-                    let value = match (value, to.data_type()) {
-                        (Number::Integer(value), DataType::Integer) => value.to_string(),
-                        (Number::Float(value), DataType::Integer) => (value as i128).to_string(),
-                        (Number::Integer(value), DataType::Float) => (value as f64).to_string(),
-                        (Number::Float(value), DataType::Float) => value.to_string(),
-                        _ => unreachable!("numeric target checked"),
-                    };
-                    return Expression::ConstValueE(ConstValue { value, ty: target }, span);
-                }
-            }
+        if let Some(value) =
+            number(&expression, symbols).and_then(|value| normalize_number(value, target, symbols))
+        {
+            return Expression::ConstValueE(value, span);
         }
         match (expression, symbols.get_type(target).unqualified()) {
             (
@@ -120,8 +106,75 @@ impl TypeInfer<'_> {
         }
     }
 }
+fn float_narrows(from: &BaseType, to: &BaseType) -> bool {
+    from.data_type() == DataType::Float
+        && to.data_type() == DataType::Float
+        && from.bits() > to.bits()
+}
+
 fn numeric(ty: &BaseType) -> bool {
     matches!(ty.data_type(), DataType::Integer | DataType::Float)
+}
+
+pub(crate) fn normalize_scalar(
+    literal: &ConstValue,
+    target: TypeIndex,
+    symbols: &(impl crate::ast::types::TypeLookup + ?Sized),
+) -> Option<ConstValue> {
+    let CompileType::Base(from) = symbols.get_type(literal.ty).unqualified() else {
+        return None;
+    };
+    let CompileType::Base(to) = symbols.get_type(target).unqualified() else {
+        return None;
+    };
+    if float_narrows(from, to) {
+        return None;
+    }
+    normalize_number(scalar_number(literal, symbols)?, target, symbols)
+}
+
+fn normalize_number(
+    value: Number,
+    target: TypeIndex,
+    symbols: &(impl crate::ast::types::TypeLookup + ?Sized),
+) -> Option<ConstValue> {
+    let CompileType::Base(to) = symbols.get_type(target).unqualified() else {
+        return None;
+    };
+    if !numeric(to) || !representable(&value, to) {
+        return None;
+    }
+    let value = match (value, to.data_type()) {
+        (Number::Integer(value), DataType::Integer) => value.to_string(),
+        (Number::Float(value), DataType::Integer) => (value as i128).to_string(),
+        (Number::Integer(value), DataType::Float) => (value as f64).to_string(),
+        (Number::Float(value), DataType::Float) => value.to_string(),
+        _ => unreachable!("numeric target checked"),
+    };
+    Some(ConstValue { value, ty: target })
+}
+
+fn scalar_number(
+    value: &ConstValue,
+    symbols: &(impl crate::ast::types::TypeLookup + ?Sized),
+) -> Option<Number> {
+    if value.ty.is_empty() {
+        return None;
+    }
+    let CompileType::Base(base) = symbols.get_type(value.ty).unqualified() else {
+        return None;
+    };
+    match base.data_type() {
+        DataType::Integer => value.value.parse().ok().map(Number::Integer),
+        DataType::Float => value.value.parse::<f64>().ok().map(|value| {
+            Number::Float(if base.bits() == 32 {
+                value as f32 as f64
+            } else {
+                value
+            })
+        }),
+        _ => None,
+    }
 }
 
 fn number(
@@ -129,22 +182,7 @@ fn number(
     symbols: &(impl crate::ast::types::TypeLookup + ?Sized),
 ) -> Option<Number> {
     match expression {
-        Expression::ConstValueE(value, ..) => {
-            let CompileType::Base(base) = symbols.get_type(value.ty).unqualified() else {
-                return None;
-            };
-            match base.data_type() {
-                DataType::Integer => value.value.parse().ok().map(Number::Integer),
-                DataType::Float => value.value.parse::<f64>().ok().map(|value| {
-                    Number::Float(if base.bits() == 32 {
-                        value as f32 as f64
-                    } else {
-                        value
-                    })
-                }),
-                _ => None,
-            }
-        }
+        Expression::ConstValueE(value, ..) => scalar_number(value, symbols),
         Expression::UnaryExprE(
             UnaryExpr::Operator {
                 op: Operator::Negate,

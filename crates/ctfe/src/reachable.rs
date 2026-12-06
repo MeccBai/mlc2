@@ -72,10 +72,10 @@ pub(super) fn collect(
             .remove(&callable)
             .ok_or_else(|| reject("CTFE requires a function body"))?;
         let eir = function.eir().map_err(|error| error.to_string())?;
+        if eir.mutable_global_span().is_some() {
+            return Err(reject("CTFE cannot access global var or val bindings"));
+        }
         for instruction in eir.instruction_stream() {
-            if instruction.mutable_global_span().is_some() {
-                return Err(reject("CTFE cannot access global var or val bindings"));
-            }
             match instruction {
                 ExprInst::Call { callee, .. } => match callee {
                     Callee::Indirect { .. } => {

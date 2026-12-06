@@ -12,6 +12,7 @@
 
 - [Workspace 分层](workspace.md)、[构建流程与缓存](build_pipeline.md)
 - [词法 token](token.md)、[类型推断](type_inference.md)、[跨文件解析](core_resolution.md)
+- [EIR 迁移交接](eir-migration.md)
 - [Union 实现](variant-design.md)、[源码位置](source-locations.md)、[AST 测试](ast-testing.md)
 - [LSP 实现](lsp-implementation.md)、[调试信息实现](debug-info-implementation.md)、[格式化实现](formatting-implementation.md)
 - [C 头文件解析](../crates/ffi_parser/README.md)、[源码格式化器](../crates/formatter/README.md)

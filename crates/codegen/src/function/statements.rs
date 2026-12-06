@@ -30,9 +30,11 @@ impl FunctionGenerator<'_> {
                 binding,
                 initializer,
             } => {
-                let (value, signed) = self.range_value(*initializer);
-                let storage = self.storage(IrGenerator::type_lowering(binding.ty, self.package));
-                self.store(&storage, value, signed);
+                let storage = self.storage_aligned(
+                    IrGenerator::type_lowering(binding.ty, self.package),
+                    Some(binding.ty.align(self.package)),
+                );
+                self.store_range(*initializer, &storage, true);
                 self.bind(binding.name.clone(), binding.ty, storage);
             }
             Stmt::Assign {
@@ -41,11 +43,13 @@ impl FunctionGenerator<'_> {
                 target_type,
             } => {
                 let target = self.expression(*left);
-                let (value, signed) = self.range_value(*right);
                 if target_type.has_res(self.package) {
+                    let (value, signed) = self.range_value(*right);
                     self.drop_owned(*target_type, &target);
+                    self.store(&target, value, signed);
+                } else {
+                    self.store_range(*right, &target, false);
                 }
-                self.store(&target, value, signed);
             }
             Stmt::Evaluate(expression) => {
                 self.expression(*expression);
@@ -56,8 +60,7 @@ impl FunctionGenerator<'_> {
                         .return_slot
                         .clone()
                         .expect("checked return value has storage");
-                    let (value, signed) = self.range_value(*expression);
-                    self.store(&storage, value, signed);
+                    self.store_range(*expression, &storage, false);
                 }
                 self.exit(
                     ExitKind::Return,
@@ -109,6 +112,17 @@ impl FunctionGenerator<'_> {
         let next = self.label("scope.end");
         if self.scope(statements, next.clone()) {
             self.block(next);
+        }
+    }
+
+    pub(super) fn store_range(&mut self, expr: Expr, storage: &LlvmValue, fresh: bool) {
+        let destination = Destination {
+            slot: storage,
+            fresh,
+        };
+        let (value, signed) = self.range_value_into(expr, Some(destination));
+        if !destination.contains(&value) {
+            self.store(storage, value, signed);
         }
     }
 

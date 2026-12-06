@@ -283,9 +283,24 @@ pub(super) fn parse(
             ) {
                 break;
             }
-            enumeration
-                .values
-                .push(value.normalize_initializer(underlying, symbols));
+            let mut value = value.normalize_initializer(underlying, symbols);
+            if let Expression::InitListE(
+                crate::ast::expression::InitialList::List { onwer, .. },
+                _,
+            ) = &mut value
+            {
+                onwer.get_or_insert(underlying);
+            }
+            let Some(value) = crate::infer::constant_value::immediate(&value) else {
+                config.submit_error(
+                    crate::diagnostic::error::CompileError::IllegalUse(
+                        crate::diagnostic::error::IllegalUseError::NonConstantInitializer,
+                    ),
+                    *span,
+                );
+                break;
+            };
+            enumeration.values.push(value);
             symbols
                 .local_mut()
                 .types

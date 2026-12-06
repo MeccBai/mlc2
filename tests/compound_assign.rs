@@ -54,6 +54,7 @@ unit Pair { pub value:i32; }
 func index(count:$mut i32)->i32 { $count += 1; return 0; }
 func change(p:$mut i32)->i32 { $p=100; return 2; }
 func<T> add(p:$mut T,value:T) { $p += value; }
+func reversed(a:$[i32:5])->[i32:5] { return [($a)[4],($a)[3],($a)[2],($a)[1],($a)[0]]; }
 func main()->i32 {
     var x=20;
     x+=2; x-=4; x*=3; x/=2; x%=10;
@@ -75,6 +76,13 @@ func main()->i32 {
     if(count!=1 || a[0]!=15){return 6;}
     x=1; x+=change(@mut x);
     if(x!=3){return 9;}
+    var alias = [1,2];
+    alias = [alias[1],alias[0]];
+    if(alias[0]!=2 || alias[1]!=1){return 10;}
+    var sequence = [1,2,3,4,5];
+    var reversed_once = reversed(@sequence);
+    sequence = reversed(@sequence);
+    if(reversed_once[0]!=5 || sequence[0]!=5 || sequence[4]!=1){return 11;}
     return 0;
 }
 "#,

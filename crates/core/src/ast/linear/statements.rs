@@ -31,10 +31,7 @@ impl LinearBody {
                 let value = stmt.value.map(|value| self.append_operand(value));
                 if self.first_value_return.is_none()
                     && let Some(value) = value
-                    && !matches!(
-                        self.instructions(value),
-                        [.., ExprInst::Todo { .. }, ExprInst::Result { .. }]
-                    )
+                    && !matches!(self.instructions(value), [.., ExprInst::Todo { .. }])
                 {
                     self.first_value_return = Some(value);
                 }

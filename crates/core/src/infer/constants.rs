@@ -51,9 +51,9 @@ where
                     ),
                 }
             }
-            Expression::VarValueE(var, ..) if var.constant => {
-                (*var.init_val).clone().with_span(span)
-            }
+            Expression::VarValueE(var, ..) if var.constant => var
+                .constant_expression(span)
+                .unwrap_or(Expression::VarValueE(var, span)),
             Expression::CompositeE(mut c, ..) => {
                 c.members = c
                     .members
@@ -249,7 +249,7 @@ where
                     }
                 }
                 match super::ctfe::try_ctfe_call(&call, config, symbols, span) {
-                    Ok(Some(value)) => super::ctfe::into_semantic_constant(value, span),
+                    Ok(Some(value)) => Expression::from_constant_data(value, span),
                     Ok(None) => Expression::FuncCallE(call, span),
                     Err(span) => Expression::Poison(span),
                 }
@@ -472,7 +472,7 @@ fn fold_composite(mut c: Composite, symbols: &dyn Resolution) -> CompAtom {
     )
 }
 
-fn arithmetic(
+pub(super) fn arithmetic(
     a: &ConstValue,
     op: &Operator,
     b: &ConstValue,
