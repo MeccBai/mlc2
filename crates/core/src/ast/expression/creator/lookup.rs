@@ -28,7 +28,7 @@ impl Expression {
 
     // A checked generic constraint supplies its method even when the concrete
     // type's module is known only to the caller of the template.
-    pub(super) fn bound_method_accessible(
+    pub(in crate::ast) fn bound_method_accessible(
         context: Option<&symbols::StatementContext>,
         symbols: &dyn Resolution,
         owner: crate::ast::TypeIndex,

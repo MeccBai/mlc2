@@ -3,7 +3,7 @@ use mlc_syntax::parser;
 use super::{Statement, Variable};
 use crate::ast::arena::FuncIndex;
 use crate::ast::config::Config;
-use crate::ast::expression::Expression;
+use crate::ast::linear::{ConstantData, build};
 use crate::ast::statement::ReturnStatement;
 use crate::ast::symbols::Resolution;
 use crate::ast::symbols::{EnumBool, StatementContext, SymbolTable};
@@ -21,10 +21,7 @@ impl Statement {
         function: bool,
     ) -> Option<Self> {
         let span = value.1;
-        let expression = Expression::new(config, value.clone(), symbols, Some(context));
-        if expression.is_poisoned() {
-            return None;
-        }
+        let expression = build::resolve(config, value.clone(), symbols, Some(context)).ok()?;
         let fail = |config: &mut Config, reason: &str| {
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
@@ -33,7 +30,7 @@ impl Statement {
                 span,
             )
         };
-        let ty = expression.type_inference(config, symbols);
+        let ty = expression.ty;
         if ty.is_empty()
             || !matches!(symbols.get_type(ty).unqualified(), types::CompileType::Base(base) if base.data_type() == types::base_type::DataType::Boolean)
         {
@@ -91,14 +88,14 @@ impl Statement {
                 Some(context),
             ));
         }
-        if !expression.is_const(symbols) {
+        if !expression.has_constant_recipe() {
             fail(config, "check requires a compile-time condition");
             return None;
         }
         let previous = std::mem::replace(&mut config.evaluating_precondition, true);
-        let result = expression.const_fold(config, symbols);
+        let result = expression.into_constant(config, symbols);
         config.evaluating_precondition = previous;
-        if let Expression::ConstValueE(value, _) = result {
+        if let Some(ConstantData::Scalar(value)) = result {
             if value.value == "false" || value.value == "0" {
                 fail(config, "precondition returned false");
             }
@@ -179,12 +176,10 @@ impl Statement {
                 continue;
             }
             if let TempStmt::MacroAssert(condition) = statement.0 {
-                let value = Expression::new(config, condition, symbols, Some(context))
-                    .const_fold(config, symbols);
-                if !value.is_poisoned() {
-                    let ty = value.type_inference(config, symbols);
-                    let reason = match value {
-                        Expression::ConstValueE(value, _)
+                if let Ok(value) = build::resolve(config, condition, symbols, Some(context)) {
+                    let ty = value.ty;
+                    let reason = match value.into_constant(config, symbols) {
+                        Some(ConstantData::Scalar(value))
                             if !ty.is_empty()
                                 && matches!(symbols.get_type(ty).unqualified(), types::CompileType::Base(base) if base.data_type() == types::base_type::DataType::Boolean) =>
                         {
@@ -282,11 +277,11 @@ impl Statement {
                 let Some(context) = context else {
                     return Self::Poison;
                 };
-                let value = Expression::new(config, value, symbols, Some(context));
-                if value.is_poisoned() {
-                    return Self::Poison;
-                }
-                let ty = value.type_inference(config, symbols);
+                let value = match build::resolve(config, value, symbols, Some(context)) {
+                    Ok(value) => value,
+                    Err(error) => return Self::LoweringError(error),
+                };
+                let ty = value.ty;
                 if ty.is_empty() {
                     return Self::Poison;
                 }
@@ -324,16 +319,11 @@ impl Statement {
                     .cloned()
                     .unwrap_or_else(|| StatementContext::new(EnumBool::False(FuncIndex::empty())));
                 child.push_frame();
-                let (binding, target, value) = super::compound::lower(target, op, value, span);
-                let binding = Self::new(
-                    config,
-                    (TempStmt::Variable(binding), span),
-                    symbols,
-                    Some(&mut child),
-                );
-                if config.is_poisoned() {
-                    return Self::Poison;
-                }
+                let (binding, target) =
+                    match super::compound::lower(config, target, symbols, &mut child, span) {
+                        Ok(binding) => binding,
+                        Err(error) => return Self::LoweringError(error),
+                    };
                 let assignment = Self::create_assignment(
                     config,
                     target,
@@ -341,7 +331,7 @@ impl Statement {
                     symbols,
                     Some(&child),
                     span,
-                    true,
+                    Some(op),
                 );
                 let statements = if config.statement_locations() {
                     vec![
@@ -403,7 +393,7 @@ impl Statement {
                 symbols,
                 context.as_deref(),
                 span,
-                false,
+                None,
             ),
             TempStmt::Expression(expr) => {
                 let immut = context.map(|m| &*m);

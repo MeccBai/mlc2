@@ -1,7 +1,7 @@
 use super::{ReturnStatement, Statement};
 use crate::ast::{
     config::Config,
-    expression::Expression,
+    linear::build,
     symbols::Resolution,
     symbols::{EnumBool, StatementContext, SymbolTable},
 };
@@ -31,42 +31,31 @@ impl Statement {
                 return Self::Poison;
             }
         };
-        let value_span = value.as_ref().map_or(span, |value| value.1);
-        let value = value.map(|value| Expression::new(config, value, symbols, context));
-        if config.is_poisoned() {
-            return Self::Poison;
-        }
-        match (expected, &value) {
-            (Some(_), None) => config.submit_error(
-                CompileError::IllegalUse(IllegalUseError::ReturnValueRequired),
-                span,
-            ),
-            (None, Some(_)) => config.submit_error(
-                CompileError::IllegalUse(IllegalUseError::UnexpectedReturnValue),
-                value_span,
-            ),
-            (Some(expected), Some(value)) => {
-                if !crate::TypeInfer::new(config, symbols).check(
-                    value,
-                    expected,
-                    crate::infer::CheckMode::Return,
+        let value = match (expected, value) {
+            (Some(_), None) => {
+                config.submit_error(
+                    CompileError::IllegalUse(IllegalUseError::ReturnValueRequired),
+                    span,
+                );
+                return Self::Poison;
+            }
+            (None, Some((_, value_span))) => {
+                config.submit_error(
+                    CompileError::IllegalUse(IllegalUseError::UnexpectedReturnValue),
                     value_span,
-                ) {
-                    return Self::Poison;
+                );
+                return Self::Poison;
+            }
+            (Some(expected), Some(value)) => {
+                let span = value.1;
+                let input = build::resolve_as(config, value, expected, symbols, context)
+                    .and_then(|value| build::prepare(config, value, expected, span, symbols));
+                match input {
+                    Ok((input, _)) => Some(input),
+                    Err(error) => return Self::LoweringError(error),
                 }
             }
-            _ => {}
-        }
-        if config.is_poisoned() {
-            return Self::Poison;
-        }
-        let value = match value
-            .as_ref()
-            .map(|value| crate::ast::linear::build::checked(value, symbols, expected))
-            .transpose()
-        {
-            Ok(value) => value,
-            Err(error) => return Self::LoweringError(error),
+            (None, None) => None,
         };
         Self::ReturnBlock(ReturnStatement { value })
     }

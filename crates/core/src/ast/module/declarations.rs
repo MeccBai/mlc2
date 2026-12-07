@@ -201,7 +201,7 @@ pub(super) fn parse(
         .collect::<Vec<_>>();
 
     for prototype in enums {
-        use crate::ast::expression::{ConstValue, Expression};
+        use crate::ast::expression::ConstValue;
         use crate::ast::types::{base_type::DataType, resolve_type};
         let index = symbols
             .local()
@@ -249,56 +249,44 @@ pub(super) fn parse(
             .types
             .set(&index, CompileType::Enum(enumeration.clone()));
         for (ordinal, (_, span)) in prototype.variants.iter().enumerate() {
-            let value = match prototype.values.get(ordinal).cloned().flatten() {
-                Some(value) => {
-                    Expression::new(config, value, symbols, None).const_fold(config, symbols)
+            use crate::ast::linear::{ConstantData, build};
+            let value = if let Some(value) = prototype.values.get(ordinal).cloned().flatten() {
+                let Ok(value) = build::resolve_as(config, value, underlying, symbols, None) else {
+                    break;
+                };
+                if !value.has_constant_recipe() {
+                    config.submit_error(
+                        crate::diagnostic::error::CompileError::IllegalUse(
+                            crate::diagnostic::error::IllegalUseError::InvalidBuiltinArgument {
+                                name: "enum constant".into(),
+                            },
+                        ),
+                        *span,
+                    );
+                    break;
                 }
-                None => Expression::ConstValueE(
-                    ConstValue {
-                        value: ordinal.to_string(),
-                        ty: underlying,
-                    },
-                    *span,
-                ),
-            };
-            if config.is_poisoned() {
-                break;
-            }
-            if !value.is_const(symbols) {
-                config.submit_error(
-                    crate::diagnostic::error::CompileError::IllegalUse(
-                        crate::diagnostic::error::IllegalUseError::InvalidBuiltinArgument {
-                            name: "enum constant".into(),
-                        },
-                    ),
-                    *span,
-                );
-                break;
-            }
-            if !crate::TypeInfer::new(config, symbols).check(
-                &value,
-                underlying,
-                crate::infer::CheckMode::Initialization,
-                *span,
-            ) {
-                break;
-            }
-            let mut value = value.normalize_initializer(underlying, symbols);
-            if let Expression::InitListE(
-                crate::ast::expression::InitialList::List { onwer, .. },
-                _,
-            ) = &mut value
-            {
-                onwer.get_or_insert(underlying);
-            }
-            let Some(value) = crate::infer::constant_value::immediate(&value) else {
-                config.submit_error(
-                    crate::diagnostic::error::CompileError::IllegalUse(
-                        crate::diagnostic::error::IllegalUseError::NonConstantInitializer,
-                    ),
-                    *span,
-                );
-                break;
+                let Ok((_, constant)) = build::prepare(config, value, underlying, *span, symbols)
+                else {
+                    break;
+                };
+                let Some(value) = constant.and_then(|value| value.materialize(config, symbols))
+                else {
+                    if !config.is_poisoned() {
+                        config.submit_error(
+                            crate::diagnostic::error::CompileError::IllegalUse(
+                                crate::diagnostic::error::IllegalUseError::NonConstantInitializer,
+                            ),
+                            *span,
+                        );
+                    }
+                    break;
+                };
+                value
+            } else {
+                ConstantData::Scalar(ConstValue {
+                    value: ordinal.to_string(),
+                    ty: underlying,
+                })
             };
             enumeration.values.push(value);
             symbols

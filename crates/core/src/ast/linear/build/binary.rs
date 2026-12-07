@@ -9,12 +9,18 @@ pub(super) fn resolve_binary(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
+    compound_target: Option<TypeIndex>,
 ) -> Result<ResolvedOperand, EirError> {
     let mut operands = operands
         .into_iter()
         .map(|operand| {
             let at = operand.1;
-            resolve(config, operand, symbols, context).map(|value| (value, at))
+            let value = if let Some(target) = compound_target {
+                resolve_compound_rhs(config, operand, target, symbols, context)
+            } else {
+                resolve(config, operand, symbols, context)
+            };
+            value.map(|value| (value, at))
         })
         .collect::<Result<Vec<_>, _>>()?;
     for (operand, _) in &operands {
@@ -35,6 +41,24 @@ pub(super) fn resolve_binary(
     }
     if config.is_poisoned() {
         return Err(EirError { span });
+    }
+
+    if let Some(target) = compound_target {
+        let recipe = operands
+            .iter()
+            .map(|(operand, _)| operand.constant.clone())
+            .collect::<Option<Vec<_>>>()
+            .map(|values| ConstantValue::Infix(values, operators.clone()));
+        if let Some(literal) = recipe.and_then(|recipe| recipe.scalar(config, symbols)) {
+            return Ok(scalar_constant(literal, span));
+        }
+        operands = operands
+            .into_iter()
+            .map(|(operand, at)| {
+                normalize_compound_operand(config, operand, target, at, symbols)
+                    .map(|value| (value, at))
+            })
+            .collect::<Result<_, _>>()?;
     }
 
     let integers = operands
@@ -111,4 +135,93 @@ pub(super) fn resolve_binary(
     result.constant = constant;
     crate::ast::semantic::value(config, symbols, span, ty, "variable", None);
     Ok(result)
+}
+
+pub(super) fn compound_rhs(
+    config: &mut Config,
+    value: Spanned<TempExpr>,
+    target: TypeIndex,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
+    let span = value.1;
+    let value = resolve_compound_rhs(config, value, target, symbols, context)?;
+    normalize_compound_operand(config, value, target, span, symbols)
+}
+
+fn resolve_compound_rhs(
+    config: &mut Config,
+    (expr, span): Spanned<TempExpr>,
+    target: TypeIndex,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
+    match expr {
+        TempExpr::Group(value) => {
+            let mut operand = resolve_compound_rhs(config, *value, target, symbols, context)?;
+            if let Some(source) = &mut operand.source {
+                source.set_span(span);
+            }
+            Ok(operand)
+        }
+        TempExpr::Binary {
+            operands,
+            operators,
+        } if operators != [Operator::Index] => resolve_binary(
+            config,
+            operands,
+            operators,
+            span,
+            symbols,
+            context,
+            Some(target),
+        ),
+        expr => resolve(config, (expr, span), symbols, context),
+    }
+}
+
+fn normalize_compound_operand(
+    config: &mut Config,
+    value: ResolvedOperand,
+    target: TypeIndex,
+    span: Span,
+    symbols: &dyn Resolution,
+) -> Result<ResolvedOperand, EirError> {
+    let actual = value.ty;
+    if let Some(literal) = value
+        .constant
+        .clone()
+        .and_then(|recipe| recipe.scalar(config, symbols))
+    {
+        let (input, constant) = prepare(
+            config,
+            scalar_constant(literal, span),
+            target,
+            span,
+            symbols,
+        )?;
+        let mut value = ResolvedOperand::value(input.source, target);
+        value.constant = constant;
+        return Ok(value);
+    }
+    if config.is_poisoned() {
+        return Err(EirError { span });
+    }
+    if actual.is_empty()
+        || symbols.get_type(actual).unqualified() != symbols.get_type(target).unqualified()
+    {
+        return Err(illegal(
+            config,
+            IllegalUseError::TypeMismatched {
+                expected: target.format(symbols),
+                found: if actual.is_empty() {
+                    "void".into()
+                } else {
+                    actual.format(symbols)
+                },
+            },
+            span,
+        ));
+    }
+    Ok(value)
 }

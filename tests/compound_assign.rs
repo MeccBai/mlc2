@@ -65,6 +65,10 @@ func main()->i32 {
     if(u!=cast<u32>(6)){return 7;}
     add<u32>(@mut u,cast<u32>(2));
     if(u!=cast<u32>(8)){return 8;}
+    var small:i8=0; small+=(300-1)-298;
+    if(small!=cast<i8>(1)){return 12;}
+    u+=(1+(1+extra));
+    if(u!=cast<u32>(14)){return 13;}
     var f=10.0; f+=2.0; f-=4.0; f*=3.0; f/=2.0;
     if(f!=12.0){return 3;}
     var pair=Pair{5}; pair.value*=2;

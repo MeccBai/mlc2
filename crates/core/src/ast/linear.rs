@@ -4,7 +4,7 @@ pub(super) mod check;
 pub(super) mod escape;
 mod globals;
 mod lower;
-mod operands;
+pub(in crate::ast) mod operands;
 mod planner;
 mod statements;
 pub(super) mod tail_return;

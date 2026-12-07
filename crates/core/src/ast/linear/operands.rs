@@ -76,7 +76,7 @@ impl OperandSource {
     }
 }
 
-pub(super) fn transfer(
+pub(in crate::ast) fn transfer(
     operand: &OperandSource,
     source: super::TypeIndex,
     target: Option<super::TypeIndex>,

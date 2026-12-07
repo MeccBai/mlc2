@@ -2,8 +2,11 @@ use super::*;
 use crate::ast::{FuncIndex, attribute::FuncAttribute, linear::Callee, symbols::PathSymbol};
 use crate::parser::out::TempCallee;
 
+#[derive(Clone, Copy)]
 pub(super) enum Target {
     Direct(FuncIndex),
+    Inferred(FuncIndex),
+    Explicit(FuncIndex),
     Indirect,
 }
 
@@ -13,6 +16,17 @@ pub(super) fn target(
     symbols: &dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Option<Target> {
+    if let TempCallee::GenericPath { path, .. } = callee {
+        let PathSymbol::Function {
+            index,
+            generic: true,
+        } = symbols.resolve_path(config, path, context)?
+        else {
+            return None;
+        };
+        let symbol = symbols.get_function(index, true);
+        return (symbol.builtin().is_none()).then_some(Target::Explicit(index));
+    }
     let TempCallee::Expr(callee) = callee else {
         return None;
     };
@@ -28,12 +42,13 @@ pub(super) fn target(
     }
     match symbols.resolve_path(config, path, context)? {
         PathSymbol::Variable(_) => Some(Target::Indirect),
-        PathSymbol::Function {
-            index,
-            generic: false,
-        } => {
-            let symbol = symbols.get_function_regular(index);
-            (symbol.builtin().is_none() && !symbol.constant).then_some(Target::Direct(index))
+        PathSymbol::Function { index, generic } => {
+            let symbol = symbols.get_function(index, generic);
+            (symbol.builtin().is_none()).then_some(if generic {
+                Target::Inferred(index)
+            } else {
+                Target::Direct(index)
+            })
         }
         _ => None,
     }
@@ -48,34 +63,21 @@ pub(super) fn resolve_call(
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
-    let TempCallee::Expr(callee) = callee else {
-        unreachable!("resolved expression callee")
-    };
-    let pipeline = callee.1.start > span.start;
-    let (index, pointer) = match target {
-        Target::Direct(index) => (index, None),
-        Target::Indirect => {
+    let pipeline = matches!(&callee, TempCallee::Expr(callee) if callee.1.start > span.start);
+    let (index, pointer) = match (target, callee) {
+        (Target::Direct(index) | Target::Inferred(index), _) => (index, None),
+        (Target::Explicit(index), TempCallee::GenericPath { args, .. }) => (
+            instantiate_explicit(config, index, args, span, symbols, context)?,
+            None,
+        ),
+        (Target::Indirect, TempCallee::Expr(callee)) => {
             let callee_span = callee.1;
             let pointer = resolve(config, *callee, symbols, context)?;
-            let signature = if pointer.ty.is_empty() {
-                None
-            } else {
-                match symbols.get_type(pointer.ty).unqualified() {
-                    crate::ast::types::CompileType::Function(function) => Some(function.signature),
-                    _ => None,
-                }
-            };
-            let index = signature
-                .ok_or_else(|| illegal(config, IllegalUseError::SymbolNotCallable, span))?;
-            (
-                index,
-                Some(Box::new(pointer.into_input(callee_span)?.source)),
-            )
+            let (index, pointer) = pointer_target(config, pointer, callee_span, span, symbols)?;
+            (index, Some(pointer))
         }
+        _ => unreachable!("resolved callee"),
     };
-    let symbol = symbols.get_function_regular(index);
-    let result_type = symbol.ret_type;
-    let params = symbol.params.clone();
     let arguments = args
         .into_iter()
         .map(|arg| {
@@ -84,6 +86,71 @@ pub(super) fn resolve_call(
         })
         .collect::<Result<Vec<_>, _>>()?;
 
+    let index = if matches!(target, Target::Inferred(_)) {
+        instantiate_inferred(config, index, &arguments, span, symbols, context)?
+    } else {
+        index
+    };
+    finish(
+        config, index, pointer, arguments, pipeline, span, symbols, context,
+    )
+}
+
+fn pointer_target(
+    config: &mut Config,
+    pointer: ResolvedOperand,
+    callee_span: Span,
+    span: Span,
+    symbols: &dyn Resolution,
+) -> Result<(FuncIndex, Box<OperandSource>), EirError> {
+    let signature = if pointer.ty.is_empty() {
+        None
+    } else {
+        match symbols.get_type(pointer.ty).unqualified() {
+            crate::ast::types::CompileType::Function(function) => Some(function.signature),
+            _ => None,
+        }
+    };
+    let index =
+        signature.ok_or_else(|| illegal(config, IllegalUseError::SymbolNotCallable, span))?;
+    Ok((index, Box::new(pointer.into_input(callee_span)?.source)))
+}
+
+pub(super) fn indirect(
+    config: &mut Config,
+    pointer: ResolvedOperand,
+    args: Vec<(Span, ResolvedOperand)>,
+    callee_span: Span,
+    span: Span,
+    symbols: &dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
+    let (index, pointer) = pointer_target(config, pointer, callee_span, span, symbols)?;
+    finish(
+        config,
+        index,
+        Some(pointer),
+        args,
+        callee_span.start > span.start,
+        span,
+        symbols,
+        context,
+    )
+}
+
+fn finish(
+    config: &mut Config,
+    index: FuncIndex,
+    pointer: Option<Box<OperandSource>>,
+    arguments: Vec<(Span, ResolvedOperand)>,
+    pipeline: bool,
+    span: Span,
+    symbols: &dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
+    let symbol = symbols.get_function_regular(index);
+    let result_type = symbol.ret_type;
+    let params = symbol.params.clone();
     let variadic = params.last().is_some_and(|(_, name)| name == "...");
     let fixed = params.len() - usize::from(variadic);
     if arguments.len() < fixed || (!variadic && arguments.len() != fixed) {
@@ -119,21 +186,41 @@ pub(super) fn resolve_call(
             span,
         ));
     }
+    let constant = pointer.is_none() && symbol.constant;
+    if constant
+        && !parent_is_const
+        && let Err((reason, at)) =
+            crate::ast::function::constant::validate_inputs(symbol, symbols, span)
+    {
+        return Err(illegal(
+            config,
+            IllegalUseError::ConstantEvaluation { reason },
+            at,
+        ));
+    }
     let parameter_spans = arguments
         .iter()
         .zip(&params[..fixed])
         .map(|((span, _), (_, name))| (*span, name.clone()))
         .collect();
-    let values = arguments
+    let (values, constants): (Vec<_>, Vec<_>) = arguments
         .into_iter()
         .enumerate()
-        .map(|(i, (arg_span, arg))| {
-            let Some((target, _)) = params[..fixed].get(i) else {
-                return arg.into_input(arg_span);
+        .map(|(i, (at, arg))| {
+            let (input, recipe) = match params[..fixed].get(i) {
+                Some((target, _)) => {
+                    argument_with_constant(config, arg, *target, at, span, symbols)?
+                }
+                None => {
+                    let recipe = arg.constant.clone();
+                    (arg.into_input(at)?, recipe)
+                }
             };
-            argument(config, arg, *target, arg_span, span, symbols)
+            Ok((input, recipe.map(|recipe| (at, recipe))))
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>, EirError>>()?
+        .into_iter()
+        .unzip();
     if let Some(semantic) = &config.semantic {
         let symbol = symbols.get_function_regular(index);
         semantic
@@ -171,13 +258,121 @@ pub(super) fn resolve_call(
             span,
         },
     };
-    Ok(ResolvedOperand::value(
-        source,
-        result_type.unwrap_or(TypeIndex::empty()),
-    ))
+    let mut value = ResolvedOperand::value(source, result_type.unwrap_or_else(TypeIndex::empty));
+    if constant {
+        value.constant = constants
+            .into_iter()
+            .collect::<Option<_>>()
+            .map(|arguments| ConstantValue::Call {
+                function: index,
+                arguments,
+                span,
+            });
+    }
+    Ok(value)
 }
 
-fn argument(
+fn instantiate_explicit(
+    config: &mut Config,
+    index: FuncIndex,
+    arguments: Vec<Spanned<crate::parser::out::TempType>>,
+    span: Span,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<FuncIndex, EirError> {
+    let symbol = symbols.get_function(index, true).clone();
+    if arguments.len() != symbol.generics.len() {
+        return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
+    }
+    let mut bindings = std::collections::HashMap::new();
+    for (name, argument) in symbol.generics.iter().zip(arguments) {
+        let arg_span = argument.1;
+        let ty = crate::ast::types::resolve_type(
+            config,
+            argument,
+            symbols,
+            context.map(|ctx| ctx as &dyn crate::ast::types::TypeContext),
+        )
+        .ok_or(EirError { span: arg_span })?;
+        bindings.insert(symbol.generic_map[name], ty);
+    }
+    let instance = index.instantiation(
+        config,
+        &bindings,
+        symbols,
+        context.and_then(|ctx| ctx.instantiation_actives()),
+        span,
+    );
+    if config.is_poisoned() {
+        Err(EirError { span })
+    } else {
+        Ok(instance)
+    }
+}
+
+fn instantiate_inferred(
+    config: &mut Config,
+    index: FuncIndex,
+    arguments: &[(Span, ResolvedOperand)],
+    span: Span,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<FuncIndex, EirError> {
+    let symbol = symbols.get_function(index, true).clone();
+    let variadic = symbol.params.last().is_some_and(|(_, name)| name == "...");
+    let fixed = symbol.params.len() - usize::from(variadic);
+    if arguments.len() < fixed || (!variadic && arguments.len() != fixed) {
+        return Err(illegal(
+            config,
+            IllegalUseError::ArgumentCountMismatch,
+            span,
+        ));
+    }
+    let mut bindings = std::collections::HashMap::new();
+    for ((expected, _), (_, argument)) in symbol.params[..fixed].iter().zip(arguments) {
+        if argument.ty.is_empty() {
+            config.submit_error(
+                CompileError::Resolve(crate::diagnostic::error::ResolveError::MissingType),
+                span,
+            );
+            return Err(EirError { span });
+        }
+        if expected.is_integer(symbols) && argument.ty.is_integer(symbols) {
+            continue;
+        }
+        crate::infer::generics::infer(
+            *expected,
+            argument.ty,
+            &mut bindings,
+            &symbol.generic_map,
+            symbols,
+        )
+        .map_err(|error| illegal(config, error, span))?;
+    }
+    for name in &symbol.generics {
+        if !bindings.contains_key(&symbol.generic_map[name]) {
+            return Err(illegal(
+                config,
+                IllegalUseError::GenericInferenceMissing { name: name.clone() },
+                span,
+            ));
+        }
+    }
+    let instance = index.instantiation(
+        config,
+        &bindings,
+        symbols,
+        context.and_then(|ctx| ctx.instantiation_actives()),
+        span,
+    );
+    if config.is_poisoned() {
+        Err(EirError { span })
+    } else {
+        Ok(instance)
+    }
+}
+
+pub(super) fn argument(
     config: &mut Config,
     value: ResolvedOperand,
     target: TypeIndex,
@@ -185,6 +380,18 @@ fn argument(
     call_span: Span,
     symbols: &dyn Resolution,
 ) -> Result<OperandInput, EirError> {
+    argument_with_constant(config, value, target, arg_span, call_span, symbols)
+        .map(|(input, _)| input)
+}
+
+fn argument_with_constant(
+    config: &mut Config,
+    value: ResolvedOperand,
+    target: TypeIndex,
+    arg_span: Span,
+    call_span: Span,
+    symbols: &dyn Resolution,
+) -> Result<(OperandInput, Option<ConstantValue>), EirError> {
     let actual = value.ty;
     let contextual_todo = matches!(value.source, Some(OperandSource::Todo { .. }));
     let same = !actual.is_empty() && target.type_check(false, &actual, symbols);
@@ -212,5 +419,5 @@ fn argument(
             call_span,
         ));
     }
-    aggregate::prepare(config, value, target, arg_span, symbols).map(|(input, _)| input)
+    aggregate::prepare(config, value, target, arg_span, symbols)
 }

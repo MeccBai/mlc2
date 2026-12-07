@@ -343,11 +343,14 @@ fn target_pointer_config_controls_malloc_size_t_width() {
 #[test]
 fn constant_arguments_support_boolean_values_and_aggregate_members() {
     let (root, output) = compile(
-        "unit Pair{pub a:i32;pub b:i32;};const func pair()->Pair{return Pair{3,4};}const func pick(value:bool)->i32{if(value){return 30;}return 0;}const func add(x:i32)->i32{return x+1;}func main()->i32{const p=pair();const a=[5,6];const value=pick(true)+add(p.a)+add(a[0]);return value;}",
+        "unit Pair{pub a:i32;pub b:i32;};const func pair()->Pair{return Pair{3,4};}const func pick(value:bool)->i32{if(value){return 30;}return 0;}const func add(x:i32)->i32{return x+1;}func main()->i32{const p=pair();const a:[i32:2]=[add(4),add(5)];const wide:[i64:1]=[add(7)];const value=pick(true)+add(p.a)+add(a[0]);return value;}",
         HOST,
     );
     success(&output);
-    assert!(ir(&root, HOST).contains("store i32 40"));
+    let ir = ir(&root, HOST);
+    assert!(ir.contains("store i32 40"), "{ir}");
+    assert!(ir.contains("store i64 8"), "{ir}");
+    assert!(!ir.contains(r#"call i32 @"main::add""#), "{ir}");
 }
 
 fn cache_directories(root: &std::path::Path) -> Vec<std::path::PathBuf> {

@@ -96,7 +96,6 @@ pub(super) fn initializer(
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
-    let values = children(config, values, symbols, context)?;
     let Some(target) = target else {
         config.submit_error(CompileError::Resolve(ResolveError::MissingType), span);
         return Err(EirError { span });
@@ -108,6 +107,18 @@ pub(super) fn initializer(
         context.map(|ctx| ctx as &dyn TypeContext),
     )
     .ok_or(EirError { span })?;
+    initialize_as(config, owner, values, span, symbols, context)
+}
+
+pub(super) fn initialize_as(
+    config: &mut Config,
+    owner: TypeIndex,
+    values: Vec<Spanned<TempExpr>>,
+    span: Span,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
+    let values = children(config, values, symbols, context)?;
     match symbols.get_type(owner).unqualified() {
         CompileType::Unit(unit) if unit.variant.is_some() => union(
             config,
@@ -273,7 +284,7 @@ fn union(
     Ok(operand)
 }
 
-pub(super) fn prepare(
+pub(in crate::ast) fn prepare(
     config: &mut Config,
     mut value: ResolvedOperand,
     target: TypeIndex,
@@ -297,6 +308,31 @@ pub(super) fn prepare(
         };
     }
     match &mut input.source {
+        OperandSource::String {
+            value, expected, ..
+        } if matches!(symbols.get_type(target).unqualified(), CompileType::List(list)
+                if list.length >= value.len() && matches!(symbols.get_type(list.element_type).unqualified(),
+                    CompileType::Base(base) if base.data_type() == crate::ast::types::base_type::DataType::Integer && base.bits() == 8 && base.signed())) =>
+        {
+            *expected = Some(target);
+            let CompileType::List(list) = symbols.get_type(target).unqualified() else {
+                unreachable!()
+            };
+            let ty = list.element_type;
+            let values = value
+                .bytes()
+                .map(|byte| {
+                    ConstantData::Scalar(ConstValue {
+                        ty,
+                        value: (byte as i8).to_string(),
+                    })
+                })
+                .collect();
+            constant = Some(ConstantValue::Immediate(ConstantData::Array {
+                ty: target,
+                values,
+            }));
+        }
         OperandSource::Todo { result_type, .. } => *result_type = Some(target),
         OperandSource::Result {
             value: ExprResult::Const { literal, .. },
@@ -345,7 +381,12 @@ pub(super) fn prepare(
                 span,
             ));
         }
-        _ => {}
+        _ => {
+            if actual != target && numeric(actual, symbols) && numeric(target, symbols) {
+                constant =
+                    constant.map(|value| ConstantValue::ConvertScalar(Box::new(value), target));
+            }
+        }
     }
     input.transfer = super::super::operands::transfer(&input.source, actual, Some(target), symbols);
     input.target = Some(target);

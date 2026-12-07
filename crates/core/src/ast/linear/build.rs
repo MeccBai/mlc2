@@ -9,9 +9,10 @@ use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::infer::{ValueCategory, constant_value::ConstantValue};
 
 mod aggregate;
-pub(in crate::ast) use aggregate::declared_array;
+pub(in crate::ast) use aggregate::{declared_array, prepare};
 mod binary;
 mod call;
+mod interface;
 use crate::parser::out::{Span, Spanned, TempExpr, TempLiteralKind};
 
 pub(in crate::ast) fn evaluate(
@@ -204,7 +205,11 @@ pub(in crate::ast) fn resolve(
                 constant: variable
                     .constant_source
                     .clone()
-                    .map(ConstantValue::Immediate),
+                    .map(ConstantValue::Immediate)
+                    .or_else(|| {
+                        (config.ctfe_worker && variable.constant && !global)
+                            .then_some(ConstantValue::Deferred)
+                    }),
             }
         }
         TempExpr::Path(path) => {
@@ -325,7 +330,7 @@ pub(in crate::ast) fn resolve(
         TempExpr::Binary {
             operands,
             operators,
-        } => binary::resolve_binary(config, operands, operators, span, symbols, context)?,
+        } => binary::resolve_binary(config, operands, operators, span, symbols, context, None)?,
         TempExpr::Member {
             base,
             name,
@@ -333,51 +338,75 @@ pub(in crate::ast) fn resolve(
             name_span,
         } => {
             let base_span = base.1;
-            let mut base = resolve(config, *base, symbols, context)?;
-            let receiver = matches!(&base.source, Some(OperandSource::Result { value: ExprResult::Variable { id, .. }, .. })
-                if id.name == "self" && context.is_some_and(|context| context.lookup("self").is_some()));
-            let (field, projection) =
-                member_projection(base.ty, base.writable, &name, indirect, receiver, symbols)
-                    .map_err(|error| {
-                        illegal(
-                            config,
-                            IllegalUseError::MemberAccessViolation,
-                            match error {
-                                MemberAccessError::MissingReference => span,
-                                MemberAccessError::MissingMember => name_span,
-                            },
-                        )
-                    })?;
-            let constant = if projection.through_ref {
-                None
-            } else {
-                base.constant
-                    .take()
-                    .map(|base| ConstantValue::Field(Box::new(base), field))
-            };
-            let source = OperandSource::Member {
-                base: Box::new(base.into_input(base_span)?.source),
-                owner: projection.owner,
-                member_type: projection.ty,
-                through_ref: projection.through_ref,
-                writable: projection.writable,
-                field,
-                span,
-            };
-            crate::ast::semantic::property(config, symbols, span, &name, projection);
-            ResolvedOperand {
-                source: Some(source),
-                ty: projection.ty,
-                writable: projection.writable,
-                initializer: false,
-                constant,
-            }
+            let base = resolve(config, *base, symbols, context)?;
+            project_member(
+                config, base, base_span, &name, name_span, indirect, span, symbols, context,
+            )?
         }
         TempExpr::Init { target, values } => {
             aggregate::initializer(config, target, values, span, symbols, context)?
         }
         TempExpr::Array(values) => aggregate::array(config, values, span, symbols, context)?,
+        TempExpr::Call {
+            callee: crate::parser::out::TempCallee::Associated { owner, name },
+            args,
+        } => interface::associated(config, owner, &name, args, span, symbols, context)?,
         TempExpr::Call { callee, args } => {
+            if let crate::parser::out::TempCallee::Expr(callee) = &callee
+                && let TempExpr::Member {
+                    base,
+                    name,
+                    name_span,
+                    indirect,
+                } = &callee.0
+            {
+                return interface::member(
+                    config,
+                    (**base).clone(),
+                    name,
+                    *name_span,
+                    *indirect,
+                    args,
+                    callee.1,
+                    span,
+                    symbols,
+                    context,
+                );
+            }
+            if let crate::parser::out::TempCallee::Expr(callee) = &callee
+                && let TempExpr::Path(path) = &callee.0
+                && let Some((kind, bits, signed, value)) =
+                    crate::ast::builtins::numeric_constant(&path.segments)
+            {
+                if !args.is_empty() {
+                    return Err(illegal(
+                        config,
+                        IllegalUseError::ArgumentCountMismatch,
+                        span,
+                    ));
+                }
+                let ty = symbols.get_base(kind, bits, signed);
+                return Ok(scalar_constant(ConstValue { ty, value }, span));
+            }
+            let path = match &callee {
+                crate::parser::out::TempCallee::Expr(expr) => match &expr.0 {
+                    TempExpr::Path(path) => Some((path, None, expr.1.start > span.start)),
+                    _ => None,
+                },
+                crate::parser::out::TempCallee::GenericPath { path, args } => {
+                    Some((path, Some(args.clone()), false))
+                }
+                _ => None,
+            };
+            if let Some((path, explicit, pipeline)) = path
+                && let Some(crate::ast::symbols::PathSymbol::Interface { index, generic }) =
+                    symbols.resolve_path(config, path, context)
+                && (generic || explicit.is_none())
+            {
+                return interface::path_call(
+                    config, index, generic, explicit, args, pipeline, span, symbols, context,
+                );
+            }
             if let Some(target) = call::target(config, &callee, symbols, context) {
                 return call::resolve_call(config, target, args, callee, span, symbols, context);
             }
@@ -385,10 +414,239 @@ pub(in crate::ast) fn resolve(
             let call = Expression::finish(config, call, span, symbols, context);
             resolve_checked(config, call, symbols, span)?
         }
-        expr => {
-            let expression = Expression::new(config, (expr, span), symbols, context);
-            resolve_checked(config, expression, symbols, span)?
+        TempExpr::MacroRequire {
+            value,
+            requirement,
+            allow_reference,
+        } => {
+            let value = resolve(config, *value, symbols, context)?;
+            let Some(index) =
+                crate::ast::generic::GenericRequire::find(config, &requirement, symbols)
+            else {
+                config.submit_error(
+                    CompileError::Resolve(
+                        crate::diagnostic::error::ResolveError::UnknownConstraint,
+                    ),
+                    span,
+                );
+                return Err(EirError { span });
+            };
+            if value.ty.is_empty() {
+                return Err(illegal(config, IllegalUseError::CannotInferType, span));
+            }
+            boolean_constant(
+                index.matches_with_reference(value.ty, symbols, allow_reference),
+                span,
+                symbols,
+            )
         }
+        TempExpr::MacroContain { left, right } => {
+            use crate::ast::generic::GenericRequire;
+            let (Some(left), Some(right)) = (
+                GenericRequire::find(config, &left, symbols),
+                GenericRequire::find(config, &right, symbols),
+            ) else {
+                return Err(illegal(
+                    config,
+                    IllegalUseError::ConstantEvaluation {
+                        reason: "std::meta::contain expects two declared generic constraints"
+                            .into(),
+                    },
+                    span,
+                ));
+            };
+            boolean_constant(
+                symbols
+                    .get_generic(left)
+                    .contains(symbols.get_generic(right), symbols),
+                span,
+                symbols,
+            )
+        }
+        TempExpr::MacroCall { .. } | TempExpr::MacroMember { .. } => {
+            return Err(illegal(
+                config,
+                IllegalUseError::MacroExpansionRequired,
+                span,
+            ));
+        }
+        TempExpr::MacroLiteral {
+            target,
+            literal,
+            check_only,
+        } => {
+            let target = crate::ast::types::resolve_type(
+                config,
+                *target,
+                symbols,
+                context.map(|ctx| ctx as &dyn crate::ast::types::TypeContext),
+            )
+            .ok_or(EirError { span })?;
+            let mut probe = config.clone();
+            probe.semantic = None;
+            let checking = if check_only { &mut probe } else { config };
+            let resolved =
+                resolve_as(checking, *literal, target, symbols, context).and_then(|value| {
+                    let initializer = value.initializer;
+                    let (input, recipe) = prepare(checking, value, target, span, symbols)?;
+                    let constant = recipe
+                        .and_then(|recipe| recipe.materialize(checking, symbols))
+                        .ok_or(EirError { span })?;
+                    let mut operand = ResolvedOperand::value(input.source, target);
+                    operand.constant = Some(ConstantValue::Immediate(constant));
+                    operand.initializer = initializer;
+                    Ok(operand)
+                });
+            if check_only {
+                boolean_constant(resolved.is_ok(), span, symbols)
+            } else {
+                resolved.map_err(|error| {
+                    if !checking.is_poisoned() {
+                        return illegal(checking, IllegalUseError::ConstantEvaluation {
+                            reason: "std::meta::insert requires a literal compatible with the target type".into(),
+                        }, span);
+                    }
+                    error
+                })?
+            }
+        }
+        TempExpr::MacroAutoCall { value, method } => {
+            interface::auto_call(config, *value, &method, span, symbols, context)?
+        }
+    })
+}
+
+fn is_receiver(value: &ResolvedOperand, context: Option<&StatementContext>) -> bool {
+    matches!(&value.source, Some(OperandSource::Result { value: ExprResult::Variable { id, .. }, .. }) if id.name == "self" && context.is_some_and(|context| context.lookup("self").is_some()))
+}
+
+fn project_member(
+    config: &mut Config,
+    mut base: ResolvedOperand,
+    base_span: Span,
+    name: &str,
+    name_span: Span,
+    indirect: bool,
+    span: Span,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
+    let receiver = is_receiver(&base, context);
+    let (field, projection) =
+        member_projection(base.ty, base.writable, name, indirect, receiver, symbols).map_err(
+            |error| {
+                illegal(
+                    config,
+                    IllegalUseError::MemberAccessViolation,
+                    match error {
+                        MemberAccessError::MissingReference => span,
+                        MemberAccessError::MissingMember => name_span,
+                    },
+                )
+            },
+        )?;
+    let constant = if projection.through_ref {
+        None
+    } else {
+        base.constant
+            .take()
+            .map(|base| ConstantValue::Field(Box::new(base), field))
+    };
+    let source = OperandSource::Member {
+        base: Box::new(base.into_input(base_span)?.source),
+        owner: projection.owner,
+        member_type: projection.ty,
+        through_ref: projection.through_ref,
+        writable: projection.writable,
+        field,
+        span,
+    };
+    crate::ast::semantic::property(config, symbols, span, name, projection);
+    Ok(ResolvedOperand {
+        source: Some(source),
+        ty: projection.ty,
+        writable: projection.writable,
+        initializer: false,
+        constant,
+    })
+}
+
+fn boolean_constant(value: bool, span: Span, symbols: &mut dyn Resolution) -> ResolvedOperand {
+    let ty = symbols.get_base(crate::ast::types::base_type::DataType::Boolean, 1, false);
+    scalar_constant(
+        ConstValue {
+            ty,
+            value: value.to_string(),
+        },
+        span,
+    )
+}
+
+fn scalar_constant(literal: ConstValue, span: Span) -> ResolvedOperand {
+    let ty = literal.ty;
+    let mut operand = ResolvedOperand::value(
+        OperandSource::Result {
+            value: ExprResult::Const {
+                literal: literal.clone(),
+                span,
+            },
+            span,
+        },
+        ty,
+    );
+    operand.constant = Some(ConstantValue::Immediate(ConstantData::Scalar(literal)));
+    operand
+}
+
+pub(in crate::ast) fn resolve_as(
+    config: &mut Config,
+    (expr, span): Spanned<TempExpr>,
+    target: TypeIndex,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
+    match expr {
+        TempExpr::Init {
+            target: None,
+            values,
+        } => aggregate::initialize_as(config, target, values, span, symbols, context),
+        TempExpr::Group(value) => {
+            let mut operand = resolve_as(config, *value, target, symbols, context)?;
+            if let Some(source) = &mut operand.source {
+                source.set_span(span);
+            }
+            Ok(operand)
+        }
+        expr => resolve(config, (expr, span), symbols, context),
+    }
+}
+
+pub(in crate::ast) fn compound_value(
+    config: &mut Config,
+    place: &OperandInput,
+    target: TypeIndex,
+    op: Operator,
+    value: Spanned<TempExpr>,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+    span: Span,
+) -> Result<OperandInput, EirError> {
+    use crate::ast::types::{CompileType, base_type::DataType};
+    if !matches!(symbols.get_type(target).unqualified(), CompileType::Base(base)
+        if matches!(base.data_type(), DataType::Integer | DataType::Float))
+    {
+        return Err(illegal(config, IllegalUseError::InvalidAssignment, span));
+    }
+    let at = value.1;
+    let right = binary::compound_rhs(config, value, target, symbols, context)?.into_input(at)?;
+    Ok(OperandInput {
+        source: OperandSource::Composite {
+            operands: vec![place.source.clone(), right.source],
+            operators: vec![op],
+            span,
+        },
+        target: Some(target),
+        transfer: None,
     })
 }
 

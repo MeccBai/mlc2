@@ -1,95 +1,21 @@
 //! Lower compound assignment without evaluating its place expression twice.
-use crate::parser::out::{Span, Spanned, TempExpr, TempPath, TempVar};
-use mlc_syntax::{language::ValueType, operators::Operator};
-
-use crate::{
-    ast::{
-        config::Config,
-        expression::{CompAtom, Expression},
-        symbols::Resolution,
-        types::{CompileType, base_type::DataType},
-    },
-    diagnostic::error::{CompileError, IllegalUseError},
+use super::{Statement, Variable};
+use crate::ast::{
+    config::Config,
+    linear::build,
+    symbols::{Resolution, StatementContext},
 };
-
-pub(super) fn normalize(
-    value: &mut Expression,
-    target: crate::ast::TypeIndex,
-    config: &mut Config,
-    symbols: &mut dyn Resolution,
-    span: Span,
-) -> bool {
-    if !matches!(symbols.get_type(target).unqualified(), CompileType::Base(base)
-        if matches!(base.data_type(), DataType::Integer | DataType::Float))
-    {
-        config.submit_error(
-            CompileError::IllegalUse(IllegalUseError::InvalidAssignment),
-            span,
-        );
-        return false;
-    }
-    let Expression::CompositeE(composite, _) = value else {
-        unreachable!("compound assignment must produce a binary expression");
-    };
-    let Some(rhs) = normalize_rhs(
-        composite.members[1].clone().to_expression(),
-        target,
-        config,
-        symbols,
-        span,
-    ) else {
-        return false;
-    };
-    composite.members[1] = CompAtom::from_expr(rhs);
-    true
-}
-
-fn normalize_rhs(
-    expression: Expression,
-    target: crate::ast::TypeIndex,
-    config: &mut Config,
-    symbols: &mut dyn Resolution,
-    span: Span,
-) -> Option<Expression> {
-    let expression = expression.const_fold(config, symbols);
-    expression.check_constant_range(target, config, symbols, span);
-    if config.is_poisoned() {
-        return None;
-    }
-    let mut expression = expression.normalize_initializer(target, symbols);
-    if let Expression::CompositeE(composite, _) = &mut expression {
-        for member in &mut composite.members {
-            *member = CompAtom::from_expr(normalize_rhs(
-                member.clone().to_expression(),
-                target,
-                config,
-                symbols,
-                span,
-            )?);
-        }
-    }
-    let actual = expression.type_inference(config, symbols);
-    if actual.is_empty()
-        || symbols.get_type(target).unqualified() != symbols.get_type(actual).unqualified()
-    {
-        config.submit_error(
-            CompileError::IllegalUse(IllegalUseError::TypeMismatched {
-                expected: target.format(symbols),
-                found: actual.format(symbols),
-            }),
-            span,
-        );
-        return None;
-    }
-    Some(expression)
-}
+use crate::parser::out::{Span, Spanned, TempExpr, TempPath};
+use mlc_syntax::operators::Operator;
+use std::rc::Rc;
 
 pub(super) fn lower(
+    config: &mut Config,
     target: Spanned<TempExpr>,
-    op: Operator,
-    value: Spanned<TempExpr>,
+    symbols: &mut dyn Resolution,
+    context: &mut StatementContext,
     span: Span,
-) -> (TempVar, Spanned<TempExpr>, Spanned<TempExpr>) {
+) -> Result<(Statement, Spanned<TempExpr>), crate::ast::linear::EirError> {
     // '$' cannot occur in a source identifier, so this binding cannot shadow user names.
     let name = "$compound_place".to_owned();
     let place = (
@@ -105,28 +31,29 @@ pub(super) fn lower(
         },
         span,
     );
-    let binding = TempVar {
-        value_type: ValueType::Final,
-        name,
-        name_span: span,
-        ty: None,
-        initializer: (
-            TempExpr::Unary {
-                op: Operator::MutOf,
-                value: Box::new(target),
-            },
-            span,
-        ),
-    };
-    let value = (
-        TempExpr::Binary {
-            operands: vec![
-                dereference.clone(),
-                (TempExpr::Group(Box::new(value)), span),
-            ],
-            operators: vec![op],
+    let initializer = (
+        TempExpr::Unary {
+            op: Operator::MutOf,
+            value: Box::new(target),
         },
         span,
     );
-    (binding, dereference, value)
+    let value = build::resolve(config, initializer, symbols, Some(context))?;
+    let ty = value.ty.with_immutability(true, symbols);
+    let binding = Rc::new(Variable {
+        constant: false,
+        read_count: Default::default(),
+        declaration_span: span,
+        name,
+        var_type: ty,
+        invalid: false,
+        constant_source: None,
+        #[cfg(test)]
+        init_val: None,
+    });
+    if !context.declare(config, binding.clone(), span) {
+        return Err(crate::ast::linear::EirError { span });
+    }
+    let declaration = Statement::declare_operand(binding, value.into_input(span));
+    Ok((declaration, dereference))
 }

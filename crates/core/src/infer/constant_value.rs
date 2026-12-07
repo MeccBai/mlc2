@@ -13,7 +13,15 @@ use crate::parser::out::Span;
 #[derive(Clone)]
 pub(crate) enum ConstantValue {
     Immediate(ConstantData),
+    // A local const initialized by the CTFE worker has no host value yet.
+    Deferred,
     Checked(Box<Expression>),
+    Call {
+        function: crate::ast::FuncIndex,
+        arguments: Vec<(Span, Self)>,
+        span: Span,
+    },
+    ConvertScalar(Box<Self>, TypeIndex),
     Negated(Box<Self>),
     Infix(Vec<Self>, Vec<Operator>),
     Aggregate(TypeIndex, bool, Vec<Self>),
@@ -24,9 +32,11 @@ pub(crate) enum ConstantValue {
 impl ConstantValue {
     pub(crate) fn is_inline(&self) -> bool {
         match self {
-            Self::Checked(_) => false,
+            Self::Deferred | Self::Checked(_) | Self::Call { .. } => false,
             Self::Immediate(_) => true,
-            Self::Negated(value) | Self::Field(value, _) => value.is_inline(),
+            Self::ConvertScalar(value, _) | Self::Negated(value) | Self::Field(value, _) => {
+                value.is_inline()
+            }
             Self::Index(base, index) => base.is_inline() && index.is_inline(),
             Self::Infix(values, _) | Self::Aggregate(_, _, values) => {
                 values.iter().all(Self::is_inline)
@@ -41,7 +51,73 @@ impl ConstantValue {
     ) -> Option<ConstantData> {
         match self {
             Self::Immediate(value) => Some(value),
+            Self::Deferred => None,
             Self::Checked(expression) => expression.const_fold(config, symbols).constant_data(),
+            Self::Call {
+                function,
+                arguments,
+                span,
+            } => {
+                if config.ctfe_worker {
+                    return None;
+                }
+                let executor = crate::constant_eval::executor()?;
+                let symbol = symbols.get_function_regular(function);
+                let result_type = symbol.ret_type?;
+                if symbol
+                    .attributes
+                    .contains(&crate::ast::attribute::FuncAttribute::Cabi)
+                {
+                    config.submit_error(
+                        CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
+                            reason: "const functions cannot call C functions".into(),
+                        }),
+                        span,
+                    );
+                    return None;
+                }
+                let mut values = Vec::with_capacity(arguments.len());
+                for (at, argument) in arguments {
+                    let Some(value) = argument.materialize(config, symbols) else {
+                        if !config.is_poisoned() {
+                            config.submit_error(
+                                CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
+                                    reason:
+                                        "const function arguments must evaluate to constant values"
+                                            .into(),
+                                }),
+                                at,
+                            );
+                        }
+                        return None;
+                    };
+                    values.push(value);
+                }
+                let request = crate::constant_eval::CtfeCall {
+                    function,
+                    name: &symbol.name,
+                    result_type,
+                    arguments: &values,
+                    span,
+                };
+                match executor.ctfe_call(request, symbols, config) {
+                    Ok(value) => value,
+                    Err(reason) => {
+                        config.submit_error(
+                            CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
+                                reason,
+                            }),
+                            span,
+                        );
+                        None
+                    }
+                }
+            }
+            Self::ConvertScalar(value, target) => {
+                let literal = value.scalar(config, symbols)?;
+                super::numeric::normalize_scalar(&literal, target, symbols)
+                    .map(ConstantData::Scalar)
+            }
             Self::Negated(value) => {
                 let mut scalar = value.scalar(config, symbols)?;
                 if scalar.ty.is_empty() || !scalar.ty.is_integer(symbols) {

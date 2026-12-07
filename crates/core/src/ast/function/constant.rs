@@ -84,7 +84,7 @@ pub(crate) fn check_call_boundary(
         }
     }
 }
-fn validate_inputs(
+pub(in crate::ast) fn validate_inputs(
     symbol: &super::FuncSymbol,
     symbols: &dyn Resolution,
     span: Span,

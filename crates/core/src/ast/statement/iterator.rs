@@ -1,9 +1,10 @@
 use super::{ForStatement, Statement, Variable};
 use crate::ast::{
-    EnumBool, TypeIndex,
+    TypeIndex,
     config::Config,
-    expression::{CompAtom, Expression, FuncCall, UnaryExpr, operators::Operator},
+    expression::{CompAtom, Expression, UnaryExpr, operator_type, operators::Operator},
     generic::InterfaceRequire,
+    linear::{Callee, ExprResult, OperandInput, OperandSource, build, operands::transfer},
     symbols::{Resolution, StatementContext, SupperScopeType},
     types::{CompileType, base_type::DataType},
 };
@@ -22,16 +23,17 @@ impl Statement {
         context: Option<&StatementContext>,
     ) -> Self {
         let span = iterator.1;
-        let iterator = Expression::new(config, iterator, symbols, context);
-        if config.is_poisoned() {
-            return Self::Poison;
-        }
-        let ty = iterator.type_inference(config, symbols);
+        let iterator = match build::resolve(config, iterator, symbols, context) {
+            Ok(iterator) => iterator,
+            Err(error) => return Self::LoweringError(error),
+        };
+        let ty = iterator.ty;
         let Some((owner, borrowed)) = iterator_owner(ty, symbols) else {
             return invalid_iterator(config, mode, "a mutable iterator is required", span);
         };
         let ty = ty.with_immutability(false, symbols);
-        let iterator_init = crate::ast::linear::build::checked(&iterator, symbols, Some(ty));
+        let iterator_init =
+            build::prepare(config, iterator, ty, span, symbols).map(|(input, _)| input);
         let iterator = Rc::new(Variable {
             constant: false,
             read_count: Cell::new(3),
@@ -41,7 +43,7 @@ impl Statement {
             invalid: false,
             constant_source: None,
             #[cfg(test)]
-            init_val: Some(Box::new(iterator)),
+            init_val: None,
         });
         let mut calls = Vec::new();
         let mut methods = Vec::new();
@@ -68,28 +70,29 @@ impl Statement {
                     span,
                 );
             }
-            let receiver = if borrowed {
-                Expression::VarValueE(iterator.clone(), span)
+            let operator = if mutable_self {
+                Operator::MutOf
             } else {
-                Expression::UnaryExprE(
-                    UnaryExpr::checked_operator(
-                        if mutable_self {
-                            Operator::MutOf
-                        } else {
-                            Operator::AddressOf
-                        },
-                        CompAtom::VarValueA(iterator.clone(), span),
-                        iterator.var_type,
-                        symbols,
-                    ),
-                    span,
-                )
+                Operator::AddressOf
             };
             let symbol = symbols.get_interface(index, generic);
             if !symbol.has_self || !symbol.params.is_empty() {
                 return invalid_iterator(config, mode, &format!("{name}: invalid signature"), span);
             }
             let index = if generic {
+                let receiver = if borrowed {
+                    Expression::VarValueE(iterator.clone(), span)
+                } else {
+                    Expression::UnaryExprE(
+                        UnaryExpr::checked_operator(
+                            operator.clone(),
+                            CompAtom::VarValueA(iterator.clone(), span),
+                            ty,
+                            symbols,
+                        ),
+                        span,
+                    )
+                };
                 let Some(instance) = Expression::infer_interface(
                     config,
                     index,
@@ -105,19 +108,49 @@ impl Statement {
                 index
             };
             methods.push(index);
-            calls.push(Expression::FuncCallE(
-                FuncCall {
-                    pipeline: false,
-                    callee: None,
-                    func: EnumBool::True(index),
-                    args: vec![receiver],
+            let variable = OperandSource::Result {
+                value: ExprResult::Variable {
+                    id: iterator.as_ref().into(),
+                    span,
                 },
                 span,
+            };
+            let (source, actual) = if borrowed {
+                (variable, ty)
+            } else {
+                let ty = operator_type(&operator, ty, symbols).ty;
+                (
+                    OperandSource::Unary {
+                        op: operator,
+                        input: Box::new(variable),
+                        ty,
+                        span,
+                    },
+                    ty,
+                )
+            };
+            let symbol = symbols.get_interface_regular(index);
+            let result_type = symbol.ret_type;
+            let target = symbol.receiver_type;
+            let receiver = OperandInput {
+                transfer: transfer(&source, actual, target, symbols),
+                source,
+                target,
+            };
+            calls.push((
+                OperandSource::Call {
+                    result_type,
+                    callee: Callee::Interface(index),
+                    pipeline: false,
+                    values: vec![receiver],
+                    span,
+                },
+                result_type,
             ));
         }
-        let [value, condition, advance]: [Expression; 3] =
+        let [(value, returned), (condition, _), (advance, _)]: [_; 3] =
             calls.try_into().expect("three iterator methods");
-        let returned = value.type_inference(config, symbols);
+        let returned = returned.unwrap_or_else(TypeIndex::empty);
         let element_type = match mode {
             TempForBinding::Clone if !returned.is_empty() => returned,
             TempForBinding::Clone => {
@@ -163,7 +196,12 @@ impl Statement {
                 return invalid_iterator(config, mode, &format!("{name}: {reason}"), span);
             }
         }
-        let element_init = crate::ast::linear::build::checked(&value, symbols, Some(element_type));
+        let target = Some(element_type);
+        let element_init = Ok(OperandInput {
+            transfer: transfer(&value, returned, target, symbols),
+            source: value,
+            target,
+        });
         let element = Rc::new(Variable {
             constant: false,
             read_count: Default::default(),
@@ -173,7 +211,7 @@ impl Statement {
             invalid: false,
             constant_source: None,
             #[cfg(test)]
-            init_val: Some(Box::new(value)),
+            init_val: None,
         });
         let mut child = super::control::child_context(context, SupperScopeType::For);
         if !child.declare(config, element.clone(), binding.1) {
@@ -181,13 +219,15 @@ impl Statement {
         }
         let mut stmts = vec![Self::declare_operand(element, element_init)];
         stmts.extend(Self::parse_scope(config, scope, symbols, &mut child));
-        let execution = match crate::ast::linear::build::checked(&advance, symbols, None) {
-            Ok(input) => Statement::Evaluate(input),
-            Err(error) => Statement::LoweringError(error),
-        };
-        let condition = match crate::ast::linear::build::checked(&condition, symbols, None) {
-            Ok(input) => input,
-            Err(error) => return Self::LoweringError(error),
+        let execution = Statement::Evaluate(OperandInput {
+            source: advance,
+            target: None,
+            transfer: None,
+        });
+        let condition = OperandInput {
+            source: condition,
+            target: None,
+            transfer: None,
         };
         Self::ForBlock(ForStatement {
             init: Some(Box::new(Self::declare_operand(iterator, iterator_init))),

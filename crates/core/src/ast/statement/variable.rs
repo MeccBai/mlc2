@@ -136,6 +136,22 @@ impl Variable {
                 } else {
                     None
                 };
+                let initializer = if let Some(data) = &constant_source {
+                    use crate::ast::linear::{ExprResult, OperandInput, OperandSource};
+                    Ok(OperandInput {
+                        source: OperandSource::Result {
+                            value: ExprResult::ConstantData {
+                                value: data.clone(),
+                                span: var_span,
+                            },
+                            span: var_span,
+                        },
+                        target: Some(ty),
+                        transfer: None,
+                    })
+                } else {
+                    value.into_input(var_span)
+                };
                 record_binding(config, &temp_var.name_span, ty, constant, false, symbols);
                 return Some(VariableDeclaration {
                     binding: Rc::new(Self {
@@ -149,7 +165,7 @@ impl Variable {
                         #[cfg(test)]
                         init_val: None,
                     }),
-                    initializer: value.into_input(var_span),
+                    initializer,
                 });
             }
             (_, expr) => Expression::new(config, (expr, var_span), symbols, ctxt),

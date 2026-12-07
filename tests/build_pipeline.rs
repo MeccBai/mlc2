@@ -121,7 +121,7 @@ fn package_backed_cross_file_ast_and_generic_instances_emit_valid_llvm_object() 
         (
             1,
             "a",
-            "func main() -> i32 { var p = b::P{1}; return b::id<i32>(b::use(p)); }",
+            "func main() -> i32 { var p = b::P{1}; return b::id<i32>(b::id(b::use(p))); }",
         ),
     ] {
         let tokens = mlc_syntax::lexer::tokenize(source).unwrap();
@@ -143,6 +143,35 @@ fn package_backed_cross_file_ast_and_generic_instances_emit_valid_llvm_object() 
         ast.export(&mut package);
         ast.analysis(&mut package);
         assert!(!ast.config.is_poisoned(), "{:?}", ast.config.error_handle());
+        if id == 1 {
+            use mlc_core::ast::linear::{Callee, ExprInst, Stmt};
+            let body = ast.body[0].eir().unwrap();
+            let Some(Stmt::Return(Some(result))) = body.statements().last() else {
+                panic!("expected a value return");
+            };
+            let calls = body
+                .instructions(*result)
+                .iter()
+                .filter_map(|instruction| match instruction {
+                    ExprInst::Call {
+                        callee: Callee::Function(index),
+                        span,
+                        ..
+                    } => Some((*index, &source[span.start..span.end])),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            let [
+                (inner, "b::use(p)"),
+                (inferred, "b::id(b::use(p))"),
+                (explicit, "b::id<i32>(b::id(b::use(p)))"),
+            ] = calls.as_slice()
+            else {
+                panic!("calls must follow evaluation order: {calls:?}");
+            };
+            assert_eq!(inferred, explicit);
+            assert_ne!(inner, inferred);
+        }
         asts.push(ast);
     }
     let target = mlc_manifest::Target::default().triplet();

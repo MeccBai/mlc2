@@ -1,12 +1,11 @@
 use super::Statement;
 use crate::ast::{
     config::Config,
-    expression::Expression,
+    linear::build,
     symbols::{Resolution, StatementContext},
-    types,
 };
-use crate::diagnostic::error::{CompileError, IllegalUseError};
-use crate::parser::out::{Spanned, TempExpr};
+use crate::parser::out::{Span, Spanned, TempExpr};
+use mlc_syntax::operators::Operator;
 
 impl Statement {
     pub(super) fn create_assignment(
@@ -14,59 +13,38 @@ impl Statement {
         target: Spanned<TempExpr>,
         value: Spanned<TempExpr>,
         symbols: &mut dyn Resolution,
-        ctxt: Option<&StatementContext>,
-        span: crate::lexer::Span,
-        compound: bool,
+        context: Option<&StatementContext>,
+        span: Span,
+        compound: Option<Operator>,
     ) -> Self {
-        let right_expr = Expression::new(config, value, symbols, ctxt);
-        if right_expr.is_poisoned() {
-            return Self::Poison;
-        }
-        let (variable, target_type) =
-            match crate::ast::linear::build::place(config, target, symbols, ctxt, span) {
-                Ok(place) => place,
-                Err(error) => return Self::LoweringError(error),
-            };
-        let source_type = right_expr.type_inference(config, symbols);
-        let checked_type = [target_type, source_type].iter().any(|ty| {
-            !ty.is_empty()
-                && matches!(
-                    symbols.get_type(*ty).unqualified(),
-                    types::CompileType::Function(_) | types::CompileType::Str
-                )
-        });
-        right_expr.check_constant_range(target_type, config, symbols, span);
-        if config.is_poisoned() {
-            return Self::Poison;
-        }
-        let mut infer = crate::TypeInfer::new(config, symbols);
-        let compatible = infer
-            .numeric_compatible_with_type(&right_expr, source_type, target_type)
-            .unwrap_or_else(|| {
-                !checked_type || infer.compatible_with_type(&right_expr, source_type, target_type)
-            });
-        if !compatible {
-            config.submit_error(
-                CompileError::IllegalUse(IllegalUseError::TypeMismatched {
-                    expected: target_type.format(symbols),
-                    found: source_type.format(symbols),
-                }),
-                span,
-            );
-            return Self::Poison;
-        }
-        let mut value = right_expr.normalize_initializer(target_type, symbols);
-        if compound && !super::compound::normalize(&mut value, target_type, config, symbols, span) {
-            return Self::Poison;
-        }
-        let value = match crate::ast::linear::build::checked(&value, symbols, Some(target_type)) {
-            Ok(input) => input,
+        let (variable, target_type) = match build::place(config, target, symbols, context, span) {
+            Ok(place) => place,
             Err(error) => return Self::LoweringError(error),
         };
-        Self::Assignment(super::Assignment {
-            variable,
-            value,
-            target_type,
-        })
+        let value_span = value.1;
+        let result = if let Some(op) = compound {
+            build::compound_value(
+                config,
+                &variable,
+                target_type,
+                op,
+                value,
+                symbols,
+                context,
+                span,
+            )
+        } else {
+            build::resolve_as(config, value, target_type, symbols, context)
+                .and_then(|value| build::prepare(config, value, target_type, value_span, symbols))
+                .map(|(input, _)| input)
+        };
+        match result {
+            Ok(value) => Self::Assignment(super::Assignment {
+                variable,
+                value,
+                target_type,
+            }),
+            Err(error) => Self::LoweringError(error),
+        }
     }
 }
