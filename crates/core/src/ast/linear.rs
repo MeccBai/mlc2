@@ -213,6 +213,9 @@ pub enum Intrinsic {
     StrPtr,
     StrFirstByte,
     StrFromParts,
+    StrEq,
+    StrAt,
+    StrView,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

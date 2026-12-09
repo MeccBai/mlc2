@@ -176,9 +176,11 @@ fn native_str_bindings_distinguish_immutability_and_constantness() {
     assert_eq!(scalar_initializer(&main_body(&ast)[3]).value, "7");
 
     valid(
-        r#"func greeting()->str{return "hello";}func main(){var text:mut str=greeting(); text="world";}"#,
+        r#"func main(){var bytes:[i8:1]="a";var text:mut str=str::mut_from_parts(@mut bytes[0],1);text=str::mut_view(text,0,1);}"#,
     );
-    valid(r#"unit Text {pub value:mut str;};func main(){var text=Text{"a"};text.value="b";}"#);
+    valid(
+        r#"unit Text {pub value:mut str;};func main(){var bytes:[i8:1]="a";var text=Text{str::mut_from_parts(@mut bytes[0],1)};text.value=str::mut_view(text.value,0,1);}"#,
+    );
     invalid_semantics(
         r#"unit Text {pub value:str;};func main(){var text=Text{"a"};text.value="b";}"#,
     );

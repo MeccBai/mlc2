@@ -227,7 +227,7 @@ pub(super) fn resolve_builtin(
     let source = operands[0].0.ty;
     let byte = symbols.get_base(DataType::Integer, 8, true);
     let length = symbols.get_base(DataType::Integer, 64, false);
-    let mut targets = [None; 2];
+    let mut targets = [None; 3];
     let (intrinsic, result_type) = match kind {
         Builtin::Abort
         | Builtin::Panic
@@ -257,13 +257,59 @@ pub(super) fn resolve_builtin(
                 _ => unreachable!(),
             }
         }
-        Builtin::StrFromParts => {
-            let pointer = byte.make_ref(symbols, false);
+        Builtin::StrEq | Builtin::StrAt | Builtin::StrView | Builtin::StrMutView => {
+            if !matches!(symbols.get_type(source).unqualified(), CompileType::Str) {
+                return Err(invalid(config));
+            }
+            match kind {
+                Builtin::StrEq => {
+                    if !matches!(
+                        symbols.get_type(operands[1].0.ty).unqualified(),
+                        CompileType::Str
+                    ) {
+                        return Err(invalid(config));
+                    }
+                    (
+                        Some(Intrinsic::StrEq),
+                        Some(symbols.get_base(DataType::Boolean, 1, false)),
+                    )
+                }
+                Builtin::StrAt => {
+                    targets[1] = Some(length);
+                    (
+                        Some(Intrinsic::StrAt),
+                        Some(symbols.get_base(DataType::Integer, 8, false)),
+                    )
+                }
+                Builtin::StrView | Builtin::StrMutView => {
+                    let ty = if kind == Builtin::StrMutView {
+                        if !symbols.get_type(source).is_mutable_str() {
+                            return Err(invalid(config));
+                        }
+                        source.with_immutability(false, symbols)
+                    } else {
+                        str_type
+                    };
+                    targets[1] = Some(length);
+                    targets[2] = Some(length);
+                    (Some(Intrinsic::StrView), Some(ty))
+                }
+                _ => unreachable!(),
+            }
+        }
+        Builtin::StrFromParts | Builtin::StrMutFromParts => {
+            let mutable = kind == Builtin::StrMutFromParts;
+            let pointer = byte.make_ref(symbols, mutable);
             if !pointer.type_check(true, &source, symbols) {
                 return Err(invalid(config));
             }
             targets[1] = Some(length);
-            (Some(Intrinsic::StrFromParts), Some(str_type))
+            let ty = if mutable {
+                CompileType::mutable_str(symbols)
+            } else {
+                str_type
+            };
+            (Some(Intrinsic::StrFromParts), Some(ty))
         }
         Builtin::Address => {
             let target = target.expect("address target");
@@ -352,6 +398,16 @@ pub(super) fn resolve_builtin(
         _ => unreachable!("handled special builtin"),
     };
     let recipe = match kind {
+        Builtin::StrEq | Builtin::StrAt | Builtin::StrView => operands
+            .iter()
+            .map(|(value, _)| value.constant.clone())
+            .collect::<Option<Vec<_>>>()
+            .map(|values| ConstantValue::StringOperation {
+                kind,
+                values,
+                ty: result_type.unwrap(),
+                span,
+            }),
         Builtin::Cast
         | Builtin::StrLen
         | Builtin::StrFirstByte

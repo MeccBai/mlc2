@@ -6,15 +6,21 @@
 func greeting() -> str { return "hello"; }
 
 func main() {
-    var first: str = greeting();
-    var current: mut str = first;
-    current = "world";
+    val label: str = greeting();
+    var buffer: [i8: 4] = "a中";
+    val writable = str::mut_from_parts(@mut buffer[0], 4);
+    val tail: mut str = str::mut_view(writable, 1, 3);
+    val readonly: str = str::view(tail, 0, 3);
     const bytes: u64 = str::len("中\0文");
-    const label: str = "ready";
+    const status: str = "ready";
 }
 ~~~
 
-普通 `str` 绑定默认不可重新赋值，允许用运行时值初始化。`mut str` 允许重新赋值，字符串的字节仍是只读的。需要编译期值时，使用 `const name: str`，也可以写 `var name: const str`。
+普通 `str` 只提供只读字节访问，也允许用运行时值初始化。`mut str` 表示可写缓冲区上的视图，由 `str::mut_from_parts(ptr, len)` 从可写的 `$mut i8` 指针构造。字面量和只读 `str` 不能转换为 `mut str`。
+
+`str::eq(a, b)` 按字节比较。`str::at(text, index)` 按零基字节索引返回 `u8`。`str::view(text, start, length)` 返回只读视图。`str::mut_view(text, start, length)` 只接受 `mut str`，返回 `mut str`。两种切片都使用字节偏移和长度，并检查 UTF-8 边界。
+
+需要编译期值时，使用 `const name: str`，也可以写 `var name: const str`。
 
 `text.first_byte()` 返回首个 UTF-8 字节，类型为 `u8`。例如 `"+".first_byte()` 为 `43`，`"中".first_byte()` 为 `228`。空字符串返回 `0`。
 

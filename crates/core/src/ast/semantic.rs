@@ -138,7 +138,7 @@ pub fn display_type(ty: TypeIndex, symbols: &(impl TypeLookup + ?Sized)) -> Stri
     if ty.is_empty() {
         return "void".into();
     }
-    short_name(&symbols.get_type(ty).unqualified().format(symbols))
+    short_name(&symbols.get_type(ty).without_immutability().format(symbols))
 }
 pub fn function_signature(
     name: &str,

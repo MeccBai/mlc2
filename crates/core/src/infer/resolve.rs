@@ -24,9 +24,10 @@ pub(crate) fn resolve_type(
         panic!("Macro metadata type {ty} reached runtime type resolution");
     }
     match temp {
-        TempType::MutableStr | TempType::ConstStr => {
+        TempType::MutableStr => Some(CompileType::mutable_str(symbols)),
+        TempType::ConstStr => {
             let ty = symbols.local_type("str")?;
-            Some(ty.with_immutability(matches!(temp, TempType::ConstStr), symbols))
+            Some(ty.with_immutability(true, symbols))
         }
         TempType::Function {
             params,

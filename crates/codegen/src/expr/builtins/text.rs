@@ -2,6 +2,52 @@ use super::*;
 use crate::instruction::Condition;
 
 impl Expander<'_> {
+    pub(super) fn str_operation(
+        &mut self,
+        op: mlc_core::ast::linear::Intrinsic,
+        args: impl Iterator<Item = Lowered>,
+    ) -> Lowered {
+        use crate::memory::string_ops::{STR_AT, STR_EQ, STR_VIEW};
+        use mlc_core::ast::linear::Intrinsic;
+        let (name, ty) = match op {
+            Intrinsic::StrEq => (STR_EQ, LlvmType::Int(1)),
+            Intrinsic::StrAt => (STR_AT, LlvmType::Int(8)),
+            Intrinsic::StrView => (
+                STR_VIEW,
+                LlvmType::Struct(vec![LlvmType::Ptr, LlvmType::Int(64)]),
+            ),
+            _ => unreachable!(),
+        };
+        let mut code = Vec::new();
+        let args = args
+            .map(|mut arg| {
+                let value = self.load(&mut arg.value);
+                code.extend(arg.value.code);
+                TypedValue {
+                    ty: arg.value.ty,
+                    value,
+                }
+            })
+            .collect();
+        let target = self.allocate();
+        code.push(Instruction::Call {
+            target: Some(target),
+            func: IrValue::Global(name.into()),
+            return_type: ty.clone(),
+            args,
+            variadic_params: None,
+        });
+        Lowered {
+            signed: false,
+            value: LlvmValue {
+                code,
+                ty,
+                reg: Some(target),
+                in_reg: true,
+            },
+        }
+    }
+
     pub(super) fn ctfe_output(&mut self, kind: Builtin, mut text: LlvmValue) -> Lowered {
         if self.symbols.ctfe_worker {
             let operand = self.load(&mut text);

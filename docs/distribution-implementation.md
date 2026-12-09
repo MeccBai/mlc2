@@ -53,7 +53,7 @@ $env:MLC = 'D:/mlc'
 
 脚本复制所选 profile 的四个 EXE、对应 PDB（若生成）、LLVM-C.dll、原生工具和
 runtimes，并部署一份各 profile 共用的标准包源码。生成缓存 .compiled 不从仓库复制；
-安装后自动运行 mlc setup。部署 0.2.5 时会移除旧目录布局对应的 std 和 c_std 0.2.4 注册项。仓库提供的同名同版本包记录会更新，安装目录中的其他包文件保留。注册表与安装锁都位于 packages/ 下。LLVM DLL 从构建输出或当前 LLVM
+安装后自动运行 mlc setup。部署 0.3.0 时会移除 std 和 c_std 的 0.2.4、0.2.5 注册项。仓库提供的同名同版本包记录会更新，安装目录中的其他包文件保留。注册表与安装锁都位于 packages/ 下。LLVM DLL 从构建输出或当前 LLVM
 开发环境取得；缺少程序、LLVM DLL 或必要的 MSVC 工具/运行库时，复制前直接报错。
 
 mlc-build 和 mlc-lsp 加载 LLVM-C.dll；分发器与格式化器不加载 LLVM。

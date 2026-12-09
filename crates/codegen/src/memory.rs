@@ -18,6 +18,9 @@ pub(super) static RUNTIME_DECLARATIONS: LazyLock<HashMap<&'static str, &'static 
         ])
     });
 
+#[path = "memory_string_ops.rs"]
+pub(super) mod string_ops;
+
 pub(super) const TRAP: &str = "llvm.trap";
 pub(super) const MEMSET: &str = "llvm.memset.p0.i64";
 pub(super) const MEMCPY: &str = "llvm.memcpy.p0.p0.i64";
@@ -89,6 +92,15 @@ impl IrGenerator {
             }
         }
         for name in intrinsics {
+            if let Some((definition, needs_trap)) = string_ops::definition(name) {
+                if needs_trap && self.remember_symbol(format!("intrinsic::{TRAP}")) {
+                    writeln!(self.header, "declare void @llvm.trap()").unwrap();
+                }
+                if self.remember_symbol(format!("intrinsic::{name}")) {
+                    self.header.push_str(definition);
+                }
+                continue;
+            }
             if name == "__mlc_write_stderr" {
                 if self.remember_symbol(name.clone()) {
                     let bits = crate::ast::types::TypeLookup::target_layout(package).ptr_size * 8;

@@ -244,6 +244,9 @@ impl Execution<'_, '_> {
             StrFirstByte => Intrinsic::StrFirstByte,
             StrAsPtr | ConstCStr => Intrinsic::StrPtr,
             StrFromParts => Intrinsic::StrFromParts,
+            StrEq => Intrinsic::StrEq,
+            StrAt => Intrinsic::StrAt,
+            StrView => Intrinsic::StrView,
             Cast => Intrinsic::Cast {
                 target: required_type(ty)?,
             },
@@ -289,6 +292,41 @@ impl Execution<'_, '_> {
                     StrPtr => Ok(Value::StringPointer(value)),
                     _ => unreachable!(),
                 }
+            }
+            StrEq | StrAt | StrView => {
+                let Value::String(text) = required_argument(args.next())? else {
+                    return Err(EvalError::Invalid("expected str"));
+                };
+                if matches!(op, StrEq) {
+                    let Value::String(other) = required_argument(args.next())? else {
+                        return Err(EvalError::Invalid("expected str"));
+                    };
+                    return Ok(Value::scalar(
+                        required_type(ty)?,
+                        (text == other).to_string(),
+                    ));
+                }
+                let mut index = || {
+                    let value = required_argument(args.next())?.scalar_value()?;
+                    usize::try_from(parse_integer(&value)?)
+                        .map_err(|_| EvalError::Undefined("string index is out of range"))
+                };
+                let start = index()?;
+                if matches!(op, StrAt) {
+                    let byte = text
+                        .as_bytes()
+                        .get(start)
+                        .ok_or(EvalError::Undefined("string index is out of range"))?;
+                    return Ok(Value::scalar(required_type(ty)?, byte.to_string()));
+                }
+                let length = index()?;
+                let view = start
+                    .checked_add(length)
+                    .and_then(|end| text.get(start..end))
+                    .ok_or(EvalError::Undefined(
+                        "string view is outside valid UTF-8 boundaries",
+                    ))?;
+                Ok(Value::String(view.into()))
             }
             StrFromParts => {
                 let Value::StringPointer(mut bytes) = required_argument(args.next())? else {

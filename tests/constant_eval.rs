@@ -27,31 +27,26 @@ const HOST: &str = mlc_manifest::Target::host().triplet();
 
 #[test]
 fn ctfe_updates_string_view_slots_in_a_stack_array() {
-    for element in ["str", "mut str"] {
-        let source = format!(
-            r#"const func<T> split(pattern:str, seed:T)->T {{
-                var parts=seed;
-                parts[0]=str::from_parts(str::as_ptr(pattern),cast<u64>(1));
-                return parts;
-            }}
-            func main()->i32 {{
-                const seed:[{element}:2]=["long","tail"];
-                const parts=split("abc",seed);
-                return cast<i32>(str::len(parts[0]));
-            }}"#
-        );
-        let (root, output) = compile(&source, HOST);
-        success(&output);
-        let ir = ir(&root, HOST);
-        assert!(ir.contains("alloca [2 x { ptr, i64 }]"), "{ir}");
-        assert!(ir.contains(r#"c"\61\00""#), "{ir}");
-        assert!(
-            ir.lines()
-                .any(|line| line.contains("insertvalue { ptr, i64 }")
-                    && line.ends_with(", i64 1, 1")),
-            "{ir}"
-        );
-    }
+    let source = r#"const func<T> split(pattern:str, seed:T)->T {
+            var parts=seed;
+            parts[0]=str::from_parts(str::as_ptr(pattern),cast<u64>(1));
+            return parts;
+        }
+        func main()->i32 {
+            const seed:[str:2]=["long","tail"];
+            const parts=split("abc",seed);
+            return cast<i32>(str::len(parts[0]));
+        }"#;
+    let (root, output) = compile(source, HOST);
+    success(&output);
+    let ir = ir(&root, HOST);
+    assert!(ir.contains("alloca [2 x { ptr, i64 }]"), "{ir}");
+    assert!(ir.contains(r#"c"\61\00""#), "{ir}");
+    assert!(
+        ir.lines()
+            .any(|line| line.contains("insertvalue { ptr, i64 }") && line.ends_with(", i64 1, 1")),
+        "{ir}"
+    );
     let (_, output) = compile(
         r#"func main(){var parts:[const str:1]=["a"];parts[0]="b";}"#,
         HOST,

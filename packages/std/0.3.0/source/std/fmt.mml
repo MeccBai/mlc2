@@ -161,15 +161,36 @@ func unsigned(value: u64) -> String {
 }
 
 
-// The CRT supplies rounded significant digits only. Sign, punctuation, trailing
-// zero removal and the general-format exponent policy live in this library.
+// Check a decimal coefficient without locale-dependent decimal punctuation.
+func roundtrips(coefficient: u64, power: i32, value: f64, single: bool) -> bool {
+    var bytes: [i8: 32] = "";
+    var first: u64 = 20;
+    var remaining = coefficient;
+    while (remaining != 0) {
+        first = first - 1;
+        bytes[first] = cast<i8>(remaining % 10) + cast<i8>("0".first_byte());
+        remaining = remaining / 10;
+    }
+    bytes[20] = cast<i8>("e".first_byte());
+    var exponent = power;
+    if (power < 0) {
+        bytes[21] = cast<i8>("-".first_byte());
+        exponent = 0 - power;
+    } else {
+        bytes[21] = cast<i8>("+".first_byte());
+    }
+    bytes[22] = cast<i8>(exponent / 100) + cast<i8>("0".first_byte());
+    bytes[23] = cast<i8>((exponent / 10) % 10) + cast<i8>("0".first_byte());
+    bytes[24] = cast<i8>(exponent % 10) + cast<i8>("0".first_byte());
+    var marker: i8 = 0;
+    var end = @mut marker;
+    if (single) {
+        return cast<f64>(c_std::lib::strtof(@bytes[first], @mut end)) == value;
+    }
+    return c_std::lib::strtod(@bytes[first], @mut end) == value;
+}
 
-
-
-
-
-
-func floating(value: f64) -> String {
+func floating(value: f64, single: bool) -> String {
     val representation = cast<$u64>(@value);
     val bits = $representation;
     const fraction_bits: u64 = 52;
@@ -218,9 +239,76 @@ func floating(value: f64) -> String {
     if (count == 0) {
         std::builtin::abort();
     }
-    while (count > 1 && digits[count - 1] == cast<i8>("0".first_byte())) {
-        count = count - 1;
+    // A 17-digit seed locates the two adjacent decimal candidates at each
+    // precision. Try the nearer candidate first and verify in the original width.
+    var seed: u64 = 0;
+    var digit_index: u64 = 0;
+    while (digit_index < count) {
+        seed = seed * 10 + cast<u64>(digits[digit_index] - cast<i8>("0".first_byte()));
+        digit_index = digit_index + 1;
     }
+    if (seed == 0) {
+        std::builtin::abort();
+    }
+    var absolute = value;
+    if (negative) {
+        absolute = 0.0 - value;
+    }
+    val width = cast<i32>(count);
+    var low = 1;
+    var high = width;
+    if (single && high > 9) {
+        high = 9;
+    }
+    var shortest = seed;
+    var shortest_power = decimal_point - width;
+    while (low <= high) {
+        val precision = (low + high) / 2;
+        var scale: u64 = 1;
+        var omitted = width - precision;
+        while (omitted > 0) {
+            scale = scale * 10;
+            omitted = omitted - 1;
+        }
+        val lower = seed / scale;
+        val power = decimal_point - precision;
+        var preferred = lower;
+        var alternate = lower + 1;
+        if (seed % scale * 2 >= scale) {
+            preferred = lower + 1;
+            alternate = lower;
+        }
+        var candidate = preferred;
+        var found = roundtrips(candidate, power, absolute, single);
+        if (!found && alternate != candidate) {
+            candidate = alternate;
+            found = roundtrips(candidate, power, absolute, single);
+        }
+        if (found) {
+            shortest = candidate;
+            shortest_power = power;
+            high = precision - 1;
+        } else {
+            low = precision + 1;
+        }
+    }
+    while (shortest % 10 == 0) {
+        shortest = shortest / 10;
+        shortest_power = shortest_power + 1;
+    }
+    count = 0;
+    var digit_count = shortest;
+    while (digit_count != 0) {
+        count = count + 1;
+        digit_count = digit_count / 10;
+    }
+    var remaining_digits = count;
+    while (remaining_digits != 0) {
+        remaining_digits = remaining_digits - 1;
+        digits[remaining_digits] = cast<i8>(shortest % 10) + cast<i8>("0".first_byte());
+        shortest = shortest / 10;
+    }
+    decimal_point = shortest_power + cast<i32>(count);
     var bytes: [i8: 32] = "";
     var length: u64 = 0;
     if (negative) {
@@ -341,12 +429,12 @@ api u64::func format(self) -> String {
 
 
 api f32::func format(self) -> String {
-    return floating(cast<f64>($self));
+    return floating(cast<f64>($self), true);
 }
 
 
 api f64::func format(self) -> String {
-    return floating($self);
+    return floating($self, false);
 }
 
 

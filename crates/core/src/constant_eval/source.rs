@@ -85,7 +85,7 @@ fn quote(value: &str) -> String {
 }
 
 pub(super) fn type_source(ty: TypeIndex, symbols: &dyn Resolution) -> String {
-    syntax_name(&symbols.get_type(ty).unqualified().format(symbols))
+    syntax_name(&symbols.get_type(ty).without_immutability().format(symbols))
 }
 pub(super) fn syntax_name(name: &str) -> String {
     let mut out = String::new();

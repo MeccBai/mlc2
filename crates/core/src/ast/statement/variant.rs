@@ -117,8 +117,11 @@ impl Statement {
                 return Self::Poison;
             };
             let Some(tag) = variant.candidates.iter().position(|ty| {
-                symbols.get_type(*ty).unqualified().format(symbols)
-                    == symbols.get_type(candidate).unqualified().format(symbols)
+                symbols.get_type(*ty).without_immutability().format(symbols)
+                    == symbols
+                        .get_type(candidate)
+                        .without_immutability()
+                        .format(symbols)
             }) else {
                 config.submit_error(
                     CompileError::IllegalUse(IllegalUseError::InvalidUnion {

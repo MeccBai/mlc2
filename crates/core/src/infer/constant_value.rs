@@ -21,6 +21,12 @@ pub(crate) enum ConstantValue {
         value: Box<Self>,
         ty: TypeIndex,
     },
+    StringOperation {
+        kind: crate::ast::builtins::Builtin,
+        values: Vec<Self>,
+        ty: TypeIndex,
+        span: Span,
+    },
     BitPattern(Box<Self>, TypeIndex),
     BitNot(Box<Self>),
     Call {
@@ -48,9 +54,9 @@ impl ConstantValue {
             | Self::Negated(value)
             | Self::Field(value, _) => value.is_inline(),
             Self::Index(base, index) => base.is_inline() && index.is_inline(),
-            Self::Infix(values, _) | Self::Aggregate(_, _, values) => {
-                values.iter().all(Self::is_inline)
-            }
+            Self::Infix(values, _)
+            | Self::Aggregate(_, _, values)
+            | Self::StringOperation { values, .. } => values.iter().all(Self::is_inline),
         }
     }
 
@@ -78,6 +84,63 @@ impl ConstantValue {
                     _ => return None,
                 };
                 Some(ConstantData::Scalar(ConstValue { ty, value }))
+            }
+            Self::StringOperation {
+                kind,
+                values,
+                ty,
+                span,
+            } => {
+                use crate::ast::builtins::Builtin;
+                let values = values
+                    .into_iter()
+                    .map(|value| value.materialize(config, symbols))
+                    .collect::<Option<Vec<_>>>()?;
+                let index = |value: &ConstValue| value.value.parse::<usize>().ok();
+                match (kind, values.as_slice()) {
+                    (Builtin::StrEq, [ConstantData::String(left), ConstantData::String(right)]) => {
+                        Some(ConstantData::Scalar(ConstValue {
+                            ty,
+                            value: (left == right).to_string(),
+                        }))
+                    }
+                    (Builtin::StrAt, [ConstantData::String(text), ConstantData::Scalar(at)]) => {
+                        index(at)
+                            .and_then(|at| text.as_bytes().get(at))
+                            .map(|byte| {
+                                ConstantData::Scalar(ConstValue {
+                                    ty,
+                                    value: byte.to_string(),
+                                })
+                            })
+                    }
+                    (
+                        Builtin::StrView,
+                        [
+                            ConstantData::String(text),
+                            ConstantData::Scalar(start),
+                            ConstantData::Scalar(length),
+                        ],
+                    ) => index(start)
+                        .zip(index(length))
+                        .and_then(|(start, length)| text.get(start..start.checked_add(length)?))
+                        .map(|view| ConstantData::String(view.into())),
+                    _ => None,
+                }
+                .or_else(|| {
+                    config.submit_error(
+                        CompileError::IllegalUse(IllegalUseError::InvalidBuiltinArgument {
+                            name: match kind {
+                                Builtin::StrAt => "str::at",
+                                Builtin::StrView => "str::view",
+                                _ => "str::eq",
+                            }
+                            .into(),
+                        }),
+                        span,
+                    );
+                    None
+                })
             }
             Self::BitPattern(value, ty) => {
                 let input = value.scalar(config, symbols)?;

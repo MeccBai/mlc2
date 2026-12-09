@@ -234,7 +234,7 @@ pub const EXAMPLES: &[Example] = &[
     ),
     example!(
         "native-str",
-        "Runtime str values, mutable bindings and the first UTF-8 byte",
+        "Read-only strings, writable views and UTF-8 bytes",
         "native_str",
         "Standard library",
         "ascii=43 utf8=228\ntext=中 bytes=3\n"

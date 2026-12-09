@@ -133,7 +133,10 @@ $catalogueLock = [IO.File]::Open($lockPath, [IO.FileMode]::CreateNew, [IO.FileAc
 try {
     $records = Read-PackageRecords $destinationCatalogue
     foreach ($name in @('std', 'c_std')) {
-        if ($sourceRecords.Contains("$name/0.2.5")) { $records.Remove("$name/0.2.4") }
+        if ($sourceRecords.Contains("$name/0.3.0")) {
+            $records.Remove("$name/0.2.4")
+            $records.Remove("$name/0.2.5")
+        }
     }
     foreach ($key in $sourceRecords.Keys) { $records[$key] = $sourceRecords[$key] }
     foreach ($program in $programs) { Publish-File (Join-Path $artifactRoot $program) (Join-Path $installationRoot $program) }

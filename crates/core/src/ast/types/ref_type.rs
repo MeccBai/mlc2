@@ -137,6 +137,10 @@ impl RefType {
         if !self.base.type_check(false, &other.base, symbols) {
             return false;
         }
+        // A writable reference can replace its pointee, including its string view.
+        if self.mut_base && !other.base.type_check(false, &self.base, symbols) {
+            return false;
+        }
         if self.level != other.level {
             return false;
         }

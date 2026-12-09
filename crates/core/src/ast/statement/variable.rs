@@ -177,7 +177,7 @@ impl Binding {
             }
             (_, None) => inferred,
         };
-        let mutable_str = matches!(temp_var.ty, Some((out::TempType::MutableStr, _)));
+        let mutable_str = symbols.get_type(ty).is_mutable_str();
         let immutable_str =
             !mutable_str && matches!(symbols.get_type(ty).unqualified(), types::CompileType::Str);
         let ty = ty.with_immutability(

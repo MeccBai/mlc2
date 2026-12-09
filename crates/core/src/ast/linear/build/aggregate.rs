@@ -281,12 +281,21 @@ fn union(
             "Union construction requires a candidate value",
         ));
     }
-    let source = symbols.get_type(child.ty).unqualified().format(symbols);
+    let source = symbols
+        .get_type(child.ty)
+        .without_immutability()
+        .format(symbols);
     let (index, candidate) = candidates
         .iter()
         .copied()
         .enumerate()
-        .find(|(_, candidate)| symbols.get_type(*candidate).unqualified().format(symbols) == source)
+        .find(|(_, candidate)| {
+            symbols
+                .get_type(*candidate)
+                .without_immutability()
+                .format(symbols)
+                == source
+        })
         .ok_or_else(|| {
             invalid(
                 config,

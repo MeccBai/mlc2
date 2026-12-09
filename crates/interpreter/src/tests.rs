@@ -147,6 +147,39 @@ fn updates_array_places_through_local_references_and_runs_string_builtins() {
 }
 
 #[test]
+fn string_operations_preserve_byte_offsets_and_reject_bad_views() {
+    let mut package = PackageSymbolTable::new();
+    let module = analyze(
+        &mut package,
+        0,
+        "test",
+        r#"
+        func check(text:str)->i32 {
+            var tail = str::view(text,1,3);
+            if(str::eq(tail,"中")){return cast<i32>(str::at(tail,0));}
+            return 0;
+        }
+        func invalid(text:str)->str { return str::view(text,1,1); }
+        "#,
+    );
+    let interpreter = Interpreter::new(&module, &package);
+    assert_eq!(
+        interpreter.execute(
+            function(&module, &package, "check"),
+            &[ConstantData::String("a中".into())],
+        ),
+        Ok(Some(scalar(&package, "228")))
+    );
+    assert!(matches!(
+        interpreter.execute(
+            function(&module, &package, "invalid"),
+            &[ConstantData::String("中".into())],
+        ),
+        Err(EvalError::Undefined(_))
+    ));
+}
+
+#[test]
 fn matches_a_borrowed_union_and_retains_payload_mutation() {
     let mut package = PackageSymbolTable::new();
     let module = analyze(

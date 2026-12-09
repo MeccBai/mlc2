@@ -31,6 +31,9 @@ impl Expander<'_> {
             Intrinsic::StrFirstByte => self.str_first_byte(first.value),
             Intrinsic::StrLen => self.str_field(Builtin::StrLen, first.value),
             Intrinsic::StrPtr => self.str_field(Builtin::StrAsPtr, first.value),
+            Intrinsic::StrEq | Intrinsic::StrAt | Intrinsic::StrView => {
+                self.str_operation(op, std::iter::once(first).chain(args))
+            }
             Intrinsic::StrFromParts => {
                 let length = args.next().unwrap();
                 self.str_from_parts(first.value, length.value, length.signed)

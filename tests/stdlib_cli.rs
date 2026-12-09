@@ -41,6 +41,35 @@ fn success(result: &Output) {
 }
 
 #[test]
+fn native_str_operations_fold_constants_and_run() {
+    let (_, result) = compile(
+        r#"
+func same(left:str,right:str)->bool{return str::eq(left,right);}
+func byte(text:str,index:u64)->u8{return str::at(text,index);}
+func slice(text:str,start:u64,length:u64)->str{return str::view(text,start,length);}
+func main()->i32 {
+    const text = str::view("a中\0b",1,4);
+    const first = str::at(text,0);
+    const equal = str::eq(text,"中\0");
+    if(!equal || first!=cast<u8>(228)){return 1;}
+    if(!same(slice("a中\0b",1,4),text) || same(text,"中")){return 2;}
+    if(byte(text,3)!=cast<u8>(0) || !same(slice("",0,0),"")){return 3;}
+    return 0;
+}
+"#,
+        true,
+    );
+    success(&result);
+    for invalid in [
+        "const bad=str::at(\"\",0);",
+        "const bad=str::view(\"中\",1,1);",
+    ] {
+        let (_, result) = compile(&format!("func main()->i32{{{invalid}return 0;}}"), false);
+        assert!(!result.status.success(), "{invalid}");
+    }
+}
+
+#[test]
 fn vec_accepts_resource_elements_and_compiles_growth() {
     let (_, result) = compile(
         r#"
@@ -238,7 +267,7 @@ fn standard_library_hides_writer_and_validates_macros() {
             "precondition returned false",
         ),
         (
-            "import std;func main(){var pattern:mut str=\"{}\";var x=std::format!(pattern,1);}",
+            "import std;func main(){var bytes:[i8:2]=\"{}\";var pattern=str::mut_from_parts(@mut bytes[0],2);var x=std::format!(pattern,1);}",
             "compile-time string",
         ),
         (
@@ -267,10 +296,9 @@ using format=std::format;
 export unit Point{pub x:i32;};
 api Point::func format(self)->std::String{return format!("Point({})",self->x);}
 func main()->i32{
-    var view:mut str="中\0文";
     var s:std::String=std::String::from("hello");
     s.append(" world");
-    view=s.view();
+    val view=s.view();
     var result:std::String=format!("{} {} {} {} {}",Point{42},cast<f32>(1.5),cast<u64>(18446744073709551615),false,view);
     return 0;
 }"#,
@@ -365,6 +393,39 @@ func main()->i32 {
         output.contains("prefix:1 中文 true 100%\n\n{42}\0end\n"),
         "{output:?}"
     );
+}
+
+#[test]
+fn mutable_str_views_require_writable_backing_and_preserve_the_capability() {
+    let (_, result) = compile(
+        r#"
+func part(text:mut str)->mut str{return str::mut_view(text,1,1);}
+func main()->i32{
+    var bytes:[i8:2]="ab";
+    val text=str::mut_from_parts(@mut bytes[0],2);
+    var tail=part(text);
+    tail=str::mut_view(tail,0,1);
+    val readonly:str=str::view(tail,0,1);
+    bytes[1]=cast<i8>(99);
+    if(!str::eq(readonly,"c")){return 1;}
+    return 0;
+}
+"#,
+        true,
+    );
+    success(&result);
+    for source in [
+        r#"func main(){var bad=str::mut_view("a",0,1);}"#,
+        r#"func main(){var bad:mut str="a";}"#,
+        r#"func main(){var bad=str::mut_from_parts(str::as_ptr("a"),1);}"#,
+        r#"func main(){var b:[i8:1]="a";val m=str::mut_from_parts(@mut b[0],1);var bad=str::mut_view(str::view(m,0,1),0,1);}"#,
+        r#"func main(){var b:[i8:1]="a";val m=str::mut_from_parts(@mut b[0],1);var bad:mut str=str::view(m,0,1);}"#,
+        r#"func take(value:mut str){}func main(){take("a");}"#,
+        r#"func replace(value:$mut str){}func main(){var b:[i8:1]="a";var m=str::mut_from_parts(@mut b[0],1);replace(@mut m);}"#,
+    ] {
+        let (_, result) = compile(source, false);
+        assert!(!result.status.success(), "{source}");
+    }
 }
 
 #[test]
@@ -466,28 +527,48 @@ func main()->i32 {
 
 #[test]
 #[ignore = "Requires bundled ld.lld and runtime beside mlc"]
-fn primitive_formatters_match_numeric_reference_and_handle_ieee_edges() {
+fn primitive_formatters_roundtrip_with_minimum_precision_and_handle_ieee_edges() {
     let mut source = String::from(
         r#"
 import std;
 import c_std::io;
 import c_std::runtime;
-func check_float(bits:u64)->i32 {
+import c_std::lib;
+func significant_digits(text:str)->u64 {
+    var index:u64=0; var digits:u64=0; var significant:u64=0;
+    while(index<str::len(text)) {
+        val byte=str::at(text,index);
+        if(byte=="e".first_byte()){break;}
+        if(byte>="0".first_byte() && byte<="9".first_byte()) {
+            if(byte!="0".first_byte() || digits!=0){digits=digits+1;}
+            if(byte!="0".first_byte()){significant=digits;}
+        }
+        index=index+1;
+    }
+    return significant;
+}
+func check_float(bits:u64,wanted:u64)->i32 {
     var value:f64=0.0;
     val slot=cast<$mut u64>(@mut value);$slot=bits;
     var actual=std::format!("{}",value);
-    var expected:[i8:128]="";
-    c_std::runtime::snprintf(@mut expected[0],cast<u64>(128),const_c_str("%.17g"),value);
-    if(c_std::runtime::strcmp(actual.as_ptr(),@expected[0])!=0){c_std::io::printf(const_c_str("float bits=%llu expected=%s actual=%s\n"),bits,@expected[0],actual.as_ptr());return 1;}
+    var marker:i8=0; var end=@mut marker;
+    val parsed=c_std::lib::strtod(actual.as_ptr(),@mut end);
+    if($(cast<$u64>(@parsed))!=bits || significant_digits(actual.view())!=wanted){
+        c_std::io::printf(const_c_str("float bits=%llu actual=%s expected precision=%llu\n"),bits,actual.as_ptr(),wanted);
+        return 1;
+    }
     return 0;
 }
-func check_float32(bits:u32)->i32 {
+func check_float32(bits:u32,wanted:u64)->i32 {
     var value:f32=cast<f32>(0.0);
     val slot=cast<$mut u32>(@mut value);$slot=bits;
     var actual=std::format!("{}",value);
-    var expected:[i8:128]="";
-    c_std::runtime::snprintf(@mut expected[0],cast<u64>(128),const_c_str("%.17g"),cast<f64>(value));
-    if(c_std::runtime::strcmp(actual.as_ptr(),@expected[0])!=0){c_std::io::printf(const_c_str("float32 bits=%u expected=%s actual=%s\n"),bits,@expected[0],actual.as_ptr());return 1;}
+    var marker:i8=0; var end=@mut marker;
+    val parsed=c_std::lib::strtof(actual.as_ptr(),@mut end);
+    if($(cast<$u32>(@parsed))!=bits || significant_digits(actual.view())!=wanted){
+        c_std::io::printf(const_c_str("float32 bits=%u actual=%s expected precision=%llu\n"),bits,actual.as_ptr(),wanted);
+        return 1;
+    }
     return 0;
 }
 func check_integer(bits:u64)->i32 {
@@ -515,6 +596,16 @@ func main()->i32 {
     if(c_std::runtime::strcmp(escapes.as_ptr(),const_c_str("a{b42c}d{}"))!=0){return 6;}
 "#,
     );
+    let precision = |scientific: String| {
+        scientific
+            .split('e')
+            .next()
+            .unwrap()
+            .bytes()
+            .filter(u8::is_ascii_digit)
+            .skip_while(|byte| *byte == b'0')
+            .count()
+    };
     let mut edges = vec![
         0_u64,
         1,
@@ -530,8 +621,25 @@ func main()->i32 {
     }
     for bits in edges {
         for bits in [bits, bits | (1_u64 << 63)] {
+            let digits = precision(format!("{:e}", f64::from_bits(bits)));
             source.push_str(&format!(
-                "if(check_float(cast<u64>({bits}))!=0){{return 7;}}\n"
+                "if(check_float(cast<u64>({bits}),cast<u64>({digits}))!=0){{return 7;}}\n"
+            ));
+        }
+    }
+    for magnitude in [
+        0_u32,
+        1,
+        2,
+        0x007f_ffff,
+        0x0080_0000,
+        0x7f7f_ffff,
+        0.1_f32.to_bits(),
+    ] {
+        for bits in [magnitude, magnitude | (1_u32 << 31)] {
+            let digits = precision(format!("{:e}", f32::from_bits(bits)));
+            source.push_str(&format!(
+                "if(check_float32(cast<u32>({bits}),cast<u64>({digits}))!=0){{return 10;}}\n"
             ));
         }
     }
@@ -539,8 +647,9 @@ func main()->i32 {
     for _ in 0..256 {
         random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
         if random & 0x7ff0_0000_0000_0000 != 0x7ff0_0000_0000_0000 {
+            let digits = precision(format!("{:e}", f64::from_bits(random)));
             source.push_str(&format!(
-                "if(check_float(cast<u64>({random}))!=0){{return 8;}}\n"
+                "if(check_float(cast<u64>({random}),cast<u64>({digits}))!=0){{return 8;}}\n"
             ));
         }
         source.push_str(&format!(
@@ -548,8 +657,9 @@ func main()->i32 {
         ));
         let bits = random as u32;
         if bits & 0x7f80_0000 != 0x7f80_0000 {
+            let digits = precision(format!("{:e}", f32::from_bits(bits)));
             source.push_str(&format!(
-                "if(check_float32(cast<u32>({bits}))!=0){{return 10;}}\n"
+                "if(check_float32(cast<u32>({bits}),cast<u64>({digits}))!=0){{return 10;}}\n"
             ));
         }
     }

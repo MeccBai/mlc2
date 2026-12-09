@@ -98,7 +98,7 @@ impl std::fmt::Display for MacroType {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompileType {
     MacroType(MacroType),
-    /// Immutable UTF-8 literal data with a compile-time-known payload.
+    /// Native UTF-8 view. Writable backing requires the explicit mut str qualification.
     Str,
     Function(FunctionType),
     Base(BaseType),
@@ -121,6 +121,31 @@ impl CompileType {
         match self {
             Self::Qualified { immut, .. } => *immut,
             _ => false,
+        }
+    }
+
+    pub(crate) fn mutable_str(arena: &mut (impl TypeStorage + ?Sized)) -> TypeIndex {
+        arena.insert_type(
+            "mut str".to_owned(),
+            Self::Qualified {
+                base: Box::new(Self::Str),
+                immut: false,
+            },
+        )
+    }
+
+    pub fn is_mutable_str(&self) -> bool {
+        match self {
+            Self::Qualified { base, immut: false } if matches!(base.as_ref(), Self::Str) => true,
+            Self::Qualified { base, .. } => base.is_mutable_str(),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn without_immutability(&self) -> &Self {
+        match self {
+            Self::Qualified { base, immut: true } => base,
+            ty => ty,
         }
     }
 
@@ -149,7 +174,17 @@ impl CompileType {
             Self::MacroType(ty) => ty.to_string(),
             Self::Function(function) => function.format(arena),
             Self::Qualified { base, immut } => {
-                format!("{}{}", if *immut { "val " } else { "" }, base.format(arena))
+                format!(
+                    "{}{}",
+                    if *immut {
+                        "val "
+                    } else if matches!(base.as_ref(), Self::Str) {
+                        "mut "
+                    } else {
+                        ""
+                    },
+                    base.format(arena)
+                )
             }
             Base(base_type) => base_type.name(),
             Ref(ref_type) => ref_type.format(arena),
@@ -166,7 +201,17 @@ impl CompileType {
             Self::MacroType(ty) => ty.to_string(),
             Self::Function(function) => function.format(arena),
             Self::Qualified { base, immut } => {
-                format!("{}{}", if *immut { "val " } else { "" }, base.dump(arena))
+                format!(
+                    "{}{}",
+                    if *immut {
+                        "val "
+                    } else if matches!(base.as_ref(), Self::Str) {
+                        "mut "
+                    } else {
+                        ""
+                    },
+                    base.dump(arena)
+                )
             }
             Base(base) => base.dump(),
             Ref(reference) => reference.dump(arena),
@@ -232,7 +277,7 @@ impl TypeIndex {
         if self.is_empty() || self.is_immutable(arena) == immut {
             return self;
         }
-        let base = arena.get_type(self).unqualified().clone();
+        let base = arena.get_type(self).without_immutability().clone();
         let qualified = if immut {
             CompileType::Qualified {
                 base: Box::new(base),
@@ -481,8 +526,13 @@ impl TypeIndex {
             return true;
         }
 
-        let target = arena.get_type(*self).unqualified();
-        let other = arena.get_type(*other).unqualified();
+        let target = arena.get_type(*self);
+        let other = arena.get_type(*other);
+        if target.is_mutable_str() && !other.is_mutable_str() {
+            return false;
+        }
+        let target = target.unqualified();
+        let other = other.unqualified();
         match (target, other) {
             (CompileType::Str, CompileType::Str) => true,
             (CompileType::MacroType(a), CompileType::MacroType(b)) => a == b,

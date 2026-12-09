@@ -44,7 +44,7 @@ mlc run swap.mml
 | 标准库 | ranges | 半开区间、步长、只读引用绑定 |
 | 标准库 | mutable-iterator | 自定义迭代器、可写引用绑定 |
 | 标准库 | iterator-constraints | 带类型参数的 Iterator<T> 约束 |
-| 标准库 | native-str | mut str、运行时值、UTF-8 首字节 |
+| 标准库 | native-str | 只读字符串、可写视图、UTF-8 首字节 |
 | 标准库 | bit-operations | std::bit、位标志、整数类型上限 |
 | 互操作 | c-interop | C ABI、printf、NUL 终止字符串 |
 
