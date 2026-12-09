@@ -1,4 +1,4 @@
-use mlc_core::diagnostic::{Diagnostic, Report};
+use mlc_diagnostic::{Diagnostic, Report};
 // Formatting owns file discovery and publication, never build/import resolution.
 use mlc_builder::project::ProjectFile;
 use mlc_formatter::{FormatError, format};

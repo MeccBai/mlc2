@@ -33,7 +33,10 @@ pub fn format(source: &str) -> Result<String, FormatError> {
     if let Some(sorted) = imports::sorted(source, &lexed, &module) {
         return format(&sorted);
     }
-    let output = render::render(source, &lexed, &module);
+    let mut output = render::render(source, &lexed, &module);
+    if source.starts_with(lexer::UTF8_BOM) {
+        output.insert(0, lexer::UTF8_BOM);
+    }
     // After import ordering, rendering may change whitespace only. Guard against merging
     // operators, swallowing code into a line comment, or dropping punctuation.
     let checked = lexer::tokenize(&output).map_err(|_| FormatError::InvalidOutput)?;

@@ -4,7 +4,7 @@ pub use func::SymbolIr;
 
 #[cfg(test)]
 pub use mlc_builder::llvm;
-pub use mlc_core::{ast, diagnostic};
+pub use mlc_core::ast;
 pub use mlc_syntax::{lexer, parser};
 
 use std::collections::HashSet;

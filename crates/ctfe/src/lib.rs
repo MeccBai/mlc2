@@ -19,11 +19,11 @@ use mlc_core::{
         symbols::{PackageSymbolTable, Resolution},
         types::{CompileType, TypeLookup, base_type::DataType},
     },
-    diagnostic::{
+};
+use mlc_diagnostic::{
         error::ErrorHandle,
         warning::{Warning, WarningHandle},
-    },
-};
+    };
 use mlc_syntax::parser::out::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

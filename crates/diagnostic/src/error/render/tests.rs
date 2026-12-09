@@ -1,5 +1,5 @@
 use super::*;
-use crate::diagnostic::error::{CompileError, ErrorHandle, IllegalUseError};
+use crate::error::{CompileError, ErrorHandle, IllegalUseError};
 
 #[test]
 fn human_message_file_and_two_context_lines() {
@@ -62,4 +62,14 @@ fn multiline_crlf_unicode_empty_and_invalid_spans_are_safe() {
     }
     assert!(context("", 2, 2, 0..0).contains('^'));
     assert!(context("x\n", 2, 2, 2..2).contains("   2 |"));
+}
+
+#[test]
+fn bom_is_excluded_from_display_columns_and_snippets() {
+    let source = "\u{feff}abc";
+    let diagnostic = crate::Diagnostic::error("invalid").at("main.mml", source, 4..5);
+    assert_eq!(diagnostic.position(), Some((1, 2)));
+    let rendered = diagnostic.render();
+    assert!(rendered.contains("main.mml:1:2"), "{rendered}");
+    assert!(!rendered.contains('\u{feff}'), "{rendered}");
 }

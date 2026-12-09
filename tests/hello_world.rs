@@ -16,8 +16,8 @@ use mlc_core::{
         config::{Config, FileId},
         symbols::PackageSymbolTable,
     },
-    diagnostic::{error::ErrorHandle, warning::WarningHandle},
 };
+use mlc_diagnostic::{error::ErrorHandle, warning::WarningHandle};
 use std::{path::PathBuf, process::Command};
 
 #[test]

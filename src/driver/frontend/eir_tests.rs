@@ -58,6 +58,38 @@ fn division_guards_cover_float_and_integer_and_survive_optimization() {
 }
 
 #[test]
+fn static_zero_divisors_are_rejected_independently_of_runtime_guards() {
+    let safe = SafeConfig {
+        division_by_zero: false,
+        ..SafeConfig::default()
+    };
+    for (body, divisor) in [
+        ("return x/0;", "0"),
+        ("const zero=0;return x/zero;", "zero"),
+        ("return x / (2 - 2);", "(2 - 2)"),
+        ("var value=x;value /= 0;return value;", "0"),
+        ("val unused=(1.0 / -0.0);return x;", "-0.0"),
+    ] {
+        let source = format!("func divide(x:i32)->i32{{{body}}} func main()->i32{{return 0;}}");
+        let report = generate_eir(&source, safe, false).unwrap_err();
+        let issue = &report.diagnostics[0];
+        assert_eq!(issue.message, "Division by zero", "{source}");
+        assert_eq!(
+            &source[issue.source.as_ref().unwrap().span.clone()],
+            divisor
+        );
+    }
+
+    // The zero in the following multiplication is not the divisor.
+    generate_eir(
+        "func divide(x:i32)->i32{return x/2*0;} func main()->i32{return 0;}",
+        safe,
+        false,
+    )
+    .unwrap();
+}
+
+#[test]
 fn escape_check_uses_signature_and_can_be_disabled() {
     let source = "func bad()->$i32{var x=1;return @x;} func main()->i32{return 0;}";
     let error = generate_eir(source, SafeConfig::default(), false)

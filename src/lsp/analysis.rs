@@ -12,9 +12,9 @@ use mlc_core::{
         semantic::Occurrence,
         symbols::PackageSymbolTable,
     },
-    diagnostic::{Diagnostic, Report, error::ErrorHandle, warning::WarningHandle},
     parser::out::*,
 };
+use mlc_diagnostic::{Diagnostic, Report, error::ErrorHandle, warning::WarningHandle};
 use mlc_syntax::lexer::{self, Lexed, TokenPack};
 use serde_json::{Value, json};
 use std::{
@@ -67,7 +67,7 @@ fn declaration(
     );
 }
 pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
-    let _recovery = mlc_core::diagnostic::ice::recoverable();
+    let _recovery = mlc_diagnostic::ice::recoverable();
     let entry = entry.canonicalize().map_err(|e| e.to_string())?;
     let root = entry
         .parent()
@@ -952,7 +952,7 @@ fn source_signature(symbol: &TempFuncSymbol, text: &str) -> String {
 pub fn diagnostic_report(report: &Report, path: &Path, text: &str) -> Value {
     let mut items = vec![];
     for d in &report.diagnostics {
-        let message = mlc_core::diagnostic::display_paths(&d.message);
+        let message = mlc_diagnostic::display_paths(&d.message);
         let (range, related) = if let Some(source) = &d.source {
             if positions::uri(Path::new(&source.file)) == positions::uri(path) {
                 (
@@ -970,7 +970,7 @@ pub fn diagnostic_report(report: &Report, path: &Path, text: &str) -> Value {
         } else {
             (positions::range(text, 0, 0), None)
         };
-        let mut item = json!({"range":range,"severity":if d.severity==mlc_core::diagnostic::Severity::Error{1}else{2},"source":"mlc","message":message});
+        let mut item = json!({"range":range,"severity":if d.severity==mlc_diagnostic::Severity::Error{1}else{2},"source":"mlc","message":message});
         if let Some(related) = related {
             item["relatedInformation"] = related;
         }

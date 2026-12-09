@@ -129,6 +129,7 @@ impl fmt::Display for IllegalUseError {
             NonConstantInitializer => "A const initializer must be a compile-time constant",
             ExpressionMustConditional => "A condition expression is required here",
             ReferenceCannotBeCalculated => "References cannot participate in this operation",
+            DivisionByZero => "Division by zero",
             InvalidAssignment => "The assignment target is not writable or is not an assignable location",
             LoopControlOutsideLoop => "break/continue can only be used inside a loop",
             ReturnOutsideFunction => "return can only be used inside a function or interface",

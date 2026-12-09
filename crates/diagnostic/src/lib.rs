@@ -1,3 +1,4 @@
+//! Shared compile diagnostics, source locations and human-readable rendering.
 pub mod error;
 pub mod ice;
 pub mod warning;

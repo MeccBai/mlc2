@@ -144,7 +144,7 @@ impl Target {
 }
 
 impl ProjectFile {
-    pub fn load(root: &std::path::Path) -> Result<Option<Self>, mlc_core::diagnostic::Report> {
+    pub fn load(root: &std::path::Path) -> Result<Option<Self>, mlc_diagnostic::Report> {
         for name in ["Project.toml", "project.toml"] {
             let path = root.join(name);
             match std::fs::read_to_string(&path) {
@@ -172,8 +172,8 @@ impl ProjectFile {
                             Ok(Some(project))
                         })
                         .map_err(|e: toml::de::Error| {
-                            mlc_core::diagnostic::Report::new(vec![
-                                mlc_core::diagnostic::Diagnostic::error(e.message()).at(
+                            mlc_diagnostic::Report::new(vec![
+                                mlc_diagnostic::Diagnostic::error(e.message()).at(
                                     path.to_string_lossy(),
                                     std::sync::Arc::<str>::from(text.as_str()),
                                     e.span().unwrap_or(0..0),

@@ -1,3 +1,4 @@
+use mlc_syntax::lexer::without_utf8_bom;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 pub fn path(uri: &str) -> Option<PathBuf> {
@@ -42,15 +43,15 @@ pub fn position(text: &str, byte: usize) -> Value {
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    let prefix = &text[..end];
+    let prefix = without_utf8_bom(&text[..end]);
     let start = prefix.rfind('\n').map_or(0, |n| n + 1);
-    json!({"line":prefix.bytes().filter(|b|*b==b'\n').count(),"character":text[start..end].encode_utf16().count()})
+    json!({"line":prefix.bytes().filter(|b|*b==b'\n').count(),"character":prefix[start..].encode_utf16().count()})
 }
 pub fn offset(text: &str, p: &Value) -> Option<usize> {
     let line = p["line"].as_u64()? as usize;
     let character = p["character"].as_u64()? as usize;
     let start = if line == 0 {
-        0
+        text.len() - without_utf8_bom(text).len()
     } else {
         text.match_indices('\n').nth(line - 1)?.0 + 1
     };

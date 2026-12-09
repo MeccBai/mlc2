@@ -7,7 +7,7 @@ use mlc_builder::{
     paths::{HOST_TRIPLET, validate_triplet},
     project::{BuildMode, TargetKind},
 };
-use mlc_core::diagnostic::Report;
+use mlc_diagnostic::Report;
 use std::{collections::BTreeSet, fs};
 pub(super) fn run(cli: &Cli, selected: &[String], progress: &Progress) -> Result<i32, Report> {
     if !cli.lib_dirs.is_empty() || cli.output.is_some() {

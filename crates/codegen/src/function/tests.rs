@@ -10,7 +10,7 @@ use crate::ast::{
     AbstractSyntaxTree,
     config::{Config, FileId},
 };
-use crate::diagnostic::{error::ErrorHandle, warning::WarningHandle};
+use mlc_diagnostic::{error::ErrorHandle, warning::WarningHandle};
 
 fn parse(source: &str) -> (AbstractSyntaxTree, PackageSymbolTable) {
     let tokens = crate::lexer::tokenize(source).unwrap();

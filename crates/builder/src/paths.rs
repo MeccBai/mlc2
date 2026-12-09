@@ -5,7 +5,7 @@ use crate::{
     plan::ImportResolver,
     project::{BuildMode, CtfeConfig, ProjectFile, SafeConfig, StdType},
 };
-use mlc_core::diagnostic;
+use mlc_diagnostic as diagnostic;
 use std::path::{Component, Path, PathBuf};
 #[cfg(test)]
 mod tests;
@@ -53,7 +53,7 @@ impl PathResolver {
         project_root: &Path,
         target: Option<&str>,
         global: &GlobalConfig,
-    ) -> Result<Self, mlc_core::diagnostic::Report> {
+    ) -> Result<Self, mlc_diagnostic::Report> {
         let project = ProjectFile::load(project_root)?;
         Self::with_project(executable, project_root, target, global, project).map_err(Into::into)
     }

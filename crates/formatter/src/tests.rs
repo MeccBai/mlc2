@@ -121,3 +121,13 @@ fn const_function_declarations_share_the_formatting_pipeline() {
     );
     assert!(output.starts_with("export const func<T> identity"));
 }
+
+#[test]
+fn preserves_a_leading_utf8_bom_when_sorting_imports() {
+    let source = "\u{feff}import long::name;import a;func main(){}";
+    let output = stable(source);
+    assert_eq!(
+        output,
+        format!("\u{feff}{}", stable(lexer::without_utf8_bom(source)))
+    );
+}

@@ -54,11 +54,20 @@ impl TokenError {
     }
 }
 
+pub const UTF8_BOM: char = '﻿';
+
+pub fn without_utf8_bom(source: &str) -> &str {
+    source.strip_prefix(UTF8_BOM).unwrap_or(source)
+}
+
 pub fn tokenize(source: &str) -> Result<Lexed, TokenError> {
     let mut tokens = Vec::new();
     let mut comments = Vec::new();
 
-    for (token, range) in Token::lexer(source).spanned() {
+    let mut lexer = Token::lexer(source);
+    // Skip the signature without shifting any token, comment or error spans.
+    lexer.bump(source.len() - without_utf8_bom(source).len());
+    for (token, range) in lexer.spanned() {
         let token = token.map_err(|_| TokenError {
             span: range.clone(),
             context: source[range.clone()].to_owned(),
@@ -116,6 +125,26 @@ mod tests {
         assert!(module.is_some());
         assert_eq!(lexed.comments.len(), 1);
         assert_eq!(lexed.comments[0].text, "// comment");
+    }
+
+    #[test]
+    fn leading_utf8_bom_preserves_token_comment_and_error_offsets() {
+        let source = "\u{feff}func main() {}\r\n// keep";
+        let lexed = tokenize(source).unwrap();
+        let span = lexed.tokens[0].1;
+        assert_eq!(span.start, UTF8_BOM.len_utf8());
+        assert_eq!(&source[span.into_range()], "func");
+        assert_eq!(
+            lexed.lines.span_start(span),
+            Some(SourcePosition { line: 1, column: 1 })
+        );
+        let comment = &lexed.comments[0];
+        assert_eq!(&source[comment.span.into_range()], "// keep");
+        assert!(tokenize("\u{feff}").unwrap().tokens.is_empty());
+        let invalid = "\u{feff}func\u{feff}";
+        let error = tokenize(invalid).unwrap_err();
+        assert_eq!(error.span, 7..10);
+        assert_eq!(&invalid[error.span], "\u{feff}");
     }
 
     #[test]

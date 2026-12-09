@@ -24,7 +24,7 @@ pub(super) fn discover(
     entry: &Path,
     resolver: &ImportResolver,
     paths: Option<&PathResolver>,
-) -> Result<BuildPlan, mlc_core::diagnostic::Report> {
+) -> Result<BuildPlan, mlc_diagnostic::Report> {
     let entry = entry.canonicalize().map_err(|e| {
         format!(
             "Cannot open source: {e}\nExpected path: {}",
@@ -108,7 +108,7 @@ impl Scanner<'_> {
         &mut self,
         file: PathBuf,
         builtin_shadow: Option<BuiltinModule>,
-    ) -> Result<TargetIndex, mlc_core::diagnostic::Report> {
+    ) -> Result<TargetIndex, mlc_diagnostic::Report> {
         if let Some((id, state)) = self.known.get(&file) {
             if *state == State::Resolved {
                 return Ok(*id);
@@ -135,8 +135,8 @@ impl Scanner<'_> {
             let text = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
             let source: std::sync::Arc<str> = text.clone().into();
             let tokens = mlc_syntax::lexer::tokenize(&text).map_err(|e| {
-                mlc_core::diagnostic::Report::new(vec![
-                    mlc_core::diagnostic::Diagnostic::error(e.message()).at(
+                mlc_diagnostic::Report::new(vec![
+                    mlc_diagnostic::Diagnostic::error(e.message()).at(
                         file.to_string_lossy(),
                         source.clone(),
                         e.span,
@@ -145,11 +145,11 @@ impl Scanner<'_> {
             })?;
             let (module, errors) = mlc_syntax::parser::parse(&tokens.tokens, text.len());
             if !errors.is_empty() {
-                return Err(mlc_core::diagnostic::Report::new(
+                return Err(mlc_diagnostic::Report::new(
                     errors
                         .iter()
                         .map(|e| {
-                            mlc_core::diagnostic::Diagnostic::error(
+                            mlc_diagnostic::Diagnostic::error(
                                 mlc_syntax::parser::diagnostic::message(e),
                             )
                             .at(

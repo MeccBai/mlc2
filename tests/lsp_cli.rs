@@ -543,3 +543,26 @@ fn reflection_macro_binding_indexes_signature_without_expanding_body() {
         );
     }
 }
+
+#[test]
+fn bom_files_open_with_bom_free_editor_coordinates() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let text = "func main()->i32{var answer=42;return answer;}";
+    fs::write(&path, format!("\u{feff}{text}")).unwrap();
+    let uri = uri(&path);
+    let mut client = Client::new();
+    client.notify(
+        "textDocument/didOpen",
+        json!({"textDocument":{"uri":uri,"text":text,"version":1}}),
+    );
+    let definition = client.request(
+        "textDocument/definition",
+        json!({"textDocument":{"uri":uri},"position":position(text,"answer;")}),
+    );
+    assert_eq!(
+        definition["range"]["start"],
+        position(text, "answer="),
+        "{definition}"
+    );
+}

@@ -2,8 +2,8 @@
 use crate::project::SafeConfig;
 use mlc_core::{
     ast::{Function, config::FileId, symbols::PackageSymbolTable},
-    diagnostic::{Diagnostic, Report},
 };
+use mlc_diagnostic::{Diagnostic, Report};
 use std::{path::Path, rc::Rc, sync::Arc};
 
 pub fn check_function(

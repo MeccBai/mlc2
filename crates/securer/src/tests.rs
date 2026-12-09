@@ -1,8 +1,8 @@
 use super::*;
 use mlc_core::{
     ast::{AbstractSyntaxTree, Config, Function, config::FileId, symbols::PackageSymbolTable},
-    diagnostic::{error::ErrorHandle, warning::WarningHandle},
 };
+use mlc_diagnostic::{error::ErrorHandle, warning::WarningHandle};
 
 fn analyze(source: &str, safe: SafeConfig) -> Result<LinearBody, SafetyError> {
     let tokens = mlc_syntax::lexer::tokenize(source).unwrap();

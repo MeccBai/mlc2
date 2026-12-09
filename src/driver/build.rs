@@ -8,7 +8,7 @@ use mlc_builder::{
     project::TargetKind,
     schedule::{self, BuildOptions, CompileOutput},
 };
-use mlc_core::diagnostic::Report;
+use mlc_diagnostic::Report;
 use std::{collections::HashMap, path::Path};
 
 pub(super) fn build(

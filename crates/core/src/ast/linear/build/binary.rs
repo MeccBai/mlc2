@@ -1,4 +1,5 @@
 use super::*;
+use crate::ast::operand::{InfixStep, infix_steps};
 use crate::ast::types::{CompileType, base_type::DataType};
 use crate::infer::constant_value::check_integer_range;
 
@@ -41,6 +42,10 @@ pub(super) fn resolve_binary(
     }
     if config.is_poisoned() {
         return Err(EirError { span });
+    }
+
+    if operators.contains(&Operator::Divide) {
+        check_divisors(config, &operands, &operators, symbols)?;
     }
 
     if let Some(target) = compound_target {
@@ -135,6 +140,67 @@ pub(super) fn resolve_binary(
     result.constant = constant;
     crate::ast::semantic::value(config, symbols, span, ty, "variable", None);
     Ok(result)
+}
+
+fn check_divisors(
+    config: &mut Config,
+    operands: &[(ResolvedOperand, Span)],
+    operators: &[Operator],
+    symbols: &dyn Resolution,
+) -> Result<(), EirError> {
+    let mut stack: Vec<(Option<ConstantValue>, Span)> = Vec::new();
+    for step in infix_steps(operators) {
+        match step {
+            InfixStep::Operand(index) => {
+                let (operand, span) = &operands[index];
+                stack.push((operand.constant.clone(), *span));
+            }
+            InfixStep::BeforeRight(_) => {}
+            InfixStep::Apply(op) => {
+                let (right, right_span) = stack.pop().unwrap();
+                let (left, left_span) = stack.pop().unwrap();
+                reject_zero_divisor(config, op, right.as_ref(), right_span, symbols)?;
+                let result = left
+                    .zip(right)
+                    .map(|(left, right)| ConstantValue::Infix(vec![left, right], vec![op.clone()]));
+                let span = Span::from(left_span.start..right_span.end);
+                stack.push((result, span));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn reject_zero_divisor(
+    config: &mut Config,
+    op: &Operator,
+    recipe: Option<&ConstantValue>,
+    span: Span,
+    symbols: &dyn Resolution,
+) -> Result<(), EirError> {
+    if *op != Operator::Divide {
+        return Ok(());
+    }
+    let Some(recipe) = recipe.filter(|recipe| recipe.is_inline()) else {
+        return Ok(());
+    };
+    let literal = recipe.clone().scalar(config, symbols);
+    if config.is_poisoned() {
+        return Err(EirError { span });
+    }
+    if let Some(literal) = literal
+        && let CompileType::Base(base) = symbols.get_type(literal.ty).unqualified()
+    {
+        let zero = match base.data_type() {
+            DataType::Integer => literal.value.parse::<i128>() == Ok(0),
+            DataType::Float => literal.value.parse::<f64>().ok() == Some(0.0),
+            DataType::Boolean => false,
+        };
+        if zero {
+            return Err(illegal(config, IllegalUseError::DivisionByZero, span));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn compound_rhs(

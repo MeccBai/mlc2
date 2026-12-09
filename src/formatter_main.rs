@@ -19,7 +19,7 @@ fn main() {
     };
     let progress = Progress::new(Some("Format"));
     let result = std::env::current_dir()
-        .map_err(|error| mlc_core::diagnostic::Report::from(error.to_string()))
+        .map_err(|error| mlc_diagnostic::Report::from(error.to_string()))
         .and_then(|root| formatting::run(&root, input.as_deref(), &progress));
     progress.finish(result.is_ok());
     std::process::exit(output::finish("fmt", result));

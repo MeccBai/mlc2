@@ -142,7 +142,9 @@ pub fn run() -> Result<(), String> {
             if let Some(uri) = params["textDocument"]["uri"].as_str() {
                 if let Some(path) = positions::path(uri) {
                     let saved = std::fs::read_to_string(path).ok();
-                    if saved.as_deref() != params["textDocument"]["text"].as_str() {
+                    let without_bom = mlc_syntax::lexer::without_utf8_bom;
+                    let provided = params["textDocument"]["text"].as_str();
+                    if saved.as_deref().map(without_bom) != provided.map(without_bom) {
                         dirty.insert(uri.into());
                     }
                 }

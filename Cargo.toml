@@ -24,6 +24,7 @@ members = [
     "crates/manifest",
     "crates/syntax",
     "crates/core",
+    "crates/diagnostic",
     "crates/macros",
     "crates/ctfe",
     "crates/codegen",
@@ -45,6 +46,7 @@ edition = "2024"
 mlc_manifest = { path = "crates/manifest" }
 mlc_syntax = { path = "crates/syntax" }
 mlc_core = { path = "crates/core" }
+mlc_diagnostic = { path = "crates/diagnostic" }
 mlc_macros = { path = "crates/macros" }
 mlc_ctfe = { path = "crates/ctfe" }
 mlc_codegen = { path = "crates/codegen" }
@@ -74,6 +76,7 @@ serde_json.workspace = true
 mlc_formatter.workspace = true
 mlc_syntax.workspace = true
 mlc_core.workspace = true
+mlc_diagnostic.workspace = true
 mlc_interpreter.workspace = true
 mlc_optimizer.workspace = true
 mlc_macros.workspace = true

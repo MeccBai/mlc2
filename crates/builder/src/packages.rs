@@ -563,7 +563,7 @@ pub fn module_inputs(
 pub fn prepare_declarations(
     package: &Resolved,
     triplet: &str,
-) -> Result<usize, mlc_core::diagnostic::Report> {
+) -> Result<usize, mlc_diagnostic::Report> {
     prepare_declarations_in(&package.root, &package.requirement.name, triplet)
 }
 
@@ -571,7 +571,7 @@ pub fn prepare_declarations_in(
     root: &Path,
     name: &str,
     triplet: &str,
-) -> Result<usize, mlc_core::diagnostic::Report> {
+) -> Result<usize, mlc_diagnostic::Report> {
     let mut count = 0;
     for (module, input, targeted) in module_inputs(root, name, triplet)? {
         let extension = input.extension().unwrap();

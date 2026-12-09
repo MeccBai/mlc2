@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 //! The CLI output boundary shared by the launcher and command workers.
 use colored::Colorize;
-use mlc_core::diagnostic::{Diagnostic, Report, Severity};
+use mlc_diagnostic::{Diagnostic, Report, Severity};
 use std::sync::atomic::{AtomicBool, Ordering};
 static JSON: AtomicBool = AtomicBool::new(false);
 use serde_json::{Value, json};
@@ -162,10 +162,10 @@ pub fn finish(command: &str, result: Result<i32, Report>) -> i32 {
         .diagnostics
         .iter()
         .map(|d| {
-            let mut value = json!({"severity":d.severity.name(),"message":mlc_core::diagnostic::display_paths(&d.message)});
+            let mut value = json!({"severity":d.severity.name(),"message":mlc_diagnostic::display_paths(&d.message)});
             if let Some(source) = &d.source {
                 let (line, column) = d.position().unwrap();
-                value["file"] = json!(mlc_core::diagnostic::display_paths(&source.file));
+                value["file"] = json!(mlc_diagnostic::display_paths(&source.file));
                 value["span"] = json!({"start":source.span.start,"end":source.span.end});
                 value["line"] = json!(line);
                 value["column"] = json!(column);

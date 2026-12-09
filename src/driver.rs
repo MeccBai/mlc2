@@ -1,4 +1,4 @@
-use mlc_core::diagnostic::Report;
+use mlc_diagnostic::Report;
 mod build;
 mod cache;
 mod clean;

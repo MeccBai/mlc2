@@ -2,7 +2,7 @@
 use mlc_builder::project::ProjectFile;
 use std::{fs, io::ErrorKind, path::Path};
 
-pub(super) fn run(root: &Path, output: Option<&Path>) -> Result<i32, mlc_core::diagnostic::Report> {
+pub(super) fn run(root: &Path, output: Option<&Path>) -> Result<i32, mlc_diagnostic::Report> {
     let configured = match output {
         Some(output) => output.to_path_buf(),
         None => ProjectFile::load(root)?

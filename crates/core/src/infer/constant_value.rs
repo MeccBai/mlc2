@@ -245,15 +245,25 @@ impl ConstantValue {
             }
             Self::Negated(value) => {
                 let mut scalar = value.scalar(config, symbols)?;
-                if scalar.ty.is_empty() || !scalar.ty.is_integer(symbols) {
+                if scalar.ty.is_empty() {
                     return None;
                 }
-                scalar.value = scalar
-                    .value
-                    .parse::<i128>()
-                    .ok()?
-                    .checked_neg()?
-                    .to_string();
+                let CompileType::Base(base) = symbols.get_type(scalar.ty).unqualified() else {
+                    return None;
+                };
+                scalar.value = match base.data_type() {
+                    DataType::Integer => scalar
+                        .value
+                        .parse::<i128>()
+                        .ok()?
+                        .checked_neg()?
+                        .to_string(),
+                    DataType::Float if base.bits() == 32 => {
+                        (-scalar.value.parse::<f32>().ok()?).to_string()
+                    }
+                    DataType::Float => (-scalar.value.parse::<f64>().ok()?).to_string(),
+                    DataType::Boolean => return None,
+                };
                 Some(ConstantData::Scalar(scalar))
             }
             Self::Infix(operands, operators) => {

@@ -1,5 +1,5 @@
 use mlc_builder::plan::{BuildPlan, ImportResolver};
-use mlc_core::diagnostic::Severity;
+use mlc_diagnostic::Severity;
 #[test]
 fn parser_failure_keeps_source_data_until_the_caller_renders_it() {
     let root = tempfile::tempdir().unwrap();

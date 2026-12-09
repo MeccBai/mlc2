@@ -1,4 +1,4 @@
-use mlc_core::diagnostic::{Diagnostic, Report};
+use mlc_diagnostic::{Diagnostic, Report};
 // Package analysis stays local; only finished IR crosses build worker boundaries.
 use mlc_builder::{
     artifacts,
@@ -16,8 +16,8 @@ use mlc_core::{
         config::{Config, FileId},
         symbols::PackageSymbolTable,
     },
-    diagnostic::{error::ErrorHandle, warning::WarningHandle},
 };
+use mlc_diagnostic::{error::ErrorHandle, warning::WarningHandle};
 use std::collections::HashMap;
 #[cfg(test)]
 mod eir_tests;

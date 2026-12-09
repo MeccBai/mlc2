@@ -1,13 +1,11 @@
-use mlc_core::{
-    ast::{
-        Config,
-        config::FileId,
-        linear::{Callee, ConstantData, OperandInput, OperandSource, Stmt},
-        symbols::PackageSymbolTable,
-        types::base_type::DataType,
-    },
-    diagnostic::{error::ErrorHandle, warning::WarningHandle},
+use mlc_core::ast::{
+    Config,
+    config::FileId,
+    linear::{Callee, ConstantData, OperandInput, OperandSource, Stmt},
+    symbols::PackageSymbolTable,
+    types::base_type::DataType,
 };
+use mlc_diagnostic::{error::ErrorHandle, warning::WarningHandle};
 
 use super::*;
 
@@ -97,8 +95,8 @@ fn folds_one_expression_and_preserves_short_circuit() {
         0,
         "test",
         r#"
-        func bomb()->bool { return 1 / 0 > 0; }
-        func main()->bool { return false && bomb(); }
+        func bomb(divisor:i32)->bool { return 1 / divisor > 0; }
+        func main()->bool { return false && bomb(0); }
         func dynamic(value:i32)->i32 { return value + 2; }
     "#,
     );

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use mlc_builder::project::{Project, ProjectFile, TargetKind};
-use mlc_core::diagnostic::Report;
+use mlc_diagnostic::Report;
 
 pub(super) type Selection = (PathBuf, Option<String>, TargetKind);
 

@@ -7,6 +7,7 @@ edition.workspace = true
 mlc_builder.workspace = true
 mlc_codegen.workspace = true
 mlc_core.workspace = true
+mlc_diagnostic.workspace = true
 mlc_manifest.workspace = true
 mlc_syntax.workspace = true
 serde.workspace = true

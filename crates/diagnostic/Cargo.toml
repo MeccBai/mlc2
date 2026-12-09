@@ -1,0 +1,8 @@
+[package]
+name = "mlc_diagnostic"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+colored.workspace = true
+mlc_syntax.workspace = true

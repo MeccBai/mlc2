@@ -1,6 +1,6 @@
-use crate::lexer::TokenError;
-use crate::parser::ParseError;
-use crate::parser::out::Span;
+use mlc_syntax::lexer::TokenError;
+use mlc_syntax::parser::ParseError;
+use mlc_syntax::parser::out::Span;
 use std::collections::HashSet;
 
 use std::ops::Range;
@@ -40,6 +40,7 @@ pub enum ResolveError {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum IllegalUseError {
+    DivisionByZero,
     ConstantEvaluation {
         reason: String,
     },
@@ -172,7 +173,7 @@ pub struct ErrorHandle {
 }
 
 impl ErrorHandle {
-    pub(crate) fn first_error(&self) -> Option<CompileError> {
+    pub fn first_error(&self) -> Option<CompileError> {
         self.errors.iter().next().map(|info| info.error.clone())
     }
 
@@ -228,7 +229,7 @@ impl ErrorHandle {
         )
     }
     pub fn parse_error(&self, parse_error: &ParseError<'_>, source: &str) -> super::Diagnostic {
-        super::Diagnostic::error(crate::parser::diagnostic::message(parse_error)).at(
+        super::Diagnostic::error(mlc_syntax::parser::diagnostic::message(parse_error)).at(
             self.file.clone(),
             std::sync::Arc::<str>::from(source),
             parse_error.span().into_range(),

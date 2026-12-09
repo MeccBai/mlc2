@@ -59,7 +59,7 @@ impl Diagnostic {
         while !source.text.is_char_boundary(start) {
             start -= 1;
         }
-        let prefix = &source.text[..start];
+        let prefix = mlc_syntax::lexer::without_utf8_bom(&source.text[..start]);
         Some((
             prefix.bytes().filter(|b| *b == b'\n').count() + 1,
             prefix[prefix.rfind('\n').map_or(0, |n| n + 1)..]

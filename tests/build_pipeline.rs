@@ -10,8 +10,8 @@ use mlc_core::{
         config::{Config, FileId},
         symbols::PackageSymbolTable,
     },
-    diagnostic::{error::ErrorHandle, warning::WarningHandle},
 };
+use mlc_diagnostic::{error::ErrorHandle, warning::WarningHandle};
 
 fn compile(request: CompileRequest<'_>) -> Result<CompileOutput, String> {
     let TargetInput::Source { module, .. } = &request.target.input else {

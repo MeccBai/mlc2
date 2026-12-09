@@ -22,7 +22,7 @@ fn eir_constant_float_operations_preserve_width() {
 
 #[test]
 fn eir_retains_unfolded_runtime_arithmetic() {
-    let ast = valid("func main(){var a=2+3;var b=1/0;var c=2147483647+1;}");
+    let ast = valid("func main(divisor:i32){var a=2+3;var b=1/divisor;var c=2147483647+1;}");
     let body = ast.body[0].eir().unwrap();
     for (statement, expected) in body
         .statements()

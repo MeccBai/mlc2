@@ -6,7 +6,7 @@ use mlc_builder::{
     plan::{BuildPlan, ImportResolver},
     project::{BuildMode, ProjectFile, TargetKind},
 };
-use mlc_core::diagnostic::Report;
+use mlc_diagnostic::Report;
 use std::{collections::HashMap, fs, path::Path, process::Command};
 
 pub(super) fn run(cli: &Cli, root: &Path, project: &ProjectFile) -> Result<i32, Report> {

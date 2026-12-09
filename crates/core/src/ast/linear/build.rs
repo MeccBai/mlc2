@@ -698,7 +698,9 @@ pub(in crate::ast) fn compound_value(
         return Err(illegal(config, IllegalUseError::InvalidAssignment, span));
     }
     let at = value.1;
-    let right = binary::compound_rhs(config, value, target, symbols, context)?.into_input(at)?;
+    let right = binary::compound_rhs(config, value, target, symbols, context)?;
+    binary::reject_zero_divisor(config, &op, right.constant.as_ref(), at, symbols)?;
+    let right = right.into_input(at)?;
     Ok(OperandInput {
         source: OperandSource::Composite {
             operands: vec![place.source.clone(), right.source],

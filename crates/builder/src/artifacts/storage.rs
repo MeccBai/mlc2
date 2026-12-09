@@ -182,7 +182,7 @@ pub fn convert_c_header(
     output: &Path,
     module: &str,
     target: &str,
-) -> Result<(), mlc_core::diagnostic::Report> {
+) -> Result<(), mlc_diagnostic::Report> {
     if output
         .extension()
         .is_none_or(|extension| extension != mlc_manifest::SYMBOL_EXTENSION)
@@ -213,8 +213,8 @@ pub fn convert_c_header(
     }
     let text = fs::read_to_string(input).map_err(|e| format!("{}: {e}", input.display()))?;
     let declarations = ffi_parser::parse(&text, target).map_err(|issue| {
-        mlc_core::diagnostic::Report::new(vec![
-            mlc_core::diagnostic::Diagnostic::error(issue.message).at(
+        mlc_diagnostic::Report::new(vec![
+            mlc_diagnostic::Diagnostic::error(issue.message).at(
                 input.to_string_lossy(),
                 std::sync::Arc::<str>::from(text.as_str()),
                 issue.span,
@@ -241,7 +241,7 @@ pub fn convert_c_header(
 }
 
 /// Compile a hand-written, declaration-only TOML into a binary symbol artifact.
-pub fn convert_toml(input: &Path, output: &Path) -> Result<(), mlc_core::diagnostic::Report> {
+pub fn convert_toml(input: &Path, output: &Path) -> Result<(), mlc_diagnostic::Report> {
     if output
         .extension()
         .is_none_or(|extension| extension != mlc_manifest::SYMBOL_EXTENSION)
@@ -254,8 +254,8 @@ pub fn convert_toml(input: &Path, output: &Path) -> Result<(), mlc_core::diagnos
     }
     let text = fs::read_to_string(input).map_err(|e| format!("{}: {e}", input.display()))?;
     toml::from_str::<toml::Value>(&text).map_err(|e| {
-        mlc_core::diagnostic::Report::new(vec![
-            mlc_core::diagnostic::Diagnostic::error(e.message()).at(
+        mlc_diagnostic::Report::new(vec![
+            mlc_diagnostic::Diagnostic::error(e.message()).at(
                 input.to_string_lossy(),
                 std::sync::Arc::<str>::from(text.as_str()),
                 e.span().unwrap_or(0..0),

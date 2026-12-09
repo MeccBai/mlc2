@@ -468,6 +468,7 @@ dependencies = [
  "mlc_codegen",
  "mlc_core",
  "mlc_ctfe",
+ "mlc_diagnostic",
  "mlc_examples",
  "mlc_formatter",
  "mlc_interpreter",
@@ -489,6 +490,7 @@ dependencies = [
  "ffi_parser",
  "llvm-sys",
  "mlc_core",
+ "mlc_diagnostic",
  "mlc_macros",
  "mlc_manifest",
  "mlc_optimizer",
@@ -508,6 +510,7 @@ version = "0.3.0"
 dependencies = [
  "mlc_builder",
  "mlc_core",
+ "mlc_diagnostic",
  "mlc_manifest",
  "mlc_syntax",
 ]
@@ -517,7 +520,7 @@ name = "mlc_core"
 version = "0.3.0"
 dependencies = [
  "blake3",
- "colored",
+ "mlc_diagnostic",
  "mlc_manifest",
  "mlc_syntax",
  "serde_json",
@@ -530,12 +533,21 @@ dependencies = [
  "mlc_builder",
  "mlc_codegen",
  "mlc_core",
+ "mlc_diagnostic",
  "mlc_manifest",
  "mlc_syntax",
  "serde",
  "serde_json",
  "tempfile",
  "toml",
+]
+
+[[package]]
+name = "mlc_diagnostic"
+version = "0.3.0"
+dependencies = [
+ "colored",
+ "mlc_syntax",
 ]
 
 [[package]]
@@ -559,6 +571,7 @@ name = "mlc_interpreter"
 version = "0.3.0"
 dependencies = [
  "mlc_core",
+ "mlc_diagnostic",
  "mlc_syntax",
 ]
 
@@ -588,6 +601,7 @@ name = "mlc_securer"
 version = "0.3.0"
 dependencies = [
  "mlc_core",
+ "mlc_diagnostic",
  "mlc_syntax",
  "serde",
 ]

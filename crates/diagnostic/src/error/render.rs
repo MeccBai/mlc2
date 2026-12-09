@@ -1,4 +1,5 @@
 use colored::{Color, Colorize};
+use mlc_syntax::lexer::without_utf8_bom;
 use std::{fmt::Write, ops::Range};
 #[cfg(test)]
 mod tests;
@@ -27,11 +28,12 @@ fn diagnostic_with_color(
     label: &str,
     color: Color,
 ) -> String {
+    let (source, span) = display_source(source, span);
     let start = boundary(source, span.start);
     let line = source[..start].bytes().filter(|b| *b == b'\n').count() + 1;
     let line_start = source[..start].rfind('\n').map_or(0, |n| n + 1);
     let column = source[line_start..start].chars().count() + 1;
-    let file = crate::diagnostic::display_paths(file);
+    let file = crate::display_paths(file);
     format!(
         "{}: {message}\n  --> {file}:{line}:{column}\n{}",
         label.color(color).bold(),
@@ -39,7 +41,17 @@ fn diagnostic_with_color(
     )
 }
 
+fn display_source(source: &str, span: Range<usize>) -> (&str, Range<usize>) {
+    let text = without_utf8_bom(source);
+    let skipped = source.len() - text.len();
+    (
+        text,
+        span.start.saturating_sub(skipped)..span.end.saturating_sub(skipped),
+    )
+}
+
 pub(super) fn context(source: &str, before: usize, after: usize, span: Range<usize>) -> String {
+    let (source, span) = display_source(source, span);
     context_with_color(source, before, after, span, Color::Red)
 }
 

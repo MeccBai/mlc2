@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::lexer::Span;
+use mlc_syntax::lexer::Span;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Warning {

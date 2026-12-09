@@ -85,14 +85,14 @@ impl BuildPlan {
     pub fn discover(
         entry: &Path,
         resolver: &ImportResolver,
-    ) -> Result<Self, mlc_core::diagnostic::Report> {
+    ) -> Result<Self, mlc_diagnostic::Report> {
         scan::discover(entry, resolver, None)
     }
 
     pub fn discover_with_paths(
         entry: &Path,
         paths: &crate::paths::PathResolver,
-    ) -> Result<Self, mlc_core::diagnostic::Report> {
+    ) -> Result<Self, mlc_diagnostic::Report> {
         scan::discover(entry, &paths.imports, Some(paths))
     }
 }

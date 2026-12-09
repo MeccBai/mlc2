@@ -1,4 +1,4 @@
-use super::Span;
+use super::{Span, without_utf8_bom};
 
 /// One-based source coordinates; columns count UTF-8 bytes, not display cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,8 +17,8 @@ pub struct LineTable {
 impl LineTable {
     pub fn new(source: &str) -> Self {
         let bytes = source.as_bytes();
-        let mut line_starts = vec![0];
-        let mut offset = 0;
+        let mut offset = source.len() - without_utf8_bom(source).len();
+        let mut line_starts = vec![offset];
         while offset < bytes.len() {
             match bytes[offset] {
                 b'\r' => {
@@ -50,10 +50,13 @@ impl LineTable {
         if offset > self.source_len {
             return None;
         }
-        let index = self.line_starts.partition_point(|start| *start <= offset) - 1;
+        let index = self
+            .line_starts
+            .partition_point(|start| *start <= offset)
+            .saturating_sub(1);
         Some(SourcePosition {
             line: index + 1,
-            column: offset - self.line_starts[index] + 1,
+            column: offset.saturating_sub(self.line_starts[index]) + 1,
         })
     }
 
