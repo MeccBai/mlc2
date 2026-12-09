@@ -1,5 +1,3 @@
-use std::rc::Rc;
-
 #[test]
 fn match_requires_default_even_for_complete_boolean_cases() {
     for source in [
@@ -25,7 +23,6 @@ use crate::{
     ast::{
         AnalyzedAst, Function,
         config::Config,
-        expression::Expression,
         statement::{MatchPattern, Statement},
     },
     diagnostic::warning::WarningHandle,
@@ -115,13 +112,18 @@ fn for_captures_the_iterator_and_binds_a_fresh_element() {
     let Statement::VariableDecl(element, _) = &block.stmts[0] else {
         panic!("element expected");
     };
-    let Statement::VariableDecl(local, _) = &block.stmts[1] else {
+    use crate::ast::linear::{ExprResult, OperandSource, VariableId};
+    let Statement::VariableDecl(_, initializer) = &block.stmts[1] else {
         panic!("local expected");
     };
-    let Expression::VarValueE(value, ..) = local.legacy_initializer() else {
+    let OperandSource::Result {
+        value: ExprResult::Variable { id, .. },
+        ..
+    } = &initializer.source
+    else {
         panic!("element use expected");
     };
-    assert!(Rc::ptr_eq(element, value));
+    assert_eq!(id, &VariableId::from(element.as_ref()));
 }
 
 #[test]

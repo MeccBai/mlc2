@@ -1,5 +1,5 @@
 use super::*;
-use crate::ast::expression::operators::Operator as AstOp;
+use mlc_syntax::operators::Operator as AstOp;
 use crate::instruction::{Condition, FloatCondition, Operator as IrOp};
 
 impl Expander<'_> {

@@ -40,7 +40,9 @@ mod tests {
             r"\\server\share\main.mml"
         );
         assert_eq!(
-            display_paths("import not found\n  \\\\?\\C:\\main.mml\n  \\\\?\\UNC\\server\\main.sym"),
+            display_paths(
+                "import not found\n  \\\\?\\C:\\main.mml\n  \\\\?\\UNC\\server\\main.sym"
+            ),
             "import not found\n  C:\\main.mml\n  \\\\server\\main.sym"
         );
         assert_eq!(

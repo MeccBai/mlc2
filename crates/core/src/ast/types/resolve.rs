@@ -94,9 +94,7 @@ pub fn resolve_type_with_bindings(
     bindings: &dyn TypeContext,
 ) -> Option<TypeIndex> {
     let span = temp.1;
-    let ty = crate::TypeInfer::new(config, symbols)
-        .with_context(bindings)
-        .resolve_type(temp);
+    let ty = crate::infer::resolve::resolve_type(config, temp, symbols, bindings);
     if let Some(ty) = ty {
         crate::ast::semantic::type_occurrence(config, span, ty, symbols);
     }

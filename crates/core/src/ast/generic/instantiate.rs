@@ -26,11 +26,18 @@ impl GenericIndex {
         };
         template
             .instantiate_requirement(&arguments, config, symbols, actives, span)
-            .is_some_and(|instance| instance.check_bound_candidate(subject, symbols, config, span, allow_reference))
+            .is_some_and(|instance| {
+                instance.check_bound_candidate(subject, symbols, config, span, allow_reference)
+            })
     }
 
-    pub(super) fn check_bound_candidate(self, subject: TypeIndex, symbols: &mut dyn Resolution,
-        config: &mut Config, span: Span, allow_reference: bool,
+    pub(super) fn check_bound_candidate(
+        self,
+        subject: TypeIndex,
+        symbols: &mut dyn Resolution,
+        config: &mut Config,
+        span: Span,
+        allow_reference: bool,
     ) -> bool {
         (allow_reference && self.matches_with_reference(subject, symbols, true))
             || self.check_and_submit(subject, symbols, config, span)

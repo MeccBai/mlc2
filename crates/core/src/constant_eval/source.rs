@@ -1,6 +1,6 @@
 use super::{ConstantData, Resolution, TypeIndex};
 use crate::ast::{
-    expression::ConstValue,
+    operand::ConstValue,
     types::{CompileType, base_type::DataType},
 };
 
@@ -46,6 +46,11 @@ pub(super) fn data_source(
     let (ty, values, delimiters) = match value {
         ConstantData::Scalar(literal) => return scalar_source(literal, symbols),
         ConstantData::String(value) => return Ok(quote(value)),
+        ConstantData::StringPointer(_) => {
+            return Err(
+                "Pointer constant arguments must be constructed inside the const function".into(),
+            );
+        }
         ConstantData::Array { ty, values } if values.is_empty() => {
             return Ok(format!("{}{{}}", type_source(*ty, symbols)));
         }

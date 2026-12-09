@@ -1,65 +1,58 @@
 use super::*;
 use crate::ast::{
-    expression::{Access, CompAtom, Expression, InitialList, UnaryExpr},
-    statement::{Statement, Variable},
+    linear::{ExprResult, OperandInput, OperandSource},
+    statement::{Binding, Statement},
 };
 
-fn variable<'a>(ast: &'a AnalyzedAst, name: &str) -> &'a Variable {
-    ast.body
+fn declaration<'a>(ast: &'a AnalyzedAst, name: &str) -> (&'a Binding, &'a OperandInput) {
+    main_body(ast)
         .iter()
-        .flat_map(|function| match function {
-            Function::Func(function) => &function.body,
-            Function::Interface(function) => &function.body,
-        })
         .find_map(|statement| match statement {
-            Statement::VariableDecl(variable, _) if variable.name == name => Some(&**variable),
+            Statement::VariableDecl(binding, initializer) if binding.name == name => {
+                Some((binding.as_ref(), initializer))
+            }
             _ => None,
         })
-        .unwrap_or_else(|| panic!("missing variable {name}"))
+        .unwrap_or_else(|| panic!("missing binding {name}"))
 }
 
-fn fragments<'a>(expression: &Expression, source: &'a str, result: &mut Vec<&'a str>) {
-    let span = expression.span();
-    assert!(
-        span.start < span.end,
-        "source expression lost its span: {expression:?}"
-    );
-    result.push(
-        source
-            .get(span.into_range())
-            .expect("valid UTF-8 source range"),
-    );
-    match expression {
-        Expression::CompositeE(composite, _) => {
-            for atom in &composite.members {
-                fragments(&atom.clone().to_expression(), source, result);
+fn operand_span(operand: &OperandSource) -> crate::lexer::Span {
+    match operand {
+        OperandSource::Result { span, .. }
+        | OperandSource::Composite { span, .. }
+        | OperandSource::Call { span, .. }
+        | OperandSource::IndirectCall { span, .. }
+        | OperandSource::Intrinsic { span, .. }
+        | OperandSource::Member { span, .. }
+        | OperandSource::Index { span, .. }
+        | OperandSource::Unary { span, .. }
+        | OperandSource::Aggregate { span, .. }
+        | OperandSource::String { span, .. } => *span,
+        other => panic!("unexpected initializer: {other:?}"),
+    }
+}
+
+fn fragments<'a>(operand: &OperandSource, source: &'a str, result: &mut Vec<&'a str>) {
+    let span = operand_span(operand);
+    assert!(span.start < span.end, "missing source range: {operand:?}");
+    result.push(&source[span.into_range()]);
+    match operand {
+        OperandSource::Composite { operands, .. } => {
+            for operand in operands {
+                fragments(operand, source, result);
             }
         }
-        Expression::FuncCallE(call, _) => {
-            if let Some(callee) = &call.callee {
-                fragments(callee, source, result);
-            }
-            for argument in &call.args {
-                fragments(argument, source, result);
-            }
-        }
-        Expression::UnaryExprE(UnaryExpr::Operator { value, .. }, _) => {
-            fragments(&value.clone().to_expression(), source, result)
-        }
-        Expression::UnaryExprE(UnaryExpr::Access(Access::Member { base, .. }), _) => {
-            fragments(&base.clone().to_expression(), source, result)
-        }
-        Expression::UnaryExprE(UnaryExpr::Access(Access::Index { base, index, .. }), _) => {
-            fragments(base, source, result);
-            fragments(index, source, result);
-        }
-        Expression::InitListE(
-            InitialList::Array { values, .. } | InitialList::List { values, .. },
-            _,
-        ) => {
+        OperandSource::Call { values, .. } | OperandSource::Aggregate { values, .. } => {
             for value in values {
-                fragments(value, source, result);
+                fragments(&value.source, source, result);
             }
+        }
+        OperandSource::Unary { input, .. } | OperandSource::Member { base: input, .. } => {
+            fragments(input, source, result)
+        }
+        OperandSource::Index { base, index, .. } => {
+            fragments(base, source, result);
+            fragments(&index.source, source, result);
         }
         _ => {}
     }
@@ -69,17 +62,23 @@ fn fragments<'a>(expression: &Expression, source: &'a str, result: &mut Vec<&'a 
 fn source_expressions_keep_nested_and_per_reference_spans() {
     let source = "unit Point{pub x:i32;}; func identity(x:i32)->i32{return x;} func main(){var a=1;var first=a;var second=a;var arithmetic=identity(a)+a*(a-1);var items:[i32:2]=[a,3];var indexed=items[0];var negated=-a;var point=Point{a};var field=point.x;}";
     let ast = valid(source);
-    let first = variable(&ast, "first").legacy_initializer().span();
-    let second = variable(&ast, "second").legacy_initializer().span();
+    let first = operand_span(&declaration(&ast, "first").1.source);
+    let second = operand_span(&declaration(&ast, "second").1.source);
     assert_eq!(&source[first.into_range()], "a");
     assert_eq!(&source[second.into_range()], "a");
     assert_ne!(first, second);
+    for name in ["first", "second"] {
+        let OperandSource::Result {
+            value: ExprResult::Variable { id, .. },
+            ..
+        } = &declaration(&ast, name).1.source
+        else {
+            panic!("expected variable reference");
+        };
+        assert_eq!(id.name, "a");
+    }
     assert_eq!(
-        variable(&ast, "first").legacy_initializer(),
-        variable(&ast, "second").legacy_initializer()
-    );
-    assert_eq!(
-        &source[variable(&ast, "a").declaration_span.into_range()],
+        &source[declaration(&ast, "a").0.declaration_span.into_range()],
         "a"
     );
     for (name, expected) in [
@@ -89,18 +88,17 @@ fn source_expressions_keep_nested_and_per_reference_spans() {
         ("point", "Point{a}"),
         ("field", "point.x"),
     ] {
-        let expression = variable(&ast, name).legacy_initializer();
-        assert_eq!(&source[expression.span().into_range()], expected, "{name}");
+        let expression = &declaration(&ast, name).1.source;
+        assert_eq!(
+            &source[operand_span(expression).into_range()],
+            expected,
+            "{name}"
+        );
         let mut ranges = Vec::new();
         fragments(expression, source, &mut ranges);
         if name == "arithmetic" {
             assert!(ranges.contains(&"identity(a)"));
             assert!(ranges.contains(&"(a-1)"));
-        }
-        if !matches!(expression, Expression::InitListE(..)) {
-            let atom = CompAtom::from_expr(expression.clone());
-            assert_eq!(atom.span(), expression.span());
-            assert_eq!(atom.to_expression().span(), expression.span());
         }
     }
 }
@@ -108,23 +106,30 @@ fn source_expressions_keep_nested_and_per_reference_spans() {
 #[test]
 fn folding_and_numeric_normalization_keep_use_site_ranges() {
     let source = "func main(){const original=7;var copied=original;var sum=1+2*3;var wide:i64=4294967296;var numbers:[i64:2]=[4294967296,7];}";
-    let mut ast = valid(source);
+    let ast = valid(source);
     for (name, expected) in [
         ("copied", "original"),
         ("sum", "1+2*3"),
         ("wide", "4294967296"),
     ] {
-        let variable = variable(&ast, name);
-        let expression = (*variable.legacy_initializer()).clone();
-        let span = expression.span();
-        let target = variable.var_type;
-        assert_eq!(&source[span.into_range()], expected);
-        let folded = expression.const_fold(&mut ast.config, &ast.symbols);
-        assert_eq!(folded.span(), span);
-        let normalized = folded.normalize_initializer(target, &ast.symbols);
-        assert_eq!(normalized.span(), span);
-        let mut ranges = Vec::new();
-        fragments(&normalized, source, &mut ranges);
+        let (binding, _) = declaration(&ast, name);
+        let (body, initializer) = ast
+            .body
+            .iter()
+            .find_map(|function| {
+                let body = function.eir().ok()?;
+                body.statements()
+                    .iter()
+                    .find_map(|statement| match statement {
+                        crate::ast::linear::Stmt::Declare {
+                            binding: id,
+                            initializer,
+                        } if id.name == binding.name => Some((body, *initializer)),
+                        _ => None,
+                    })
+            })
+            .expect("EIR declaration");
+        assert_eq!(&source[body.span(initializer).into_range()], expected);
     }
 }
 
@@ -184,16 +189,22 @@ fn functions_and_generic_instances_use_definition_ranges() {
 fn pipeline_calls_retain_each_lowered_expression_range() {
     let source = "func id(x:i32)->i32{return x;}func main(){var result=1 |> id |> id;}";
     let ast = valid(source);
-    let expression = variable(&ast, "result").legacy_initializer();
-    assert_eq!(&source[expression.span().into_range()], "1 |> id |> id");
-    let Expression::FuncCallE(outer, _) = expression else {
+    let expression = &declaration(&ast, "result").1.source;
+    assert_eq!(
+        &source[operand_span(expression).into_range()],
+        "1 |> id |> id"
+    );
+    let OperandSource::Call { values: outer, .. } = expression else {
         panic!()
     };
-    assert_eq!(&source[outer.args[0].span().into_range()], "1 |> id");
-    let Expression::FuncCallE(inner, _) = &outer.args[0] else {
+    assert_eq!(
+        &source[operand_span(&outer[0].source).into_range()],
+        "1 |> id"
+    );
+    let OperandSource::Call { values: inner, .. } = &outer[0].source else {
         panic!()
     };
-    assert_eq!(&source[inner.args[0].span().into_range()], "1");
+    assert_eq!(&source[operand_span(&inner[0].source).into_range()], "1");
 }
 
 #[test]
@@ -201,17 +212,11 @@ fn unicode_literals_and_following_expressions_use_byte_ranges() {
     let source = "func main(){var text=\"中文\";var count=str::len(text);}";
     let ast = valid(source);
     assert_eq!(
-        &source[variable(&ast, "text")
-            .legacy_initializer()
-            .span()
-            .into_range()],
+        &source[operand_span(&declaration(&ast, "text").1.source).into_range()],
         "\"中文\""
     );
     assert_eq!(
-        &source[variable(&ast, "count")
-            .legacy_initializer()
-            .span()
-            .into_range()],
+        &source[operand_span(&declaration(&ast, "count").1.source).into_range()],
         "str::len(text)"
     );
 }

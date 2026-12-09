@@ -2,14 +2,10 @@ use super::*;
 
 #[test]
 fn enums_keep_identity_and_expose_constant_underlying_values() {
-    use crate::ast::{expression::Expression, statement::Statement};
     let ast = valid(
         "enum Bool(i32){True(1),False(0)};func main(){const a=Bool::True;const b=a.value();const n=size<Bool>();}",
     );
-    let Statement::VariableDecl(b, _) = &main_body(&ast)[1] else {
-        panic!()
-    };
-    assert!(matches!(b.legacy_initializer(), Expression::ConstValueE(v,_) if v.value=="1"));
+    assert_eq!(scalar_initializer(&main_body(&ast)[1]).value, "1");
     valid(
         "enum Text(str){Hello(\"hello\")};enum Pair([i32:2]){Both([1,2])};func main(){var t=Text::Hello;var text=t.value();var p=Pair::Both;var pair=p.value();}",
     );
@@ -20,7 +16,6 @@ fn enums_keep_identity_and_expose_constant_underlying_values() {
 
 #[test]
 fn bit_builtins_fold_bits_without_numeric_conversion() {
-    use crate::ast::{expression::Expression, statement::Statement};
     let ast = valid(
         "import std::bit; func main(){const a=std::bit::and(-1,15);const b=std::bit::xor(7,3);const c=std::bit::or(4,3);const d=std::bit::not(cast<u8>(0));const e=std::bit::shl(1,3);const f=std::bit::shr(-1,1);const g=std::bit::or(cast<f32>(1.0),cast<u32>(0));const h=std::bit::and(true,false);const i=std::bit::not(true);}",
     );
@@ -35,13 +30,7 @@ fn bit_builtins_fold_bits_without_numeric_conversion() {
         "false",
         "false",
     ]) {
-        let Statement::VariableDecl(variable, _) = statement else {
-            panic!("expected variable")
-        };
-        let Expression::ConstValueE(value, _) = variable.legacy_initializer() else {
-            panic!("expected bit literal: {:?}", variable.legacy_initializer())
-        };
-        assert_eq!(value.value, expected);
+        assert_eq!(scalar_initializer(statement).value, expected);
     }
 }
 
@@ -74,7 +63,6 @@ fn bit_builtins_keep_nested_generic_calls_unambiguous() {
 
 #[test]
 fn size_builtin_replaces_type_queries_with_target_layout_literals() {
-    use crate::ast::{expression::Expression, statement::Statement};
     let ast = valid(
         "unit P{pub a:u8;pub b:i64;};func main(){const scalar=size<i32>();const array=size<[i32:3]>();const aggregate=size<P>();const pointer=size<$i8>();var runtime=size<u16>();}",
     );
@@ -83,13 +71,7 @@ fn size_builtin_replaces_type_queries_with_target_layout_literals() {
             .iter()
             .zip([4, 12, 16, std::mem::size_of::<usize>(), 2])
     {
-        let Statement::VariableDecl(variable, _) = statement else {
-            panic!("expected variable")
-        };
-        let Expression::ConstValueE(value, _) = variable.legacy_initializer() else {
-            panic!("size must lower directly to a literal")
-        };
-        assert_eq!(value.value, expected.to_string());
+        assert_eq!(scalar_initializer(statement).value, expected.to_string());
     }
 }
 
@@ -102,7 +84,6 @@ fn size_builtin_supports_generic_instantiation_and_const_function_bodies() {
 
 #[test]
 fn size_builtin_uses_target_pointer_width_instead_of_host_width() {
-    use crate::ast::{expression::Expression, statement::Statement};
     let source = "func main(){const pointer=size<$i8>();}";
     let mut config = valid("func main(){}").config;
     config.ptr_size = 4;
@@ -112,12 +93,7 @@ fn size_builtin_uses_target_pointer_width_instead_of_host_width() {
     assert!(errors.is_empty());
     let ast = AnalyzedAst::new(config, module.unwrap());
     assert!(!ast.config.is_poisoned());
-    let Statement::VariableDecl(variable, _) = &main_body(&ast)[0] else {
-        panic!("expected variable")
-    };
-    let Expression::ConstValueE(value, _) = variable.legacy_initializer() else {
-        panic!("expected size literal")
-    };
+    let value = scalar_initializer(&main_body(&ast)[0]);
     assert_eq!(value.value, "4");
     assert_eq!(
         ast.symbols
@@ -167,6 +143,21 @@ fn numeric_constants_use_destination_range_and_exact_precision() {
             format!("func main() {{ {declaration} }}")
         };
         valid(&source);
+    }
+}
+
+#[test]
+fn nested_binding_initializers_use_declared_field_types() {
+    let ast = valid(
+        "unit Inner{pub value:u64;};unit Outer{pub inner:Inner;pub values:[u64:2];};func main(){var value:Outer={{1},[2,3]};}",
+    );
+    use crate::ast::linear::OperandSource;
+    let OperandSource::Aggregate { values, .. } = initializer(&main_body(&ast)[0]) else {
+        panic!("expected typed outer initializer");
+    };
+    assert_eq!(values.len(), 2);
+    for value in values {
+        assert!(matches!(value.source, OperandSource::Aggregate { .. }));
     }
 }
 

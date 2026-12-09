@@ -63,10 +63,24 @@ fn format_plan_handles_adjacent_holes_and_escaped_utf8_literals() {
         }"#,
     );
     assert!(result.status.success(), "{result:?}");
-    assert!(String::from_utf8_lossy(&result.stdout).contains("literal"), "{result:?}");
-    assert!(!String::from_utf8_lossy(&result.stderr).contains("is never used"), "{result:?}");
-    assert!(String::from_utf8_lossy(&result.stdout).contains("中{12}尾{}"), "{result:?}");
-    assert!(String::from_utf8_lossy(&result.stderr).lines().any(|line| line == "{}"), "{result:?}");
+    assert!(
+        String::from_utf8_lossy(&result.stdout).contains("literal"),
+        "{result:?}"
+    );
+    assert!(
+        !String::from_utf8_lossy(&result.stderr).contains("is never used"),
+        "{result:?}"
+    );
+    assert!(
+        String::from_utf8_lossy(&result.stdout).contains("中{12}尾{}"),
+        "{result:?}"
+    );
+    assert!(
+        String::from_utf8_lossy(&result.stderr)
+            .lines()
+            .any(|line| line == "{}"),
+        "{result:?}"
+    );
 }
 #[test]
 fn source_location_is_a_call_site_constant() {
@@ -92,7 +106,9 @@ fn source_location_survives_ctfe_and_stdio_streams_keep_their_newlines() {
         stderr.split_inclusive('\n').any(|line| {
             line.starts_with("err @ ")
                 && line.ends_with('\n')
-                && line.trim_end_matches(['\r', '\n']).ends_with("main.mml:2:37")
+                && line
+                    .trim_end_matches(['\r', '\n'])
+                    .ends_with("main.mml:2:37")
         }),
         "{result:?}"
     );

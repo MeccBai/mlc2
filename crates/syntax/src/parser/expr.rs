@@ -250,7 +250,10 @@ where
             .then_ignore(operator(Token::ColonColon))
             .then_ignore(super::macros::ident("replace"))
             .ignore_then(
-                nested.clone().delimited_by(keyword(Token::LParen), keyword(Token::RParen)).map(Box::new),
+                nested
+                    .clone()
+                    .delimited_by(keyword(Token::LParen), keyword(Token::RParen))
+                    .map(Box::new),
             );
         let access = choice((
             operator(Token::Dot).to(false),

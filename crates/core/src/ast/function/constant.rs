@@ -1,15 +1,13 @@
 use super::FuncBody;
 use crate::ast::{
     Config, TypeIndex,
-    expression::{Access, CompAtom, Expression, FuncCall, InitialList, UnaryExpr},
     linear::{Callee, ExprInst, LinearBody},
-    statement::Variable,
-    symbols::{EnumBool, Resolution, StatementContext},
+    symbols::Resolution,
     types::CompileType,
 };
 use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::parser::out::Span;
-use std::{collections::HashSet, rc::Rc};
+use std::collections::HashSet;
 
 fn pointers(ty: TypeIndex, symbols: &dyn Resolution, seen: &mut HashSet<TypeIndex>) -> bool {
     if ty.is_empty() || !seen.insert(ty) {
@@ -33,57 +31,7 @@ fn pointers(ty: TypeIndex, symbols: &dyn Resolution, seen: &mut HashSet<TypeInde
     }
 }
 type Failure = (String, Span);
-fn call(
-    call: &FuncCall,
-    symbols: &dyn Resolution,
-    local: &dyn Fn(&Rc<Variable>) -> bool,
-    span: Span,
-) -> Result<(), Failure> {
-    validate_call(call, symbols, span)?;
-    for arg in &call.args {
-        expression(arg, symbols, local)?;
-    }
-    Ok(())
-}
-pub(crate) fn validate_call(
-    call: &FuncCall,
-    symbols: &dyn Resolution,
-    span: Span,
-) -> Result<(), Failure> {
-    use crate::ast::attribute::FuncAttribute;
-    let attributes = match call.func {
-        EnumBool::False(index) => &symbols.get_function_regular(index).attributes,
-        EnumBool::True(index) => &symbols.get_interface_regular(index).attributes,
-    };
-    if attributes.contains(&FuncAttribute::Cabi) {
-        return Err(("const functions cannot call C functions".into(), span));
-    }
-    if call.callee.is_some() {
-        return Err(("const functions cannot make indirect calls".into(), span));
-    }
-    Ok(())
-}
-pub(crate) fn check_call_boundary(
-    call: &FuncCall,
-    symbols: &dyn Resolution,
-    config: &mut Config,
-    context: Option<&StatementContext>,
-    span: Span,
-) {
-    let parent_is_const = context.is_some_and(|context| match *context.belong() {
-        EnumBool::False(index) if !index.is_empty() => symbols.get_function_regular(index).constant,
-        _ => false,
-    });
-    if parent_is_const {
-        return;
-    }
-    if let EnumBool::False(index) = call.func {
-        let function = symbols.get_function_regular(index);
-        if function.constant && function.builtin().is_none() {
-            report(validate_inputs(function, symbols, span), config);
-        }
-    }
-}
+
 pub(in crate::ast) fn validate_inputs(
     symbol: &super::FuncSymbol,
     symbols: &dyn Resolution,
@@ -104,43 +52,7 @@ pub(in crate::ast) fn validate_inputs(
     }
     Ok(())
 }
-fn expression(
-    value: &Expression,
-    symbols: &dyn Resolution,
-    local: &dyn Fn(&Rc<Variable>) -> bool,
-) -> Result<(), Failure> {
-    let atom = |value: &CompAtom| expression(&value.clone().to_expression(), symbols, local);
-    match value {
-        Expression::VarValueE(variable, span) if !local(variable) && !variable.constant => {
-            return Err((
-                "const functions cannot access global var or val bindings".into(),
-                *span,
-            ));
-        }
-        Expression::FuncCallE(value, span) => call(value, symbols, local, *span)?,
-        Expression::CompositeE(value, ..) => {
-            for value in &value.members {
-                atom(value)?;
-            }
-        }
-        Expression::UnaryExprE(UnaryExpr::Operator { value, .. }, ..) => atom(value)?,
-        Expression::UnaryExprE(UnaryExpr::Access(Access::Member { base, .. }), ..) => atom(base)?,
-        Expression::UnaryExprE(UnaryExpr::Access(Access::Index { base, index, .. }), ..) => {
-            expression(base, symbols, local)?;
-            expression(index, symbols, local)?;
-        }
-        Expression::InitListE(
-            InitialList::Array { values, .. } | InitialList::List { values, .. },
-            ..,
-        ) => {
-            for value in values {
-                expression(value, symbols, local)?;
-            }
-        }
-        _ => (),
-    }
-    Ok(())
-}
+
 fn report(result: Result<(), Failure>, config: &mut Config) -> bool {
     if let Err((reason, span)) = result {
         config.submit_error(
@@ -152,32 +64,7 @@ fn report(result: Result<(), Failure>, config: &mut Config) -> bool {
         true
     }
 }
-impl Expression {
-    pub(crate) fn check_constant_context(
-        &self,
-        symbols: &mut dyn Resolution,
-        config: &mut Config,
-        context: &StatementContext,
-    ) {
-        let EnumBool::False(index) = *context.belong() else {
-            return;
-        };
-        if index.is_empty() || !symbols.get_function_regular(index).constant {
-            return;
-        }
-        // Check global var and val references before folding.
-        if !report(
-            expression(self, symbols, &|variable| {
-                context
-                    .lookup(&variable.name)
-                    .is_some_and(|v| Rc::ptr_eq(v, variable))
-            }),
-            config,
-        ) {
-            return;
-        }
-    }
-}
+
 impl FuncBody {
     #[cfg(test)]
     pub fn constant_check(&self, symbols: &dyn Resolution, config: &mut Config) -> bool {

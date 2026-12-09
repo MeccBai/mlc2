@@ -11,9 +11,8 @@ use std::{
 use crate::ast::{
     GenericIndex, TypeIndex,
     config::Config,
-    expression::Expression,
     generic::GenericRequire,
-    statement::Variable,
+    statement::Binding,
     symbol_name::SymbolName,
     symbols::{StatementContext, SymbolTable},
     types::{CompileType, resolve_type_with_bindings},
@@ -157,16 +156,12 @@ pub(super) fn context(
     if let Some(ty) = receiver {
         context.insert_self(
             config,
-            Rc::new(Variable {
-                constant: false,
+            Rc::new(Binding {
+                constant: Default::default(),
                 read_count: Default::default(),
                 declaration_span: (0..0).into(),
                 name: "self".into(),
                 var_type: ty,
-                invalid: false,
-                constant_source: None,
-                #[cfg(test)]
-                init_val: Some(Box::new(Expression::null())),
             }),
             span,
         );
@@ -184,16 +179,12 @@ pub(super) fn context(
         }
         context.insert_parameter(
             config,
-            Rc::new(Variable {
-                constant: false,
+            Rc::new(Binding {
+                constant: Default::default(),
                 read_count: Default::default(),
                 declaration_span: (0..0).into(),
                 name: name.clone(),
                 var_type: *ty,
-                invalid: false,
-                constant_source: None,
-                #[cfg(test)]
-                init_val: Some(Box::new(Expression::null())),
             }),
             span,
         );

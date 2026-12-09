@@ -4,7 +4,7 @@ use super::{StatementContext, SymbolTable};
 use crate::ast::{
     Config, GenericIndex,
     arena::{FuncIndex, InterfaceIndex},
-    statement::Variable,
+    statement::Binding,
     symbol_name::SymbolName,
 };
 use crate::parser::out::TempPath;
@@ -33,8 +33,8 @@ pub const PATH_SEARCH_ORDER: [PathSymbolKind; 7] = [
 #[derive(Debug, Clone)]
 pub enum PathSymbol {
     GenericParameter(GenericIndex),
-    Variable(Rc<Variable>),
-    EnumValue(crate::ast::expression::EnumValue),
+    Variable(Rc<Binding>),
+    EnumValue(crate::ast::operand::EnumValue),
     Interface {
         index: InterfaceIndex,
         generic: bool,
@@ -149,7 +149,7 @@ impl SymbolTable {
         &self,
         config: &Config,
         path: &TempPath,
-    ) -> Option<crate::ast::expression::EnumValue> {
+    ) -> Option<crate::ast::operand::EnumValue> {
         super::Resolution::enum_value(self, config, path).ok()
     }
 }

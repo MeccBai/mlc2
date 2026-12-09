@@ -1,5 +1,5 @@
 //! Lower compound assignment without evaluating its place expression twice.
-use super::{Statement, Variable};
+use super::{Binding, Statement};
 use crate::ast::{
     config::Config,
     linear::build,
@@ -40,16 +40,12 @@ pub(super) fn lower(
     );
     let value = build::resolve(config, initializer, symbols, Some(context))?;
     let ty = value.ty.with_immutability(true, symbols);
-    let binding = Rc::new(Variable {
-        constant: false,
+    let binding = Rc::new(Binding {
+        constant: Default::default(),
         read_count: Default::default(),
         declaration_span: span,
         name,
         var_type: ty,
-        invalid: false,
-        constant_source: None,
-        #[cfg(test)]
-        init_val: None,
     });
     if !context.declare(config, binding.clone(), span) {
         return Err(crate::ast::linear::EirError { span });

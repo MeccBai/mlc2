@@ -29,6 +29,7 @@ members = [
     "crates/examples",
     "crates/formatter",
     "crates/ffi_parser",
+    "crates/interpreter",
 ]
 resolver = "3"
 
@@ -47,12 +48,14 @@ mlc_builder = { path = "crates/builder" }
 mlc_examples = { path = "crates/examples" }
 mlc_formatter = { path = "crates/formatter" }
 ffi_parser = { path = "crates/ffi_parser" }
-logos = "0.16.1"
+mlc_optimizer = { path = "crates/optimizer" }
+mlc_interpreter = { path = "crates/interpreter" }
+logos = "0.16.2"
 colored = "3.1.1"
 chumsky = { version = "0.14.2", features = ["serde"] }
-llvm-sys = { version = "231.0.3", features = ["no-llvm-linking"] }
+llvm-sys = { version = "231.0.4", features = ["no-llvm-linking"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 toml = "1.2.3"
 blake3 = "1.8.9"
 taskflowrs = { version = "=0.1.1", default-features = false }
@@ -66,6 +69,8 @@ serde_json.workspace = true
 mlc_formatter.workspace = true
 mlc_syntax.workspace = true
 mlc_core.workspace = true
+mlc_interpreter.workspace = true
+mlc_optimizer.workspace = true
 mlc_macros.workspace = true
 mlc_ctfe.workspace = true
 mlc_codegen.workspace = true

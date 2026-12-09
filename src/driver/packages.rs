@@ -64,10 +64,11 @@ fn source_hash(root: &Path) -> Result<String, String> {
                 {
                     visit(root, &path, files)?;
                 }
-            } else if path
-                .extension()
-                .is_some_and(|e| e == mlc_manifest::SOURCE_EXTENSION || e == mlc_manifest::C_HEADER_EXTENSION || e == mlc_manifest::TOML_EXTENSION)
-            {
+            } else if path.extension().is_some_and(|e| {
+                e == mlc_manifest::SOURCE_EXTENSION
+                    || e == mlc_manifest::C_HEADER_EXTENSION
+                    || e == mlc_manifest::TOML_EXTENSION
+            }) {
                 files.push((
                     path.strip_prefix(root).unwrap().to_owned(),
                     artifacts::content_hash(&fs::read(&path).map_err(|e| e.to_string())?),
@@ -239,7 +240,10 @@ fn rewrite_artifacts(
         let path = entry.path();
         if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
             rewrite_artifacts(&path, old_source, new_source, binary)?;
-        } else if path.extension().is_some_and(|e| e == mlc_manifest::SYMBOL_EXTENSION) {
+        } else if path
+            .extension()
+            .is_some_and(|e| e == mlc_manifest::SYMBOL_EXTENSION)
+        {
             let mut manifest: artifacts::Manifest =
                 artifacts::from_binary(&fs::read(&path).map_err(|e| e.to_string())?)?;
             if let Ok(relative) = Path::new(&manifest.config.source_file).strip_prefix(old_source) {
@@ -406,8 +410,16 @@ pub(super) fn install(
         fs::create_dir(&publish).map_err(|e| e.to_string())?;
         let modules = publish.join("modules");
         fs::create_dir(&modules).map_err(|e| e.to_string())?;
-        let entry_symbols = symbols.join(&target.name).with_extension(mlc_manifest::SYMBOL_EXTENSION);
-        for suffix in [mlc_manifest::SYMBOL_EXTENSION, mlc_manifest::COFF_OBJECT_EXTENSION, mlc_manifest::UNIX_OBJECT_EXTENSION, mlc_manifest::GENERIC_EXTENSION, mlc_manifest::PDB_EXTENSION] {
+        let entry_symbols = symbols
+            .join(&target.name)
+            .with_extension(mlc_manifest::SYMBOL_EXTENSION);
+        for suffix in [
+            mlc_manifest::SYMBOL_EXTENSION,
+            mlc_manifest::COFF_OBJECT_EXTENSION,
+            mlc_manifest::UNIX_OBJECT_EXTENSION,
+            mlc_manifest::GENERIC_EXTENSION,
+            mlc_manifest::PDB_EXTENSION,
+        ] {
             let file = entry_symbols.with_extension(suffix);
             if file.is_file() {
                 fs::copy(&file, modules.join(file.file_name().unwrap()))
@@ -489,7 +501,11 @@ pub(super) fn install(
             PackageType::Shared => {
                 variants.shared = Some(Binary {
                     library: if paths.triplet.contains("windows") {
-                        artifact.with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION).file_name().unwrap().into()
+                        artifact
+                            .with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION)
+                            .file_name()
+                            .unwrap()
+                            .into()
                     } else {
                         artifact.file_name().unwrap().into()
                     },

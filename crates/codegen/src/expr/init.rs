@@ -7,6 +7,13 @@ impl Expander<'_> {
         let (ty, values, structure) = match value {
             ConstantData::Scalar(literal) => return self.constant(literal),
             ConstantData::String(value) => return self.string(value, None),
+            ConstantData::StringPointer(value) => {
+                let text = self.string(value, None);
+                return self.emit_intrinsic(
+                    mlc_core::ast::linear::Intrinsic::StrPtr,
+                    std::iter::once(text),
+                );
+            }
             ConstantData::Array { ty, values } => (*ty, values, false),
             ConstantData::Unit { ty, values } => (*ty, values, true),
         };

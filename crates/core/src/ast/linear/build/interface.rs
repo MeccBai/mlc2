@@ -1,4 +1,5 @@
 use super::*;
+use crate::ast::symbols::expression_lookup::{associated_candidate, bound_method_accessible, interface_accessible};
 use crate::ast::{
     arena::InterfaceIndex,
     attribute::FuncAttribute,
@@ -27,12 +28,12 @@ pub(super) fn associated(
     .ok_or(EirError { span })?;
     let owner = owner.with_immutability(false, symbols);
     let args = resolve_arguments(config, args, symbols, context)?;
-    let Some((index, generic)) = Expression::associated_candidate(owner, name, symbols) else {
+    let Some((index, generic)) = associated_candidate(owner, name, symbols) else {
         config.submit_error(CompileError::Resolve(ResolveError::UnknownInterface), span);
         return Err(EirError { span });
     };
     let symbol = symbols.get_interface(index, generic);
-    if symbol.has_self || !Expression::interface_accessible(config, symbols, index, generic, false)
+    if symbol.has_self || !interface_accessible(config, symbols, index, generic, false)
     {
         return Err(illegal(
             config,
@@ -191,17 +192,17 @@ pub(super) fn member(
         return call::indirect(config, pointer, args, callee_span, span, symbols, context);
     }
     let owner = owner.with_immutability(false, symbols);
-    let Some((index, generic)) = Expression::associated_candidate(owner, name, symbols) else {
+    let Some((index, generic)) = associated_candidate(owner, name, symbols) else {
         config.submit_error(CompileError::Resolve(ResolveError::UnknownInterface), span);
         return Err(EirError { span });
     };
-    if !Expression::interface_accessible(
+    if !interface_accessible(
         config,
         symbols,
         index,
         generic,
         is_receiver(&base, context),
-    ) && !Expression::bound_method_accessible(context, symbols, owner, name, index, generic)
+    ) && !bound_method_accessible(context, symbols, owner, name, index, generic)
     {
         return Err(illegal(
             config,
@@ -242,12 +243,12 @@ pub(super) fn auto_call(
         ));
     }
     let original = base.ty.with_immutability(false, symbols);
-    let mut candidate = Expression::associated_candidate(original, name, symbols);
+    let mut candidate = associated_candidate(original, name, symbols);
     let mut indirect = false;
     if candidate.is_none() && original.is_ref(symbols) {
         let pointee = original.deref(symbols).expect("reference base");
         let owner = pointee.with_immutability(false, symbols);
-        candidate = Expression::associated_candidate(owner, name, symbols);
+        candidate = associated_candidate(owner, name, symbols);
         if original.is_resource(symbols) {
             let writable = !pointee.is_immutable(symbols);
             let source = Box::new(base.into_input(value_span)?.source);
@@ -270,8 +271,8 @@ pub(super) fn auto_call(
         return Err(EirError { span });
     };
     if !symbols.get_interface(index, generic).has_self
-        || (!Expression::interface_accessible(config, symbols, index, generic, false)
-            && !Expression::bound_method_accessible(
+        || (!interface_accessible(config, symbols, index, generic, false)
+            && !bound_method_accessible(
                 context, symbols, original, name, index, generic,
             ))
     {
@@ -339,7 +340,14 @@ fn method(
     }
     values.extend(resolve_arguments(config, args, symbols, context)?);
     let index = if generic {
-        infer_instance(config, index, &values, span, symbols, context)?
+        infer_instance(
+            config,
+            index,
+            values.iter().map(|(_, value)| value.ty),
+            span,
+            symbols,
+            context,
+        )?
     } else {
         index
     };
@@ -357,7 +365,7 @@ pub(super) fn path_call(
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
-    if !Expression::interface_accessible(config, symbols, index, generic, false) {
+    if !interface_accessible(config, symbols, index, generic, false) {
         return Err(illegal(
             config,
             IllegalUseError::MemberAccessViolation,
@@ -387,17 +395,24 @@ pub(super) fn path_call(
     }
     let values = resolve_arguments(config, args, symbols, context)?;
     let index = if generic {
-        infer_instance(config, index, &values, span, symbols, context)?
+        infer_instance(
+            config,
+            index,
+            values.iter().map(|(_, value)| value.ty),
+            span,
+            symbols,
+            context,
+        )?
     } else {
         index
     };
     finish(config, index, values, pipeline, span, symbols)
 }
 
-fn infer_instance(
+pub(in crate::ast) fn infer_instance(
     config: &mut Config,
     index: InterfaceIndex,
-    values: &[(Span, ResolvedOperand)],
+    values: impl ExactSizeIterator<Item = TypeIndex>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
@@ -421,14 +436,14 @@ fn infer_instance(
             .filter(|(_, name)| name != "...")
             .map(|(ty, _)| *ty),
     );
-    for (expected, (_, value)) in expected.zip(values) {
-        if !value.ty.is_empty() && expected.is_integer(symbols) && value.ty.is_integer(symbols) {
+    for (expected, value) in expected.zip(values) {
+        if !value.is_empty() && expected.is_integer(symbols) && value.is_integer(symbols) {
             continue;
         }
         infer_binding(
             config,
             expected,
-            value.ty,
+            value,
             &mut bindings,
             &symbol.generic_map,
             span,

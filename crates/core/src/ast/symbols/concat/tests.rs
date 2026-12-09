@@ -66,9 +66,7 @@ fn entry_package_collects_multiple_units_without_moving_arenas() {
         panic!("type expected")
     };
     assert_eq!(index.file_id(), b.config.file_id());
-    assert!(
-        matches!(package.get_type(index), types::CompileType::Unit(v) if v.name == "b::Data")
-    );
+    assert!(matches!(package.get_type(index), types::CompileType::Unit(v) if v.name == "b::Data"));
     b.analysis(&mut package);
     assert!(!b.config.is_poisoned());
     assert!(!b.body.is_empty());

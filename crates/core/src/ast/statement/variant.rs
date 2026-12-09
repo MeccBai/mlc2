@@ -2,7 +2,7 @@ use super::*;
 use crate::ast::{
     self,
     config::Config,
-    expression, symbols,
+    symbols,
     symbols::{Resolution, StatementContext, SupperScopeType},
     types::{self, CompileType, resolve_type},
 };
@@ -142,16 +142,12 @@ impl Statement {
                 return Self::Poison;
             }
             let var_type = candidate.make_ref(symbols, mutable);
-            let variable = Rc::new(Variable {
-                constant: false,
+            let variable = Rc::new(Binding {
+                constant: Default::default(),
                 read_count: Default::default(),
                 declaration_span: binding.1,
                 name: binding.0.clone(),
                 var_type,
-                invalid: false,
-                constant_source: None,
-                #[cfg(test)]
-                init_val: Some(Box::new(Expression::null())),
             });
             if !child.declare(config, variable.clone(), binding.1) {
                 return Self::Poison;

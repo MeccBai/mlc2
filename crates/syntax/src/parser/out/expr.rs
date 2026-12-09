@@ -44,9 +44,20 @@ impl TempCallee {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "data")]
 pub enum TempExpr {
-    MacroLiteral { target: Box<Spanned<TempType>>, literal: Box<Spanned<TempExpr>>, check_only: bool },
-    MacroRequire { value: Box<Spanned<TempExpr>>, requirement: TempPath, allow_reference: bool },
-    MacroAutoCall { value: Box<Spanned<TempExpr>>, method: String },
+    MacroLiteral {
+        target: Box<Spanned<TempType>>,
+        literal: Box<Spanned<TempExpr>>,
+        check_only: bool,
+    },
+    MacroRequire {
+        value: Box<Spanned<TempExpr>>,
+        requirement: TempPath,
+        allow_reference: bool,
+    },
+    MacroAutoCall {
+        value: Box<Spanned<TempExpr>>,
+        method: String,
+    },
     MacroContain {
         left: TempPath,
         right: TempPath,
@@ -94,9 +105,33 @@ pub enum TempExpr {
 impl TempExpr {
     pub fn dump(&self) -> String {
         match self {
-            Self::MacroLiteral { target, literal, check_only } => format!("std::meta::{}<{}>({})", if *check_only { "value_check" } else { "insert" }, target.0.dump(), literal.0.dump()),
-            Self::MacroRequire { value, requirement, allow_reference } => format!("std::meta::{}({}, {})", if *allow_reference { "require_ref_check" } else { "require_check" }, value.0.dump(), requirement.segments.join("::")),
-            Self::MacroAutoCall { value, method } => format!("std::meta::auto_call({}, {method})", value.0.dump()),
+            Self::MacroLiteral {
+                target,
+                literal,
+                check_only,
+            } => format!(
+                "std::meta::{}<{}>({})",
+                if *check_only { "value_check" } else { "insert" },
+                target.0.dump(),
+                literal.0.dump()
+            ),
+            Self::MacroRequire {
+                value,
+                requirement,
+                allow_reference,
+            } => format!(
+                "std::meta::{}({}, {})",
+                if *allow_reference {
+                    "require_ref_check"
+                } else {
+                    "require_check"
+                },
+                value.0.dump(),
+                requirement.segments.join("::")
+            ),
+            Self::MacroAutoCall { value, method } => {
+                format!("std::meta::auto_call({}, {method})", value.0.dump())
+            }
             Self::MacroContain { left, right } => format!(
                 "std::meta::contain({}, {})",
                 left.segments.join("::"),

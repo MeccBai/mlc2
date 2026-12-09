@@ -133,9 +133,9 @@ fn discover(root: &Path, excluded: &[PathBuf], files: &mut Vec<PathBuf>) -> Resu
             }
             discover(&path, excluded, files)?;
         } else if kind.is_file()
-            && path.extension().is_some_and(|extension| {
-                extension == mlc_manifest::SOURCE_EXTENSION
-            })
+            && path
+                .extension()
+                .is_some_and(|extension| extension == mlc_manifest::SOURCE_EXTENSION)
         {
             files.push(path);
         }

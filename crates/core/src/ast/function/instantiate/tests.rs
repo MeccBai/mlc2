@@ -1,12 +1,11 @@
 use super::*;
 use crate::ast::symbols::EnumBool;
 use crate::ast::{
-    AnalyzedAst, expression::Expression, statement::Statement, types, types::CompileType,
-    types::base_type::DataType,
+    AnalyzedAst, statement::Statement, types, types::CompileType, types::base_type::DataType,
 };
 use crate::diagnostic::error::ErrorHandle;
 use crate::diagnostic::warning::WarningHandle;
-use std::{collections::HashMap, rc::Rc};
+use std::collections::HashMap;
 
 fn config() -> Config {
     Config::new(
@@ -129,15 +128,19 @@ fn interface_body_uses_new_symbol_and_concrete_parameter_variables() {
     assert!(symbol.generics.is_empty());
     let body = &ast.symbols.interface_instances[&instance];
     assert_eq!(body.symbol, instance);
-    let Statement::VariableDecl(local, _) = &body.body[0] else {
+    let Statement::VariableDecl(local, initializer) = &body.body[0] else {
         panic!("local expected");
     };
     assert_eq!(local.var_type, concrete);
-    let Expression::VarValueE(parameter, ..) = local.legacy_initializer() else {
+    let crate::ast::linear::OperandSource::Result {
+        value: crate::ast::linear::ExprResult::Variable { id: parameter, .. },
+        ..
+    } = &initializer.source
+    else {
         panic!("parameter expected");
     };
     assert_eq!(parameter.name, "value");
-    assert_eq!(parameter.var_type, symbol.params[0].0);
+    assert_eq!(parameter.ty, symbol.params[0].0);
     let Statement::ReturnBlock(ret) = &body.body[1] else {
         panic!("return expected");
     };

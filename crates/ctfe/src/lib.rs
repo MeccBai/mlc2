@@ -15,7 +15,7 @@ use mlc_core::{
     ast::{
         self, AbstractSyntaxTree, TypeIndex,
         config::{Config, FileId, TargetLayout},
-        expression::ConstValue,
+        operand::ConstValue,
         symbols::{PackageSymbolTable, Resolution},
         types::{CompileType, TypeLookup, base_type::DataType},
     },

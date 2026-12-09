@@ -1,5 +1,7 @@
 use super::*;
-use crate::ast::types::{CompileType, ListType, TypeContext, UnionType, resolve_type};
+use crate::ast::types::{
+    CompileType, ListType, TypeContext, UnionType, base_type::DataType, resolve_type,
+};
 use crate::diagnostic::error::ResolveError;
 use crate::parser::out::TempType;
 
@@ -71,17 +73,7 @@ pub(in crate::ast) fn declared_array(
     let mut resolved = Vec::with_capacity(values.len());
     for value in values {
         let child_span = value.1;
-        let child = match value.0 {
-            TempExpr::Array(values)
-                if matches!(
-                    symbols.get_type(element).unqualified(),
-                    CompileType::List(_)
-                ) =>
-            {
-                declared_array(config, element, values, child_span, symbols, context)?
-            }
-            node => resolve(config, (node, child_span), symbols, context)?,
-        };
+        let child = contextual_child(config, value, element, symbols, context)?;
         resolved.push((child_span, child));
     }
     let fields = vec![element; resolved.len()];
@@ -118,22 +110,30 @@ pub(super) fn initialize_as(
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
-    let values = children(config, values, symbols, context)?;
     match symbols.get_type(owner).unqualified() {
-        CompileType::Unit(unit) if unit.variant.is_some() => union(
-            config,
-            owner,
-            &unit.variant.as_ref().unwrap().candidates,
-            values,
-            span,
-            symbols,
-        ),
+        CompileType::Unit(unit) if unit.variant.is_some() => {
+            let candidates = unit.variant.as_ref().unwrap().candidates.clone();
+            let values = children(config, values, symbols, context)?;
+            union(config, owner, &candidates, values, span, symbols)
+        }
         CompileType::Unit(unit) => {
-            let fields = unit
+            let fields: Vec<_> = unit
                 .members
                 .iter()
                 .map(|member| member.member_type)
                 .collect();
+            if fields.len() != values.len() {
+                return Err(field_count(config, fields.len(), values.len(), span));
+            }
+            let values = values
+                .into_iter()
+                .zip(&fields)
+                .map(|(value, ty)| {
+                    let at = value.1;
+                    contextual_child(config, value, *ty, symbols, context)
+                        .map(|operand| (at, operand))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
             aggregate(config, owner, true, fields, values, span, symbols)
         }
         CompileType::List(list) => {
@@ -151,12 +151,14 @@ pub(super) fn initialize_as(
                     span,
                 ));
             }
-            aggregate(config, owner, false, Vec::new(), values, span, symbols)
+            aggregate(config, owner, false, Vec::new(), Vec::new(), span, symbols)
         }
         CompileType::Enum(enumeration) if values.len() == 1 => {
-            let (child_span, value) = values.into_iter().next().unwrap();
-            let (payload, constant) =
-                prepare(config, value, enumeration.underlying, child_span, symbols)?;
+            let target = enumeration.underlying;
+            let value = values.into_iter().next().unwrap();
+            let child_span = value.1;
+            let value = contextual_child(config, value, target, symbols, context)?;
+            let (payload, constant) = prepare(config, value, target, child_span, symbols)?;
             let mut operand =
                 ResolvedOperand::value(OperandSource::Prepared(Box::new(payload), span), owner);
             operand.constant = constant;
@@ -164,6 +166,35 @@ pub(super) fn initialize_as(
         }
         _ => Err(illegal(config, IllegalUseError::InvalidAssignment, span)),
     }
+}
+
+fn contextual_child(
+    config: &mut Config,
+    child: Spanned<TempExpr>,
+    target: TypeIndex,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
+    let (expr, span) = child;
+    match expr {
+        TempExpr::Array(values)
+            if matches!(symbols.get_type(target).unqualified(), CompileType::List(_)) =>
+        {
+            declared_array(config, target, values, span, symbols, context)
+        }
+        expr => resolve_as(config, (expr, span), target, symbols, context),
+    }
+}
+
+fn field_count(config: &mut Config, expected: usize, found: usize, span: Span) -> EirError {
+    illegal(
+        config,
+        IllegalUseError::TypeMismatched {
+            expected: format!("{expected} initializer fields"),
+            found: format!("{found} initializer fields"),
+        },
+        span,
+    )
 }
 
 type Child = (Span, ResolvedOperand);
@@ -193,14 +224,7 @@ fn aggregate(
     symbols: &dyn Resolution,
 ) -> Result<ResolvedOperand, EirError> {
     if fields.len() != children.len() {
-        return Err(illegal(
-            config,
-            IllegalUseError::TypeMismatched {
-                expected: format!("{} initializer fields", fields.len()),
-                found: format!("{} initializer fields", children.len()),
-            },
-            span,
-        ));
+        return Err(field_count(config, fields.len(), children.len(), span));
     }
     let (values, constants): (Vec<_>, Vec<_>) = children
         .into_iter()
@@ -284,6 +308,50 @@ fn union(
     Ok(operand)
 }
 
+pub(in crate::ast) fn prepare_binding(
+    config: &mut Config,
+    mut value: ResolvedOperand,
+    target: TypeIndex,
+    span: Span,
+    symbols: &dyn Resolution,
+) -> Result<(OperandInput, Option<ConstantValue>), EirError> {
+    if numeric(value.ty, symbols)
+        && numeric(target, symbols)
+        && symbols.get_type(value.ty).unqualified() != symbols.get_type(target).unqualified()
+        && let Some(recipe) = &value.constant
+        && !recipe.is_inline()
+    {
+        if config.ctfe_worker
+            && !target.type_check(true, &value.ty, symbols)
+            && !float_narrows(value.ty, target, symbols)
+        {
+            // The host validates this constant once the worker returns its value.
+            let recipe = ConstantValue::ConvertScalar(Box::new(recipe.clone()), target);
+            let input = value.into_input(span)?;
+            return Ok((
+                OperandInput {
+                    source: OperandSource::Intrinsic {
+                        result_type: Some(target),
+                        op: super::super::Intrinsic::Cast { target },
+                        values: vec![input],
+                        span,
+                    },
+                    target: Some(target),
+                    transfer: None,
+                },
+                Some(recipe),
+            ));
+        }
+        if let Some(literal) = recipe.clone().scalar(config, symbols) {
+            value = scalar_constant(literal, span);
+        }
+    }
+    if config.is_poisoned() {
+        return Err(EirError { span });
+    }
+    prepare(config, value, target, span, symbols)
+}
+
 pub(in crate::ast) fn prepare(
     config: &mut Config,
     mut value: ResolvedOperand,
@@ -294,10 +362,16 @@ pub(in crate::ast) fn prepare(
     let actual = value.ty;
     let mut constant = value.constant.take();
     let mut input = value.into_input(span)?;
-    if actual != target
-        && numeric(actual, symbols)
+    if numeric(actual, symbols)
         && numeric(target, symbols)
-        && !matches!(input.source, OperandSource::Result { .. })
+        && symbols.get_type(actual).unqualified() != symbols.get_type(target).unqualified()
+        && !matches!(
+            input.source,
+            OperandSource::Result {
+                value: ExprResult::Const { .. },
+                ..
+            }
+        )
         && let Some(recipe) = &constant
         && recipe.is_inline()
         && let Some(literal) = recipe.clone().scalar(config, symbols)
@@ -338,7 +412,13 @@ pub(in crate::ast) fn prepare(
             value: ExprResult::Const { literal, .. },
             ..
         } if literal.ty.is_empty()
-            && matches!(symbols.get_type(target).unqualified(), CompileType::Ref(_)) => {}
+            && matches!(symbols.get_type(target).unqualified(), CompileType::Ref(_)) =>
+        {
+            constant = Some(ConstantValue::Immediate(ConstantData::Scalar(ConstValue {
+                ty: target,
+                value: "0".into(),
+            })));
+        }
 
         OperandSource::Result {
             value: ExprResult::Const { literal, .. },
@@ -352,6 +432,16 @@ pub(in crate::ast) fn prepare(
                 )
             {
                 return Err(EirError { span });
+            }
+            if float_narrows(actual, target, symbols) {
+                return Err(illegal(
+                    config,
+                    IllegalUseError::TypeMismatched {
+                        expected: target.format(symbols),
+                        found: actual.format(symbols),
+                    },
+                    span,
+                ));
             }
             *literal = crate::infer::numeric::normalize_scalar(literal, target, symbols)
                 .ok_or_else(|| {
@@ -391,6 +481,14 @@ pub(in crate::ast) fn prepare(
     input.transfer = super::super::operands::transfer(&input.source, actual, Some(target), symbols);
     input.target = Some(target);
     Ok((input, constant))
+}
+
+fn float_narrows(actual: TypeIndex, target: TypeIndex, symbols: &dyn Resolution) -> bool {
+    matches!(
+        (symbols.get_type(actual).unqualified(), symbols.get_type(target).unqualified()),
+        (CompileType::Base(from), CompileType::Base(to))
+            if from.data_type() == DataType::Float && to.data_type() == DataType::Float && from.bits() > to.bits()
+    )
 }
 
 fn numeric(ty: TypeIndex, symbols: &dyn Resolution) -> bool {

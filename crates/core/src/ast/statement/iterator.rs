@@ -1,15 +1,19 @@
-use super::{ForStatement, Statement, Variable};
+use super::{Binding, ForStatement, Statement};
 use crate::ast::{
     TypeIndex,
     config::Config,
-    expression::{CompAtom, Expression, UnaryExpr, operator_type, operators::Operator},
     generic::InterfaceRequire,
     linear::{Callee, ExprResult, OperandInput, OperandSource, build, operands::transfer},
-    symbols::{Resolution, StatementContext, SupperScopeType},
+    operand::operator_type,
+    symbols::{
+        Resolution, StatementContext, SupperScopeType,
+        expression_lookup::{associated_candidate, interface_accessible},
+    },
     types::{CompileType, base_type::DataType},
 };
 use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::parser::out::{Span, Spanned, TempExpr, TempForBinding, TempScope};
+use mlc_syntax::operators::Operator;
 use std::{cell::Cell, rc::Rc};
 
 impl Statement {
@@ -34,16 +38,12 @@ impl Statement {
         let ty = ty.with_immutability(false, symbols);
         let iterator_init =
             build::prepare(config, iterator, ty, span, symbols).map(|(input, _)| input);
-        let iterator = Rc::new(Variable {
-            constant: false,
+        let iterator = Rc::new(Binding {
+            constant: Default::default(),
             read_count: Cell::new(3),
             declaration_span: span,
             name: format!("$for.{}.{}", binding.0, binding.1.start),
             var_type: ty,
-            invalid: false,
-            constant_source: None,
-            #[cfg(test)]
-            init_val: None,
         });
         let mut calls = Vec::new();
         let mut methods = Vec::new();
@@ -53,8 +53,7 @@ impl Statement {
             "get_ref"
         };
         for (name, mutable_self) in [(accessor, false), ("has_next", false), ("to_next", true)] {
-            let Some((index, generic)) = Expression::associated_candidate(owner, name, symbols)
-            else {
+            let Some((index, generic)) = associated_candidate(owner, name, symbols) else {
                 let reason = if name == "get_clone" {
                     "missing get_clone() -> T".into()
                 } else {
@@ -62,7 +61,7 @@ impl Statement {
                 };
                 return invalid_iterator(config, mode, &reason, span);
             };
-            if !Expression::interface_accessible(config, symbols, index, generic, false) {
+            if !interface_accessible(config, symbols, index, generic, false) {
                 return invalid_iterator(
                     config,
                     mode,
@@ -79,35 +78,6 @@ impl Statement {
             if !symbol.has_self || !symbol.params.is_empty() {
                 return invalid_iterator(config, mode, &format!("{name}: invalid signature"), span);
             }
-            let index = if generic {
-                let receiver = if borrowed {
-                    Expression::VarValueE(iterator.clone(), span)
-                } else {
-                    Expression::UnaryExprE(
-                        UnaryExpr::checked_operator(
-                            operator.clone(),
-                            CompAtom::VarValueA(iterator.clone(), span),
-                            ty,
-                            symbols,
-                        ),
-                        span,
-                    )
-                };
-                let Some(instance) = Expression::infer_interface(
-                    config,
-                    index,
-                    std::slice::from_ref(&receiver),
-                    span,
-                    symbols,
-                    context,
-                ) else {
-                    return Self::Poison;
-                };
-                instance
-            } else {
-                index
-            };
-            methods.push(index);
             let variable = OperandSource::Result {
                 value: ExprResult::Variable {
                     id: iterator.as_ref().into(),
@@ -129,7 +99,36 @@ impl Statement {
                     ty,
                 )
             };
+            let index = if generic {
+                match build::infer_interface(
+                    config,
+                    index,
+                    std::iter::once(actual),
+                    span,
+                    symbols,
+                    context,
+                ) {
+                    Ok(instance) => instance,
+                    Err(error) => return Self::LoweringError(error),
+                }
+            } else {
+                index
+            };
+            methods.push(index);
             let symbol = symbols.get_interface_regular(index);
+            if generic
+                && let Some(expected) = symbol.receiver_type
+                && !expected.type_check(false, &actual, symbols)
+            {
+                config.submit_error(
+                    CompileError::IllegalUse(IllegalUseError::TypeMismatched {
+                        expected: expected.format(symbols),
+                        found: actual.format(symbols),
+                    }),
+                    span,
+                );
+                return Self::Poison;
+            }
             let result_type = symbol.ret_type;
             let target = symbol.receiver_type;
             let receiver = OperandInput {
@@ -202,16 +201,12 @@ impl Statement {
             source: value,
             target,
         });
-        let element = Rc::new(Variable {
-            constant: false,
+        let element = Rc::new(Binding {
+            constant: Default::default(),
             read_count: Default::default(),
             declaration_span: binding.1,
             name: binding.0,
             var_type: element_type,
-            invalid: false,
-            constant_source: None,
-            #[cfg(test)]
-            init_val: None,
         });
         let mut child = super::control::child_context(context, SupperScopeType::For);
         if !child.declare(config, element.clone(), binding.1) {

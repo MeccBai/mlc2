@@ -45,7 +45,12 @@ fn ctfe_updates_string_view_slots_in_a_stack_array() {
         let ir = ir(&root, HOST);
         assert!(ir.contains("alloca [2 x { ptr, i64 }]"), "{ir}");
         assert!(ir.contains(r#"c"\61\00""#), "{ir}");
-        assert!(ir.contains("store i64 1,"), "{ir}");
+        assert!(
+            ir.lines()
+                .any(|line| line.contains("insertvalue { ptr, i64 }")
+                    && line.ends_with(", i64 1, 1")),
+            "{ir}"
+        );
     }
     let (_, output) = compile(
         r#"func main(){var parts:[const str:1]=["a"];parts[0]="b";}"#,
@@ -338,6 +343,24 @@ fn target_pointer_config_controls_malloc_size_t_width() {
         ir(&root, target).contains("declare ptr @\"malloc\"(i32)")
             || ir(&root, target).contains("declare ptr @malloc(i32)")
     );
+}
+
+#[test]
+fn typed_bindings_check_the_materialized_const_function_result() {
+    let (root, output) = compile(
+        "const func value()->i32{return 9;}func main()->i32{const n:u32=value();return cast<i32>(n);}",
+        HOST,
+    );
+    success(&output);
+    assert!(ir(&root, HOST).contains("store i32 9"));
+
+    let (_, output) = compile(
+        "const func value()->i32{return -1;}func main(){const n:u32=value();}",
+        HOST,
+    );
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("u32") && stderr.contains("-1"), "{stderr}");
 }
 
 #[test]

@@ -1,6 +1,5 @@
 use super::*;
 use crate::ast::{
-    expression::{Expression, InitialList},
     statement::Statement,
     types::{self, ValueType},
 };
@@ -138,7 +137,7 @@ fn variable_value_qualifiers_survive_source_to_ast() {
             variable.var_type.is_immutable(&ast.symbols.types),
             expected != ValueType::Flex
         );
-        assert_eq!(variable.constant, expected == ValueType::Constant);
+        assert_eq!(variable.is_constant(), expected == ValueType::Constant);
     }
     assert_eq!(main_body(&ast).len(), 3);
 }
@@ -149,13 +148,8 @@ fn typed_initializer_preserves_resolved_target() {
     let Statement::VariableDecl(variable, _) = &main_body(&ast)[0] else {
         panic!("variable expected");
     };
-    let Expression::InitListE(
-        InitialList::List {
-            onwer: Some(owner),
-            values,
-        },
-        ..,
-    ) = variable.legacy_initializer()
+    let crate::ast::linear::OperandSource::Aggregate { owner, values, .. } =
+        initializer(&main_body(&ast)[0])
     else {
         panic!("typed initializer expected");
     };
@@ -177,12 +171,9 @@ fn native_str_bindings_distinguish_immutability_and_constantness() {
             types::CompileType::Str
         ));
         assert_eq!(variable.var_type.is_immutable(&ast.symbols.types), true);
-        assert_eq!(variable.constant, constant);
+        assert_eq!(variable.is_constant(), constant);
     }
-    let Statement::VariableDecl(length, _) = &main_body(&ast)[3] else {
-        panic!("variable expected")
-    };
-    assert!(matches!(length.legacy_initializer(),Expression::ConstValueE(value, ..) if value.value=="7"));
+    assert_eq!(scalar_initializer(&main_body(&ast)[3]).value, "7");
 
     valid(
         r#"func greeting()->str{return "hello";}func main(){var text:mut str=greeting(); text="world";}"#,
@@ -210,12 +201,13 @@ fn immutable_bindings_and_constant_bindings_share_types_but_not_constantness() {
     assert_eq!(variables[1].var_type, variables[2].var_type);
     for (variable, constant) in variables.iter().zip([false, true, false]) {
         assert!(variable.var_type.is_immutable(&ast.symbols));
-        assert_eq!(variable.constant, constant);
-        let value = Expression::VarValueE((*variable).clone(), (0..0).into());
-        assert_eq!(value.is_const(&ast.symbols), constant);
+        assert_eq!(variable.is_constant(), constant);
     }
-    assert!(!variables[0].legacy_initializer().is_const(&ast.symbols));
-    assert!(variables[2].legacy_initializer().is_const(&ast.symbols));
+    assert!(matches!(
+        initializer(&main_body(&ast)[0]),
+        crate::ast::linear::OperandSource::Call { .. }
+    ));
+    assert_eq!(scalar_initializer(&main_body(&ast)[2]).value, "7");
 }
 
 semantic_case!(

@@ -1,6 +1,7 @@
 use super::*;
+use mlc_syntax::operators::Operator as AstOp;
 use crate::ast::{
-    config::FileId, expression::operators::Operator as AstOp, types::base_type::DataType,
+    config::FileId, types::base_type::DataType,
 };
 use crate::func::SymbolIr;
 use crate::instruction::{InstructionBuffer, Operator};

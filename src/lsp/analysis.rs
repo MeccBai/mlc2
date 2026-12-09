@@ -338,8 +338,7 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
         );
         parsed_modules.insert(id.0, module);
     }
-    let macro_calls =
-        mlc_macros::expand_indexed(&plan.macro_context(), &mut parsed_modules, true)?;
+    let macro_calls = mlc_macros::expand_indexed(&plan.macro_context(), &mut parsed_modules, true)?;
     let mut diagnostics = vec![];
     let mut package = PackageSymbolTable::new();
     let mut asts = vec![];

@@ -2,7 +2,6 @@ use crate::ast::types::TypeLookup;
 use crate::ast::{
     AbstractSyntaxTree,
     config::{Config, FileId},
-    expression::Expression,
     statement::Statement,
     symbols::{ExportSymbol, PackageSymbolTable, Resolution, ResolveContext, ResolveScope},
     types::{CompileType, resolve_type},

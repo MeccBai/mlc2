@@ -1,5 +1,5 @@
 use super::parse;
-use crate::ast::expression::operators::Operator;
+use mlc_syntax::operators::Operator;
 use crate::ast::linear::{ExprInst, ExprResult, Stmt};
 
 #[test]

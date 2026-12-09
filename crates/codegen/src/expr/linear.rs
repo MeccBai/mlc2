@@ -328,7 +328,7 @@ impl Expander<'_> {
                 mutable,
                 ..
             } => {
-                use crate::ast::expression::operators::Operator;
+                use mlc_syntax::operators::Operator;
                 let place = self.linear_operand(place, temps);
                 let op = if *mutable {
                     Operator::MutOf

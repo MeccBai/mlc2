@@ -2,8 +2,7 @@
 use super::{
     TypeIndex,
     config::{Config, FileId},
-    expression::{Access, Expression, UnaryExpr},
-    symbols::{EnumBool, Resolution},
+    symbols::Resolution,
     types::{CompileType, TypeLookup},
 };
 use crate::parser::out::Span;
@@ -50,111 +49,6 @@ pub fn type_occurrence(config: &mut Config, span: Span, ty: TypeIndex, symbols: 
             parameters: vec![],
         });
 }
-pub fn expression(config: &mut Config, value: &Expression, symbols: &mut dyn Resolution) {
-    if config.semantic.is_none() || config.is_poisoned() {
-        return;
-    }
-    let ty = value.type_inference(config, symbols);
-    let mut occurrence = Occurrence {
-        symbol: None,
-        span: value.span(),
-        ty: if ty.is_empty() {
-            "void".into()
-        } else {
-            display_type(ty, symbols)
-        },
-        kind: "variable",
-        definition: None,
-        parameters: vec![],
-    };
-    match value {
-        Expression::VarValueE(v, _) => {
-            if v.declaration_span.end == 0 {
-                occurrence.kind = "parameter";
-            }
-            occurrence.definition = Some((config.file_id(), v.declaration_span));
-        }
-        Expression::FuncCallE(call, _) => {
-            occurrence.kind = "function";
-            let (params, definition, offset) = match call.func {
-                EnumBool::False(i) => {
-                    let f = symbols.get_function_regular(i);
-                    occurrence.symbol = Some(f.name.clone());
-                    occurrence.ty = function_signature(
-                        &f.name,
-                        f.constant,
-                        &f.generics,
-                        &f.params,
-                        f.ret_type,
-                        symbols,
-                    );
-                    (&f.params, Some((i.file_id(), f.span)), 0)
-                }
-                EnumBool::True(i) => {
-                    occurrence.kind = "method";
-                    let f = symbols.get_interface(i, false);
-                    occurrence.symbol = Some(f.name.clone());
-                    occurrence.ty = function_signature(
-                        &f.name,
-                        false,
-                        &f.generics,
-                        &f.params,
-                        f.ret_type,
-                        symbols,
-                    );
-                    (
-                        &f.params,
-                        Some((i.file_id(), f.span)),
-                        usize::from(f.receiver_type.is_some()),
-                    )
-                }
-            };
-            occurrence.definition = definition;
-            occurrence.parameters = call
-                .args
-                .iter()
-                .skip(offset)
-                .zip(params)
-                .filter(|(_, p)| p.1 != "...")
-                .map(|(arg, p)| (arg.span(), p.1.clone()))
-                .collect();
-        }
-        Expression::UnaryExprE(
-            UnaryExpr::Access(Access::Member {
-                name, projection, ..
-            }),
-            _,
-        ) => {
-            occurrence.kind = "property";
-            let owner = projection.owner;
-            if !owner.is_empty() {
-                if let CompileType::Unit(unit) = symbols.get_type(owner).unqualified() {
-                    occurrence.symbol = Some(format!("{}::{name}", unit.name));
-                }
-            }
-        }
-        Expression::ConstValueE(value, _) => {
-            occurrence.kind = "number";
-            if !ty.is_empty() {
-                if let CompileType::Enum(e) = symbols.get_type(ty).unqualified() {
-                    if let Ok(i) = value.value.parse::<usize>() {
-                        if let Some(name) = e.variants.get(i) {
-                            occurrence.kind = "enumMember";
-                            occurrence.symbol = Some(format!("{}::{name}", e.name));
-                        }
-                    }
-                }
-            }
-        }
-        _ => {}
-    }
-    config
-        .semantic
-        .as_ref()
-        .unwrap()
-        .borrow_mut()
-        .push(occurrence);
-}
 
 pub(super) fn value(
     config: &mut Config,
@@ -181,7 +75,7 @@ pub(super) fn property(
     symbols: &dyn Resolution,
     span: Span,
     name: &str,
-    projection: super::expression::Projection,
+    projection: super::operand::Projection,
 ) {
     if let Some(semantic) = &config.semantic {
         let CompileType::Unit(unit) = symbols.get_type(projection.owner).unqualified() else {

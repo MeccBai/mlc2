@@ -35,11 +35,6 @@ pub(super) fn target(
         TempExpr::Member { .. } | TempExpr::MacroMember { .. } => return None,
         _ => return Some(Target::Indirect),
     };
-    if crate::ast::builtins::numeric_constant(&path.segments).is_some()
-        || crate::ast::builtins::lookup(&path.segments.join("::")).is_some()
-    {
-        return None;
-    }
     match symbols.resolve_path(config, path, context)? {
         PathSymbol::Variable(_) => Some(Target::Indirect),
         PathSymbol::Function { index, generic } => {
@@ -420,4 +415,32 @@ fn argument_with_constant(
         ));
     }
     aggregate::prepare(config, value, target, arg_span, symbols)
+}
+
+pub(super) fn unresolved(
+    config: &mut Config,
+    path: Option<&crate::parser::out::TempPath>,
+    symbols: &dyn Resolution,
+    context: Option<&StatementContext>,
+    span: Span,
+) -> EirError {
+    use crate::diagnostic::error::ResolveError;
+    let error = match path.and_then(|path| symbols.resolve_path(config, path, context)) {
+        Some(PathSymbol::Interface { .. } | PathSymbol::Function { .. }) => {
+            CompileError::IllegalUse(IllegalUseError::UnsupportedGenericCall)
+        }
+        Some(PathSymbol::GenericParameter(_)) => {
+            CompileError::IllegalUse(IllegalUseError::TypeUsedAsValue)
+        }
+        Some(PathSymbol::Variable(binding)) if binding.is_poisoned() => {
+            config.propagate_poison();
+            return EirError { span };
+        }
+        Some(PathSymbol::EnumValue(_) | PathSymbol::Variable(_)) => {
+            CompileError::IllegalUse(IllegalUseError::SymbolNotCallable)
+        }
+        None => CompileError::Resolve(ResolveError::UnknownFunction),
+    };
+    config.submit_error(error, span);
+    EirError { span }
 }

@@ -1,9 +1,5 @@
 use super::*;
-use crate::ast::{
-    expression::Expression,
-    statement::{MatchPattern, Statement},
-};
-use std::rc::Rc;
+use crate::ast::statement::{MatchPattern, Statement};
 
 #[test]
 fn match_case_requires_a_compile_time_constant() {
@@ -114,13 +110,18 @@ fn iterator_element_identity_survives_ast_build() {
     let Statement::VariableDecl(element, _) = &block.stmts[0] else {
         panic!("element expected");
     };
-    let Statement::VariableDecl(local, _) = &block.stmts[1] else {
+    use crate::ast::linear::{ExprResult, OperandSource, VariableId};
+    let Statement::VariableDecl(_, initializer) = &block.stmts[1] else {
         panic!("local expected");
     };
-    let Expression::VarValueE(value, ..) = local.legacy_initializer() else {
+    let OperandSource::Result {
+        value: ExprResult::Variable { id, .. },
+        ..
+    } = &initializer.source
+    else {
         panic!("element use expected");
     };
-    assert!(Rc::ptr_eq(element, value));
+    assert_eq!(id, &VariableId::from(element.as_ref()));
 }
 #[test]
 fn match_default_is_not_an_empty_expression() {

@@ -1,9 +1,9 @@
 use super::SymbolTable;
-use crate::ast::statement::Variable;
+use crate::ast::statement::Binding;
 use std::rc::Rc;
 
 impl SymbolTable {
-    pub(in crate::ast) fn owns_global(&self, variable: &Rc<Variable>) -> bool {
+    pub(in crate::ast) fn owns_global(&self, variable: &Rc<Binding>) -> bool {
         let local_name = variable.name.rsplit("::").next().unwrap_or(&variable.name);
         self.globals
             .get(&variable.name)
@@ -11,7 +11,7 @@ impl SymbolTable {
             .is_some_and(|(_, global)| Rc::ptr_eq(global, variable))
     }
 
-    pub fn ordered_globals(&self) -> Vec<&Rc<Variable>> {
+    pub fn ordered_globals(&self) -> Vec<&Rc<Binding>> {
         let mut globals: Vec<_> = self.globals.iter().collect();
         globals.sort_by_key(|(name, (order, _))| (*order, *name));
         globals

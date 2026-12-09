@@ -17,7 +17,11 @@ impl TempArrayLength {
         match self {
             Self::Path(path) => path.segments.join("::"),
             Self::Member(path, member) => format!("{}.{member}", path.segments.join("::")),
-            Self::Call(path, argument) => format!("{}({})", path.segments.join("::"), argument.segments.join("::")),
+            Self::Call(path, argument) => format!(
+                "{}({})",
+                path.segments.join("::"),
+                argument.segments.join("::")
+            ),
         }
     }
 }
@@ -84,7 +88,9 @@ impl TempType {
             Self::InferredResource => "res".into(),
             Self::Resource { inner } => format!("res {}", inner.0.dump()),
             Self::Array { element, length } => format!("[{}:{length}]", element.0.dump()),
-            Self::MetaArray { element, length } => format!("[{}:{}]", element.0.dump(), length.0.dump()),
+            Self::MetaArray { element, length } => {
+                format!("[{}:{}]", element.0.dump(), length.0.dump())
+            }
             Self::Path(path) => path.segments.join("::"),
             Self::Generic { base, args } => format!(
                 "{}<{}>",

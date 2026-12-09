@@ -1,8 +1,7 @@
 use std::rc::Rc;
 
 use crate::ast::config::Config;
-use crate::ast::expression::Expression;
-use crate::ast::statement::Variable;
+use crate::ast::statement::Binding;
 use crate::ast::symbols::{EnumBool, SymbolTable};
 use crate::ast::types::ValueType;
 use crate::ast::types::base_type::DataType;
@@ -26,16 +25,12 @@ fn const_requires_constant_initializer() {
         "runtime".into(),
         (
             0,
-            Rc::new(Variable {
-                constant: false,
+            Rc::new(Binding {
+                constant: Default::default(),
                 read_count: Default::default(),
                 declaration_span: (0..0).into(),
                 name: "runtime".into(),
                 var_type: i32_type,
-                invalid: false,
-                constant_source: None,
-                #[cfg(test)]
-                init_val: Some(Box::new(Expression::null())),
             }),
         ),
     );
@@ -47,7 +42,7 @@ fn const_requires_constant_initializer() {
         initializer: (initializer, span),
         value_type: ValueType::Constant,
     };
-    let constant = Variable::declare(
+    let constant = Binding::declare(
         &mut config,
         declaration(
             "constant",
@@ -62,10 +57,10 @@ fn const_requires_constant_initializer() {
     .unwrap()
     .binding;
     assert_eq!(constant.var_type.is_immutable(&symbols.types), true);
-    assert!(constant.constant);
+    assert!(constant.is_constant());
     assert!(config.error_handle().errors.is_empty());
 
-    Variable::declare(
+    Binding::declare(
         &mut config,
         declaration(
             "invalid",

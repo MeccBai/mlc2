@@ -28,7 +28,11 @@ fn implicit_run_rejects_projects_without_a_unique_bin() {
     let root = tempfile::tempdir().unwrap();
     let primary = "[Project]\nName='demo'\nVersion='1'\nOutputDir='project-out'\n";
     let target = |name, kind| {
-        let entry = if kind == "bin" { "Entry='main.mml'\n" } else { "" };
+        let entry = if kind == "bin" {
+            "Entry='main.mml'\n"
+        } else {
+            ""
+        };
         format!("[[Project.Targets]]\nName='{name}'\n{entry}Type='{kind}'\n")
     };
     for (targets, message) in [

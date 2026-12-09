@@ -35,7 +35,10 @@ impl SymbolTable {
                         v.symbol.name_span,
                     )
                 }
-                TempGlobalStmt::Import(_) | TempGlobalStmt::MacroFunc(_) | TempGlobalStmt::MacroBinding(_) | TempGlobalStmt::MacroUnit(_) => continue,
+                TempGlobalStmt::Import(_)
+                | TempGlobalStmt::MacroFunc(_)
+                | TempGlobalStmt::MacroBinding(_)
+                | TempGlobalStmt::MacroUnit(_) => continue,
             };
             if ast::builtins::lookup(name.rsplit("::").next().unwrap_or(&name)).is_some() {
                 config.submit_error(

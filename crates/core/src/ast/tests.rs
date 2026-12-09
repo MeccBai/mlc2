@@ -5,6 +5,7 @@ mod function_pointer;
 mod generic_diagnostics;
 mod generic_inference;
 mod numeric_initialization;
+mod operand_resolution;
 mod resources;
 mod spans;
 mod union;
@@ -126,6 +127,29 @@ fn main_body(ast: &AnalyzedAst) -> &[super::statement::Statement] {
         .expect("main body must be emitted")
 }
 
+fn initializer(statement: &super::statement::Statement) -> &super::linear::OperandSource {
+    let super::statement::Statement::VariableDecl(_, initializer) = statement else {
+        panic!("expected binding declaration");
+    };
+    &initializer.source
+}
+
+fn scalar_initializer(statement: &super::statement::Statement) -> &super::operand::ConstValue {
+    use super::linear::{ConstantData, ExprResult, OperandSource};
+    match initializer(statement) {
+        OperandSource::Result {
+            value:
+                ExprResult::Const { literal, .. }
+                | ExprResult::ConstantData {
+                    value: ConstantData::Scalar(literal),
+                    ..
+                },
+            ..
+        } => literal,
+        other => panic!("expected scalar initializer, found {other:?}"),
+    }
+}
+
 macro_rules! valid_case {
     ($name:ident, $source:expr) => {
         #[test]
@@ -155,6 +179,7 @@ mod c_abi;
 mod control_flow;
 mod declarations;
 mod diagnostics;
+mod eir_constants;
 mod expressions;
 mod function_calls;
 mod generics;

@@ -1,7 +1,6 @@
 use mlc_syntax::parser::out;
 
 use crate::ast::TypeIndex;
-use crate::ast::expression::Expression;
 use std::rc::Rc;
 mod assignment;
 mod compound;
@@ -14,18 +13,21 @@ pub mod variable;
 mod variant;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Variable {
-    /// Whether this binding has a compile-time value, independently of type immutability.
-    pub constant: bool,
+pub struct Binding {
+    pub(crate) constant: BindingConstant,
     /// Source references, excluding scope bookkeeping and constant folding.
     pub read_count: std::cell::Cell<usize>,
     pub declaration_span: out::Span,
     pub name: String,
     pub var_type: TypeIndex,
-    pub(crate) invalid: bool,
-    pub(crate) constant_source: Option<crate::ast::linear::ConstantData>,
-    #[cfg(test)]
-    pub init_val: Option<Box<Expression>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) enum BindingConstant {
+    #[default]
+    Runtime,
+    Deferred,
+    Value(crate::ast::linear::ConstantData),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,7 +85,7 @@ pub enum Statement {
     /// A source statement boundary retained for debug builds only.
     SourcePosition(out::Span),
     VariantMatch(VariantMatch),
-    VariableDecl(Rc<Variable>, crate::ast::linear::OperandInput),
+    VariableDecl(Rc<Binding>, crate::ast::linear::OperandInput),
     Assignment(Assignment),
     IfBlock(IfStatement),
     WhileBlock(WhileStatement),
@@ -102,6 +104,6 @@ pub enum Statement {
 pub struct VariantMatch {
     pub value: crate::ast::linear::OperandInput,
     pub owner: TypeIndex,
-    pub branches: Vec<(usize, Rc<Variable>, Vec<Statement>)>,
+    pub branches: Vec<(usize, Rc<Binding>, Vec<Statement>)>,
     pub default: Option<Vec<Statement>>,
 }

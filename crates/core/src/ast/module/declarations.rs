@@ -201,7 +201,7 @@ pub(super) fn parse(
         .collect::<Vec<_>>();
 
     for prototype in enums {
-        use crate::ast::expression::ConstValue;
+        use crate::ast::operand::ConstValue;
         use crate::ast::types::{base_type::DataType, resolve_type};
         let index = symbols
             .local()

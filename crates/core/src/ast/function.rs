@@ -28,7 +28,7 @@ pub use instantiate::InstantiationActives;
 pub struct FuncBody {
     pub span: Span,
     pub symbol: FuncIndex,
-    pub(super) eir: Result<Rc<super::linear::LinearBody>, super::linear::EirError>,
+    pub eir: Result<Rc<super::linear::LinearBody>, super::linear::EirError>,
     #[cfg(test)]
     pub body: Vec<Statement>,
 }
@@ -50,7 +50,7 @@ pub struct FuncSymbol {
 pub struct Interface {
     pub span: Span,
     pub symbol: InterfaceIndex,
-    pub(super) eir: Result<Rc<super::linear::LinearBody>, super::linear::EirError>,
+    pub eir: Result<Rc<super::linear::LinearBody>, super::linear::EirError>,
     #[cfg(test)]
     pub body: Vec<Statement>,
 }

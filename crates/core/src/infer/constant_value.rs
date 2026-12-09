@@ -1,12 +1,13 @@
 use crate::ast::{
     Config, TypeIndex,
-    expression::{ConstValue, Expression, InfixStep, infix_steps, operators::Operator},
     linear::ConstantData,
+    operand::{ConstValue, InfixStep, infix_steps},
     symbols::Resolution,
     types::{CompileType, base_type::DataType},
 };
 use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::parser::out::Span;
+use mlc_syntax::operators::Operator;
 
 /// The materialization boundary for consumers requiring a constant value.
 /// Typed recipes can be replaced by a richer evaluator without changing callers.
@@ -15,7 +16,13 @@ pub(crate) enum ConstantValue {
     Immediate(ConstantData),
     // A local const initialized by the CTFE worker has no host value yet.
     Deferred,
-    Checked(Box<Expression>),
+    BuiltinUnary {
+        kind: crate::ast::builtins::Builtin,
+        value: Box<Self>,
+        ty: TypeIndex,
+    },
+    BitPattern(Box<Self>, TypeIndex),
+    BitNot(Box<Self>),
     Call {
         function: crate::ast::FuncIndex,
         arguments: Vec<(Span, Self)>,
@@ -32,11 +39,14 @@ pub(crate) enum ConstantValue {
 impl ConstantValue {
     pub(crate) fn is_inline(&self) -> bool {
         match self {
-            Self::Deferred | Self::Checked(_) | Self::Call { .. } => false,
+            Self::Deferred | Self::Call { .. } => false,
             Self::Immediate(_) => true,
-            Self::ConvertScalar(value, _) | Self::Negated(value) | Self::Field(value, _) => {
-                value.is_inline()
-            }
+            Self::BuiltinUnary { value, .. }
+            | Self::BitPattern(value, _)
+            | Self::BitNot(value)
+            | Self::ConvertScalar(value, _)
+            | Self::Negated(value)
+            | Self::Field(value, _) => value.is_inline(),
             Self::Index(base, index) => base.is_inline() && index.is_inline(),
             Self::Infix(values, _) | Self::Aggregate(_, _, values) => {
                 values.iter().all(Self::is_inline)
@@ -52,7 +62,59 @@ impl ConstantValue {
         match self {
             Self::Immediate(value) => Some(value),
             Self::Deferred => None,
-            Self::Checked(expression) => expression.const_fold(config, symbols).constant_data(),
+            Self::BuiltinUnary { kind, value, ty } => {
+                use crate::ast::builtins::Builtin;
+                let value = match (kind, value.materialize(config, symbols)?) {
+                    (Builtin::ConstCStr | Builtin::StrAsPtr, ConstantData::String(text)) => {
+                        return Some(ConstantData::StringPointer(text));
+                    }
+                    (Builtin::StrLen, ConstantData::String(text)) => text.len().to_string(),
+                    (Builtin::StrFirstByte, ConstantData::String(text)) => {
+                        text.as_bytes().first().copied().unwrap_or(0).to_string()
+                    }
+                    (Builtin::Cast, ConstantData::Scalar(value)) => {
+                        cast_scalar(value, ty, symbols)?
+                    }
+                    _ => return None,
+                };
+                Some(ConstantData::Scalar(ConstValue { ty, value }))
+            }
+            Self::BitPattern(value, ty) => {
+                let input = value.scalar(config, symbols)?;
+                let CompileType::Base(base) = symbols.get_type(input.ty).unqualified() else {
+                    return None;
+                };
+                let bits = base.bits();
+                let value = match base.data_type() {
+                    DataType::Boolean => input.value,
+                    DataType::Integer => ((input.value.parse::<i128>().ok()? as u128)
+                        & ((1u128 << bits) - 1))
+                        .to_string(),
+                    DataType::Float if bits == 32 => {
+                        input.value.parse::<f32>().ok()?.to_bits().to_string()
+                    }
+                    DataType::Float => input.value.parse::<f64>().ok()?.to_bits().to_string(),
+                };
+                Some(ConstantData::Scalar(ConstValue { ty, value }))
+            }
+            Self::BitNot(value) => {
+                let ConstValue { ty, value } = value.scalar(config, symbols)?;
+                let CompileType::Base(base) = symbols.get_type(ty).unqualified() else {
+                    return None;
+                };
+                let value = match base.data_type() {
+                    DataType::Boolean => match value.as_str() {
+                        "true" => "false".into(),
+                        "false" => "true".into(),
+                        _ => return None,
+                    },
+                    DataType::Integer => {
+                        (!value.parse::<i128>().ok()? & ((1i128 << base.bits()) - 1)).to_string()
+                    }
+                    _ => return None,
+                };
+                Some(ConstantData::Scalar(ConstValue { ty, value }))
+            }
             Self::Call {
                 function,
                 arguments,
@@ -143,7 +205,7 @@ impl ConstantValue {
                         InfixStep::Apply(op) => {
                             let right = values.pop()?;
                             let left = values.pop()?;
-                            values.push(super::constants::arithmetic(&left, op, &right, symbols)?);
+                            values.push(super::arithmetic::arithmetic(&left, op, &right, symbols)?);
                         }
                     }
                 }
@@ -188,8 +250,27 @@ impl ConstantValue {
     }
 }
 
-pub(crate) fn immediate(expression: &Expression) -> Option<ConstantData> {
-    expression.constant_data()
+fn cast_scalar(value: ConstValue, ty: TypeIndex, symbols: &dyn Resolution) -> Option<String> {
+    let CompileType::Base(target) = symbols.get_type(ty).unqualified() else {
+        return None;
+    };
+    let bits = target.bits();
+    match target.data_type() {
+        DataType::Integer => {
+            let modulus = 1i128 << bits;
+            let mut n = value.value.parse::<i128>().ok()? & (modulus - 1);
+            if target.signed() && n >= 1i128 << (bits - 1) {
+                n -= modulus;
+            }
+            Some(n.to_string())
+        }
+        DataType::Float => {
+            let n = value.value.parse::<f64>().ok()?;
+            let n = if bits == 32 { (n as f32) as f64 } else { n };
+            n.is_finite().then(|| n.to_string())
+        }
+        DataType::Boolean => None,
+    }
 }
 
 pub(crate) fn check_integer_range(

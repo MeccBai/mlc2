@@ -2,7 +2,7 @@ use super::*;
 use crate::ast::symbols::Resolution;
 use crate::ast::{
     function::{FuncBody, Interface},
-    statement::Variable,
+    statement::Binding,
 };
 
 pub(super) fn parse(
@@ -26,7 +26,7 @@ pub(super) fn parse(
             }
             let name = temp_variable.name.clone();
             temp_variable.name = config.symbol_name(&name);
-            if let Some(declaration) = Variable::declare(config, temp_variable, symbols, None) {
+            if let Some(declaration) = Binding::declare(config, temp_variable, symbols, None) {
                 if let Ok(globals) = &mut initializers {
                     match declaration.initializer {
                         Ok(initializer) => globals.push(&declaration.binding, initializer),

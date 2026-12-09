@@ -4,15 +4,15 @@ use std::rc::Rc;
 use super::EnumBool;
 use crate::ast::arena::{FuncIndex, GenericIndex, InterfaceIndex};
 use crate::ast::config::Config;
-use crate::ast::statement::Variable;
+use crate::ast::statement::Binding;
 use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::parser::out::Span;
 
 /// One lexical scope. Declaration order is retained for future cleanup lowering.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScopeFrame {
-    names: HashMap<String, Rc<Variable>>,
-    locals: Vec<Rc<Variable>>,
+    names: HashMap<String, Rc<Binding>>,
+    locals: Vec<Rc<Binding>>,
 }
 
 impl ScopeFrame {
@@ -21,7 +21,7 @@ impl ScopeFrame {
     }
 
     /// Reject duplicate names in this scope without replacing the first binding.
-    fn declare(&mut self, variable: Rc<Variable>) -> Result<(), Rc<Variable>> {
+    fn declare(&mut self, variable: Rc<Binding>) -> Result<(), Rc<Binding>> {
         if let Some(existing) = self.names.get(&variable.name) {
             return Err(Rc::clone(existing));
         }
@@ -31,16 +31,16 @@ impl ScopeFrame {
         Ok(())
     }
 
-    pub fn lookup(&self, name: &str) -> Option<&Rc<Variable>> {
+    pub fn lookup(&self, name: &str) -> Option<&Rc<Binding>> {
         self.names.get(name)
     }
 
-    pub fn locals(&self) -> &[Rc<Variable>] {
+    pub fn locals(&self) -> &[Rc<Binding>] {
         &self.locals
     }
 
     /// Compile-time cleanup candidates, not Rust Rc destruction or runtime drops.
-    pub fn cleanup_order(&self) -> impl DoubleEndedIterator<Item = &Rc<Variable>> {
+    pub fn cleanup_order(&self) -> impl DoubleEndedIterator<Item = &Rc<Binding>> {
         self.locals.iter().rev()
     }
 }
@@ -52,9 +52,9 @@ pub struct StatementContext {
     enclosing_scopes: Vec<(usize, SupperScopeType)>,
     belong: EnumBool<InterfaceIndex, FuncIndex>,
     frames: Vec<ScopeFrame>,
-    receiver: Option<Rc<Variable>>,
+    receiver: Option<Rc<Binding>>,
     generic_parameters: HashMap<String, GenericIndex>,
-    parameters: HashMap<String, Rc<Variable>>,
+    parameters: HashMap<String, Rc<Binding>>,
     type_bindings: HashMap<String, crate::ast::TypeIndex>,
     instantiation_actives: Option<crate::ast::function::InstantiationActives>,
 }
@@ -71,7 +71,7 @@ pub enum SupperScopeType {
 
 #[derive(Debug, Clone, Copy)]
 pub enum ContextBinding<'a> {
-    Variable(&'a Rc<Variable>),
+    Variable(&'a Rc<Binding>),
     Generic(GenericIndex),
 }
 
@@ -152,7 +152,7 @@ impl StatementContext {
         self.frames.pop()
     }
 
-    pub fn declare(&mut self, config: &mut Config, variable: Rc<Variable>, span: Span) -> bool {
+    pub fn declare(&mut self, config: &mut Config, variable: Rc<Binding>, span: Span) -> bool {
         if !self.check_insert(config, &variable, span) {
             return false;
         }
@@ -166,7 +166,7 @@ impl StatementContext {
 
     pub(crate) fn remember_failed_binding(&mut self, name: String, span: Span) {
         if self.resolve(&name).is_none() {
-            let mut variable = Variable::poison();
+            let mut variable = Binding::poison();
             let binding = Rc::get_mut(&mut variable).expect("new poison binding");
             binding.name = name;
             binding.declaration_span = span;
@@ -178,7 +178,7 @@ impl StatementContext {
         }
     }
 
-    fn check_insert(&self, config: &mut Config, variable: &Variable, span: Span) -> bool {
+    fn check_insert(&self, config: &mut Config, variable: &Binding, span: Span) -> bool {
         if config.is_poisoned() || variable.is_poisoned() {
             return false;
         }
@@ -194,7 +194,7 @@ impl StatementContext {
         true
     }
 
-    pub fn insert_self(&mut self, config: &mut Config, variable: Rc<Variable>, span: Span) -> bool {
+    pub fn insert_self(&mut self, config: &mut Config, variable: Rc<Binding>, span: Span) -> bool {
         if !self.check_insert(config, &variable, span) {
             return false;
         }
@@ -233,7 +233,7 @@ impl StatementContext {
     pub fn insert_parameter(
         &mut self,
         config: &mut Config,
-        variable: Rc<Variable>,
+        variable: Rc<Binding>,
         span: Span,
     ) -> bool {
         if !self.check_insert(config, &variable, span) {
@@ -243,7 +243,7 @@ impl StatementContext {
         true
     }
 
-    pub fn lookup(&self, name: &str) -> Option<&Rc<Variable>> {
+    pub fn lookup(&self, name: &str) -> Option<&Rc<Binding>> {
         match self.resolve(name)? {
             ContextBinding::Variable(variable) => Some(variable),
             ContextBinding::Generic(_) => None,

@@ -5,11 +5,9 @@ pub(super) mod escape;
 mod globals;
 mod lower;
 pub(in crate::ast) mod operands;
-mod planner;
 mod statements;
 pub(super) mod tail_return;
-pub use planner::EirError;
-pub(super) use planner::EirPlanner;
+use mlc_syntax::operators::Operator;
 
 use std::ops::Range;
 
@@ -20,10 +18,7 @@ pub struct GlobalInitializers {
 }
 
 use crate::ast::{
-    FuncIndex, TypeIndex,
-    arena::InterfaceIndex,
-    expression::{ConstValue, operators::Operator},
-    statement::Variable,
+    FuncIndex, TypeIndex, arena::InterfaceIndex, operand::ConstValue, statement::Binding,
 };
 use crate::parser::out::Span;
 
@@ -158,13 +153,13 @@ pub struct VariableId {
     pub constant: bool,
 }
 
-impl From<&Variable> for VariableId {
-    fn from(value: &Variable) -> Self {
+impl From<&Binding> for VariableId {
+    fn from(value: &Binding) -> Self {
         Self {
             name: value.name.clone(),
             ty: value.var_type,
             declaration: value.declaration_span,
-            constant: value.constant,
+            constant: value.is_constant(),
         }
     }
 }
@@ -187,6 +182,7 @@ pub enum ExprResult {
 pub enum ConstantData {
     Scalar(ConstValue),
     String(String),
+    StringPointer(String),
     Array {
         ty: TypeIndex,
         values: Vec<ConstantData>,
@@ -497,4 +493,25 @@ impl LinearBody {
         self.temp_count += 1;
         id
     }
+
+    pub fn get_instructions(&self) -> &Vec<ExprInst> {
+        &self.instructions
+    }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EirError {
+    pub span: Span,
+}
+
+impl std::fmt::Display for EirError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Checked expression at {:?} has no EIR lowering",
+            self.span
+        )
+    }
+}
+
+impl std::error::Error for EirError {}

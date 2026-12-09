@@ -1,6 +1,6 @@
 use mlc_syntax::parser;
 
-use super::{Statement, Variable};
+use super::{Binding, Statement};
 use crate::ast::arena::FuncIndex;
 use crate::ast::config::Config;
 use crate::ast::linear::{ConstantData, build};
@@ -361,7 +361,7 @@ impl Statement {
                 let span = temp_var.name_span;
                 let name = temp_var.name.clone();
                 let Some(declaration) =
-                    Variable::declare(config, temp_var, symbols, context.as_deref_mut())
+                    Binding::declare(config, temp_var, symbols, context.as_deref_mut())
                 else {
                     if let Some(context) = context {
                         context.remember_failed_binding(name, span);

@@ -1,7 +1,7 @@
 use super::*;
 
 impl GlobalInitializers {
-    pub(in crate::ast) fn push(&mut self, variable: &Variable, initializer: OperandInput) {
+    pub(in crate::ast) fn push(&mut self, variable: &Binding, initializer: OperandInput) {
         let span = variable.declaration_span;
         let target = self.body.append_operand(OperandInput {
             source: OperandSource::Result {

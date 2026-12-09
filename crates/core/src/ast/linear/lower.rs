@@ -1,5 +1,5 @@
 use super::*;
-use crate::ast::expression::InfixStep;
+use crate::ast::operand::InfixStep;
 
 impl LinearBody {
     fn aggregate(
@@ -61,7 +61,7 @@ impl LinearBody {
             } => {
                 let mut operands = operands.into_iter();
                 let value = self.infix(
-                    crate::ast::expression::infix_steps(&operators),
+                    crate::ast::operand::infix_steps(&operators),
                     |body, _| body.lower_operand_source(operands.next().unwrap()).0,
                 );
                 (value, span)

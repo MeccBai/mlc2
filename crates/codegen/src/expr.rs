@@ -5,7 +5,7 @@ use super::{
 };
 use crate::ast::{
     arena::TypeIndex,
-    expression::ConstValue,
+    operand::ConstValue,
     symbols::PackageSymbolTable,
     types::{CompileType, base_type::DataType},
 };

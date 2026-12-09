@@ -31,10 +31,17 @@ func main() {
 }
 "#;
     let (_, result) = compile(source);
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
     let (_, result) = compile(&source.replace("n, r, text.view()", "n, @r, text.view()"));
     assert!(!result.status.success(), "{result:?}");
-    assert!(String::from_utf8_lossy(&result.stderr).contains("does not satisfy generic requirement"), "{result:?}");
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("does not satisfy generic requirement"),
+        "{result:?}"
+    );
 }
 
 use std::{
@@ -64,7 +71,8 @@ macro<T> func dump!(self) {
 
 #[test]
 fn meta_type_predicates_select_static_branches() {
-    let (_, output) = compile(r#"
+    let (_, output) = compile(
+        r#"
 import std;
 import std::meta;
 unit Sample { r:$i32; };
@@ -86,8 +94,13 @@ macro<T> func check!(self) {
 }
 pub Sample::func check(self) = check!<Sample>();
 func main() {}
-"#);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+"#,
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 fn compile(source: &str) -> (tempfile::TempDir, Output) {
@@ -398,16 +411,25 @@ func main() { var item = Item{Color::Blue}; item.test(); }
 
 #[test]
 fn macro_sequences_reject_indexing_even_at_zero() {
-    for sequence in ["args", "std::meta::options_of<Color>()", "std::meta::variants_of<Choice>()"] {
-        let (_, output) = compile(&format!(r#"
+    for sequence in [
+        "args",
+        "std::meta::options_of<Color>()",
+        "std::meta::variants_of<Choice>()",
+    ] {
+        let (_, output) = compile(&format!(
+            r#"
 import std::meta;
 enum Color {{ Red, Blue }};
 union Choice [i32, bool];
 macro func check!(args:std::meta::Args) {{ const element = {sequence}[0]; }}
 func main() {{ check!(1); }}
-"#));
+"#
+        ));
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success());
-        assert!(error.contains("Macro sequences cannot be indexed; use static for"), "{sequence}: {error}");
+        assert!(
+            error.contains("Macro sequences cannot be indexed; use static for"),
+            "{sequence}: {error}"
+        );
     }
 }

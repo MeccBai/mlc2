@@ -1,9 +1,7 @@
 //! Value-aware scalar initialization. Runtime conversions must preserve the full domain.
-use crate::ast::expression::{CompAtom, ConstValue, Expression, UnaryExpr, operators::Operator};
+use crate::ast::operand::ConstValue;
 use crate::ast::{
     TypeIndex,
-    config::Config,
-    symbols::Resolution,
     types::{
         CompileType,
         base_type::{BaseType, DataType},
@@ -15,98 +13,7 @@ enum Number {
     Float(f64),
 }
 
-use super::TypeInfer;
-impl TypeInfer<'_> {
-    pub(crate) fn numeric_compatible_with_type(
-        &self,
-        expression: &Expression,
-        source: TypeIndex,
-        target: TypeIndex,
-    ) -> Option<bool> {
-        let symbols = &*self.symbols;
-        if target.is_empty() || source.is_empty() {
-            return None;
-        }
-        let (CompileType::Base(to), CompileType::Base(from)) = (
-            symbols.get_type(target).unqualified(),
-            symbols.get_type(source).unqualified(),
-        ) else {
-            return None;
-        };
-        if !numeric(to) || !numeric(from) {
-            return None;
-        }
-        // Floating-point narrowing requires an explicit cast, even for exact constants.
-        if float_narrows(from, to) {
-            return Some(false);
-        }
-        Some(match number(expression, symbols) {
-            Some(value) => representable(&value, to),
-            None => to.type_check(true, from),
-        })
-    }
-    pub(crate) fn numeric_loss(
-        expression: &Expression,
-        target: TypeIndex,
-        symbols: &dyn Resolution,
-    ) -> bool {
-        let CompileType::Base(to) = symbols.get_type(target).unqualified() else {
-            return false;
-        };
-        numeric(to) && number(expression, symbols).is_some_and(|value| !representable(&value, to))
-    }
-    pub fn normalize_value(
-        expression: Expression,
-        target: TypeIndex,
-        symbols: &(impl crate::ast::types::TypeLookup + ?Sized),
-    ) -> Expression {
-        let span = expression.span();
-        if let Some(value) =
-            number(&expression, symbols).and_then(|value| normalize_number(value, target, symbols))
-        {
-            return Expression::ConstValueE(value, span);
-        }
-        match (expression, symbols.get_type(target).unqualified()) {
-            (
-                Expression::InitListE(
-                    crate::ast::expression::InitialList::Array { ty, values },
-                    ..,
-                ),
-                CompileType::List(list),
-            ) => Expression::InitListE(
-                crate::ast::expression::InitialList::Array {
-                    ty,
-                    values: values
-                        .into_iter()
-                        .map(|value| value.normalize_initializer(list.element_type, symbols))
-                        .collect(),
-                },
-                span,
-            ),
-            (
-                Expression::InitListE(
-                    crate::ast::expression::InitialList::List { onwer, values },
-                    ..,
-                ),
-                CompileType::Unit(unit),
-            ) => Expression::InitListE(
-                crate::ast::expression::InitialList::List {
-                    onwer,
-                    values: values
-                        .into_iter()
-                        .zip(&unit.members)
-                        .map(|(value, member)| {
-                            value.normalize_initializer(member.member_type, symbols)
-                        })
-                        .collect(),
-                },
-                span,
-            ),
-            (value, _) => value,
-        }
-    }
-}
-fn float_narrows(from: &BaseType, to: &BaseType) -> bool {
+pub(crate) fn float_narrows(from: &BaseType, to: &BaseType) -> bool {
     from.data_type() == DataType::Float
         && to.data_type() == DataType::Float
         && from.bits() > to.bits()
@@ -173,35 +80,6 @@ fn scalar_number(
                 value
             })
         }),
-        _ => None,
-    }
-}
-
-fn number(
-    expression: &Expression,
-    symbols: &(impl crate::ast::types::TypeLookup + ?Sized),
-) -> Option<Number> {
-    match expression {
-        Expression::ConstValueE(value, ..) => scalar_number(value, symbols),
-        Expression::UnaryExprE(
-            UnaryExpr::Operator {
-                op: Operator::Negate,
-                value,
-                ..
-            },
-            ..,
-        ) => {
-            let CompAtom::ConstValueA(value, ..) = value.as_ref() else {
-                return None;
-            };
-            match number(
-                &Expression::ConstValueE(value.clone(), expression.span()),
-                symbols,
-            )? {
-                Number::Integer(value) => value.checked_neg().map(Number::Integer),
-                Number::Float(value) => Some(Number::Float(-value)),
-            }
-        }
         _ => None,
     }
 }

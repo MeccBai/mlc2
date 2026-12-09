@@ -121,7 +121,10 @@ impl Scanner<'_> {
                 .collect();
             return Err(format!("Import cycle: {}", cycle.join(" -> ")).into());
         }
-        let (input, imports, declared_name) = if file.extension().is_some_and(|ext| ext == mlc_manifest::SYMBOL_EXTENSION) {
+        let (input, imports, declared_name) = if file
+            .extension()
+            .is_some_and(|ext| ext == mlc_manifest::SYMBOL_EXTENSION)
+        {
             let manifest = crate::artifacts::load(&file)?.manifest;
             (
                 TargetInput::Declaration(manifest.clone()),

@@ -1,6 +1,6 @@
 use super::*;
+use mlc_syntax::operators::Operator;
 use crate::ast::{
-    expression::{Access, Expression, UnaryExpr, operators::Operator},
     statement::Statement,
 };
 use crate::diagnostic::error::IllegalUseError;

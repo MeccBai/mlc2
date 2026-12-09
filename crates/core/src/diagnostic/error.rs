@@ -102,7 +102,9 @@ pub enum IllegalUseError {
     },
     NonGenericInstantiation,
     PrivateInstantiation,
-    PrivateTypeInExport { name: String },
+    PrivateTypeInExport {
+        name: String,
+    },
     RequirementUnmet {
         ty: String,
         requirement: String,
@@ -113,7 +115,13 @@ pub enum IllegalUseError {
     InvalidDereference,
     UnsupportedGenericCall,
     MacroExpansionRequired,
-    MacroConstraint { field: String, ty: String, requirement: String, reason: String, expansion: String },
+    MacroConstraint {
+        field: String,
+        ty: String,
+        requirement: String,
+        reason: String,
+        expansion: String,
+    },
     IllegalVisibility,
     CannotInferType,
     VariableMustBeInitialized,

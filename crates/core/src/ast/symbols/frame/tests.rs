@@ -1,20 +1,15 @@
 use super::*;
-use crate::ast::arena::TypeIndex;
-use crate::ast::expression::Expression;
+use crate::ast::{symbols::SymbolTable, types::base_type::DataType};
 use crate::diagnostic::error::ErrorHandle;
 use crate::diagnostic::warning::WarningHandle;
 
-fn variable(name: &str) -> Rc<Variable> {
-    Rc::new(Variable {
-        constant: false,
+fn variable(name: &str) -> Rc<Binding> {
+    Rc::new(Binding {
+        constant: Default::default(),
         read_count: Default::default(),
         declaration_span: (0..0).into(),
         name: name.into(),
-        var_type: TypeIndex::empty(),
-        invalid: false,
-        constant_source: None,
-        #[cfg(test)]
-        init_val: Some(Box::new(Expression::null())),
+        var_type: SymbolTable::new().get_base(DataType::Integer, 32, true),
     })
 }
 

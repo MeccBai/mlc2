@@ -11,34 +11,51 @@ use std::{collections::HashMap, rc::Rc};
 use crate::ast::{
     arena::TypeIndex,
     config::Config,
-    expression::Expression,
-    statement::Variable,
+    linear::{ConstantData, EirError, ExprResult, OperandSource, build},
+    statement::{Binding, BindingConstant},
     symbols::{EnumBool, SymbolTable},
     types::{ValueType, resolve_type},
 };
 use crate::parser::out::TempVar;
 
 pub(crate) struct VariableDeclaration {
-    pub binding: Rc<Variable>,
+    pub binding: Rc<Binding>,
     pub initializer: Result<crate::ast::linear::OperandInput, crate::ast::linear::EirError>,
 }
 
-impl Variable {
+impl BindingConstant {
+    pub(crate) fn new(constant: bool, value: Option<crate::ast::linear::ConstantData>) -> Self {
+        match (constant, value) {
+            (false, _) => Self::Runtime,
+            (true, None) => Self::Deferred,
+            (true, Some(value)) => Self::Value(value),
+        }
+    }
+}
+
+impl Binding {
+    pub fn is_constant(&self) -> bool {
+        !matches!(self.constant, BindingConstant::Runtime)
+    }
+
+    pub(crate) fn constant_value(&self) -> Option<&crate::ast::linear::ConstantData> {
+        match &self.constant {
+            BindingConstant::Value(value) => Some(value),
+            _ => None,
+        }
+    }
+
     pub fn is_poisoned(&self) -> bool {
-        self.invalid
+        self.var_type.is_empty()
     }
 
     pub fn poison() -> Rc<Self> {
         Rc::new(Self {
-            constant: false,
+            constant: Default::default(),
             read_count: Default::default(),
             declaration_span: (0..0).into(),
             name: String::new(),
             var_type: TypeIndex::empty(),
-            invalid: true,
-            constant_source: None,
-            #[cfg(test)]
-            init_val: Some(Box::new(Expression::Poison((0..0).into()))),
         })
     }
     pub(crate) fn declare(
@@ -75,7 +92,7 @@ impl Variable {
         if temp_var.name.starts_with('$') {
             config.set_suppress_pointer_warning(true);
         }
-        let init_val = match (array, temp_var.initializer.0) {
+        let value = match (array, temp_var.initializer.0) {
             (
                 Some(_),
                 out::TempExpr::Init {
@@ -85,105 +102,25 @@ impl Variable {
             ) if !values.is_empty()
                 || !matches!(target, Some((out::TempType::Array { .. }, _))) =>
             {
-                config.set_suppress_pointer_warning(previous_pointer_warning);
                 config.submit_error(
                     error::CompileError::IllegalUse(
                         IllegalUseError::ArrayInitializerRequiresBrackets,
                     ),
                     var_span,
                 );
-                return None;
+                Err(EirError { span: var_span })
             }
-            (array, out::TempExpr::Array(values)) if array.is_some() || temp_var.ty.is_none() => {
-                use crate::ast::linear::build;
-                let outcome = if let Some(ty) = array {
-                    build::declared_array(config, ty, values, var_span, symbols, ctxt)
-                } else {
-                    build::resolve(
-                        config,
-                        (out::TempExpr::Array(values), var_span),
-                        symbols,
-                        ctxt,
-                    )
-                };
-                config.set_suppress_pointer_warning(previous_pointer_warning);
-                let mut value = outcome.ok()?;
-                let ty = value.ty;
-                if ctxt.is_none() && ty.has_res(symbols) {
-                    config.submit_error(
-                        error::CompileError::IllegalUse(
-                            IllegalUseError::UnsupportedResourceOperation,
-                        ),
-                        var_span,
-                    );
-                    return None;
-                }
-                let ty = ty.with_immutability(temp_var.value_type != ValueType::Flex, symbols);
-                let constant_source = if constant {
-                    let can_defer =
-                        value.has_constant_recipe() && config.ctfe_worker && ctxt.is_some();
-                    let data = value.take_constant(config, symbols);
-                    if data.is_none() && !can_defer {
-                        config.submit_error(
-                            error::CompileError::IllegalUse(
-                                IllegalUseError::NonConstantInitializer,
-                            ),
-                            var_span,
-                        );
-                        return None;
-                    }
-                    data
-                } else {
-                    None
-                };
-                let initializer = if let Some(data) = &constant_source {
-                    use crate::ast::linear::{ExprResult, OperandInput, OperandSource};
-                    Ok(OperandInput {
-                        source: OperandSource::Result {
-                            value: ExprResult::ConstantData {
-                                value: data.clone(),
-                                span: var_span,
-                            },
-                            span: var_span,
-                        },
-                        target: Some(ty),
-                        transfer: None,
-                    })
-                } else {
-                    value.into_input(var_span)
-                };
-                record_binding(config, &temp_var.name_span, ty, constant, false, symbols);
-                return Some(VariableDeclaration {
-                    binding: Rc::new(Self {
-                        constant,
-                        read_count: Default::default(),
-                        declaration_span: temp_var.name_span,
-                        name: temp_var.name,
-                        var_type: ty,
-                        invalid: false,
-                        constant_source,
-                        #[cfg(test)]
-                        init_val: None,
-                    }),
-                    initializer,
-                });
+            (Some(ty), out::TempExpr::Array(values)) => {
+                build::declared_array(config, ty, values, var_span, symbols, ctxt)
             }
-            (_, expr) => Expression::new(config, (expr, var_span), symbols, ctxt),
+            (_, expr) => match declared {
+                Some(ty) => build::resolve_as(config, (expr, var_span), ty, symbols, ctxt),
+                None => build::resolve(config, (expr, var_span), symbols, ctxt),
+            },
         };
         config.set_suppress_pointer_warning(previous_pointer_warning);
-        if init_val.is_poisoned() {
-            return None;
-        }
-        let mutable_str = matches!(temp_var.ty, Some((out::TempType::MutableStr, _)));
-        let original_init = (!constant).then(|| init_val.clone());
-        let init_val = init_val.const_fold(config, symbols);
-        if let Some(ty) = declared {
-            init_val.check_constant_range(ty, config, symbols, var_span);
-            if config.is_poisoned() {
-                return None;
-            }
-        }
-        let inferred = init_val.type_inference(config, symbols);
+        let value = value.ok()?;
+        let inferred = value.ty;
         if ctxt.is_none()
             && (inferred.has_res(symbols) || declared.is_some_and(|ty| ty.has_res(symbols)))
         {
@@ -193,9 +130,9 @@ impl Variable {
             );
             return None;
         }
-
-        let ty = match temp_var.ty {
-            Some((out::TempType::InferredResource, _)) => {
+        let ty = match (temp_var.ty.as_ref(), declared) {
+            (_, Some(ty)) => ty,
+            (Some((out::TempType::InferredResource, _)), None) => {
                 if !inferred.has_res(symbols) {
                     config.submit_error(
                         error::CompileError::IllegalUse(IllegalUseError::TypeMismatched {
@@ -212,77 +149,92 @@ impl Variable {
                 }
                 inferred
             }
-            Some(_) => match declared {
-                Some(ty) => {
-                    if init_val.type_check(&ty, config, symbols) == false {
-                        config.submit_error(
-                            error::CompileError::IllegalUse(IllegalUseError::TypeMismatched {
-                                expected: symbols.get_type(ty).format(symbols),
-                                found: if inferred.is_empty() {
-                                    "untyped initializer".into()
-                                } else {
-                                    symbols.get_type(inferred).format(symbols)
-                                },
-                            }),
-                            var_span,
-                        );
-                    }
-                    ty
-                }
-                None => TypeIndex::empty(),
-            },
-            None => {
-                if inferred.is_empty() {
+            (_, None) if inferred.is_empty() => {
+                config.submit_error(
+                    error::CompileError::Resolve(error::ResolveError::MissingType),
+                    var_span,
+                );
+                return None;
+            }
+            (None, None) if inferred.is_resource(symbols) => {
+                if !value.is_binding_reference() {
                     config.submit_error(
-                        error::CompileError::Resolve(error::ResolveError::MissingType),
+                        error::CompileError::IllegalUse(IllegalUseError::ResourceRequiresOwner),
                         var_span,
                     );
+                    return None;
                 }
-                if inferred.is_resource(symbols) {
-                    if !matches!(&init_val, Expression::VarValueE(_, ..)) {
-                        config.submit_error(
-                            error::CompileError::IllegalUse(IllegalUseError::ResourceRequiresOwner),
-                            var_span,
-                        );
-                        return None;
-                    }
-                    let types::CompileType::Ref(reference) =
-                        symbols.get_type(inferred).unqualified()
-                    else {
-                        unreachable!()
-                    };
-                    let reference = reference.clone().borrowed(false);
-                    let name = reference.format(symbols);
-                    symbols
-                        .local_mut()
-                        .types
-                        .insert(name, types::CompileType::Ref(reference))
-                } else {
-                    inferred
-                }
+                let types::CompileType::Ref(reference) = symbols.get_type(inferred).unqualified()
+                else {
+                    unreachable!()
+                };
+                let reference = reference.clone().borrowed(false);
+                let name = reference.format(symbols);
+                symbols
+                    .local_mut()
+                    .types
+                    .insert(name, types::CompileType::Ref(reference))
             }
+            (_, None) => inferred,
         };
-        let immutable_str = !mutable_str
-            && !ty.is_empty()
-            && matches!(symbols.get_type(ty).unqualified(), types::CompileType::Str);
+        let mutable_str = matches!(temp_var.ty, Some((out::TempType::MutableStr, _)));
+        let immutable_str =
+            !mutable_str && matches!(symbols.get_type(ty).unqualified(), types::CompileType::Str);
         let ty = ty.with_immutability(
             constant || immutable_str || temp_var.value_type != ValueType::Flex,
             symbols,
         );
-        if constant && !init_val.is_const(symbols) {
-            config.submit_error(
-                error::CompileError::IllegalUse(IllegalUseError::NonConstantInitializer),
-                var_span,
-            );
-        }
 
-        if config.is_poisoned() {
-            return None;
-        }
-        init_val.check_constant_range(ty, config, symbols, var_span);
-        if config.is_poisoned() {
-            return None;
-        }
+        let initializer_type = ty.with_immutability(false, symbols);
+        let (mut initializer, recipe) =
+            build::prepare_binding(config, value, initializer_type, var_span, symbols).ok()?;
+        initializer.target = Some(ty);
+        let constant_value = if constant {
+            let can_defer = recipe.as_ref().is_some_and(|recipe| {
+                (config.ctfe_worker && ctxt.is_some())
+                    || (config.semantic.is_some() && !recipe.is_inline())
+            });
+            let data = recipe.and_then(|recipe| recipe.materialize(config, symbols));
+            if config.is_poisoned() {
+                return None;
+            }
+            if data.is_none() && !can_defer {
+                config.submit_error(
+                    error::CompileError::IllegalUse(IllegalUseError::NonConstantInitializer),
+                    var_span,
+                );
+                return None;
+            }
+            if let Some(data) = &data {
+                let value = match data {
+                    ConstantData::Scalar(literal) => {
+                        let mut literal = literal.clone();
+                        if matches!(
+                            symbols.get_type(ty).unqualified(),
+                            types::CompileType::Enum(_)
+                        ) {
+                            literal.ty = initializer_type;
+                        }
+                        ExprResult::Const {
+                            literal,
+                            span: var_span,
+                        }
+                    }
+                    value => ExprResult::ConstantData {
+                        value: value.clone(),
+                        span: var_span,
+                    },
+                };
+                initializer.source = OperandSource::Result {
+                    value,
+                    span: var_span,
+                };
+                initializer.transfer = None;
+            }
+            data
+        } else {
+            None
+        };
         record_binding(
             config,
             &temp_var.name_span,
@@ -291,50 +243,16 @@ impl Variable {
             mutable_str,
             symbols,
         );
-        let init_val = original_init
-            .unwrap_or(init_val)
-            .normalize_initializer(ty, symbols);
-        let constant_source = constant
-            .then(|| crate::infer::constant_value::immediate(&init_val))
-            .flatten();
-        // A worker compiles source while the host is evaluating an enclosing call.
-        // Local bindings can execute in the worker's own function body.
-        if constant && constant_source.is_none() && !(config.ctfe_worker && ctxt.is_some()) {
-            config.submit_error(
-                error::CompileError::IllegalUse(IllegalUseError::NonConstantInitializer),
-                var_span,
-            );
-            return None;
-        }
-        let initializer = crate::ast::linear::build::checked(&init_val, symbols, Some(ty));
-        let variable = Rc::new(Self {
-            constant,
-            read_count: Default::default(),
-            declaration_span: temp_var.name_span,
-            name: temp_var.name,
-            var_type: ty,
-            invalid: false,
-            constant_source,
-            #[cfg(test)]
-            init_val: Some(Box::new(init_val)),
-        });
         Some(VariableDeclaration {
-            binding: variable,
-            initializer,
+            binding: Rc::new(Self {
+                constant: BindingConstant::new(constant, constant_value),
+                read_count: Default::default(),
+                declaration_span: temp_var.name_span,
+                name: temp_var.name,
+                var_type: ty,
+            }),
+            initializer: Ok(initializer),
         })
-    }
-
-    #[cfg(test)]
-    pub(crate) fn legacy_initializer(&self) -> &Expression {
-        self.init_val
-            .as_deref()
-            .expect("initializer has a legacy expression")
-    }
-
-    pub(crate) fn constant_expression(&self, span: crate::parser::out::Span) -> Option<Expression> {
-        self.constant_source
-            .as_ref()
-            .map(|value| Expression::from_constant_data(value.clone(), span))
     }
 }
 
@@ -371,7 +289,7 @@ mod tests;
 
 impl super::Statement {
     pub(super) fn declare_operand(
-        variable: Rc<Variable>,
+        variable: Rc<Binding>,
         initializer: Result<crate::ast::linear::OperandInput, crate::ast::linear::EirError>,
     ) -> Self {
         match initializer {

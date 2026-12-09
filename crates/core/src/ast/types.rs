@@ -19,8 +19,8 @@ pub use function_type::FunctionType;
 pub use union_type::UnionType;
 
 mod lookup;
-pub(crate) mod visibility;
 mod resolve;
+pub(crate) mod visibility;
 pub use lookup::{TypeLookup, TypeStorage};
 pub use resolve::{TypeContext, resolve_type, resolve_type_with_bindings};
 

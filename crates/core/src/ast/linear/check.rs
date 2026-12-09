@@ -1,4 +1,4 @@
-use crate::ast::{TypeIndex, expression::Projection, symbols::Resolution, types::CompileType};
+use crate::ast::{TypeIndex, operand::Projection, symbols::Resolution, types::CompileType};
 use crate::diagnostic::error::IllegalUseError;
 use mlc_syntax::operators::Operator;
 

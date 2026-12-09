@@ -1,3 +1,4 @@
+pub(in crate::ast) mod expression_lookup;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -11,7 +12,7 @@ use crate::ast::{
     arena::{self, InterfaceArena, InterfaceIndex, get_ident},
     function::{FuncSymbol, Interface, InterfaceSymbol},
     generic::GenericTable,
-    statement::Variable,
+    statement::Binding,
     types::CompileType::{Base, Enum, List, Ref, Unit},
     types::{BaseType, CompileType, EnumType, UnitType, base_type::DataType},
 };
@@ -32,7 +33,7 @@ pub struct SymbolTable {
     pub functions: FuncArena,
     pub interfaces: InterfaceArena,
     pub generics: GenericTable,
-    pub globals: HashMap<String, (usize, Rc<Variable>)>,
+    pub globals: HashMap<String, (usize, Rc<Binding>)>,
     pub global_initializers: Result<super::linear::GlobalInitializers, super::linear::EirError>,
     pub names: HashSet<String>,
     pub(crate) declaration_spans: HashMap<String, crate::parser::out::Span>,

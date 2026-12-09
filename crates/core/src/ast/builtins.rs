@@ -1,6 +1,6 @@
 //! Compiler-owned callable identities; these are not external function symbols.
 
-use crate::ast::{self, attribute, expression, function, symbols, types};
+use crate::ast::{self, attribute, function, symbols, types};
 use mlc_syntax::parser::out;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -193,8 +193,8 @@ pub const FUNCTIONS: &[BuiltinDefinition] = &[
 ];
 
 impl Builtin {
-    pub fn bit_operator(self) -> Option<expression::operators::Operator> {
-        use expression::operators::Operator;
+    pub fn bit_operator(self) -> Option<mlc_syntax::operators::Operator> {
+        use mlc_syntax::operators::Operator;
         Some(match self {
             Self::BitAnd => Operator::BitAnd,
             Self::BitXor => Operator::BitXor,
@@ -370,12 +370,6 @@ impl function::FuncSymbol {
     }
 }
 
-impl expression::FuncCall {
-    pub(crate) fn is_const(&self, symbols: &dyn symbols::Resolution) -> bool {
-        crate::TypeInfer::call_is_constant(self, symbols)
-    }
-}
-
 /// Constant-only intrinsics lower directly to typed literals, never call symbols.
 pub(crate) fn numeric_constant(
     path: &[String],
@@ -437,58 +431,4 @@ pub(crate) fn numeric_constant(
         _ => return None,
     };
     Some((DataType::Float, bits, true, value.to_string()))
-}
-
-impl expression::Expression {
-    pub fn is_todo(&self, symbols: &dyn symbols::Resolution) -> bool {
-        matches!(self, Self::FuncCallE(call, ..) if call.callee.is_none() && matches!(call.func,symbols::EnumBool::False(i) if symbols.get_function_regular(i).builtin()==Some(Builtin::Todo)))
-    }
-}
-
-impl expression::Expression {
-    pub(crate) fn contextual_todo(
-        &self,
-        target: ast::TypeIndex,
-        symbols: &mut dyn symbols::Resolution,
-    ) -> bool {
-        if !self.is_todo(symbols) {
-            return false;
-        }
-        if let Self::FuncCallE(call, ..) = self {
-            if let symbols::EnumBool::False(index) = call.func {
-                symbols.local_mut().functions.get_mut(index).ret_type = Some(target);
-            }
-        }
-        true
-    }
-}
-
-impl expression::Expression {
-    pub fn contains_todo(&self, symbols: &dyn symbols::Resolution) -> bool {
-        use expression::{Access, Expression as E, InitialList, UnaryExpr};
-        if self.is_todo(symbols) {
-            return true;
-        }
-        match self {
-            E::CompositeE(c, ..) => c
-                .members
-                .iter()
-                .any(|a| a.clone().to_expression().contains_todo(symbols)),
-            E::FuncCallE(call, ..) => call.args.iter().any(|a| a.contains_todo(symbols)),
-            E::UnaryExprE(UnaryExpr::Operator { value, .. }, ..) => {
-                value.clone().to_expression().contains_todo(symbols)
-            }
-            E::UnaryExprE(UnaryExpr::Access(Access::Member { base, .. }), ..) => {
-                base.clone().to_expression().contains_todo(symbols)
-            }
-            E::UnaryExprE(UnaryExpr::Access(Access::Index { base, index, .. }), ..) => {
-                base.contains_todo(symbols) || index.contains_todo(symbols)
-            }
-            E::InitListE(
-                InitialList::Array { values, .. } | InitialList::List { values, .. },
-                ..,
-            ) => values.iter().any(|a| a.contains_todo(symbols)),
-            _ => false,
-        }
-    }
 }

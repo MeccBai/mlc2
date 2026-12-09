@@ -306,7 +306,15 @@ fn four_modes_preserve_eir_arithmetic_and_report_debug_metadata() {
     ] {
         invoke(
             root.path(),
-            &["ll", "main.mml", flag, "--config", "config.toml", "-o", "ir"],
+            &[
+                "ll",
+                "main.mml",
+                flag,
+                "--config",
+                "config.toml",
+                "-o",
+                "ir",
+            ],
         );
         let ir = fs::read_to_string(
             root.path()

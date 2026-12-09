@@ -167,10 +167,15 @@ where
         );
         use super::out::TempArrayLength;
         let meta_length = path()
-            .then(choice((
-                path().delimited_by(keyword(Token::LParen), keyword(Token::RParen)).map(Ok),
-                operator(Token::Dot).ignore_then(ident()).map(Err),
-            )).or_not())
+            .then(
+                choice((
+                    path()
+                        .delimited_by(keyword(Token::LParen), keyword(Token::RParen))
+                        .map(Ok),
+                    operator(Token::Dot).ignore_then(ident()).map(Err),
+                ))
+                .or_not(),
+            )
             .map_with(|(path, suffix), extra| {
                 let value = match suffix {
                     Some(Ok(argument)) => TempArrayLength::Call(path, argument),
@@ -185,8 +190,14 @@ where
             .then(length.map(Ok).or(meta_length.map(Err)))
             .delimited_by(keyword(Token::LeftBracket), keyword(Token::RightBracket))
             .map(|(element, length)| match length {
-                Ok(length) => TypeExpr::Array { element: Box::new(element), length },
-                Err(length) => TypeExpr::MetaArray { element: Box::new(element), length },
+                Ok(length) => TypeExpr::Array {
+                    element: Box::new(element),
+                    length,
+                },
+                Err(length) => TypeExpr::MetaArray {
+                    element: Box::new(element),
+                    length,
+                },
             });
 
         let resource = keyword(Token::Resource)

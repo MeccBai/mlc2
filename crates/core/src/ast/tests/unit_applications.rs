@@ -1,6 +1,5 @@
 use super::*;
 use crate::ast::{
-    expression::Expression,
     statement::Statement,
     types::{CompileType, ValueType},
 };

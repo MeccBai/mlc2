@@ -92,6 +92,10 @@ fn syntax_error_does_not_modify_any_project_file() {
 #[test]
 fn rejects_missing_file_and_directory_argument() {
     let root = tempfile::tempdir().unwrap();
-    assert!(!invoke(root.path(), &["fmt", "missing.mml"]).status.success());
+    assert!(
+        !invoke(root.path(), &["fmt", "missing.mml"])
+            .status
+            .success()
+    );
     assert!(!invoke(root.path(), &["fmt", "."]).status.success());
 }

@@ -166,7 +166,7 @@ pub trait Resolution: TypeStorage {
         &self,
         config: &Config,
         path: &TempPath,
-    ) -> Result<crate::ast::expression::EnumValue, crate::diagnostic::error::ResolveError> {
+    ) -> Result<crate::ast::operand::EnumValue, crate::diagnostic::error::ResolveError> {
         use crate::diagnostic::error::ResolveError;
         let owner = path.segments[..path.segments.len().saturating_sub(1)].join("::");
         let variant = path.segments.last().cloned().unwrap_or_default();
@@ -183,7 +183,7 @@ pub trait Resolution: TypeStorage {
             .iter()
             .position(|name| name == &variant)
             .ok_or_else(|| ResolveError::UnknownEnumVariant { owner, variant })?;
-        Ok(crate::ast::expression::EnumValue {
+        Ok(crate::ast::operand::EnumValue {
             enum_type: index,
             value,
         })

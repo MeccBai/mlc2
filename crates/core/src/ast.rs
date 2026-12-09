@@ -2,10 +2,10 @@ pub mod arena;
 pub mod attribute;
 pub mod builtins;
 pub mod config;
-pub mod expression;
 pub mod function;
 pub mod generic;
 pub mod linear;
+pub mod operand;
 pub mod statement;
 pub mod symbol_name;
 pub mod symbols;
@@ -19,7 +19,7 @@ pub use config::Config;
 use function::{FuncBody, Interface};
 use generic::GenericRequire;
 use mlc_syntax::parser::out;
-use statement::Variable;
+use statement::Binding;
 pub use symbols::{EnumBool, SymbolTable};
 use types::{EnumType, UnitType};
 
@@ -30,7 +30,7 @@ pub enum GlobalStatement {
     FuncDef(FuncBody),
     GenericDef(GenericRequire),
     Import(ImportModule),
-    GlobalVar(Variable),
+    GlobalVar(Binding),
 }
 
 #[derive(Debug, Clone, PartialEq)]

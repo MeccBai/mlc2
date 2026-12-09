@@ -1,7 +1,6 @@
 use super::*;
 use std::fs;
 
-
 #[test]
 fn binary_temp_roundtrip_preserves_recursive_nodes_and_rejects_corruption() {
     let module = parse(

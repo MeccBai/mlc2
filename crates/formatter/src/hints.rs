@@ -176,7 +176,9 @@ impl<'a> Hints<'a> {
                 }
             }
             TempType::Reference { inner, .. } | TempType::Resource { inner } => self.ty(inner),
-            TempType::Array { element, .. } | TempType::MetaArray { element, .. } => self.ty(element),
+            TempType::Array { element, .. } | TempType::MetaArray { element, .. } => {
+                self.ty(element)
+            }
             TempType::Path(_)
             | TempType::InferredResource
             | TempType::MutableStr
@@ -244,7 +246,11 @@ impl<'a> Hints<'a> {
             }
             TempExpr::Member { base, .. } | TempExpr::MacroMember { base, .. } => self.expr(base),
             TempExpr::MacroLiteral { literal, .. } => self.expr(literal),
-            TempExpr::MacroRequire { .. } | TempExpr::MacroAutoCall { .. } | TempExpr::MacroContain { .. } | TempExpr::Literal { .. } | TempExpr::Path(_) => (),
+            TempExpr::MacroRequire { .. }
+            | TempExpr::MacroAutoCall { .. }
+            | TempExpr::MacroContain { .. }
+            | TempExpr::Literal { .. }
+            | TempExpr::Path(_) => (),
         }
     }
 
@@ -318,10 +324,7 @@ impl<'a> Hints<'a> {
                     self.expr(&binding.initializer);
                     self.expr(value);
                 }
-                TempStmt::Continue
-                | TempStmt::Break
-                | TempStmt::Return(None)
-                => (),
+                TempStmt::Continue | TempStmt::Break | TempStmt::Return(None) => (),
                 TempStmt::MacroAssert(value) => self.expr(value),
             }
         }

@@ -1,19 +1,22 @@
 use super::check::{MemberAccessError, index_projection, member_projection, validate_unary};
-use super::{ConstantData, EirError, EirPlanner, ExprResult, OperandInput, OperandSource};
+use super::{ConstantData, EirError, ExprResult, OperandInput, OperandSource};
 use crate::ast::{
     Config, TypeIndex,
-    expression::{ConstValue, Expression, operator_type, operators::Operator},
+    operand::{ConstValue, operator_type},
     symbols::{EnumBool, Resolution, StatementContext},
 };
 use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::infer::{ValueCategory, constant_value::ConstantValue};
+use mlc_syntax::operators::Operator;
 
 mod aggregate;
-pub(in crate::ast) use aggregate::{declared_array, prepare};
+pub(in crate::ast) use aggregate::{declared_array, prepare, prepare_binding};
 mod binary;
+mod builtin;
 mod call;
 mod interface;
 use crate::parser::out::{Span, Spanned, TempExpr, TempLiteralKind};
+pub(in crate::ast) use interface::infer_instance as infer_interface;
 
 pub(in crate::ast) fn evaluate(
     config: &mut Config,
@@ -79,6 +82,16 @@ impl ResolvedOperand {
         symbols: &dyn Resolution,
     ) -> Option<ConstantData> {
         self.constant.take()?.materialize(config, symbols)
+    }
+
+    pub(in crate::ast) fn is_binding_reference(&self) -> bool {
+        matches!(
+            &self.source,
+            Some(OperandSource::Result {
+                value: ExprResult::Variable { .. } | ExprResult::Global { .. },
+                ..
+            })
+        )
     }
 
     pub(in crate::ast) fn into_input(self, span: Span) -> Result<OperandInput, EirError> {
@@ -164,12 +177,12 @@ pub(in crate::ast) fn resolve(
             operand
         }
         TempExpr::Path(path) if path.segments.len() == 1 => {
-            let variable = crate::ast::expression::creator::lookup::variable(
+            let variable = crate::ast::symbols::expression_lookup::variable(
                 config, &path, symbols, context, span,
             )
             .map_err(|()| EirError { span })?;
             let global = symbols.local().owns_global(&variable);
-            if global && !variable.constant && context.is_some_and(|context| {
+            if global && !variable.is_constant() && context.is_some_and(|context| {
                 matches!(*context.belong(), EnumBool::False(index) if !index.is_empty() && symbols.get_function_regular(index).constant)
             }) {
                 config.submit_error(CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
@@ -203,28 +216,28 @@ pub(in crate::ast) fn resolve(
                 writable: !variable.var_type.is_immutable(symbols),
                 initializer: false,
                 constant: variable
-                    .constant_source
-                    .clone()
+                    .constant_value()
+                    .cloned()
                     .map(ConstantValue::Immediate)
                     .or_else(|| {
-                        (config.ctfe_worker && variable.constant && !global)
-                            .then_some(ConstantValue::Deferred)
+                        (variable.is_constant()
+                            && ((config.ctfe_worker && !global) || config.semantic.is_some()))
+                        .then_some(ConstantValue::Deferred)
                     }),
             }
         }
         TempExpr::Path(path) => {
-            let (ty, value) = crate::ast::expression::creator::lookup::enum_constant(
-                config, &path, symbols, span,
-            )
-            .ok_or(EirError { span })?;
+            let (ty, mut value) =
+                crate::ast::symbols::expression_lookup::enum_constant(config, &path, symbols, span)
+                    .ok_or(EirError { span })?;
             crate::ast::semantic::value(config, symbols, span, ty, "enumMember", None);
+            if let ConstantData::Scalar(literal) = &mut value {
+                literal.ty = ty;
+            }
             let initializer = !matches!(value, ConstantData::Scalar(_));
             let constant = Some(ConstantValue::Immediate(value.clone()));
             let value = match value {
-                ConstantData::Scalar(mut literal) => {
-                    literal.ty = ty;
-                    ExprResult::Const { literal, span }
-                }
+                ConstantData::Scalar(literal) => ExprResult::Const { literal, span },
                 value => ExprResult::ConstantData { value, span },
             };
             ResolvedOperand {
@@ -259,6 +272,9 @@ pub(in crate::ast) fn resolve(
                     .constant
                     .take()
                     .map(|value| ConstantValue::Negated(Box::new(value))),
+                Operator::LogicalNot if input.has_constant_recipe() => {
+                    Some(ConstantValue::Deferred)
+                }
                 _ => None,
             };
             let input = Box::new(input.into_input(input_span)?.source);
@@ -394,25 +410,69 @@ pub(in crate::ast) fn resolve(
                     _ => None,
                 },
                 crate::parser::out::TempCallee::GenericPath { path, args } => {
-                    Some((path, Some(args.clone()), false))
+                    Some((path, Some(args.as_slice()), false))
                 }
                 _ => None,
             };
+            if let Some((path, explicit, _)) = path {
+                let types = explicit.unwrap_or_default();
+                if path.segments == ["std", "function"] {
+                    return builtin::function_address(
+                        config,
+                        types.to_vec(),
+                        args,
+                        span,
+                        symbols,
+                        context,
+                    );
+                }
+                if explicit.is_some()
+                    && crate::ast::builtins::numeric_constant(&path.segments).is_some()
+                {
+                    return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
+                }
+                if let Some((index, definition)) =
+                    builtin::definition(config, path, explicit.is_some(), symbols, context)
+                {
+                    return builtin::resolve_builtin(
+                        config,
+                        index,
+                        definition,
+                        types.to_vec(),
+                        args,
+                        span,
+                        symbols,
+                        context,
+                    );
+                }
+            }
             if let Some((path, explicit, pipeline)) = path
                 && let Some(crate::ast::symbols::PathSymbol::Interface { index, generic }) =
                     symbols.resolve_path(config, path, context)
                 && (generic || explicit.is_none())
             {
                 return interface::path_call(
-                    config, index, generic, explicit, args, pipeline, span, symbols, context,
+                    config,
+                    index,
+                    generic,
+                    explicit.map(<[_]>::to_vec),
+                    args,
+                    pipeline,
+                    span,
+                    symbols,
+                    context,
                 );
             }
             if let Some(target) = call::target(config, &callee, symbols, context) {
                 return call::resolve_call(config, target, args, callee, span, symbols, context);
             }
-            let call = Expression::resolve_call(config, callee, args, span, symbols, context);
-            let call = Expression::finish(config, call, span, symbols, context);
-            resolve_checked(config, call, symbols, span)?
+            return Err(call::unresolved(
+                config,
+                path.map(|(path, _, _)| path),
+                symbols,
+                context,
+                span,
+            ));
         }
         TempExpr::MacroRequire {
             value,
@@ -673,43 +733,4 @@ pub(in crate::ast) fn place(
 fn illegal(config: &mut Config, error: IllegalUseError, span: Span) -> EirError {
     config.submit_error(CompileError::IllegalUse(error), span);
     EirError { span }
-}
-
-fn resolve_checked(
-    config: &mut Config,
-    expression: Expression,
-    symbols: &mut dyn Resolution,
-    span: Span,
-) -> Result<ResolvedOperand, EirError> {
-    if config.is_poisoned() || expression.is_poisoned() {
-        return Err(EirError { span });
-    }
-    let ty = expression.type_inference(config, symbols);
-    let writable = crate::TypeInfer::new(config, symbols).assignable_with_type(&expression, ty);
-    let initializer = matches!(expression, Expression::InitListE(..));
-    let source = EirPlanner::new(symbols)
-        .operand(&expression, None)
-        .map(|input| input.source);
-    let constant = expression
-        .is_const(symbols)
-        .then(|| ConstantValue::Checked(Box::new(expression)));
-    Ok(ResolvedOperand {
-        source,
-        ty,
-        writable,
-        initializer,
-        constant,
-    })
-}
-
-pub(in crate::ast) fn checked(
-    expression: &Expression,
-    symbols: &dyn Resolution,
-    target: Option<TypeIndex>,
-) -> Result<OperandInput, EirError> {
-    EirPlanner::new(symbols)
-        .operand(expression, target)
-        .ok_or(EirError {
-            span: expression.span(),
-        })
 }
