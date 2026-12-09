@@ -491,6 +491,8 @@ dependencies = [
  "mlc_core",
  "mlc_macros",
  "mlc_manifest",
+ "mlc_optimizer",
+ "mlc_securer",
  "mlc_syntax",
  "rmp-serde",
  "serde",
@@ -556,19 +558,8 @@ dependencies = [
 name = "mlc_interpreter"
 version = "0.2.5"
 dependencies = [
- "blake3",
- "ffi_parser",
- "llvm-sys",
  "mlc_core",
- "mlc_macros",
- "mlc_manifest",
  "mlc_syntax",
- "rmp-serde",
- "serde",
- "serde_json",
- "taskflowrs",
- "tempfile",
- "toml",
 ]
 
 [[package]]
@@ -588,19 +579,17 @@ version = "0.2.5"
 name = "mlc_optimizer"
 version = "0.2.5"
 dependencies = [
- "blake3",
- "ffi_parser",
- "llvm-sys",
  "mlc_core",
- "mlc_macros",
- "mlc_manifest",
  "mlc_syntax",
- "rmp-serde",
+]
+
+[[package]]
+name = "mlc_securer"
+version = "0.2.5"
+dependencies = [
+ "mlc_core",
+ "mlc_syntax",
  "serde",
- "serde_json",
- "taskflowrs",
- "tempfile",
- "toml",
 ]
 
 [[package]]

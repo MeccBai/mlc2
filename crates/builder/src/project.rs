@@ -1,4 +1,5 @@
 //! Project configuration is independent of command-line parsing.
+pub use mlc_securer::SafeConfig;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -69,6 +70,8 @@ impl StdType {
 pub struct ProjectFile {
     #[serde(default, rename = "CTFE")]
     pub ctfe: CtfeConfig,
+    #[serde(default)]
+    pub safe: SafeConfig,
     pub project: Project,
 }
 

@@ -3,7 +3,7 @@ use crate::packages;
 use crate::{
     config::GlobalConfig,
     plan::ImportResolver,
-    project::{BuildMode, CtfeConfig, ProjectFile, StdType},
+    project::{BuildMode, CtfeConfig, ProjectFile, SafeConfig, StdType},
 };
 use mlc_core::diagnostic;
 use std::path::{Component, Path, PathBuf};
@@ -22,6 +22,7 @@ pub struct PathResolver {
     pub toolchain_packages: Vec<packages::Resolved>,
     pub package_identity: Option<(PathBuf, String)>,
     pub ctfe_max_time: std::time::Duration,
+    pub safe: SafeConfig,
     pub mode: BuildMode,
     pub std_type: Option<StdType>,
     pub build_root: PathBuf,
@@ -132,6 +133,7 @@ impl PathResolver {
                 .as_ref()
                 .map(|p| p.ctfe.max_time)
                 .unwrap_or_else(|| CtfeConfig::default().max_time),
+            safe: project.as_ref().map(|file| file.safe).unwrap_or_default(),
             mode,
             std_type: selected.and_then(|target| target.std_type).or_else(|| {
                 project

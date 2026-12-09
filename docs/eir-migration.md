@@ -7,6 +7,23 @@
 - [常量求值](../crates/core/src/infer/constant_value.rs) 通过 materialize 求值。局部常量在 CTFE worker 中可以保留延迟状态，调用方据上下文判断是否需要即时值。
 - [共享操作数](../crates/core/src/ast/operand.rs) 提供字面量、投影和中缀求值顺序。旧表达式树及 planner 已移除。
 
+## 后端检查与优化
+
+securer 在优化前检查资源 move 和引用返回，在优化后为除法和取余插入除零检查。整数和浮点数除数为零时触发运行时 trap。没有引用参数、引用 receiver 或分配调用的函数不能返回借用引用。
+
+项目可以在 Project.toml 中分别控制这三项检查。三项默认开启。
+
+~~~toml
+[Safe]
+DivisionByZero = true
+MoveCheck = true
+EscapeAnalysis = true
+~~~
+
+启用优化时，optimizer 在静态检查之后删除不可达语句、无副作用的未使用局部值和死指令。常量传播尚未接入。
+
+interpreter 提供常量参数函数执行和单个 EIR 表达式折叠。函数执行只允许同模块调用和解释器支持的内建操作。构建中的原生 CTFE 仍由原有执行器处理。
+
 ## 验证
 
 ~~~powershell

@@ -4,15 +4,18 @@ use mlc_builder::{
     llvm::IrCompiler,
     paths::validate_triplet,
     plan::{BuildPlan, ImportResolver},
-    project::{BuildMode, Project, TargetKind},
+    project::{BuildMode, ProjectFile, TargetKind},
 };
 use mlc_core::diagnostic::Report;
 use std::{collections::HashMap, fs, path::Path, process::Command};
 
-pub(super) fn run(cli: &Cli, root: &Path, project: &Project) -> Result<i32, Report> {
+pub(super) fn run(cli: &Cli, root: &Path, project: &ProjectFile) -> Result<i32, Report> {
     let Commands::Build { target } = &cli.command else {
         return Err("Use mlc build to compile firmware".into());
     };
+    let safe = project.safe;
+    let ctfe = &project.ctfe;
+    let project = &project.project;
     let triplet = project
         .triplet
         .as_deref()
@@ -130,7 +133,8 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &Project) -> Result<i32, Repo
             mode.optimized(),
             &HashMap::new(),
             Some(staging.path().join("ctfe")),
-            std::time::Duration::from_secs(3),
+            ctfe.max_time,
+            safe,
             cli.ctfe_out,
             Some(&compiler),
         )?;

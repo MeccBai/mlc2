@@ -405,8 +405,7 @@ macro func line!(pattern:str,args:std::meta::Args<std::fmt::Display>) {
 }
 func length(text:str)->u64{return str::len(text);}
 func borrowed_length(text:$str)->u64{return str::len($text);}
-func pointer(text:str)->const $i8{return const_c_str(text);}
-func emit(text:str){c_std::io::printf(const_c_str("%s"),pointer(text));}
+func emit(text:str){c_std::io::printf(const_c_str("%s"),const_c_str(text));}
 func main()->i32 {
     var text:str="中\0文";
     val alias:Text=text;

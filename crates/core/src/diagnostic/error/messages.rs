@@ -74,7 +74,6 @@ impl fmt::Display for IllegalUseError {
             InvalidStringOperation => "this operation is unavailable for str; use str::len or str::as_ptr explicitly",
             InvalidFunctionPointerOperation => "Function pointers support calling, copying and borrowing, not arithmetic or value matching",
             FunctionPointerRequiresInitializer => "Every function pointer array element must be initialized; null function pointers are not supported",
-            ReferenceReturnWithoutSource => "Returning a reference requires a reference parameter or a call that returns a reference",
             ReservedDeconstruct => "Unit deconstruct is generated automatically and cannot be defined by the user",
             RecursiveUnitLayout => "Recursive by-value Unit layout has no finite size; use a reference to break the cycle",
             ConstantEvaluation { reason } => return write!(f, "Compile-time evaluation: {reason}"),

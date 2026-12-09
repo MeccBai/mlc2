@@ -28,6 +28,9 @@ impl ExprInst {
             | ExprInst::IndexAddress { index: source, .. }
             | ExprInst::RefOf { place: source, .. }
             | ExprInst::MemberAddress { base: source, .. }
+            | ExprInst::CheckNonZero {
+                divisor: source, ..
+            }
             | ExprInst::Unary { input: source, .. }
             | ExprInst::InitializeUnion {
                 payload: source, ..

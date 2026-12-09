@@ -116,11 +116,11 @@ fn run_inner(cli: Cli, progress: &Progress) -> Result<i32, Report> {
             let targets = if let Some(source) = targets::source(&root, target.as_deref()) {
                 vec![source]
             } else {
-                let project = targets::load_project(&root)?;
-                if project.embedded {
+                let project = targets::load_project_file(&root)?;
+                if project.project.embedded {
                     return embedded::run(&cli, &root, &project);
                 }
-                targets::for_build(&root, project, target.as_deref())?
+                targets::for_build(&root, project.project, target.as_deref())?
             };
             let global = load_config(&root, &cli)?;
             if targets.len() > 1 {

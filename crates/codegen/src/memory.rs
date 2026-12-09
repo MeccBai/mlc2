@@ -18,6 +18,7 @@ pub(super) static RUNTIME_DECLARATIONS: LazyLock<HashMap<&'static str, &'static 
         ])
     });
 
+pub(super) const TRAP: &str = "llvm.trap";
 pub(super) const MEMSET: &str = "llvm.memset.p0.i64";
 pub(super) const MEMCPY: &str = "llvm.memcpy.p0.p0.i64";
 
@@ -130,6 +131,7 @@ impl IrGenerator {
             }
             if self.remember_symbol(format!("intrinsic::{name}")) {
                 let signature = match name.as_str() {
+                    TRAP => "",
                     MEMSET => "ptr, i8, i64, i1 immarg",
                     MEMCPY => "ptr, ptr, i64, i1 immarg",
                     _ => super::error::fail("Unknown memory intrinsic"),

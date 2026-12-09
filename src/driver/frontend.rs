@@ -20,6 +20,8 @@ use mlc_core::{
 };
 use std::collections::HashMap;
 #[cfg(test)]
+mod eir_tests;
+#[cfg(test)]
 mod enum_tests;
 #[cfg(test)]
 mod examples_tests;
@@ -53,6 +55,7 @@ pub fn generate(plan: &BuildPlan, triplet: &str, kind: TargetKind) -> Result<Gen
         &HashMap::new(),
         None,
         std::time::Duration::from_secs(3),
+        Default::default(),
         false,
         None,
     )
@@ -68,6 +71,7 @@ pub fn generate_with_module_configs(
     module_configs: &HashMap<usize, mlc_codegen::CodegenConfig>,
     cache_root: Option<std::path::PathBuf>,
     ctfe_max_time: std::time::Duration,
+    safe: mlc_builder::project::SafeConfig,
     ctfe_out: bool,
     embedded_compiler: Option<&mlc_builder::llvm::IrCompiler>,
 ) -> Result<Generated, Report> {
@@ -127,6 +131,7 @@ pub fn generate_with_module_configs(
                 layout: target_layout,
                 cache_root,
                 max_time: ctfe_max_time,
+                safe,
                 release_build,
                 show_output: ctfe_out,
             },
@@ -202,6 +207,14 @@ pub fn generate_with_module_configs(
         }
     }
     names::qualify(&mut package, plan, embedded_compiler.is_some())?;
+    for (id, _) in &asts {
+        mlc_builder::eir::finalize_globals(
+            &mut package,
+            FileId::new(id.0),
+            safe,
+            &plan.targets[id.0].file,
+        )?;
+    }
     let mut modules = vec![];
     let mut initializers = vec![];
     let mut global_inits = vec![];
@@ -228,7 +241,7 @@ pub fn generate_with_module_configs(
         let mut generator = IrGenerator::with_config(triplet.into(), codegen);
         generator.generate_globals(ast.config.file_id(), &package);
         let file_initializers = generator.global_initializers().to_vec();
-        for function in ast.body {
+        for mut function in ast.body {
             // AST bodies include local instances for standalone generation. In a
             // package build, their definitions belong exclusively to the supplement.
             let is_instance = match &function {
@@ -266,6 +279,13 @@ pub fn generate_with_module_configs(
                     }
                 }
             }
+            mlc_builder::eir::finalize_function(
+                &mut function,
+                &package,
+                safe,
+                codegen.optimized,
+                &plan.targets[id.0].file,
+            )?;
             generator.generate(&package, function);
         }
         let mut ir = generator.finish().map_err(|e| format!("{e:?}"))?;
@@ -328,7 +348,18 @@ pub fn generate_with_module_configs(
     });
     // A single supplementary object owns all newly instantiated bodies.
     let has_instances = !instances.is_empty();
-    for function in instances {
+    for mut function in instances {
+        let file = match &function {
+            Function::Func(body) => body.symbol.file_id(),
+            Function::Interface(body) => body.symbol.file_id(),
+        };
+        mlc_builder::eir::finalize_function(
+            &mut function,
+            &package,
+            safe,
+            codegen.optimized,
+            &plan.targets[file.index()].file,
+        )?;
         supplement.generate(&package, function);
     }
     let mut ir = supplement.finish().map_err(|e| format!("{e:?}"))?;

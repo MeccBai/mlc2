@@ -12,16 +12,18 @@ pub(super) fn source(root: &Path, requested: Option<&str>) -> Option<Selection> 
 }
 
 pub(super) fn load_project(root: &Path) -> Result<Project, Report> {
-    ProjectFile::load(root)?
-        .map(|file| file.project)
-        .ok_or_else(|| {
-            format!(
-                "Project.toml not found\nExpected paths:\n  {}\n  {}",
-                root.join("Project.toml").display(),
-                root.join("project.toml").display()
-            )
-            .into()
-        })
+    load_project_file(root).map(|file| file.project)
+}
+
+pub(super) fn load_project_file(root: &Path) -> Result<ProjectFile, Report> {
+    ProjectFile::load(root)?.ok_or_else(|| {
+        format!(
+            "Project.toml not found\nExpected paths:\n  {}\n  {}",
+            root.join("Project.toml").display(),
+            root.join("project.toml").display()
+        )
+        .into()
+    })
 }
 
 pub(super) fn for_build(

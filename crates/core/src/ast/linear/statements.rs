@@ -29,12 +29,6 @@ impl LinearBody {
             Statement::Evaluate(input) => Stmt::Evaluate(self.append_operand(input)),
             Statement::ReturnBlock(stmt) => {
                 let value = stmt.value.map(|value| self.append_operand(value));
-                if self.first_value_return.is_none()
-                    && let Some(value) = value
-                    && !matches!(self.instructions(value), [.., ExprInst::Todo { .. }])
-                {
-                    self.first_value_return = Some(value);
-                }
                 Stmt::Return(value)
             }
             Statement::IfBlock(stmt) => Stmt::If {

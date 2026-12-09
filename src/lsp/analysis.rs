@@ -404,6 +404,25 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
             )
         }));
     }
+    for (id, ast) in &asts {
+        if ast.config.is_poisoned() {
+            continue;
+        }
+        let path = &files[id].path;
+        if let Err(report) =
+            mlc_builder::eir::check_globals(&package, FileId::new(*id), paths.safe, path)
+        {
+            diagnostics.extend(report.diagnostics);
+        }
+        for function in &ast.body {
+            if function.eir().is_ok()
+                && let Err(report) =
+                    mlc_builder::eir::check_function(function, &package, paths.safe, path)
+            {
+                diagnostics.extend(report.diagnostics);
+            }
+        }
+    }
     let mut occurrences: HashMap<usize, Vec<Occurrence>> = indexes
         .into_iter()
         .map(|(id, index)| (id, index.borrow().clone()))

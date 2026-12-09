@@ -1,7 +1,6 @@
 //! Function-local expression instructions with structured statement boundaries.
 pub(super) mod build;
 pub(super) mod check;
-pub(super) mod escape;
 mod globals;
 mod lower;
 pub(in crate::ast) mod operands;
@@ -299,6 +298,10 @@ pub enum ExprInst {
         op: Operator,
         right: ExprResult,
     },
+    CheckNonZero {
+        divisor: ExprResult,
+        span: Span,
+    },
     Unary {
         dst: ExprIdent,
         op: Operator,
@@ -417,7 +420,6 @@ struct ExpressionInfo {
 pub struct LinearBody {
     instructions: Vec<ExprInst>,
     statements: Vec<Stmt>,
-    first_value_return: Option<Expr>,
     temp_count: usize,
     expressions: Vec<ExpressionInfo>,
 }
@@ -474,6 +476,64 @@ impl LinearBody {
 
     pub fn statements(&self) -> &[Stmt] {
         &self.statements
+    }
+
+    pub fn statements_mut(&mut self) -> &mut Vec<Stmt> {
+        &mut self.statements
+    }
+
+    pub fn expressions(&self) -> impl Iterator<Item = Expr> + '_ {
+        (0..self.expressions.len()).map(Expr)
+    }
+
+    pub fn retain_instructions(&mut self, mut keep: impl FnMut(usize, &ExprInst) -> bool) {
+        let original = std::mem::take(&mut self.instructions);
+        let mut boundaries = Vec::with_capacity(original.len() + 1);
+        for (offset, instruction) in original.into_iter().enumerate() {
+            boundaries.push(self.instructions.len());
+            if keep(offset, &instruction) {
+                self.instructions.push(instruction);
+            }
+        }
+        boundaries.push(self.instructions.len());
+        self.remap_instruction_offsets(&boundaries);
+    }
+
+    /// Insert before existing instructions. A jump to an instruction also runs its insertions.
+    pub fn insert_instructions_before(&mut self, mut insertions: Vec<(usize, ExprInst)>) {
+        if insertions.is_empty() {
+            return;
+        }
+        insertions.sort_by_key(|(offset, _)| *offset);
+        let mut insertions = insertions.into_iter().peekable();
+        let original = std::mem::take(&mut self.instructions);
+        let mut boundaries = Vec::with_capacity(original.len() + 1);
+        for (offset, instruction) in original.into_iter().enumerate() {
+            boundaries.push(self.instructions.len());
+            while let Some((_, inserted)) = insertions.next_if(|(position, _)| *position == offset)
+            {
+                self.instructions.push(inserted);
+            }
+            self.instructions.push(instruction);
+        }
+        assert!(
+            insertions.next().is_none(),
+            "invalid instruction insertion offset"
+        );
+        boundaries.push(self.instructions.len());
+        self.remap_instruction_offsets(&boundaries);
+    }
+
+    fn remap_instruction_offsets(&mut self, boundaries: &[usize]) {
+        for expression in &mut self.expressions {
+            let range = &mut expression.instructions;
+            *range = boundaries[range.start]..boundaries[range.end];
+        }
+        for instruction in &mut self.instructions {
+            if let ExprInst::ShortCircuit { target, .. } = instruction {
+                *target = boundaries[*target];
+            }
+        }
     }
 
     pub fn instructions(&self, expression: Expr) -> &[ExprInst] {

@@ -16,6 +16,8 @@ path = "src/formatter_main.rs"
 name = "mlc-lsp"
 path = "src/lsp_main.rs"
 
+
+
 [workspace]
 members = [
     ".",
@@ -30,6 +32,8 @@ members = [
     "crates/formatter",
     "crates/ffi_parser",
     "crates/interpreter",
+    "crates/optimizer",
+    "crates/securer"
 ]
 resolver = "3"
 
@@ -50,6 +54,7 @@ mlc_formatter = { path = "crates/formatter" }
 ffi_parser = { path = "crates/ffi_parser" }
 mlc_optimizer = { path = "crates/optimizer" }
 mlc_interpreter = { path = "crates/interpreter" }
+mlc_securer = {path = "crates/securer" }
 logos = "0.16.2"
 colored = "3.1.1"
 chumsky = { version = "0.14.2", features = ["serde"] }

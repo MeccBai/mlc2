@@ -40,7 +40,6 @@ pub enum ResolveError {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum IllegalUseError {
-    ReferenceReturnWithoutSource,
     ConstantEvaluation {
         reason: String,
     },

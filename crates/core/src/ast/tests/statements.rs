@@ -1,21 +1,7 @@
 use super::*;
-use mlc_syntax::operators::Operator;
-use crate::ast::{
-    statement::Statement,
-};
+use crate::ast::statement::Statement;
 use crate::diagnostic::error::IllegalUseError;
-
-#[test]
-fn borrowed_returns_require_a_reference_parameter_or_call() {
-    assert_error(
-        "func bad()->$i32 { var x=1; return @x; }",
-        "@x",
-        CompileError::IllegalUse(IllegalUseError::ReferenceReturnWithoutSource),
-    );
-    valid(
-        "func pass(p:$i32)->$i32 { return p; } func use_call()->$i8 { return const_c_str(\"x\"); }",
-    );
-}
+use mlc_syntax::operators::Operator;
 
 #[test]
 fn assignment_left_sides_retain_variables_members_indices_and_dereferences() {

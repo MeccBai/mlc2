@@ -1,0 +1,182 @@
+//! Safety checks and runtime guards for lowered EIR.
+
+mod moves;
+
+use std::fmt;
+
+use mlc_core::ast::{
+    TypeIndex,
+    builtins::Builtin,
+    linear::{Callee, Expr, ExprInst, GlobalInitializers, Intrinsic, LinearBody, Stmt},
+    types::TypeLookup,
+};
+use mlc_syntax::{operators::Operator, parser::out::Span};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(default, rename_all = "PascalCase", deny_unknown_fields)]
+pub struct SafeConfig {
+    pub division_by_zero: bool,
+    pub move_check: bool,
+    pub escape_analysis: bool,
+}
+
+impl Default for SafeConfig {
+    fn default() -> Self {
+        Self {
+            division_by_zero: true,
+            move_check: true,
+            escape_analysis: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SafetyErrorKind {
+    UseAfterMove,
+    ReferenceReturnWithoutSource,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SafetyError {
+    pub kind: SafetyErrorKind,
+    pub span: Span,
+}
+
+impl fmt::Display for SafetyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self.kind {
+            SafetyErrorKind::UseAfterMove => "Use of a moved value",
+            SafetyErrorKind::ReferenceReturnWithoutSource => {
+                "Returning a reference requires a reference parameter or an allocation"
+            }
+        })
+    }
+}
+
+impl std::error::Error for SafetyError {}
+
+pub fn check(
+    body: &LinearBody,
+    safe: SafeConfig,
+    result: Option<TypeIndex>,
+    params: &[(TypeIndex, String)],
+    receiver: Option<TypeIndex>,
+    symbols: &dyn TypeLookup,
+) -> Result<(), SafetyError> {
+    if safe.move_check {
+        moves::check(body, symbols)?;
+    }
+    if safe.escape_analysis {
+        check_reference_return(body, result, params, receiver, symbols)?;
+    }
+    Ok(())
+}
+
+pub fn check_globals(
+    initializers: &GlobalInitializers,
+    safe: SafeConfig,
+) -> Result<(), SafetyError> {
+    if safe.move_check {
+        moves::check_globals(initializers)?;
+    }
+    Ok(())
+}
+
+/// Inserts guards immediately before each division or remainder. Both the guard and
+/// the arithmetic instruction use the divisor already evaluated by its EIR range.
+pub fn inject_division_checks(body: &mut LinearBody) {
+    let mut checks = Vec::new();
+    for expr in body.expressions() {
+        let start = body.range(expr).start;
+        let span = body.span(expr);
+        let instructions = body.instructions(expr);
+        for (offset, inst) in instructions.iter().enumerate() {
+            if let ExprInst::Binary {
+                op: Operator::Divide | Operator::Remainder,
+                right,
+                ..
+            } = inst
+                && !matches!(
+                    instructions[..offset].last(),
+                    Some(ExprInst::CheckNonZero { divisor, .. }) if divisor == right
+                )
+            {
+                checks.push((
+                    start + offset,
+                    ExprInst::CheckNonZero {
+                        divisor: right.clone(),
+                        span,
+                    },
+                ));
+            }
+        }
+    }
+    body.insert_instructions_before(checks);
+}
+
+fn check_reference_return(
+    body: &LinearBody,
+    result: Option<TypeIndex>,
+    params: &[(TypeIndex, String)],
+    receiver: Option<TypeIndex>,
+    symbols: &dyn TypeLookup,
+) -> Result<(), SafetyError> {
+    let is_ref = |ty: TypeIndex| !ty.is_empty() && ty.is_ref(symbols);
+    if !result.is_some_and(|ty| is_ref(ty) && !ty.is_resource(symbols))
+        || params.iter().any(|(ty, _)| is_ref(*ty))
+        || receiver.is_some_and(is_ref)
+    {
+        return Ok(());
+    }
+    let has_alloc = body.instruction_stream().iter().any(|inst| {
+        matches!(
+            inst,
+            ExprInst::Intrinsic {
+                op: Intrinsic::Alloc { .. },
+                ..
+            } | ExprInst::Call {
+                callee: Callee::Builtin(Builtin::Alloc | Builtin::ZeroAlloc),
+                ..
+            }
+        )
+    });
+    if !has_alloc && let Some(expr) = first_return(body, body.statements()) {
+        return Err(SafetyError {
+            kind: SafetyErrorKind::ReferenceReturnWithoutSource,
+            span: body.span(expr),
+        });
+    }
+    Ok(())
+}
+
+fn first_return(body: &LinearBody, stmts: &[Stmt]) -> Option<Expr> {
+    stmts.iter().find_map(|stmt| match stmt {
+        Stmt::Return(Some(expr))
+            if !matches!(body.instructions(*expr), [.., ExprInst::Todo { .. }]) =>
+        {
+            Some(*expr)
+        }
+        Stmt::If {
+            then_branch,
+            else_branch,
+            ..
+        } => first_return(body, then_branch)
+            .or_else(|| first_return(body, else_branch.as_deref().unwrap_or_default())),
+        Stmt::While { body: stmts, .. } | Stmt::For { body: stmts, .. } | Stmt::Block(stmts) => {
+            first_return(body, stmts)
+        }
+        Stmt::Match { branches, .. } => branches
+            .iter()
+            .find_map(|(_, stmts)| first_return(body, stmts)),
+        Stmt::VariantMatch {
+            branches, default, ..
+        } => branches
+            .iter()
+            .find_map(|(_, _, stmts)| first_return(body, stmts))
+            .or_else(|| first_return(body, default.as_deref().unwrap_or_default())),
+        _ => None,
+    })
+}
+
+#[cfg(test)]
+mod tests;

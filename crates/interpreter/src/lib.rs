@@ -1,147 +1,246 @@
-use mlc_core::{
-    ast::{
-        self, FuncIndex,
-        arena::InterfaceIndex,
-        function::{FuncBody, Interface},
-        linear::{ExprIdent, ExprInst},
-        symbols::PackageSymbolTable,
-    },
-    diagnostic::ice::ice,
+//! Bounded execution of checked EIR with constant inputs.
+use mlc_core::ast::{
+    AbstractSyntaxTree, Function, TypeIndex,
+    attribute::FuncAttribute,
+    linear::{Callee, ConstantData, Expr, LinearBody},
+    operand::ConstValue,
+    symbols::PackageSymbolTable,
+    types::base_type::DataType,
 };
 
 mod context;
-use context::InterpreterContext;
+mod instruction;
+mod numeric;
 
-pub struct Interpreter {
-    context: InterpreterContext,
+use context::Execution;
+
+const STEP_LIMIT: usize = 100_000;
+const CALL_LIMIT: usize = 64;
+
+pub struct Interpreter<'a> {
+    module: &'a AbstractSyntaxTree,
+    symbols: &'a PackageSymbolTable,
 }
 
-pub enum IntFunc<'a> {
-    Function(&'a FuncBody),
-    Interface(&'a Interface),
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EvalError {
+    ExternalCall,
+    BudgetExceeded,
+    Invalid(&'static str),
+    Undefined(&'static str),
+    Unsupported(&'static str),
+    Aborted(String),
 }
 
-impl Interpreter {
-    pub fn run(
-        &mut self,
-        func: IntFunc,
-        module: &ast::AbstractSyntaxTree,
-        symbols: &PackageSymbolTable,
-        args: Vec<ExprIdent>,
-    ) -> Result<Option<ExprIdent>, String> {
-        let body = match match func {
-            IntFunc::Function(body) => &body.eir,
-            IntFunc::Interface(body) => &body.eir,
-        } {
-            Ok(body) => body,
-            Err(_) => ice("Failed to resolve function body"),
-        };
-
-        let insts = body.get_instructions();
-
-        insts.iter().for_each(|inst| match inst {
-            ExprInst::Intrinsic {
-                result_type,
-                dst,
-                op,
-                args,
-                span,
-            } => todo!(),
-            ExprInst::Todo {
-                dst,
-                message,
-                result_type,
-                span,
-            } => todo!(),
-            ExprInst::IndexBase {
-                dst,
-                source,
-                through_ref,
-            } => todo!(),
-            ExprInst::IndexAddress {
-                dst,
-                pointer,
-                owner,
-                through_ref,
-                index,
-                span,
-            } => todo!(),
-            ExprInst::MemberAddress {
-                dst,
-                base,
-                owner,
-                through_ref,
-                field,
-                span,
-            } => todo!(),
-            ExprInst::DerefAddress { dst, source, span } => todo!(),
-            ExprInst::Prepare {
-                dst,
-                source,
-                target,
-            } => todo!(),
-            ExprInst::Read { dst, source } => todo!(),
-            ExprInst::Copy { dst, source } => todo!(),
-            ExprInst::Binary {
-                dst,
-                left,
-                op,
-                right,
-            } => todo!(),
-            ExprInst::Unary {
-                dst,
-                op,
-                input,
-                span,
-            } => todo!(),
-            ExprInst::EnumPayload { dst, source } => todo!(),
-            ExprInst::RefOf {
-                dst,
-                place,
-                mutable,
-                span,
-            } => todo!(),
-            ExprInst::RefCopy {
-                dst,
-                source,
-                mutable,
-                span,
-            } => todo!(),
-            ExprInst::Move { dst, source, span } => todo!(),
-            ExprInst::Call {
-                result_type,
-                dst,
-                callee,
-                args,
-                pipeline,
-                span,
-            } => todo!(),
-            ExprInst::FunctionAddress {
-                dst,
-                function,
-                ty,
-                span,
-            } => todo!(),
-            ExprInst::Initialize {
-                dst,
-                init,
-                values,
-                span,
-            } => todo!(),
-            ExprInst::InitializeUnion {
-                dst,
-                owner,
-                tag,
-                payload,
-                span,
-            } => todo!(),
-            ExprInst::ShortCircuit {
-                condition,
-                when,
-                target,
-            } => todo!(),
-        });
-
-        todo!()
+impl std::fmt::Display for EvalError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ExternalCall => {
+                f.write_str("interpreter calls must target this module or a builtin")
+            }
+            Self::BudgetExceeded => f.write_str("interpreter execution budget exceeded"),
+            Self::Invalid(message) => write!(f, "invalid EIR execution: {message}"),
+            Self::Undefined(message) => write!(f, "undefined EIR execution: {message}"),
+            Self::Unsupported(message) => write!(f, "unsupported EIR execution: {message}"),
+            Self::Aborted(message) => write!(f, "EIR execution aborted: {message}"),
+        }
     }
 }
+
+impl std::error::Error for EvalError {}
+
+impl<'a> Interpreter<'a> {
+    pub fn new(module: &'a AbstractSyntaxTree, symbols: &'a PackageSymbolTable) -> Self {
+        Self { module, symbols }
+    }
+
+    /// Execute a function in this interpreter's module with constant arguments.
+    pub fn execute(
+        &self,
+        function: &Function,
+        args: &[ConstantData],
+    ) -> Result<Option<ConstantData>, EvalError> {
+        let callee = match function {
+            Function::Func(function) => Callee::Function(function.symbol),
+            Function::Interface(function) => Callee::Interface(function.symbol),
+        };
+        Execution::new(self)
+            .execute(&callee, args)?
+            .map(Value::constant)
+            .transpose()
+    }
+
+    /// Evaluate the expression with an empty local environment. References to
+    /// runtime locals or mutable globals cannot produce a folded value.
+    pub fn fold(&self, body: &LinearBody, expression: Expr) -> Result<ConstantData, EvalError> {
+        Execution::new(self).fold(body, expression)?.constant()
+    }
+
+    fn base(&self, data: DataType, bits: usize, signed: bool) -> TypeIndex {
+        self.symbols
+            .file(self.module.config.file_id())
+            .expect("analyzed module")
+            .get_base(data, bits, signed)
+    }
+
+    fn function(&self, callee: &Callee) -> Result<Callable<'_>, EvalError> {
+        let file_id = self.module.config.file_id();
+        let body = self
+            .module
+            .body
+            .iter()
+            .find(|function| match (function, callee) {
+                (Function::Func(function), Callee::Function(index)) => {
+                    index.file_id() == file_id && function.symbol == *index
+                }
+                (Function::Interface(function), Callee::Interface(index)) => {
+                    index.file_id() == file_id && function.symbol == *index
+                }
+                _ => false,
+            });
+        let body = body.ok_or(EvalError::ExternalCall)?;
+        let (params, receiver, returns, attributes) = match body {
+            Function::Func(function) => {
+                let symbol = self.symbols.get_function(function.symbol, false);
+                (&symbol.params, None, symbol.ret_type, &symbol.attributes)
+            }
+            Function::Interface(function) => {
+                let symbol = self.symbols.get_interface(function.symbol, false);
+                (
+                    &symbol.params,
+                    symbol.receiver_type,
+                    symbol.ret_type,
+                    &symbol.attributes,
+                )
+            }
+        };
+        if attributes.contains(&FuncAttribute::Cabi)
+            || attributes
+                .iter()
+                .any(|attr| matches!(attr, FuncAttribute::Interrupt(_)))
+            || params.iter().any(|(_, name)| name == "...")
+        {
+            return Err(EvalError::ExternalCall);
+        }
+        let eir = body
+            .eir()
+            .map_err(|_| EvalError::Invalid("function has no EIR"))?;
+        Ok(Callable {
+            eir,
+            params,
+            receiver,
+            returns,
+        })
+    }
+}
+
+struct Callable<'a> {
+    eir: &'a LinearBody,
+    params: &'a [(TypeIndex, String)],
+    receiver: Option<TypeIndex>,
+    returns: Option<TypeIndex>,
+}
+
+#[derive(Clone)]
+enum Value {
+    Scalar(ConstValue),
+    String(String),
+    StringPointer(String),
+    Aggregate {
+        ty: TypeIndex,
+        structure: bool,
+        values: Vec<Value>,
+    },
+    Variant {
+        tag: i128,
+        payload: Box<Value>,
+    },
+    Wide(i128),
+    Reference(Place),
+    Void,
+    Moved,
+}
+
+#[derive(Clone)]
+struct Place {
+    slot: usize,
+    path: Vec<usize>,
+}
+
+impl Place {
+    fn project(mut self, index: usize) -> Self {
+        self.path.push(index);
+        self
+    }
+}
+
+impl Value {
+    fn scalar(ty: TypeIndex, value: String) -> Self {
+        Self::Scalar(ConstValue { ty, value })
+    }
+
+    fn scalar_value(self) -> Result<ConstValue, EvalError> {
+        match self {
+            Self::Scalar(value) if !value.ty.is_empty() => Ok(value),
+            _ => Err(EvalError::Invalid("expected a scalar value")),
+        }
+    }
+
+    fn reference(self) -> Result<Place, EvalError> {
+        match self {
+            Self::Reference(place) => Ok(place),
+            _ => Err(EvalError::Undefined("expected a live reference")),
+        }
+    }
+
+    fn constant(self) -> Result<ConstantData, EvalError> {
+        Ok(match self {
+            Self::Scalar(value) => ConstantData::Scalar(value),
+            Self::String(value) => ConstantData::String(value),
+            Self::StringPointer(value) => ConstantData::StringPointer(value),
+            Self::Aggregate {
+                ty,
+                structure,
+                values,
+            } => {
+                let values = values
+                    .into_iter()
+                    .map(Self::constant)
+                    .collect::<Result<_, _>>()?;
+                if structure {
+                    ConstantData::Unit { ty, values }
+                } else {
+                    ConstantData::Array { ty, values }
+                }
+            }
+            _ => {
+                return Err(EvalError::Unsupported(
+                    "result cannot be represented as a constant",
+                ));
+            }
+        })
+    }
+}
+
+impl From<ConstantData> for Value {
+    fn from(value: ConstantData) -> Self {
+        match value {
+            ConstantData::Scalar(value) => Self::Scalar(value),
+            ConstantData::String(value) => Self::String(value),
+            ConstantData::StringPointer(value) => Self::StringPointer(value),
+            ConstantData::Array { ty, values } => Self::Aggregate {
+                ty,
+                structure: false,
+                values: values.into_iter().map(Self::from).collect(),
+            },
+            ConstantData::Unit { ty, values } => Self::Aggregate {
+                ty,
+                structure: true,
+                values: values.into_iter().map(Self::from).collect(),
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -178,14 +178,6 @@ impl FuncBody {
         let syntax_body = body.clone();
         let eir = plan_checked_body(config, symbols, body, symbol.ret_type, tail.unwrap_or(span))
             .and_then(|eir| {
-                super::linear::escape::check(
-                    &eir,
-                    symbol.ret_type,
-                    &symbol.params,
-                    None,
-                    config,
-                    symbols,
-                )?;
                 Self::check_constants(index, &eir, symbols, config);
                 if config.is_poisoned() {
                     return Err(super::linear::EirError { span });
@@ -381,18 +373,7 @@ impl Interface {
         let span = symbol.span;
         #[cfg(test)]
         let syntax_body = body.clone();
-        let eir = plan_checked_body(config, symbols, body, symbol.ret_type, tail.unwrap_or(span))
-            .and_then(|eir| {
-                super::linear::escape::check(
-                    &eir,
-                    symbol.ret_type,
-                    &symbol.params,
-                    symbol.receiver_type,
-                    config,
-                    symbols,
-                )?;
-                Ok(eir)
-            });
+        let eir = plan_checked_body(config, symbols, body, symbol.ret_type, tail.unwrap_or(span));
         Self {
             span,
             symbol: index,

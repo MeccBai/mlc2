@@ -389,6 +389,7 @@ impl<'a> FunctionGenerator<'a> {
                     func: IrValue::Global(name),
                     ..
                 } if name == "__mlc_write_stderr"
+                    || name == super::memory::TRAP
                     || name == super::memory::MEMSET
                     || name == super::memory::MEMCPY
                     || super::memory::RUNTIME_DECLARATIONS.contains_key(name.as_str()) =>

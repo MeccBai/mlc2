@@ -41,6 +41,7 @@ pub struct Options {
     pub layout: TargetLayout,
     pub cache_root: PathBuf,
     pub max_time: std::time::Duration,
+    pub safe: mlc_builder::project::SafeConfig,
     pub release_build: bool,
     pub show_output: bool,
 }
@@ -62,6 +63,7 @@ pub struct Executor {
     layout: ast::config::TargetLayout,
     cache_root: PathBuf,
     max_time: std::time::Duration,
+    safe: mlc_builder::project::SafeConfig,
     release_build: bool,
     show_output: bool,
     temp_ast_hash: OnceCell<Result<String, String>>,
@@ -84,6 +86,7 @@ impl Executor {
             layout: options.layout,
             cache_root: options.cache_root,
             max_time: options.max_time,
+            safe: options.safe,
             release_build: options.release_build,
             show_output: options.show_output,
             temp_ast_hash: OnceCell::new(),
@@ -139,6 +142,7 @@ impl Executor {
             temp_ast_hash,
             call_hash,
             layout_hash: mlc_builder::artifacts::semantic_hash(expected)?,
+            safe: self.safe,
             host: mlc_builder::paths::HOST_TRIPLET.into(),
             target: self.target.clone(),
             ptr_size: self.layout.ptr_size,
@@ -272,7 +276,19 @@ impl Executor {
                 optimized: true,
             },
         );
-        for function in reachable::collect(wrapper_index, asts, &package)? {
+        for mut function in reachable::collect(wrapper_index, asts, &package)? {
+            let file = match &function {
+                ast::Function::Func(body) => body.symbol.file_id(),
+                ast::Function::Interface(body) => body.symbol.file_id(),
+            };
+            mlc_builder::eir::finalize_function(
+                &mut function,
+                &package,
+                self.safe,
+                true,
+                &self.plan.targets[file.index()].file,
+            )
+            .map_err(|error| error.to_string())?;
             generator.generate(&package, function);
         }
         let mut ir = generator.finish().map_err(|e| format!("{e:?}"))?;

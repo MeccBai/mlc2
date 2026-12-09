@@ -15,6 +15,7 @@ pub(super) struct Fingerprint {
     pub temp_ast_hash: String,
     pub call_hash: String,
     pub layout_hash: String,
+    pub safe: mlc_builder::project::SafeConfig,
     pub host: String,
     pub target: String,
     pub ptr_size: usize,
