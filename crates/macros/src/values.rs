@@ -39,6 +39,7 @@ pub(crate) enum MacroArgs {
     Reflected(Vec<Rc<TempUnitMember>>),
     Variadic {
         first: usize,
+        caller: usize,
         arguments: Rc<[Spanned<TempExpr>]>,
         requirement: Option<String>,
     },

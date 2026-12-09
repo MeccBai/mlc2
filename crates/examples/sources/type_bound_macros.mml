@@ -15,6 +15,14 @@ unit Box<T> {
     value:T;
 };
 
+Point::func new(x:i32, y:i32) -> Point {
+    return Point{x, y};
+}
+
+Box<T>::func new(value:T) -> Box<T> {
+    return Box<T>{value};
+}
+
 macro<T> func dump!(self) {
     const name = std::meta::type_name<T>();
     std::println!("{}", name);
@@ -35,8 +43,8 @@ macro unit DumpMethods {
 };
 
 func main() -> i32 {
-    val point = Point{3, 4};
-    val box = Box<i32>{42};
+    val point = Point::new(3, 4);
+    val box = Box<i32>::new(42);
     point.dump();
     box.dump();
     return 0;

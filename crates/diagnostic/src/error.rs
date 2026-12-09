@@ -111,6 +111,10 @@ pub enum IllegalUseError {
         reason: String,
     },
     MemberAccessViolation,
+    PrivateUnitInitializer {
+        unit: String,
+        member: String,
+    },
     InvalidIndexAccess,
     InvalidDereference,
     UnsupportedGenericCall,

@@ -144,7 +144,7 @@ fn variable_value_qualifiers_survive_source_to_ast() {
 
 #[test]
 fn typed_initializer_preserves_resolved_target() {
-    let ast = valid("unit Point { x:i32; }; func main() { var point = Point{1}; }");
+    let ast = valid("unit Point { pub x:i32; }; func main() { var point = Point{1}; }");
     let Statement::VariableDecl(variable, _) = &main_body(&ast)[0] else {
         panic!("variable expected");
     };
@@ -226,3 +226,16 @@ semantic_case!(
 fn mixed_precedence_comparison_infers_boolean_result() {
     valid("func check(n:i32) -> bool { var result = n + 2 == 3; return result; }");
 }
+
+valid_case!(
+    own_interfaces_can_initialize_private_fields,
+    "unit P{pub x:i32;y:i32;}; pub P::func new()->P{return P{1,2};} pub P::func copy(self)->P{return {self->x,self->y};} func main(){var p=P::new();p.copy();}"
+);
+semantic_case!(
+    plain_function_cannot_initialize_private_fields,
+    "unit P{pub x:i32;y:i32;}; func main(){var p=P{1,2};}"
+);
+semantic_case!(
+    foreign_interface_cannot_initialize_private_fields,
+    "unit P{x:i32;}; unit Q{}; Q::func make()->P{return {1};}"
+);

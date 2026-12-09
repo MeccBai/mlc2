@@ -84,7 +84,7 @@ fn break_outside_loop_is_rejected() {
 #[test]
 fn nested_generic_unit_argument_is_specialized_in_function_signature() {
     let ast = valid(
-        "unit Box<T> { value:T; }; func<T> value(a:Box<T>) -> Box<T> { return a; } func main() { var result = value<i32>(Box<i32>{1}); }",
+        "unit Box<T> { pub value:T; }; func<T> value(a:Box<T>) -> Box<T> { return a; } func main() { var result = value<i32>(Box<i32>{1}); }",
     );
     let instance = ast.symbols.function_instances.values().next().unwrap();
     let symbol = ast.symbols.functions.get(instance.symbol);

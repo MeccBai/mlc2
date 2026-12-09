@@ -153,7 +153,7 @@ impl Expander<'_> {
         if depth >= 64 {
             return Err("Macro static branches exceeded 64 nested scopes".into());
         }
-        let value = self.meta_operand(&value, constants, owner, "static branch", true)?;
+        let (value, _) = self.meta_operand(&value, constants, owner, "static branch", true)?;
         let at = value.1;
         for scope in cases
             .iter_mut()

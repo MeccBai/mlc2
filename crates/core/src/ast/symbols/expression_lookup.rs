@@ -14,9 +14,18 @@ pub(in crate::ast) fn interface_accessible(
     generic: bool,
     receiver: bool,
 ) -> bool {
+    interface_accessible_from(config.file_id(), symbols, index, generic, receiver)
+}
+
+pub(in crate::ast) fn interface_accessible_from(
+    file: crate::ast::config::FileId,
+    symbols: &dyn Resolution,
+    index: InterfaceIndex,
+    generic: bool,
+    receiver: bool,
+) -> bool {
     let method = symbols.get_interface(index, generic);
-    (index.file_id() == config.file_id()
-        || (method.exported && symbols.imports_file(index.file_id())))
+    (index.file_id() == file || (method.exported && symbols.imports_file(index.file_id())))
         && (!method.has_self || receiver || method.public)
 }
 

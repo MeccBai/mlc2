@@ -88,12 +88,12 @@ fn foreign_reference_resolution_preserves_original_base_index() {
 fn imported_public_interfaces_work_but_private_members_stay_inaccessible() {
     for (source, accepted) in [
         (
-            "func main() -> i32 { var p = b::P{1}; return p.get(); }",
+            "func main() -> i32 { var p = b::P::new(1); return p.get(); }",
             true,
         ),
-        ("func main() -> i32 { var p = b::P{1}; return p.x; }", false),
+        ("func main() -> i32 { var p = b::P::new(1); return p.x; }", false),
         (
-            "func main() -> i32 { var p = b::P{1}; return p.private(); }",
+            "func main() -> i32 { var p = b::P::new(1); return p.private(); }",
             false,
         ),
     ] {
@@ -101,7 +101,7 @@ fn imported_public_interfaces_work_but_private_members_stay_inaccessible() {
         let mut b = ast(
             1,
             "b",
-            "export unit P { x:i32; }; api P::func get(self) -> i32 { return self->x; } P::func private(self) -> i32 { return self->x; }",
+            "export unit P { x:i32; }; export P::func new(x:i32)->P { return P{x}; } api P::func get(self) -> i32 { return self->x; } P::func private(self) -> i32 { return self->x; }",
         );
         publish(&mut package, &mut b);
         analyze(&mut package, &mut b);

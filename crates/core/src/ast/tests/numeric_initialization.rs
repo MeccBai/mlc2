@@ -132,7 +132,7 @@ fn numeric_constants_use_destination_range_and_exact_precision() {
         "var x:f32 = 16777216;",
         "var x:f64 = 9007199254740992;",
         "var x:[u64:2] = [4294967296,1];",
-        "unit P { value:u64; }; var x:P = {4294967296};",
+        "unit P { pub value:u64; }; var x:P = {4294967296};",
         "const a = 42; var x:u64 = a;",
     ] {
         // Unit definitions belong outside the function.

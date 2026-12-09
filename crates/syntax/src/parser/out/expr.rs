@@ -57,6 +57,7 @@ pub enum TempExpr {
     MacroAutoCall {
         value: Box<Spanned<TempExpr>>,
         method: String,
+        argument_owner: Option<usize>,
     },
     MacroContain {
         left: TempPath,
@@ -129,7 +130,7 @@ impl TempExpr {
                 value.0.dump(),
                 requirement.segments.join("::")
             ),
-            Self::MacroAutoCall { value, method } => {
+            Self::MacroAutoCall { value, method, .. } => {
                 format!("std::meta::auto_call({}, {method})", value.0.dump())
             }
             Self::MacroContain { left, right } => format!(

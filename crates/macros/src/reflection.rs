@@ -21,7 +21,7 @@ impl Expander<'_> {
         owner: usize,
         operation: &str,
         allow_type: bool,
-    ) -> Result<Spanned<TempExpr>, String> {
+    ) -> Result<(Spanned<TempExpr>, Option<usize>), String> {
         let evaluator = self.macro_evaluator(constants, owner);
         let value = evaluator.evaluate(argument, 0)?;
         let field = match value {
@@ -31,7 +31,10 @@ impl Expander<'_> {
                 if let Some((
                     _,
                     MacroArgs::Variadic {
-                        first, arguments, ..
+                        first,
+                        caller,
+                        arguments,
+                        ..
                     },
                 )) = &self.pack
                     && let TempExpr::Path(path) = &argument.0
@@ -41,7 +44,7 @@ impl Expander<'_> {
                         .and_then(|i| i.parse::<usize>().ok())
                     && (*first..*first + arguments.len()).contains(&index)
                 {
-                    return Ok(argument.clone());
+                    return Ok((argument.clone(), Some(*caller)));
                 }
                 return Err(other.expected(
                     if allow_type {
@@ -59,13 +62,16 @@ impl Expander<'_> {
             .expect("reflected field has a receiver")
             .binding_span;
         Ok((
-            TempExpr::Member {
-                base: Box::new(expr("self", at)),
-                indirect: true,
-                name: field.name.clone(),
-                name_span: at,
-            },
-            at,
+            (
+                TempExpr::Member {
+                    base: Box::new(expr("self", at)),
+                    indirect: true,
+                    name: field.name.clone(),
+                    name_span: at,
+                },
+                at,
+            ),
+            None,
         ))
     }
     pub(super) fn expand_array_lengths(
@@ -316,15 +322,17 @@ impl Expander<'_> {
                             "std::meta::auto_call expects an unqualified method name".into()
                         );
                     };
+                    let (value, argument_owner) = self.meta_operand(
+                        receiver,
+                        constants,
+                        owner,
+                        "std::meta::auto_call",
+                        false,
+                    )?;
                     node.0 = TempExpr::MacroAutoCall {
-                        value: Box::new(self.meta_operand(
-                            receiver,
-                            constants,
-                            owner,
-                            "std::meta::auto_call",
-                            false,
-                        )?),
+                        value: Box::new(value),
                         method: method.clone(),
+                        argument_owner,
                     };
                     return Ok(());
                 }
@@ -336,7 +344,8 @@ impl Expander<'_> {
                     let evaluator = self.macro_evaluator(constants, owner);
                     node.0 = TempExpr::MacroRequire {
                         value: Box::new(
-                            self.meta_operand(value, constants, owner, operation, true)?,
+                            self.meta_operand(value, constants, owner, operation, true)?
+                                .0,
                         ),
                         requirement: evaluator.requirement(requirement)?,
                         allow_reference: operation == "require_ref_check",

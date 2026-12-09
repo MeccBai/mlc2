@@ -23,7 +23,7 @@ fn function_addresses_and_indirect_calls_produce_valid_llvm() {
 #[test]
 fn indirect_calls_reuse_hidden_return_and_resource_parameter_abis() {
     let ir = emit(
-        "unit U {a:i64;b:i64;}; func make(p:res $mut i32)->U{return U{1,2};} func main(p:res $mut i32){var f=std::function(make);var result=f(p);}",
+        "unit U {pub a:i64;pub b:i64;}; func make(p:res $mut i32)->U{return U{1,2};} func main(p:res $mut i32){var f=std::function(make);var result=f(p);}",
         "function-pointer-abi",
     );
     assert!(ir.contains("call void %r"));

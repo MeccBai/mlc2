@@ -22,12 +22,13 @@ fn self_is_an_ordinary_borrow_in_interface_bodies_and_calls() {
     let output = compile(
         r#"
 unit Counter { value:i32; };
+Counter::func new(value:i32)->Counter { return Counter{value}; }
 pub Counter::func read(self)->i32 { return self->value; }
 pub Counter::func set(mut self, value:i32) { self->value=value; }
 pub i32::func read(self)->i32 { return $self; }
 pub i32::func set(mut self, value:i32) { $self=value; }
 func main()->i32 {
-    var counter=Counter{1};
+    var counter=Counter::new(1);
     counter.set(10);
     var pointer=@mut counter;
     pointer->set(20);

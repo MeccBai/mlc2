@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn resource_units_move_recursively() {
     valid(
-        "unit Inner { p:res $mut i32; }; unit Outer { inner:Inner; }; func consume(x:Outer) {} func f(p:res $mut i32) { var x = Outer{Inner{p}}; consume(x); }",
+        "unit Inner { pub p:res $mut i32; }; unit Outer { pub inner:Inner; }; func consume(x:Outer) {} func f(p:res $mut i32) { var x = Outer{Inner{p}}; consume(x); }",
     );
     valid(
         "unit U { pub p:res $mut i32; }; func f(p:res $mut i32) { var x = U{p}; var q:res = x.p; }",

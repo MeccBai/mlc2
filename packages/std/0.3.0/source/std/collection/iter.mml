@@ -23,6 +23,10 @@ export func range(start: u64, end: u64) -> RangeIter {
 }
 
 export func range_step(start: u64, end: u64, step: u64) -> RangeIter {
+    return RangeIter::new(start, end, step);
+}
+
+RangeIter::func new(start: u64, end: u64, step: u64) -> RangeIter {
     return RangeIter {start, end, step};
 }
 

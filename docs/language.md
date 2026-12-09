@@ -258,6 +258,7 @@ func main() -> i32 {
 ```
 
 字段按声明顺序初始化，可递归使用 Unit{...} 和数组初始化。
+只要有一个字段未声明为 pub，直接聚合初始化就只能在该 Unit 自己的 interface 内进行。外部可以调用可见的构造方法。
 这里的 {} 是聚合初始化列表，不是数组字面量、tuple 或匿名作用域。
 无显式类型的 {...} 需要预期类型，或作为管道参数组使用。
 点号用于本体字段访问，箭头用于引用字段访问。
@@ -332,10 +333,11 @@ Interface 可以带普通参数、泛型和返回类型；没有继承或虚方�
 
 ```rust
 export unit Device { value:i32; }
+Device::func new(value:i32) -> Device { return Device{value}; }
 api Device::func read(self) -> i32 { return self->value; }
 export func answer() -> i32 { return 42; }
 func main() -> i32 {
-    var device = Device{answer()};
+    var device = Device::new(answer());
     return device.read();
 }
 ```
@@ -430,7 +432,7 @@ func main()->i32 { return twice(21); }
 generic Readable {
     pub func read(self) -> i32;
 }
-unit Item { value:i32; }
+unit Item { pub value:i32; }
 pub Item::func read(self) -> i32 { return self->value; }
 func<T:Readable> read_value(value:T) -> i32 { return value.read(); }
 func main() -> i32 { return read_value(Item{42}); }

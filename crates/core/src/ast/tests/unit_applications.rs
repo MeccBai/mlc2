@@ -48,7 +48,7 @@ fn empty_unit_keeps_unused_generic_argument_until_specialization() {
 #[test]
 fn nested_application_produces_canonical_concrete_type() {
     concrete_signature(
-        "unit Box<T> { value:T; }; func<T> same(a:Box<Box<T> >) -> Box<Box<T> > { return a; } func main() { var result = same<i32>(Box<Box<i32> >{Box<i32>{1}}); }",
+        "unit Box<T> { pub value:T; }; func<T> same(a:Box<Box<T> >) -> Box<Box<T> > { return a; } func main() { var result = same<i32>(Box<Box<i32> >{Box<i32>{1}}); }",
         "Box<::Box<i32>>",
     );
 }
@@ -56,7 +56,7 @@ fn nested_application_produces_canonical_concrete_type() {
 #[test]
 fn reference_argument_produces_canonical_concrete_type() {
     concrete_signature(
-        "unit Box<T> { value:T; }; func<T> same(a:Box<$T>) -> Box<$T> { return a; } func main() { var x = 1; var result = same<i32>(Box<$i32>{@x}); }",
+        "unit Box<T> { pub value:T; }; func<T> same(a:Box<$T>) -> Box<$T> { return a; } func main() { var x = 1; var result = same<i32>(Box<$i32>{@x}); }",
         "Box<$i32>",
     );
 }
@@ -64,7 +64,7 @@ fn reference_argument_produces_canonical_concrete_type() {
 #[test]
 fn independent_parameters_are_not_confused() {
     concrete_signature(
-        "unit Pair<A,B> { first:A; second:B; }; func<T,U> same(a:Pair<U,T>) -> Pair<U,T> { return a; } func main() { var result = same<i32,bool>(Pair<bool,i32>{true,1}); }",
+        "unit Pair<A,B> { pub first:A; pub second:B; }; func<T,U> same(a:Pair<U,T>) -> Pair<U,T> { return a; } func main() { var result = same<i32,bool>(Pair<bool,i32>{true,1}); }",
         "Pair<bool,i32>",
     );
 }
@@ -72,7 +72,7 @@ fn independent_parameters_are_not_confused() {
 #[test]
 fn constrained_unit_defers_check_until_arguments_are_concrete() {
     concrete_signature(
-        "generic Number { std::generic::is_integer; }; unit Box<T:Number> { value:T; }; func<T> same(a:Box<T>) -> Box<T> { return a; } func main() { var result = same<i32>(Box<i32>{1}); }",
+        "generic Number { std::generic::is_integer; }; unit Box<T:Number> { pub value:T; }; func<T> same(a:Box<T>) -> Box<T> { return a; } func main() { var result = same<i32>(Box<i32>{1}); }",
         "Box<i32>",
     );
 }
@@ -85,7 +85,7 @@ semantic_case!(
 #[test]
 fn nested_generic_unit_members_are_specialized() {
     let ast = concrete_signature(
-        "unit Box<T> { value:T; }; unit Outer<T> { box:Box<T>; }; func<T> same(a:Outer<T>) -> Outer<T> { return a; } func main() { var result = same<i32>(Outer<i32>{Box<i32>{1}}); }",
+        "unit Box<T> { pub value:T; }; unit Outer<T> { pub box:Box<T>; }; func<T> same(a:Outer<T>) -> Outer<T> { return a; } func main() { var result = same<i32>(Outer<i32>{Box<i32>{1}}); }",
         "Outer<i32>",
     );
     let outer = ast
@@ -107,7 +107,7 @@ fn nested_generic_unit_members_are_specialized() {
 #[test]
 fn body_locals_and_uses_share_concrete_unit_instance() {
     let ast = valid(
-        "unit Box<T> { value:T; }; func<T> same(a:Box<T>) -> Box<T> { var local:Box<T> = a; val frozen:Box<T> = local; return local; } func main() { var result = same<i32>(Box<i32>{1}); }",
+        "unit Box<T> { pub value:T; }; func<T> same(a:Box<T>) -> Box<T> { var local:Box<T> = a; val frozen:Box<T> = local; return local; } func main() { var result = same<i32>(Box<i32>{1}); }",
     );
     let instance = ast.symbols.function_instances.values().next().unwrap();
     let concrete = ast
@@ -143,7 +143,7 @@ fn body_locals_and_uses_share_concrete_unit_instance() {
 #[test]
 fn recursive_generic_unit_uses_holder_without_recursing_forever() {
     let ast = valid(
-        "unit Node<T> { next:$Node<T>; value:T; }; func<T> inspect(a:$Node<T>) -> $Node<T> { return a; } func main() { var node = Node<i32>{null,1}; var result = inspect<i32>(@node); }",
+        "unit Node<T> { pub next:$Node<T>; pub value:T; }; func<T> inspect(a:$Node<T>) -> $Node<T> { return a; } func main() { var node = Node<i32>{null,1}; var result = inspect<i32>(@node); }",
     );
     let concrete = ast
         .symbols

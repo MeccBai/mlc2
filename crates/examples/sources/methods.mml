@@ -9,6 +9,10 @@ unit Counter {
     value: i32;
 };
 
+Counter::func new(value: i32) -> Counter {
+    return Counter {value};
+}
+
 pub Counter::func read(self) -> i32 {
     return self -> value;
 } // self is a read-only reference.
@@ -20,7 +24,7 @@ pub Counter::func set(mut self, value: i32) {
 
 
 func main() -> i32 {
-    var counter = Counter {0};
+    var counter = Counter::new(0);
     counter.set(21); // Use a dot for an instance.
     val borrowed = @mut counter;
     borrowed -> set(42); // Use an arrow for a reference.

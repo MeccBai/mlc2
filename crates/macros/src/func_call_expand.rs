@@ -227,6 +227,7 @@ impl Expander<'_> {
             pack.name.clone(),
             reflection::MacroArgs::Variadic {
                 first: fixed,
+                caller: owner,
                 arguments: args[fixed..].to_vec().into(),
                 requirement: requirement.as_ref().map(|path| path.segments.join("::")),
             },

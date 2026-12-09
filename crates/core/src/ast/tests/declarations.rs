@@ -29,11 +29,11 @@ valid_case!(
 );
 valid_case!(
     unit_members_and_typed_initializer,
-    "unit Point { pub x:i32; y:i32; }; func main() { var point = Point{1,2}; var x = point.x; }"
+    "unit Point { pub x:i32; pub y:i32; }; func main() { var point = Point{1,2}; var x = point.x; }"
 );
 valid_case!(
     untyped_initializer_with_declared_unit,
-    "unit Point { x:i32; y:i32; }; func main() { var point:Point = {1,2}; }"
+    "unit Point { pub x:i32; pub y:i32; }; func main() { var point:Point = {1,2}; }"
 );
 valid_case!(
     enum_declaration_without_payload,

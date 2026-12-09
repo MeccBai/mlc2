@@ -1,5 +1,7 @@
 use super::*;
-use crate::ast::symbols::expression_lookup::{associated_candidate, bound_method_accessible, interface_accessible};
+use crate::ast::symbols::expression_lookup::{
+    associated_candidate, bound_method_accessible, interface_accessible, interface_accessible_from,
+};
 use crate::ast::{
     arena::InterfaceIndex,
     attribute::FuncAttribute,
@@ -33,8 +35,7 @@ pub(super) fn associated(
         return Err(EirError { span });
     };
     let symbol = symbols.get_interface(index, generic);
-    if symbol.has_self || !interface_accessible(config, symbols, index, generic, false)
-    {
+    if symbol.has_self || !interface_accessible(config, symbols, index, generic, false) {
         return Err(illegal(
             config,
             IllegalUseError::MemberAccessViolation,
@@ -196,13 +197,8 @@ pub(super) fn member(
         config.submit_error(CompileError::Resolve(ResolveError::UnknownInterface), span);
         return Err(EirError { span });
     };
-    if !interface_accessible(
-        config,
-        symbols,
-        index,
-        generic,
-        is_receiver(&base, context),
-    ) && !bound_method_accessible(context, symbols, owner, name, index, generic)
+    if !interface_accessible(config, symbols, index, generic, is_receiver(&base, context))
+        && !bound_method_accessible(context, symbols, owner, name, index, generic)
     {
         return Err(illegal(
             config,
@@ -229,6 +225,7 @@ pub(super) fn auto_call(
     config: &mut Config,
     value: Spanned<TempExpr>,
     name: &str,
+    argument_owner: Option<crate::ast::config::FileId>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
@@ -243,12 +240,41 @@ pub(super) fn auto_call(
         ));
     }
     let original = base.ty.with_immutability(false, symbols);
+    let call_site = argument_owner.unwrap_or(config.file_id());
+    let previous = (call_site != config.file_id()).then(|| {
+        symbols
+            .select_file(call_site)
+            .expect("macro argument has a registered call-site scope")
+    });
     let mut candidate = associated_candidate(original, name, symbols);
-    let mut indirect = false;
+    let mut pointee = None;
     if candidate.is_none() && original.is_ref(symbols) {
-        let pointee = original.deref(symbols).expect("reference base");
-        let owner = pointee.with_immutability(false, symbols);
-        candidate = associated_candidate(owner, name, symbols);
+        let ty = original.deref(symbols).expect("reference base");
+        candidate = associated_candidate(ty.with_immutability(false, symbols), name, symbols);
+        pointee = Some(ty);
+    }
+    let accessible = candidate.is_some_and(|(index, generic)| {
+        symbols.get_interface(index, generic).has_self
+            && (interface_accessible_from(call_site, symbols, index, generic, false)
+                || argument_owner.is_none()
+                    && bound_method_accessible(context, symbols, original, name, index, generic))
+    });
+    if let Some(previous) = previous {
+        symbols.restore_scope(previous);
+    }
+    let Some((index, generic)) = candidate else {
+        config.submit_error(CompileError::Resolve(ResolveError::UnknownInterface), span);
+        return Err(EirError { span });
+    };
+    if !accessible {
+        return Err(illegal(
+            config,
+            IllegalUseError::MemberAccessViolation,
+            span,
+        ));
+    }
+    let mut indirect = false;
+    if let Some(pointee) = pointee {
         if original.is_resource(symbols) {
             let writable = !pointee.is_immutable(symbols);
             let source = Box::new(base.into_input(value_span)?.source);
@@ -265,22 +291,6 @@ pub(super) fn auto_call(
         } else {
             indirect = true;
         }
-    }
-    let Some((index, generic)) = candidate else {
-        config.submit_error(CompileError::Resolve(ResolveError::UnknownInterface), span);
-        return Err(EirError { span });
-    };
-    if !symbols.get_interface(index, generic).has_self
-        || (!interface_accessible(config, symbols, index, generic, false)
-            && !bound_method_accessible(
-                context, symbols, original, name, index, generic,
-            ))
-    {
-        return Err(illegal(
-            config,
-            IllegalUseError::MemberAccessViolation,
-            span,
-        ));
     }
     method(
         config,

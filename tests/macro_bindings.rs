@@ -10,6 +10,7 @@ import std::fmt;
 import std::meta;
 import std::reflect;
 unit Sample { value:$i32; };
+Sample::func new(value:$i32)->Sample { return Sample{value}; }
 macro<T> func check!(self) -> std::String {
     static for member in std::meta::members_of<T>() {
         static if std::meta::require_check(member.type, std::fmt::Display) {
@@ -25,7 +26,7 @@ pub Sample::func format(self) -> std::String = std::reflect::format!<Sample>();
 func main() {
     var n = 42;
     var r = @n;
-    var sample = Sample{r};
+    var sample = Sample::new(r);
     var text = sample.check();
     std::println!("{} {} {}", n, r, text.view());
 }
@@ -41,6 +42,29 @@ func main() {
     assert!(
         String::from_utf8_lossy(&result.stderr).contains("does not satisfy generic requirement"),
         "{result:?}"
+    );
+}
+
+#[test]
+fn imported_println_can_format_a_callers_public_non_exported_type() {
+    let (_, output) = compile(
+        r#"
+import std;
+import std::reflect;
+unit Point { x:i32; y:i32; }
+Point::func new(x:i32,y:i32)->Point { return Point{x,y}; }
+pub Point::func format(self) -> std::String = std::reflect::format!<Point>();
+func main() -> i32 {
+    var point = Point::new(1,2);
+    std::println!("{}", point);
+    return 0;
+}
+"#,
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
     );
 }
 
@@ -129,8 +153,9 @@ fn binds_an_imported_macro_to_the_callers_type() {
     let (_, output) = compile_files(
         "import support_macros; import std; import std::fmt;
          unit Point { x:i32; };
+         Point::func new(x:i32)->Point { return Point{x}; }
          pub Point::func dump(self) = support_macros::dump!<Point>();
-         func main() { var point = Point{42}; point.dump(); }",
+         func main() { var point = Point::new(42); point.dump(); }",
         &[("support_macros.mml", &exported)],
     );
     assert!(
@@ -166,7 +191,8 @@ fn exported_macro_unit_can_reuse_a_private_macro() {
     let (_, output) = compile_files(
         "import support_macros; import std; import std::fmt;
          unit Point: support_macros::Able { x:i32; };
-         func main() { var point = Point{42}; point.dump(); }",
+         Point::func new(x:i32)->Point { return Point{x}; }
+         func main() { var point = Point::new(42); point.dump(); }",
         &[("support_macros.mml", &module)],
     );
     assert!(
@@ -195,8 +221,10 @@ fn binds_dump_to_private_fields_and_expands_macro_unit() {
     let (root, output) = compile(&format!(
         r#"{DUMP}
 unit Point {{ x:i32; y:i32; }};
+Point::func new(x:i32,y:i32)->Point {{ return Point{{x,y}}; }}
 unit Empty: DumpAble && OtherAble {{}};
 unit Box<T> {{ value:T; }};
+Box<i32>::func new(value:i32)->Box<i32> {{ return Box<i32>{{value}}; }}
 pub Point::func dump(self) = dump!<Point>();
 pub Box<i32>::func dump(self) = dump!<Box<i32>>();
 macro unit DumpAble {{
@@ -207,12 +235,12 @@ macro unit OtherAble {{
 }};
 pub Empty::func show(self) {{ self->dump(); }}
 func main() {{
-    var point = Point{{1,2}};
+    var point = Point::new(1,2);
     point.dump();
     var empty = Empty{{}};
     empty.show();
     empty.other();
-    var box = Box<i32>{{3}};
+    var box = Box<i32>::new(3);
     box.dump();
 }}
 "#
@@ -303,6 +331,7 @@ import std;
 import std::meta;
 generic Number { std::generic::is_integer; };
 unit Point { x:i32; };
+Point::func new(x:i32)->Point { return Point{x}; }
 macro<T> func check!(self) {
     static for member in std::meta::members_of<T>() {
         const generic_value = Number;
@@ -311,7 +340,7 @@ macro<T> func check!(self) {
     }
 }
 pub Point::func check(self) = check!<Point>();
-func main(){var value=Point{1};value.check();}
+func main(){var value=Point::new(1);value.check();}
 "#;
     let (_, result) = compile(source);
     assert!(result.status.success(), "{result:?}");
@@ -337,6 +366,7 @@ import std;
 import std::meta;
 generic Number { std::generic::is_integer; };
 unit Point<T:Number> { x:T; };
+Point<i32>::func new(x:i32)->Point<i32> { return Point<i32>{x}; }
 macro<T> func check!(self) {
     static for member in std::meta::members_of<T>() {
         const requirement = member.require;
@@ -347,7 +377,7 @@ macro<T> func check!(self) {
     }
 }
 pub Point<i32>::func check(self) = check!<Point<i32>>();
-func main() {var p=Point<i32>{1};p.check();}
+func main() {var p=Point<i32>::new(1);p.check();}
 "#,
     );
     assert!(result.status.success(), "{result:?}");
@@ -401,7 +431,8 @@ macro<T> func test!(self) -> Color {
 }
 
 pub Item::func test(self) -> Color = test!<Item>();
-func main() { var item = Item{Color::Blue}; item.test(); }
+Item::func new(color:Color)->Item { return Item{color}; }
+func main() { var item = Item::new(Color::Blue); item.test(); }
 "#;
     let (_, result) = compile(source);
     assert!(result.status.success(), "{result:?}");

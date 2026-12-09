@@ -115,6 +115,7 @@ impl fmt::Display for IllegalUseError {
             PrivateInstantiation => "Cannot instantiate a non-exported symbol from another translation unit",
             PrivateTypeInExport { name } => return write!(f, "Exported declaration exposes non-exported type `{name}`"),
             RequirementUnmet { ty, requirement, reason } => return write!(f, "Type `{ty}` does not satisfy generic requirement `{requirement}`: {reason}"),
+            PrivateUnitInitializer { unit, member } => return write!(f, "Cannot directly initialize {unit} outside its interfaces because field {member} is private"),
             MemberAccessViolation => "Invalid member access: check pub and export visibility and use -> for self",
             InvalidIndexAccess => "Indexing requires an array or reference and an integer index",
             InvalidDereference => "Only reference types can be dereferenced",

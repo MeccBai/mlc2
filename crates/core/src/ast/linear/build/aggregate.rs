@@ -117,6 +117,19 @@ pub(super) fn initialize_as(
             union(config, owner, &candidates, values, span, symbols)
         }
         CompileType::Unit(unit) => {
+            if let Some(member) = unit.members.iter().find(|member| !member.public)
+                && !matches!(context.map(StatementContext::belong), Some(EnumBool::True(index))
+                    if symbols.get_interface_regular(*index).owner.type_check(false, &owner, symbols))
+            {
+                return Err(illegal(
+                    config,
+                    IllegalUseError::PrivateUnitInitializer {
+                        unit: unit.format(),
+                        member: member.name.clone(),
+                    },
+                    span,
+                ));
+            }
             let fields: Vec<_> = unit
                 .members
                 .iter()

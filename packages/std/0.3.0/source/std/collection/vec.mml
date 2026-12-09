@@ -92,18 +92,21 @@ export unit<T> VecIterMut {
     length: u64;
 };
 
-api Vec<T>::func iter(self) -> VecIter<T> {
-    return VecIter<T> {@self -> data[0], 0, self -> length};
+VecIter<T>::func new(data: $T, length: u64) -> VecIter<T> {
+    return VecIter<T> {data, 0, length};
 }
 
+VecIterMut<T>::func new(data: $mut T, length: u64) -> VecIterMut<T> {
+    return VecIterMut<T> {data, 0, length};
+}
+
+api Vec<T>::func iter(self) -> VecIter<T> {
+    return VecIter<T>::new(@self -> data[0], self -> length);
+}
 
 api Vec<T>::func iter_mut(mut self) -> VecIterMut<T> {
-    return VecIterMut<T> {
-        @mut self -> data[0], 0,
-        self -> length
-    };
+    return VecIterMut<T>::new(@mut self -> data[0], self -> length);
 }
-
 
 api VecIter<T>::func has_next(self) -> bool {
     return self -> index < self -> length;

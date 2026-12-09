@@ -34,10 +34,10 @@ fn resources_move_return_and_cleanup_run_with_gnu_ucrt() {
     let root = tempfile::tempdir().unwrap();
     let source = r#"
 import std::mem;
-unit Outer { inner:Inner; extra:i64; };
+unit Outer { pub inner:Inner; pub extra:i64; };
 unit Inner { pub p:res $mut i32; };
-unit Box<T> { value:T; };
-unit ArrayOwner { items:[Inner:2]; };
+unit Box<T> { pub value:T; };
+unit ArrayOwner { pub items:[Inner:2]; };
 func consume_outer(value:Outer) {}
 func wrap(p:res $mut i32) -> Outer { return Outer{Inner{p},7}; }
 func consume_box(value:Box<res $mut i32>) {}

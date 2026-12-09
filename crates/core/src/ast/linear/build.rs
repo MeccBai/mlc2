@@ -570,9 +570,19 @@ pub(in crate::ast) fn resolve(
                 })?
             }
         }
-        TempExpr::MacroAutoCall { value, method } => {
-            interface::auto_call(config, *value, &method, span, symbols, context)?
-        }
+        TempExpr::MacroAutoCall {
+            value,
+            method,
+            argument_owner,
+        } => interface::auto_call(
+            config,
+            *value,
+            &method,
+            argument_owner.map(crate::ast::config::FileId::new),
+            span,
+            symbols,
+            context,
+        )?,
     })
 }
 

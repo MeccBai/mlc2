@@ -23,7 +23,7 @@ fn moving_a_resource_union_clears_its_original_slot() {
 #[test]
 fn generated_unit_destructors_are_recursive_public_and_emitted_once() {
     let ir = emit(
-        "unit Inner { p:res $mut i32; }; unit Outer { inner:Inner; }; func consume(x:Outer) {} func f(p:res $mut i32) { var x = Outer{Inner{p}}; consume(x); }",
+        "unit Inner { pub p:res $mut i32; }; unit Outer { pub inner:Inner; }; func consume(x:Outer) {} func f(p:res $mut i32) { var x = Outer{Inner{p}}; consume(x); }",
         "unit-deconstruct",
     );
     assert_eq!(ir.matches("define linkonce_odr void").count(), 2);
@@ -54,7 +54,7 @@ fn generated_unit_destructors_are_recursive_public_and_emitted_once() {
 #[test]
 fn forward_unit_members_and_generic_instances_receive_complete_destructors() {
     let ir = emit(
-        "unit Outer { first:res $mut i32; inner:Inner; }; unit Inner { p:res $mut i32; }; unit Box<T> { value:T; }; func f(a:res $mut i32,b:res $mut i32,c:res $mut i32) { var x = Outer{a,Inner{b}}; var y = Box<res $mut i32>{c}; }",
+        "unit Outer { pub first:res $mut i32; pub inner:Inner; }; unit Inner { pub p:res $mut i32; }; unit Box<T> { pub value:T; }; func f(a:res $mut i32,b:res $mut i32,c:res $mut i32) { var x = Outer{a,Inner{b}}; var y = Box<res $mut i32>{c}; }",
         "forward-generic-deconstruct",
     );
     assert_eq!(ir.matches("define linkonce_odr void").count(), 3);
@@ -76,7 +76,7 @@ fn forward_unit_members_and_generic_instances_receive_complete_destructors() {
 #[test]
 fn resource_arrays_and_array_members_are_destroyed_recursively() {
     let ir = emit(
-        "unit Outer { items:[Inner:2]; }; unit Inner { p:res $mut i32; }; func f(a:res $mut i32,b:res $mut i32) { var x = Outer{[Inner{a},Inner{b}]}; var moved:res = x; }",
+        "unit Outer { pub items:[Inner:2]; }; unit Inner { pub p:res $mut i32; }; func f(a:res $mut i32,b:res $mut i32) { var x = Outer{[Inner{a},Inner{b}]}; var moved:res = x; }",
         "array-deconstruct",
     );
     assert_eq!(ir.matches("define linkonce_odr void").count(), 2);
