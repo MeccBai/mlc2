@@ -1,6 +1,6 @@
 use super::{Span, Spanned, TempGenericParam, TempPath, TempScope, TempType, TempVisibility};
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TempParam {
     pub name: String,
     pub name_span: Span,

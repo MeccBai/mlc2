@@ -51,6 +51,9 @@ impl FunctionType {
         ty.signature = symbols.local_mut().functions.insert(
             name.clone(),
             FuncSymbol {
+                const_generics: vec![],
+                const_instance: None,
+                const_signature: None,
                 constant: false,
                 span: (0..0).into(),
                 name,

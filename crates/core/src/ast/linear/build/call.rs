@@ -270,15 +270,16 @@ fn finish(
 fn instantiate_explicit(
     config: &mut Config,
     index: FuncIndex,
-    arguments: Vec<Spanned<crate::parser::out::TempType>>,
+    mut arguments: Vec<Spanned<crate::parser::out::TempType>>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<FuncIndex, EirError> {
     let symbol = symbols.get_function(index, true).clone();
-    if arguments.len() != symbol.generics.len() {
+    if arguments.len() != symbol.generics.len() + symbol.const_generics.len() {
         return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
     }
+    let constants = arguments.split_off(symbol.generics.len());
     let mut bindings = std::collections::HashMap::new();
     for (name, argument) in symbol.generics.iter().zip(arguments) {
         let arg_span = argument.1;
@@ -291,9 +292,51 @@ fn instantiate_explicit(
         .ok_or(EirError { span: arg_span })?;
         bindings.insert(symbol.generic_map[name], ty);
     }
-    let instance = index.instantiation(
+    let constants = if constants.is_empty() {
+        Default::default()
+    } else {
+        let types = symbol
+            .generic_map
+            .iter()
+            .map(|(name, id)| (name.clone(), bindings[id]))
+            .collect::<std::collections::HashMap<_, _>>();
+        let expected = crate::ast::symbols::owner::in_owner(
+            config,
+            symbols,
+            index.file_id(),
+            symbol.exported,
+            span,
+            |config, symbols| {
+                symbol
+                    .const_generics
+                    .iter()
+                    .map(|param| {
+                        crate::ast::types::resolve_type(
+                            config,
+                            param.ty.clone(),
+                            symbols,
+                            Some(&types),
+                        )
+                    })
+                    .collect::<Option<Vec<_>>>()
+            },
+        )
+        .flatten()
+        .ok_or(EirError { span })?;
+        super::const_arguments(
+            config,
+            &symbol.const_generics,
+            expected,
+            constants,
+            symbols,
+            context,
+        )
+        .ok_or(EirError { span })?
+    };
+    let instance = index.instantiate_with_consts(
         config,
         &bindings,
+        constants,
         symbols,
         context.and_then(|ctx| ctx.instantiation_actives()),
         span,
@@ -314,6 +357,9 @@ fn instantiate_inferred(
     context: Option<&StatementContext>,
 ) -> Result<FuncIndex, EirError> {
     let symbol = symbols.get_function(index, true).clone();
+    if !symbol.const_generics.is_empty() {
+        return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
+    }
     let variadic = symbol.params.last().is_some_and(|(_, name)| name == "...");
     let fixed = symbol.params.len() - usize::from(variadic);
     if arguments.len() < fixed || (!variadic && arguments.len() != fixed) {

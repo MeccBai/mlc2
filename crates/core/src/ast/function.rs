@@ -35,6 +35,12 @@ pub struct FuncBody {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FuncSymbol {
+    pub const_generics: Vec<super::const_generic::ConstParam>,
+    pub const_instance: Option<(String, Vec<TypeIndex>, Vec<super::linear::ConstantData>)>,
+    pub const_signature: Option<(
+        Vec<crate::parser::out::TempParam>,
+        Option<crate::parser::out::Spanned<TempType>>,
+    )>,
     pub constant: bool,
     pub span: Span,
     pub name: String,
@@ -75,7 +81,7 @@ pub struct InterfaceSymbol {
 
 impl FuncSymbol {
     pub fn has_generics(&self) -> bool {
-        !self.generics.is_empty()
+        !self.generics.is_empty() || !self.const_generics.is_empty()
     }
 
     pub fn new(
@@ -110,19 +116,29 @@ impl FuncSymbol {
             name_span,
         );
         let name = SymbolName::callable(None, &prototype.name);
+        let (type_params, const_generics) = super::const_generic::split(config, prototype.generics);
         let (generics, generic_map, types) =
-            bindings::generics(config, "func", &name, prototype.generics, symbols);
-        let (params, ret_type) = bindings::signature(
-            config,
-            prototype.params,
-            prototype.return_type,
-            &types,
-            symbols,
-        );
+            bindings::generics(config, "func", &name, type_params, symbols);
+        let mut const_signature = None;
+        let (params, ret_type) = if const_generics.is_empty() {
+            bindings::signature(
+                config,
+                prototype.params,
+                prototype.return_type,
+                &types,
+                symbols,
+            )
+        } else {
+            const_signature = Some((prototype.params, prototype.return_type));
+            (vec![], None)
+        };
 
         validate::parameters(config, &attributes, &params, symbols, name_span);
         (
             Self {
+                const_generics,
+                const_instance: None,
+                const_signature,
                 span: name_span,
                 name,
                 params,
@@ -221,6 +237,7 @@ impl InterfaceSymbol {
                 prototype
                     .generics
                     .push(crate::parser::out::TempGenericParam {
+                        const_type: None,
                         name: name.clone(),
                         name_span: *span,
                         constraint: None,

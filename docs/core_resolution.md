@@ -73,6 +73,10 @@ let ty = resolve_type(&mut config, temp_type, &mut symbols, type_context);
 失败实例撤销名字缓存，不会让后续调用拿到未完成的 symbol；已分配的
 arena slot 不移动，以保证现存 index 不发生错位。
 
+函数和 unit 可以声明常量泛型参数，例如 `func<T, const N: u64>` 与 `unit<T, const N: u64>`。类型参数写在前面，常量实参显式提供。实参按声明类型检查，支持整数、布尔值、浮点数、字符串、枚举及可在编译期求值的复合值。函数调用可用括号传入常量表达式，例如 `scale<f64, (1.0 + 0.5)>()`。
+
+类型参数和常量值分别存储，两者共同决定实例身份。`[T:N]` 在实例化时解析长度，`N` 必须是能表示为 `usize` 的非负整数。
+
 ## 生成阶段
 
 定义文件完成 analysis 后仍可能收到其他文件触发的新实例，所以其 AST.body

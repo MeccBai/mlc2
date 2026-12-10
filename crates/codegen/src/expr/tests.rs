@@ -1,13 +1,11 @@
 use super::*;
-use mlc_syntax::operators::Operator as AstOp;
-use crate::ast::{
-    config::FileId, types::base_type::DataType,
-};
+use crate::ast::{config::FileId, types::base_type::DataType};
 use crate::func::SymbolIr;
 use crate::instruction::{InstructionBuffer, Operator};
 use mlc_core::ast::linear::{
     Callee, ExprResult, LinearBody, OperandInput, OperandSource, VariableId,
 };
+use mlc_syntax::operators::Operator as AstOp;
 
 fn setup(signed: bool) -> (PackageSymbolTable, TypeIndex) {
     let mut package = PackageSymbolTable::new();
@@ -337,6 +335,9 @@ fn array_index_and_call_pass_llvm_verification() {
         .types
         .insert("array".into(), CompileType::List(ListType::new(ty, 2)));
     let symbol = FuncSymbol {
+        const_generics: vec![],
+        const_instance: None,
+        const_signature: None,
         constant: false,
         span: (0..0).into(),
         name: "f".into(),

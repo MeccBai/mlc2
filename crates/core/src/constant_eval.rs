@@ -22,9 +22,21 @@ impl CtfeCall<'_> {
             .collect::<Result<Vec<_>, _>>()?
             .join(",");
         let returns = source::type_source(self.result_type, symbols);
+        let symbol = symbols.get_function_regular(self.function);
+        let callee = if let Some((name, types, values)) = &symbol.const_instance {
+            let mut args = types
+                .iter()
+                .map(|ty| source::type_source(*ty, symbols))
+                .collect::<Vec<_>>();
+            for value in values {
+                args.push(format!("({})", source::data_source(value, symbols)?));
+            }
+            format!("{name}<{}>", args.join(","))
+        } else {
+            source::syntax_name(self.name)
+        };
         Ok(format!(
-            "func __mlc_ctfe_value()->{returns} {{return {}({arguments});}}",
-            source::syntax_name(self.name),
+            "func __mlc_ctfe_value()->{returns} {{return {callee}({arguments});}}"
         ))
     }
 }

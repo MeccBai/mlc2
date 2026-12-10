@@ -24,6 +24,7 @@ fn unconstrained_generic_is_kept_and_can_be_instantiated() {
         name: name.clone(),
         name_span: span,
         generics: vec![TempGenericParam {
+            const_type: None,
             name: "T".into(),
             name_span: span,
             constraint: None,

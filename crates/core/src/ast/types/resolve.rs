@@ -15,6 +15,9 @@ use std::collections::HashMap;
 /// The generic names visible while resolving a declaration or a body.
 /// Template contexts yield symbolic types; instantiated bodies yield concrete bindings.
 pub trait TypeContext {
+    fn statement_context(&self) -> Option<&StatementContext> {
+        None
+    }
     fn resolve_generic(&self, name: &str, symbols: &mut dyn Resolution) -> Option<TypeIndex>;
 }
 
@@ -44,6 +47,9 @@ impl TypeContext for HashMap<String, GenericIndex> {
 }
 
 impl TypeContext for StatementContext {
+    fn statement_context(&self) -> Option<&StatementContext> {
+        Some(self)
+    }
     fn resolve_generic(&self, name: &str, symbols: &mut dyn Resolution) -> Option<TypeIndex> {
         if let Some(ty) = self.type_bindings().get(name) {
             return Some(*ty);

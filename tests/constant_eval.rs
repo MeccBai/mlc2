@@ -671,3 +671,22 @@ fn ctfe_enum_argument_uses_discriminant_payload_instead_of_ordinal() {
     success(&output);
     assert!(ir(&root, HOST).contains("store i32 42"));
 }
+
+#[test]
+fn const_function_accepts_generic_constants_in_worker() {
+    let (root, output) = compile(
+        r#"
+        unit<const N:u64> Buffer{pub data:[i32:N];};
+        const func<const N:u64> get()->u64{return N;}
+        const func<const N:u64> buffer()->Buffer<N>{var values:[i32:N]=[8];return Buffer<N>{values};}
+        func main()->i32{const v=get<8>();const w=buffer<2>();return cast<i32>(v)+w.data[0];}
+        "#,
+        HOST,
+    );
+    success(&output);
+    let ir = ir(&root, HOST);
+    assert!(
+        ir.contains("store i64 8,") || ir.contains("store i32 8,"),
+        "{ir}"
+    );
+}

@@ -248,6 +248,7 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
                         generics.push((
                             *span,
                             TempGenericParam {
+                                const_type: None,
                                 name: receiver.type_parameter.clone(),
                                 name_span: f.name_span,
                                 constraint: None,

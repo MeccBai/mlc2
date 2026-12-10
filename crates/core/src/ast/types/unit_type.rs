@@ -31,6 +31,8 @@ pub struct UnitMember {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitType {
+    pub const_generics: Vec<crate::ast::const_generic::ConstParam>,
+    const_members: Vec<crate::parser::out::TempUnitMember>,
     pub variant: Option<super::UnionType>,
     pub deconstruct: Option<Deconstruct>,
     pub application: Option<UnitApplication>,
@@ -58,6 +60,8 @@ impl UnitType {
     ) -> (Self, Span) {
         let name_span = prototype.name_span;
         let mut this = UnitType {
+            const_generics: vec![],
+            const_members: vec![],
             variant: prototype.is_union.then(|| super::UnionType {
                 candidates: Vec::new(),
             }),
@@ -77,10 +81,17 @@ impl UnitType {
         if !this.attributes.contains(&UnitAttribute::Cabi) {
             this.member_resort(symbols);
         }
+        let (type_params, const_generics) =
+            crate::ast::const_generic::split(config, prototype.generics);
         let (generics, generic_map, _bindings) =
-            bindings::generics(config, "unit", &this.name, prototype.generics, symbols);
+            bindings::generics(config, "unit", &this.name, type_params, symbols);
+        this.const_generics = const_generics;
         this.generics = generics;
         this.generic_map = generic_map;
+        if !this.const_generics.is_empty() {
+            this.const_members = prototype.members;
+            return (this, name_span);
+        }
 
         // Publish the generic header before resolving recursive member types.
         if !this.generics.is_empty() {
@@ -123,6 +134,8 @@ impl UnitType {
 
     pub fn empty() -> Self {
         Self {
+            const_generics: vec![],
+            const_members: vec![],
             variant: None,
             deconstruct: None,
             application: None,
@@ -240,6 +253,27 @@ impl UnitType {
                     .map(|index| index.file_id())
             })
             .unwrap_or(config.file_id());
+        self.instantiate_with_consts(
+            config,
+            params,
+            Default::default(),
+            symbols,
+            actives,
+            span,
+            owner,
+        )
+    }
+
+    pub(crate) fn instantiate_with_consts(
+        self,
+        config: &mut Config,
+        params: &HashMap<GenericIndex, TypeIndex>,
+        constants: crate::ast::const_generic::ConstArguments,
+        symbols: &mut dyn Resolution,
+        actives: Option<&crate::ast::function::InstantiationActives>,
+        span: Span,
+        owner: crate::ast::config::FileId,
+    ) -> Option<TypeIndex> {
         let exported = self.exported;
         crate::ast::symbols::owner::in_owner(
             config,
@@ -247,7 +281,11 @@ impl UnitType {
             owner,
             exported,
             span,
-            |config, symbols| self.instantiate_local(config, params, symbols, actives, span),
+            |config, symbols| {
+                crate::ast::const_generic::with_arguments(config, constants, |config| {
+                    self.instantiate_local(config, params, symbols, actives, span)
+                })
+            },
         )
         .flatten()
     }
@@ -263,17 +301,18 @@ impl UnitType {
         if let Some(application) = self.application {
             return application.instantiation(config, params, symbols, actives, span);
         }
-        if self
-            .generics
-            .iter()
-            .any(|name| !params.contains_key(&self.generic_map[name]))
+        if self.const_generics.len() != config.const_arguments.len()
+            || self
+                .generics
+                .iter()
+                .any(|name| !params.contains_key(&self.generic_map[name]))
         {
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::GenericCountMismatch),
                 span,
             );
             return None;
-        } else if self.generics.len() == 0 {
+        } else if self.generics.is_empty() && self.const_generics.is_empty() {
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::NonGenericInstantiation),
                 span,
@@ -299,7 +338,12 @@ impl UnitType {
                         .units
                         .insert(self.name.clone(), self.clone())
                 });
-            return Some(Self::pending_application(template, arguments, symbols));
+            return Some(Self::pending_application(
+                template,
+                arguments,
+                config.const_arguments.clone(),
+                symbols,
+            ));
         }
 
         let binding = crate::ast::function::InstantiationActives::default();
@@ -321,7 +365,16 @@ impl UnitType {
             }
         }
 
-        let instance_name = self.generic_instance_name(symbols, params);
+        let mut instance_args = arguments
+            .iter()
+            .map(|ty| ty.format(symbols))
+            .collect::<Vec<_>>();
+        instance_args.extend(
+            self.const_generics.iter().map(|param| {
+                crate::ast::const_generic::key(param, &config.const_arguments, symbols)
+            }),
+        );
+        let instance_name = SymbolName::generic_instance(&self.name, &instance_args);
         let active_key = (config.file_id(), instance_name.clone());
         let ident = get_ident(&instance_name);
 
@@ -339,28 +392,47 @@ impl UnitType {
             crate::ast::function::instantiate::InstanceIndex::Type(holder_index),
         );
 
-        let new_members = self
-            .members
-            .iter()
-            .map(|member| {
-                if member.member_type.is_generic(symbols) {
-                    let new_type = member.member_type.clone().instantiation(
-                        config,
-                        params,
-                        symbols,
-                        Some(temp_actives),
-                        span,
-                    )?;
+        let new_members = if self.const_generics.is_empty() {
+            self.members
+                .iter()
+                .map(|member| {
+                    if member.member_type.is_generic(symbols) {
+                        let new_type = member.member_type.clone().instantiation(
+                            config,
+                            params,
+                            symbols,
+                            Some(temp_actives),
+                            span,
+                        )?;
+                        Some(UnitMember {
+                            name: member.name.clone(),
+                            member_type: new_type,
+                            public: member.public,
+                        })
+                    } else {
+                        Some(member.clone())
+                    }
+                })
+                .collect::<Option<Vec<UnitMember>>>()
+        } else {
+            let types = self
+                .generic_map
+                .iter()
+                .map(|(name, id)| (name.clone(), params[id]))
+                .collect::<HashMap<_, _>>();
+            self.const_members
+                .iter()
+                .map(|member| {
+                    let member_type =
+                        resolve_type(config, member.ty.clone(), symbols, Some(&types))?;
                     Some(UnitMember {
                         name: member.name.clone(),
-                        member_type: new_type,
+                        member_type,
                         public: member.public,
                     })
-                } else {
-                    Some(member.clone())
-                }
-            })
-            .collect::<Option<Vec<UnitMember>>>();
+                })
+                .collect::<Option<Vec<UnitMember>>>()
+        };
         let Some(new_members) = new_members else {
             temp_actives.borrow_mut().remove(&active_key);
             symbols.local_mut().types.forget_name(&instance_name);
@@ -380,6 +452,8 @@ impl UnitType {
                     .insert(self.name.clone(), self.clone())
             });
         let mut instance = UnitType {
+            const_generics: vec![],
+            const_members: vec![],
             variant: self.variant.as_ref().map(|_| super::UnionType {
                 candidates: new_members
                     .iter()
@@ -391,6 +465,11 @@ impl UnitType {
                 template,
                 template_name: self.name.clone(),
                 arguments,
+                constants: config.const_arguments.clone(),
+                const_keys: instance_args
+                    .into_iter()
+                    .skip(self.generics.len())
+                    .collect(),
                 concrete: true,
             }),
             name: instance_name,
@@ -411,7 +490,17 @@ impl UnitType {
             }
         }
         temp_actives.borrow_mut().remove(&active_key);
+        if !self.const_generics.is_empty() {
+            super::visibility::check_unit(config, symbols, &instance, span);
+        }
         symbols.local_mut().types.set(&holder_index, Unit(instance));
+        if !self.const_generics.is_empty() {
+            Self::check_layout(holder_index, config, symbols, span);
+            if config.is_poisoned() {
+                symbols.local_mut().types.forget_name(&active_key.1);
+                return None;
+            }
+        }
         Some(holder_index)
     }
 
@@ -420,6 +509,7 @@ impl UnitType {
             .as_ref()
             .is_some_and(|application| !application.concrete)
             || !self.generics.is_empty()
+            || !self.const_generics.is_empty()
     }
 
     pub fn generic_instance_name(
@@ -428,11 +518,12 @@ impl UnitType {
         params: &HashMap<GenericIndex, TypeIndex>,
     ) -> String {
         if let Some(application) = &self.application {
-            let arguments = application
+            let mut arguments = application
                 .arguments
                 .iter()
                 .map(|ty| ty.generic_instance_name(arena, params))
                 .collect::<Vec<_>>();
+            arguments.extend(application.const_keys.iter().cloned());
             return SymbolName::generic_instance(&application.template_name, &arguments);
         }
         let elements = self

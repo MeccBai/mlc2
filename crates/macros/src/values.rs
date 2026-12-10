@@ -156,6 +156,7 @@ impl Evaluator<'_> {
             }
             TempType::Array { .. }
             | TempType::MetaArray { .. }
+            | TempType::ConstArgument(_)
             | TempType::ConstStr
             | TempType::MutableStr => "",
         };

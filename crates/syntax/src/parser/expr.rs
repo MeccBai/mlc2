@@ -182,7 +182,11 @@ where
 
         let generic_call = path()
             .then(
-                type_parser()
+                super::split::const_argument()
+                    .or(type_parser())
+                    .or(parenthesized
+                        .clone()
+                        .map(|(expr, span)| (super::TypeExpr::ConstArgument(Box::new(expr)), span)))
                     .separated_by(operator(Token::Comma))
                     .at_least(1)
                     .collect::<Vec<_>>()

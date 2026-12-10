@@ -35,6 +35,7 @@ impl TempPath {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "data")]
 pub enum TempType {
+    ConstArgument(Box<super::TempExpr>),
     Function {
         params: Vec<Spanned<TempType>>,
         returns: Option<Box<Spanned<TempType>>>,
@@ -68,6 +69,7 @@ pub enum TempType {
 impl TempType {
     pub fn dump(&self) -> String {
         match self {
+            Self::ConstArgument(expr) => expr.dump(),
             Self::MutableStr => "mut str".into(),
             Self::ConstStr => "const str".into(),
             Self::Function {

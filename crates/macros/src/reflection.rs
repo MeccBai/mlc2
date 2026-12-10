@@ -81,6 +81,18 @@ impl Expander<'_> {
         owner: usize,
     ) -> Result<(), String> {
         match &mut ty.0 {
+            TempType::ConstArgument(expression) => {
+                // Fold counts supplied by macro metadata for an ordinary generic call.
+                let value = self
+                    .macro_evaluator(constants, owner)
+                    .evaluate(&((**expression).clone(), ty.1), 0);
+                if let Ok(MacroValue::Count(count)) = value {
+                    **expression = TempExpr::Literal {
+                        kind: TempLiteralKind::Integer,
+                        text: count.to_string(),
+                    };
+                }
+            }
             TempType::MetaArray { element, length } => {
                 self.expand_array_lengths(element, constants, owner)?;
                 let span = length.1;
@@ -97,9 +109,18 @@ impl Expander<'_> {
                         args: vec![(TempExpr::Path(argument.clone()), span)],
                     },
                 };
-                let length = self
+                let length = match self
                     .macro_evaluator(constants, owner)
-                    .array_length(&(expression, span))?;
+                    .array_length(&(expression, span))
+                {
+                    Ok(length) => length,
+                    // A plain name may be a generic constant bound during type checking.
+                    Err(_) if matches!(&length.0, TempArrayLength::Path(path) if path.segments.len() == 1 && !constants.contains_key(&path.segments[0])) =>
+                    {
+                        return Ok(());
+                    }
+                    Err(error) => return Err(error),
+                };
                 ty.0 = TempType::Array {
                     element: element.clone(),
                     length,

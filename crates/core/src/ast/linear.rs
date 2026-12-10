@@ -1,5 +1,6 @@
 //! Function-local expression instructions with structured statement boundaries.
 pub(super) mod build;
+pub(crate) use build::const_arguments;
 pub(super) mod check;
 mod globals;
 mod lower;

@@ -2,6 +2,7 @@ pub mod arena;
 pub mod attribute;
 pub mod builtins;
 pub mod config;
+pub mod const_generic;
 pub mod function;
 pub mod generic;
 pub mod linear;

@@ -59,6 +59,7 @@ impl GlobalConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
+    pub(crate) const_arguments: super::const_generic::ConstArguments,
     pub semantic: Option<Rc<std::cell::RefCell<Vec<super::semantic::Occurrence>>>>,
     pub ptr_size: usize,
     pub ptr_align: usize,
@@ -89,6 +90,7 @@ impl Config {
     ) -> Self {
         let poisoned = !err_h.errors.is_empty();
         Self {
+            const_arguments: Default::default(),
             semantic: None,
             ptr_size: std::mem::size_of::<usize>(),
             ptr_align: std::mem::align_of::<usize>(),

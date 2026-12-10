@@ -24,9 +24,9 @@ pub FormatWriter::func new(pattern: str, output: $mut String) -> FormatWriter {
     return FormatWriter {output, pattern, 0, 0, 0};
 }
 
-unit FormatPlan<P, E> {
-    pub positions: P;
-    pub escapes: E;
+unit FormatPlan<const Positions: u64, const Escapes: u64> {
+    pub positions: [u64: Positions];
+    pub escapes: [u64: Escapes];
     pub escape_count: u64;
     pub valid: bool;
 };
@@ -62,12 +62,11 @@ pub FormatWriter::func<P, E> format(mut self, fragment: String, positions: $P, e
 }
 
 
-const func<P, E> scan_format(pattern: str) -> FormatPlan<P, E> {
+const func<const Positions: u64, const Escapes: u64> scan_format(pattern: str) -> FormatPlan<Positions, Escapes> {
     val data = str::as_ptr(pattern);
     val length = str::len(pattern);
-    var holes = P{};
-    var escaped = E{};
-    val expected = size<P>() / size<u64>();
+    var holes = [u64: Positions]{};
+    var escaped = [u64: Escapes]{};
     var index: u64 = 0;
     var count: u64 = 0;
     var escape_count: u64 = 0;
@@ -76,18 +75,18 @@ const func<P, E> scan_format(pattern: str) -> FormatPlan<P, E> {
         if (byte == cast<i8>("{".first_byte()) || byte == cast<i8>("}".first_byte())) {
             index += 1;
             if (index >= length) {
-                return FormatPlan<P, E>{holes, escaped, escape_count, false};
+                return FormatPlan<Positions, Escapes>{holes, escaped, escape_count, false};
             }
             val next = data[index];
             if (byte == cast<i8>("{".first_byte()) && next == cast<i8>("}".first_byte())) {
-                if (count >= expected) {
-                    return FormatPlan<P, E>{holes, escaped, escape_count, false};
+                if (count >= Positions) {
+                    return FormatPlan<Positions, Escapes>{holes, escaped, escape_count, false};
                 }
                 holes[count] = index - 1;
                 count += 1;
             } else {
                 if (byte != next) {
-                    return FormatPlan<P, E>{holes, escaped, escape_count, false};
+                    return FormatPlan<Positions, Escapes>{holes, escaped, escape_count, false};
                 }
                 escaped[escape_count] = index - 1;
                 escape_count += 1;
@@ -95,7 +94,7 @@ const func<P, E> scan_format(pattern: str) -> FormatPlan<P, E> {
         }
         index += 1;
     }
-    return FormatPlan<P, E>{holes, escaped, escape_count, count == expected};
+    return FormatPlan<Positions, Escapes>{holes, escaped, escape_count, count == Positions};
 }
 
 
@@ -103,7 +102,7 @@ export macro func format!(
     pattern: str,
     args: std::meta::Args<std::fmt::Display>
 ) -> String
-    pre plan = scan_format<[u64:args.count], [u64:str::len(pattern)]>(pattern)
+    pre plan = scan_format<(args.count), (str::len(pattern))>(pattern)
     check plan.valid
 {
     var output = String::with_capacity(str::len(pattern) + 32);
@@ -482,7 +481,7 @@ func write(text: str, stream_index: u32) {
 export macro func print!(
     pattern: str,
     args: std::meta::Args<std::fmt::Display>
-) pre plan = scan_format<[u64:args.count], [u64:str::len(pattern)]>(pattern) check plan.valid {
+) pre plan = scan_format<(args.count), (str::len(pattern))>(pattern) check plan.valid {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
@@ -498,7 +497,7 @@ export macro func print!(
 export macro func println!(
     pattern: str,
     args: std::meta::Args<std::fmt::Display>
-) pre plan = scan_format<[u64:args.count], [u64:str::len(pattern)]>(pattern) check plan.valid {
+) pre plan = scan_format<(args.count), (str::len(pattern))>(pattern) check plan.valid {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
@@ -517,7 +516,7 @@ api str::func format(self) -> String {
 }
 
 
-export macro func eprint!(pattern: str, args: std::meta::Args<std::fmt::Display>) pre plan = scan_format<[u64:args.count], [u64:str::len(pattern)]>(pattern) check plan.valid {
+export macro func eprint!(pattern: str, args: std::meta::Args<std::fmt::Display>) pre plan = scan_format<(args.count), (str::len(pattern))>(pattern) check plan.valid {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
@@ -529,7 +528,7 @@ export macro func eprint!(pattern: str, args: std::meta::Args<std::fmt::Display>
     write(output.view(), cast<u32>(2));
 }
 
-export macro func eprintln!(pattern: str, args: std::meta::Args<std::fmt::Display>) pre plan = scan_format<[u64:args.count], [u64:str::len(pattern)]>(pattern) check plan.valid {
+export macro func eprintln!(pattern: str, args: std::meta::Args<std::fmt::Display>) pre plan = scan_format<(args.count), (str::len(pattern))>(pattern) check plan.valid {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);

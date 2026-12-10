@@ -28,6 +28,8 @@ pub enum TempVisibility {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TempGenericParam {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub const_type: Option<Spanned<TempType>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_reference: bool,
     pub name: String,
@@ -39,6 +41,9 @@ pub struct TempGenericParam {
 
 impl TempGenericParam {
     pub fn dump(&self) -> String {
+        if let Some((ty, _)) = &self.const_type {
+            return format!("const {}: {}", self.name, ty.dump());
+        }
         match &self.constraint {
             Some((path, _)) => {
                 let name = path.segments.join("::");
@@ -67,7 +72,7 @@ impl TempGenericParam {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TempUnitMember {
     pub name: String,
     pub name_span: Span,

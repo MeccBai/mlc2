@@ -99,7 +99,19 @@ pub fn generic_params<'tokens, I>()
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
-    spanned_ident()
+    let constant = keyword(Token::Constant)
+        .ignore_then(spanned_ident())
+        .then_ignore(operator(Token::Colon))
+        .then(type_parser())
+        .map(|((name, name_span), ty)| GenericParam {
+            const_type: Some(ty),
+            name,
+            name_span,
+            allow_reference: false,
+            constraint: None,
+            constraint_args: vec![],
+        });
+    let ty = spanned_ident()
         .then(
             operator(Token::Colon)
                 .ignore_then(type_parser().try_map(|(ty, span), _| match ty {
@@ -114,20 +126,69 @@ where
                 .map(|(path, args)| (Some(path), args))
                 .unwrap_or_default();
             GenericParam {
+                const_type: None,
                 allow_reference: false,
                 name,
                 name_span,
                 constraint,
                 constraint_args,
             }
-        })
+        });
+    constant
+        .or(ty)
         .separated_by(operator(Token::Comma))
         .at_least(1)
         .allow_trailing()
         .collect::<Vec<_>>()
+        .try_map(|params, span| {
+            if params
+                .windows(2)
+                .any(|pair| pair[0].const_type.is_some() && pair[1].const_type.is_none())
+            {
+                Err(Rich::custom(
+                    span,
+                    "type parameters must precede constant parameters",
+                ))
+            } else {
+                Ok(params)
+            }
+        })
         .delimited_by(operator(Token::LAngle), operator(Token::RAngle))
         .or_not()
         .map(Option::unwrap_or_default)
+}
+
+pub(super) fn const_argument<'tokens, I>()
+-> impl Parser<'tokens, I, Spanned<TypeExpr>, extra::Err<ParseError<'tokens>>> + Clone
+where
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+{
+    operator(Token::Minus)
+        .or_not()
+        .then(select! { TokenPack::Data { kind, text } => (kind, text) })
+        .try_map(|(negative, (kind, text)), span| {
+            use super::{Expr, LiteralKind};
+            let kind = match kind {
+                Token::IntLiteral => LiteralKind::Integer,
+                Token::FloatLiteral => LiteralKind::Float,
+                Token::StringLiteral => LiteralKind::String,
+                Token::True | Token::False => LiteralKind::Boolean,
+                Token::Null => LiteralKind::Null,
+                _ => unreachable!(),
+            };
+            if negative.is_some() && !matches!(kind, LiteralKind::Integer | LiteralKind::Float) {
+                return Err(Rich::custom(span, "expected a numeric literal after '-'"));
+            }
+            let text = if negative.is_some() {
+                format!("-{text}")
+            } else {
+                text
+            };
+            Ok((
+                TypeExpr::ConstArgument(Box::new(Expr::Literal { kind, text })),
+                span,
+            ))
+        })
 }
 
 pub fn type_parser<'tokens, I>()
@@ -136,8 +197,8 @@ where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
     recursive(|ty| {
-        let generic_args = ty
-            .clone()
+        let generic_args = const_argument()
+            .or(ty.clone())
             .separated_by(operator(Token::Comma))
             .at_least(1)
             .allow_trailing()

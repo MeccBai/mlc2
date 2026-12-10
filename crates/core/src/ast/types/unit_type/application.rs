@@ -15,6 +15,8 @@ pub struct UnitApplication {
     pub template: UnitIndex,
     pub template_name: String,
     pub arguments: Vec<TypeIndex>,
+    pub(crate) constants: crate::ast::const_generic::ConstArguments,
+    pub(crate) const_keys: Vec<String>,
     /// Retain provenance for inference without treating a concrete instance as generic.
     pub concrete: bool,
 }
@@ -23,16 +25,21 @@ impl UnitType {
     pub fn pending_application(
         template: UnitIndex,
         arguments: Vec<TypeIndex>,
+        constants: crate::ast::const_generic::ConstArguments,
         symbols: &mut dyn Resolution,
     ) -> TypeIndex {
         let source = symbols.get_generic_unit(template);
-        let name = SymbolName::generic_instance(
-            &source.name,
-            &arguments
-                .iter()
-                .map(|ty| ty.format(symbols))
-                .collect::<Vec<_>>(),
-        );
+        let const_keys = source
+            .const_generics
+            .iter()
+            .map(|param| crate::ast::const_generic::key(param, &constants, symbols))
+            .collect::<Vec<_>>();
+        let args = arguments
+            .iter()
+            .map(|ty| ty.format(symbols))
+            .chain(const_keys.iter().cloned())
+            .collect::<Vec<_>>();
+        let name = SymbolName::generic_instance(&source.name, &args);
         if let Some(index) = symbols.local().types.get_by_name(&name) {
             return index;
         }
@@ -44,6 +51,8 @@ impl UnitType {
             template,
             template_name: source.name.clone(),
             arguments,
+            constants,
+            const_keys,
             concrete: false,
         });
         symbols
@@ -71,6 +80,7 @@ impl UnitApplication {
             return Some(UnitType::pending_application(
                 self.template,
                 arguments,
+                self.constants,
                 symbols,
             ));
         }
@@ -80,6 +90,14 @@ impl UnitApplication {
         for (name, ty) in unit.generics.iter().zip(arguments) {
             merged.insert(unit.generic_map[name], ty);
         }
-        unit.instantiation(config, &merged, symbols, actives, span)
+        unit.instantiate_with_consts(
+            config,
+            &merged,
+            self.constants,
+            symbols,
+            actives,
+            span,
+            self.template.file_id(),
+        )
     }
 }

@@ -170,6 +170,7 @@ impl Expander<'_> {
             let ident = format!("__macro_arg_{i}");
             let generic = format!("__MacroType{i}");
             generics.push(TempGenericParam {
+                const_type: None,
                 name: generic.clone(),
                 name_span: span,
                 constraint: requirement.clone().map(|path| (path, span)),

@@ -40,6 +40,19 @@ fn build_body(
         receiver,
         span,
     );
+    for (name, (ty, value)) in config.const_arguments.clone() {
+        context.insert_parameter(
+            config,
+            std::rc::Rc::new(crate::ast::statement::Binding {
+                constant: crate::ast::statement::BindingConstant::Value(value),
+                read_count: Default::default(),
+                declaration_span: span,
+                name,
+                var_type: ty,
+            }),
+            span,
+        );
+    }
     context.set_instantiation_actives(actives.clone());
     // Each statement is built once, with concrete parameter variables and the
     // newly registered symbol as its owner. No post-build substitution pass.

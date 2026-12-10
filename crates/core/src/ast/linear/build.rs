@@ -15,7 +15,7 @@ mod binary;
 mod builtin;
 mod call;
 mod interface;
-use crate::parser::out::{Span, Spanned, TempExpr, TempLiteralKind};
+use crate::parser::out::{Span, Spanned, TempExpr, TempLiteralKind, TempType};
 pub(in crate::ast) use interface::infer_instance as infer_interface;
 
 pub(in crate::ast) fn evaluate(
@@ -174,6 +174,25 @@ pub(in crate::ast) fn resolve(
                 ty,
             );
             operand.constant = Some(constant);
+            operand
+        }
+        TempExpr::Path(path)
+            if path.segments.len() == 1
+                && config.const_arguments.contains_key(&path.segments[0]) =>
+        {
+            let (ty, data) = config.const_arguments[&path.segments[0]].clone();
+            let value = match &data {
+                ConstantData::Scalar(literal) => ExprResult::Const {
+                    literal: literal.clone(),
+                    span,
+                },
+                _ => ExprResult::ConstantData {
+                    value: data.clone(),
+                    span,
+                },
+            };
+            let mut operand = ResolvedOperand::value(OperandSource::Result { value, span }, ty);
+            operand.constant = Some(ConstantValue::Immediate(data));
             operand
         }
         TempExpr::Path(path) if path.segments.len() == 1 => {
@@ -745,4 +764,47 @@ pub(in crate::ast) fn place(
 fn illegal(config: &mut Config, error: IllegalUseError, span: Span) -> EirError {
     config.submit_error(CompileError::IllegalUse(error), span);
     EirError { span }
+}
+
+pub(crate) fn const_arguments(
+    config: &mut Config,
+    declared: &[super::super::const_generic::ConstParam],
+    expected: Vec<TypeIndex>,
+    args: Vec<Spanned<TempType>>,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Option<super::super::const_generic::ConstArguments> {
+    declared
+        .iter()
+        .zip(expected)
+        .zip(args)
+        .map(|((param, ty), (argument, span))| {
+            let expr = match argument {
+                TempType::ConstArgument(expr) => *expr,
+                TempType::Path(path) => TempExpr::Path(path),
+                _ => {
+                    super::super::const_generic::invalid(
+                        config,
+                        "Expected a constant argument",
+                        span,
+                    );
+                    return None;
+                }
+            };
+            let operand = resolve_as(config, (expr, span), ty, symbols, context).ok()?;
+            let (_, recipe) = prepare(config, operand, ty, span, symbols).ok()?;
+            let value = recipe.and_then(|recipe| recipe.materialize(config, symbols));
+            match value {
+                Some(value) => Some((param.name.clone(), (ty, value))),
+                None => {
+                    super::super::const_generic::invalid(
+                        config,
+                        "Generic constant argument must be known at compile time",
+                        span,
+                    );
+                    None
+                }
+            }
+        })
+        .collect()
 }

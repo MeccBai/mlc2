@@ -200,6 +200,9 @@ fn setup() -> (PackageSymbolTable, TypeIndex, TypeIndex, TypeIndex) {
 
 fn symbol(params: Vec<TypeIndex>, ret: Option<TypeIndex>) -> FuncSymbol {
     FuncSymbol {
+        const_generics: vec![],
+        const_instance: None,
+        const_signature: None,
         constant: false,
         span: (0..0).into(),
         name: "unnamed::test".into(),

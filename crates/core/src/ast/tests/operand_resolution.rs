@@ -141,6 +141,9 @@ fn ordinary_call_never_falls_back_to_the_same_named_generic() {
         let span = (0..8).into();
         let ty = symbols.get_base(DataType::Integer, 32, true);
         let symbol = FuncSymbol {
+            const_generics: vec![],
+            const_instance: None,
+            const_signature: None,
             constant: false,
             span,
             name: "choose".into(),

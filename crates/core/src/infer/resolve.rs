@@ -55,6 +55,36 @@ pub(crate) fn resolve_type(
             );
             None
         }
+        TempType::ConstArgument(_) => {
+            crate::ast::const_generic::invalid(config, "Expected a type argument", span);
+            None
+        }
+        TempType::MetaArray {
+            element,
+            length: (crate::parser::out::TempArrayLength::Path(path), _),
+        } if path.segments.len() == 1 && config.const_arguments.contains_key(&path.segments[0]) => {
+            let (ty, value) = &config.const_arguments[&path.segments[0]];
+            let length = match value {
+                crate::ast::linear::ConstantData::Scalar(value) if ty.is_integer(symbols) => {
+                    value.value.parse::<usize>().ok()
+                }
+                _ => None,
+            };
+            let Some(length) = length else {
+                crate::ast::const_generic::invalid(
+                    config,
+                    "Array length must be a nonnegative integer representable as usize",
+                    span,
+                );
+                return None;
+            };
+            resolve_type(
+                config,
+                (TempType::Array { element, length }, span),
+                symbols,
+                bindings,
+            )
+        }
         TempType::MetaArray { .. } => {
             config.submit_error(CompileError::IllegalUse(crate::diagnostic::error::IllegalUseError::ConstantEvaluation {
                     reason: "Array length must be resolved to a compile-time integer before type checking".into(),
@@ -100,7 +130,7 @@ pub(crate) fn resolve_type(
                 }
             }
         }
-        TempType::Generic { base, args } => {
+        TempType::Generic { base, mut args } => {
             let path = SymbolName::path(&base.segments);
             let name = config.symbol_name(&path);
             let index = match symbols
@@ -143,7 +173,7 @@ pub(crate) fn resolve_type(
             };
 
             let unit = symbols.get_generic_unit(index).clone();
-            if args.len() != unit.generics.len() {
+            if args.len() != unit.generics.len() + unit.const_generics.len() {
                 config.submit_error(
                     CompileError::IllegalUse(
                         crate::diagnostic::error::IllegalUseError::GenericCountMismatch,
@@ -152,6 +182,7 @@ pub(crate) fn resolve_type(
                 );
                 return None;
             }
+            let const_args = args.split_off(unit.generics.len());
             let resolved = args
                 .into_iter()
                 .map(|arg| resolve_type_with_bindings(config, arg, symbols, bindings))
@@ -165,7 +196,45 @@ pub(crate) fn resolve_type(
                 };
                 params.insert(index, ty);
             }
-            unit.instantiation(config, &params, symbols, None, span)
+            if const_args.is_empty() {
+                return unit.instantiation(config, &params, symbols, None, span);
+            }
+            let concrete = unit
+                .generic_map
+                .iter()
+                .map(|(name, id)| (name.clone(), params[id]))
+                .collect::<HashMap<_, _>>();
+            let types = crate::ast::symbols::owner::in_owner(
+                config,
+                symbols,
+                index.file_id(),
+                unit.exported,
+                span,
+                |config, symbols| {
+                    unit.const_generics
+                        .iter()
+                        .map(|param| resolve_type(config, param.ty.clone(), symbols, &concrete))
+                        .collect::<Option<Vec<_>>>()
+                },
+            )
+            .flatten()?;
+            let constants = crate::ast::linear::const_arguments(
+                config,
+                &unit.const_generics,
+                types,
+                const_args,
+                symbols,
+                bindings.statement_context(),
+            )?;
+            unit.instantiate_with_consts(
+                config,
+                &params,
+                constants,
+                symbols,
+                None,
+                span,
+                index.file_id(),
+            )
         }
         TempType::Resource { inner } => {
             let index = resolve_type_with_bindings(config, *inner, symbols, bindings)?;

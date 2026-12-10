@@ -179,7 +179,8 @@ impl<'a> Hints<'a> {
             TempType::Array { element, .. } | TempType::MetaArray { element, .. } => {
                 self.ty(element)
             }
-            TempType::Path(_)
+            TempType::ConstArgument(_)
+            | TempType::Path(_)
             | TempType::InferredResource
             | TempType::MutableStr
             | TempType::ConstStr => (),

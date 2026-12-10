@@ -35,6 +35,14 @@ pub(crate) fn generics(
     let mut indices = HashMap::new();
     let mut types = HashMap::new();
     for parameter in &parameters {
+        if parameter.const_type.is_some() {
+            super::super::const_generic::invalid(
+                config,
+                "Constant generic parameters are supported on functions and units",
+                parameter.name_span,
+            );
+            break;
+        }
         if indices.contains_key(&parameter.name) {
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::DuplicateVariable {

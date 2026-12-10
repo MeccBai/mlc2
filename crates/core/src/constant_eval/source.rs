@@ -85,7 +85,56 @@ fn quote(value: &str) -> String {
 }
 
 pub(super) fn type_source(ty: TypeIndex, symbols: &dyn Resolution) -> String {
-    syntax_name(&symbols.get_type(ty).without_immutability().format(symbols))
+    let ty = symbols.get_type(ty).without_immutability();
+    match ty {
+        CompileType::List(list) => format!(
+            "[{}:{}]",
+            type_source(list.element_type, symbols),
+            list.length
+        ),
+        CompileType::Unit(unit) => {
+            if let Some(app) = &unit.application
+                && !app.constants.is_empty()
+            {
+                let template = symbols.get_generic_unit(app.template);
+                let mut arguments = app
+                    .arguments
+                    .iter()
+                    .map(|ty| type_source(*ty, symbols))
+                    .collect::<Vec<_>>();
+                let constants = template
+                    .const_generics
+                    .iter()
+                    .map(|param| generic_literal(&app.constants[&param.name].1, symbols))
+                    .collect::<Option<Vec<_>>>();
+                if let Some(constants) = constants {
+                    arguments.extend(constants);
+                    return format!("{}<{}>", app.template_name, arguments.join(","));
+                }
+            }
+            syntax_name(&unit.name)
+        }
+        _ => syntax_name(&ty.format(symbols)),
+    }
+}
+
+fn generic_literal(value: &ConstantData, symbols: &dyn Resolution) -> Option<String> {
+    match value {
+        ConstantData::String(text) => Some(quote(text)),
+        ConstantData::Scalar(value) if value.ty.is_empty() => Some("null".into()),
+        ConstantData::Scalar(value) => match symbols.get_type(value.ty).unqualified() {
+            CompileType::Base(base) => {
+                let mut text = value.value.clone();
+                if base.data_type() == DataType::Float && !text.contains(['.', 'e', 'E']) {
+                    text.push_str(".0");
+                }
+                Some(text)
+            }
+            CompileType::Enum(_) => scalar_source(value, symbols).ok(),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 pub(super) fn syntax_name(name: &str) -> String {
     let mut out = String::new();

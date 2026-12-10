@@ -108,3 +108,61 @@ fn escape_check_uses_signature_and_can_be_disabled() {
     )
     .unwrap();
 }
+
+#[test]
+fn constant_generics_specialize_functions_and_array_types() {
+    let ir = generate_eir(
+        r#"
+unit<T,const N:u64> Buffer {pub data:[T:N];};
+func<T,const N:u64> buffer(value:T)->Buffer<T,N> {
+    var data:[T:N]=[value];
+    return Buffer<T,N>{data};
+}
+func<const B:bool> flag()->bool {return B;}
+func<const S:str> label()->str {return S;}
+func<const F:f64> float()->f64 {return F;}
+func<const A:[i32:2]> first_item()->i32 {return A[0];}
+enum Color { Red, Blue };
+func<const C:Color> color()->Color {return C;}
+func main()->i32 {
+    const n:u64=3;
+    var first=buffer<i32,2>(9);
+    var second=buffer<i32,n>(8);
+    var decision=flag<true>();
+    var other=flag<false>();
+    var text=label<"text">();
+    var number=float<-1.5>();
+    var calculated=float<(1.25 + 2.0)>();
+    var selected=color<Color::Blue>();
+    const items:[i32:2]=[4,5];
+    var item=first_item<items>();
+    return first.data[0]+second.data[0];
+}
+"#,
+        SafeConfig::default(),
+        false,
+    )
+    .unwrap();
+    assert!(ir.contains("[2 x i32]"), "{ir}");
+    assert!(ir.contains("[3 x i32]"), "{ir}");
+    let calls: std::collections::HashSet<_> = ir
+        .lines()
+        .filter(|line| line.contains("call ") && line.contains("main::flag"))
+        .map(|line| line.split_once("@").unwrap().1)
+        .collect();
+    assert_eq!(calls.len(), 2, "{ir}");
+}
+
+#[test]
+fn rejects_a_runtime_generic_argument() {
+    let report = generate_eir(
+        "func<const B:bool> flag()->bool{return B;} func main(){var runtime=true;flag<runtime>();}",
+        SafeConfig::default(),
+        false,
+    )
+    .unwrap_err();
+    assert!(
+        report.to_string().contains("known at compile time"),
+        "{report}"
+    );
+}

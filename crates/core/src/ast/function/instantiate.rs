@@ -104,6 +104,18 @@ impl FuncIndex {
         actives: Option<&InstantiationActives>,
         span: Span,
     ) -> FuncIndex {
+        self.instantiate_with_consts(config, params, Default::default(), symbols, actives, span)
+    }
+
+    pub(crate) fn instantiate_with_consts(
+        self,
+        config: &mut Config,
+        params: &HashMap<GenericIndex, TypeIndex>,
+        constants: crate::ast::const_generic::ConstArguments,
+        symbols: &mut dyn Resolution,
+        actives: Option<&InstantiationActives>,
+        span: Span,
+    ) -> FuncIndex {
         let exported = symbols.get_function(self, true).exported;
         crate::ast::symbols::owner::in_owner(
             config,
@@ -111,7 +123,11 @@ impl FuncIndex {
             self.file_id(),
             exported,
             span,
-            |config, symbols| self.instantiate_local(config, params, symbols, actives, span),
+            |config, symbols| {
+                crate::ast::const_generic::with_arguments(config, constants, |config| {
+                    self.instantiate_local(config, params, symbols, actives, span)
+                })
+            },
         )
         .unwrap_or_else(FuncIndex::empty)
     }
@@ -127,7 +143,14 @@ impl FuncIndex {
         let local = InstantiationActives::default();
         let actives = actives.unwrap_or(&local);
         let template = symbols.get_function(self, true).clone();
-        let Some(args) = arguments(
+        if template.const_generics.len() != config.const_arguments.len() {
+            config.submit_error(
+                CompileError::IllegalUse(IllegalUseError::GenericCountMismatch),
+                span,
+            );
+            return FuncIndex::empty();
+        }
+        let Some(mut args) = arguments(
             config,
             &template.generics,
             &template.generic_map,
@@ -138,6 +161,11 @@ impl FuncIndex {
         ) else {
             return FuncIndex::empty();
         };
+        args.extend(
+            template.const_generics.iter().map(|param| {
+                crate::ast::const_generic::key(param, &config.const_arguments, symbols)
+            }),
+        );
         let name = SymbolName::generic_instance(&template.name, &args);
         let key = (self.file_id(), name.clone());
         if let Some(InstanceIndex::Function(index)) = actives.borrow().get(&key) {
@@ -147,8 +175,43 @@ impl FuncIndex {
             return index;
         }
         let mut symbol = template;
-        symbol.name = name.clone();
-        if signature(
+        if let Some((raw_params, raw_return)) = symbol.const_signature.take() {
+            symbol.const_instance = Some((
+                symbol.name.clone(),
+                symbol
+                    .generics
+                    .iter()
+                    .map(|name| params[&symbol.generic_map[name]])
+                    .collect(),
+                symbol
+                    .const_generics
+                    .iter()
+                    .map(|param| config.const_arguments[&param.name].1.clone())
+                    .collect(),
+            ));
+            let types = symbol
+                .generic_map
+                .iter()
+                .map(|(name, id)| (name.clone(), params[id]))
+                .collect();
+            (symbol.params, symbol.ret_type) =
+                super::bindings::signature(config, raw_params, raw_return, &types, symbols);
+            if symbol.exported {
+                crate::ast::types::visibility::check_exported_types(
+                    config,
+                    symbols,
+                    symbol
+                        .params
+                        .iter()
+                        .map(|(ty, _)| *ty)
+                        .chain(symbol.ret_type),
+                    span,
+                );
+            }
+            if config.is_poisoned() {
+                return FuncIndex::empty();
+            }
+        } else if signature(
             config,
             &mut symbol.params,
             &mut symbol.ret_type,
@@ -162,8 +225,10 @@ impl FuncIndex {
             return FuncIndex::empty();
         }
 
+        symbol.name = name.clone();
         symbol.generics.clear();
         symbol.generic_map.clear();
+        symbol.const_generics.clear();
         let index = symbols.local_mut().functions.insert(name.clone(), symbol);
         if symbols.get_function_regular(index).builtin().is_some() {
             return index;

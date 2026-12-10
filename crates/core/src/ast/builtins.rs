@@ -362,6 +362,7 @@ impl BuiltinModule {
                         name_span: span,
                         generics: (0..definition.type_arguments)
                             .map(|_| TempGenericParam {
+                                const_type: None,
                                 name: "T".into(),
                                 name_span: span,
                                 constraint: None,
