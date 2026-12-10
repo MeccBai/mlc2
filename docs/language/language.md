@@ -27,16 +27,17 @@ func main() -> i32 {
 ## 2. 词法与标点
 
 标识符匹配 `[a-zA-Z_][a-zA-Z0-9_]*`，区分大小写。
-空格、Tab、LF、CRLF 均可分隔 token；支持单行注释与非嵌套块注释。
+空格、Tab、LF、CRLF 均可分隔 token。实现注释使用独占一行的 `//`，放在声明、语句或列表元素的边界。
 声明与普通语句通常以分号结束。unit、enum、generic 的右花括号后分号可省略；
 union、import、using、变量声明必须带分号。控制流及函数体不需要末尾分号。
 
 ```rust
-// 单行注释
-/* 块注释 */
+// 注释必须独占一行。
 func main() -> i32 {
-    var number = 123;        // 默认 i32
-    var fraction = 1.5;      // 默认 f64
+    // 默认 i32
+    var number = 123;
+    // 默认 f64
+    var fraction = 1.5;
     var scientific = 1.0e3;
     var enabled = true;
     return number;
@@ -49,7 +50,7 @@ func main() -> i32 {
 字符串为双引号 UTF-8 文本，支持 `\n`、`\r`、`\t`、`\0`、`\\`、`\"`；
 未知转义报错。字节容量按解码后的 UTF-8 长度计算，而不是字符数。
 
-保留关键字：union、func、var、val、const、mut、res、unit、using、generic、enum、
+保留关键字：doc、union、func、var、val、const、mut、res、unit、using、generic、enum、
 import、export、pub、global、api、in、true、false、if、else、while、for、break、
 continue、match、return、null、anonymous；`_` 是 match 默认分支标记。
 null 已有词法与临时节点，但尚无完整的公共空指针初始化约定，不应视为通用可用的指针值。
@@ -201,8 +202,10 @@ func main() -> i32 {
 ```rust
 func main() -> i32 {
     var inferred = [1,2,3];
-    var padded:[i32:5] = [1,2]; // warning，后面三个元素补 0
-    var empty:[i32:4] = [];    // warning，全部补 0
+    // warning，后面三个元素补 0
+    var padded:[i32:5] = [1,2];
+    // warning，全部补 0
+    var empty:[i32:4] = [];
     var nested:[[i32:2]:2] = [[1,2],[3,4]];
     var text:[i8:20] = "hello world";
     text[19] = 0;
@@ -241,6 +244,35 @@ func main() -> i32 {
 取引用和解引用的组合注意优先级，复杂表达式可以明确加括号。
 
 ## 8. Unit、初始化列表与字段
+
+`doc` 可以紧贴在函数、interface、宏函数、Unit、Union、Enum 或泛型约束声明之前。每个声明
+可以有一个文档块，条目以逗号分隔，允许尾逗号。
+
+```rust
+doc {
+    summary: "返回两个整数的较大值",
+    param @1: "第一个整数",
+    param @2: "第二个整数",
+    returns: "较大的整数",
+}
+func max(left:i32, right:i32) -> i32 {
+    if (left > right) {
+        return left;
+    }
+    return right;
+}
+
+func main() -> i32 {
+    return max(3, 5) - 5;
+}
+```
+
+`param`、`generics`、`member`、`variant` 各按声明顺序从 `@1` 起编号。
+有 `self` 的 interface 和类型绑定宏可以用 `param @0` 描述接收者，普通参数仍从 `@1` 起。
+类型绑定宏的接收者类型参数是 `generics @1`。可变参数包按签名中的一个参数编号。
+`member` 用于 Unit，`variant` 用于 Union，`returns` 用于有返回类型的函数、interface 和宏。条目可省略，重复条目、越界序号以及与声明种类不匹配的条目会报错。
+文档保存为独立的紧凑 JSON `.mdoc` 文件，与生成的 `.sym` 同目录。没有文档的
+模块省略 `.mdoc`。
 
 ```rust
 unit Point {
@@ -452,7 +484,8 @@ func main() -> i32 { return read_value(Item{42}); }
 enum State(i32) { Waiting(0),Running(1),Stopped(2) };
 func main() -> i32 {
     var state:State = State::Running;
-    var raw = state.value(); // i32: 1
+    // i32: 1
+    var raw = state.value();
     match (state) {
         State::Waiting => { return 0; },
         State::Running => { return 1; },
@@ -497,7 +530,7 @@ match (name = reference) 的右侧必须是 Union 的单层、非拥有型 Ref�
 分支绑定仅在本分支可用，不获得资源所有权；不能移出资源、逃逸引用或在借用期间替换整个 Union。
 Union 支持 Interface，但不支持 C ABI。
 任一候选含资源时，Union 成为 move-only，析构只处理活跃 tag。
-更详细的布局规则见 [Union 文档](variant-design.md)。
+更详细的布局规则见 [Union 文档](../compiler/variant-design.md)。
 
 ## 16. 函数指针
 
@@ -592,17 +625,23 @@ func consume(memory:res $mut i32) -> i32 {
 func main() -> i32 {
     var first:res = std::mem::alloc<i32>(4);
     first[0] = 1;
-    var borrowed = first;        // 普通只读 Ref，不转移资源
+    // 普通只读 Ref，不转移资源
+    var borrowed = first;
     var observed = borrowed[0];
 
     var second:res = std::mem::alloc<i32>(1);
-    var moved:res = second;       // 所有权转移；second 失效
-    var result = consume(moved);  // 传参继续转移；moved 失效
+    // 所有权转移；second 失效
+    var moved:res = second;
+    // 传参继续转移；moved 失效
+    var result = consume(moved);
 
     var third:res = std::mem::alloc<i32>(1);
-    var buffer = Buffer{third};   // 资源成员令 Buffer 为 move-only
-    var owner:res = buffer;       // 裸 res 也可承接资源聚合类型
-    return result + observed;    // 剩余资源按作用域逆序自动清理
+    // 资源成员令 Buffer 为 move-only
+    var buffer = Buffer{third};
+    // 裸 res 也可承接资源聚合类型
+    var owner:res = buffer;
+    // 剩余资源按作用域逆序自动清理
+    return result + observed;
 }
 ```
 
@@ -751,17 +790,28 @@ RAII 不是 GC，Ref 不是完整安全指针；指针索引和 C 可变参数�
 故意错误的写法：
 
 ```text
-var uninitialized;                  // 必须初始化
-var overflow:i8 = 300;               // 数值越界
-val fixed = 1; fixed = 2;            // 不可重新赋值
-var array:[i32:3] = {1,2,3};         // 数组必须使用 []
-if (1) {}                           // 条件必须 bool
-export global var shared = 0;       // 全局变量不允许导出
-pub func ordinary() {}              // pub 只用于 Interface 或 Unit 字段
-self.value                          // Unit 字段通过 self->value；基础类型 self 可用 $self
-value |> value.method()             // 不允许成员管道
-var pointer = ordinary;             // 使用 std::function(ordinary)
-match (payload = object) {}         // Union 本体不能按值匹配，右侧必须是 Ref
+// 必须初始化
+var uninitialized;
+// 数值越界
+var overflow:i8 = 300;
+// 不可重新赋值
+val fixed = 1; fixed = 2;
+// 数组必须使用 []
+var array:[i32:3] = {1,2,3};
+// 条件必须 bool
+if (1) {}
+// 全局变量不允许导出
+export global var shared = 0;
+// pub 只用于 Interface 或 Unit 字段
+pub func ordinary() {}
+// Unit 字段通过 self->value；基础类型 self 可用 $self
+self.value
+// 不允许成员管道
+value |> value.method()
+// 使用 std::function(ordinary)
+var pointer = ordinary;
+// Union 本体不能按值匹配，右侧必须是 Ref
+match (payload = object) {}
 ```
 
 ## Vec

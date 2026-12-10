@@ -16,6 +16,7 @@ macro func show_each!(label:str, values:std::meta::Args<std::fmt::Display>) {
 
 func main() -> i32 {
     show_each!("item", 42, true, "hello");
-    show_each!("unused"); // An empty pack emits no lines.
+    // An empty pack emits no lines.
+    show_each!("unused");
     return 0;
 }

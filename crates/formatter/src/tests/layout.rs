@@ -89,11 +89,131 @@ fn union_members_attributes_and_trailing_punctuation() {
 
 #[test]
 fn comments_and_nested_generic_closers_stay_stable() {
-    let nested = stable("func main(){add(One{1, // nested\n2});}");
+    let nested = stable("func main(){add(One{1,\n// nested\n2});}");
     assert!(nested.contains("add(One {\n"), "{nested}");
     stable(
-        "func f(first:i32,// param\nsecond:i32){var x:Box<Box<ReallyLongTypeName> > =g();var p=One{1, // element\n2};}",
+        "func f(first:i32,\n// param\nsecond:i32){var x:Box<Box<ReallyLongTypeName> > =g();var p=One{1,\n// element\n2};}",
     );
     stable("func main(){var a=[[aaaaaaaaaa,bbbbbbbbbb,cccccccccc],[1,2]];}");
     stable("func main(){for i in test_range(0, 3){if(i<1){}else if(i<2){}else{}}}");
+}
+
+#[test]
+fn associated_calls_and_owner_type_arguments_use_list_layout() {
+    let output = stable(
+        "Owner<FirstLongTypeName,SecondLongTypeName>::func make(){} func main(){Owner<i32,bool>::make(first_argumentx,second_argumentx);}",
+    );
+    assert!(
+        output.contains("Owner<\n    FirstLongTypeName,\n    SecondLongTypeName\n>::func make()"),
+        "{output}"
+    );
+    assert!(
+        output.contains(
+            "Owner<i32, bool>::make(\n        first_argumentx,\n        second_argumentx\n    );"
+        ),
+        "{output}"
+    );
+}
+
+#[test]
+fn generic_constraints_and_const_argument_expressions_keep_their_own_delimiters() {
+    let output = stable(
+        "generic Requirement<FirstLongParameter,SecondLongParameter>{};func<T:Requirement<FirstLongTypeName,SecondLongTypeName>> f(){} func main(){g<(compute(first_argumentx,second_argumentx))>();}",
+    );
+    assert!(output.starts_with("generic Requirement<\n"), "{output}");
+    assert!(output.contains("T: Requirement<\n"), "{output}");
+    assert!(output.contains("compute(\n"), "{output}");
+}
+
+#[test]
+fn macro_precheck_and_enum_payload_calls_use_list_layout() {
+    let output = stable(
+        "enum E(i32){One(compute(first_argumentx,second_argumentx))};macro func print!(args:std::meta::Args) pre plan=compute(first_argumentx,second_argumentx) check valid(first_argumentx,second_argumentx) {}",
+    );
+    assert_eq!(output.matches("compute(\n").count(), 2, "{output}");
+    assert!(output.contains("check valid(\n"), "{output}");
+}
+
+#[test]
+fn union_candidates_use_their_own_bracket_after_suffix_generics() {
+    let output = stable("union U<const N:[i32:2]>[[i32:2], bool];");
+    assert!(
+        output.contains("[\n    [i32: 2],\n    bool\n];"),
+        "{output}"
+    );
+}
+
+#[test]
+fn long_expressions_and_conditions_break_before_operators() {
+    let output = stable(
+        "func f(){var x=aaaaaaaaaaaa+bbbbbbbbbbbb*cccccccccccc-dddddddddddd;if(aaaaaaaaaaaa&&bbbbbbbbbbbb&&cccccccccccc){return;}}",
+    );
+    assert!(
+        output.contains("aaaaaaaaaaaa + bbbbbbbbbbbb\n        * cccccccccccc - dddddddddddd"),
+        "{output}"
+    );
+    assert!(
+        output.contains("if (aaaaaaaaaaaa && bbbbbbbbbbbb\n        && cccccccccccc)\n    {"),
+        "{output}"
+    );
+}
+
+#[test]
+fn long_access_chains_and_pipelines_break_before_the_separator() {
+    let output = stable(
+        "func f(){var x=receiver_name.field_name().other_field();var y=receiver_name |> first_operation |> second_operation;}",
+    );
+    assert!(
+        output.contains("receiver_name.field_name()\n        .other_field()"),
+        "{output}"
+    );
+    assert!(
+        output.contains("receiver_name |> first_operation\n        |> second_operation"),
+        "{output}"
+    );
+}
+
+#[test]
+fn macro_clauses_and_match_arms_use_their_own_layout() {
+    let output = stable(
+        "macro func f!(args:std::meta::Args) pre plan=make() check aaaaaaaaaaaa&&bbbbbbbbbbbb&&cccccccccccc {}func m(x:i32){match(x){0=>{return;},1=>{long_function_name_with_long_arguments(x);},_=>{return;}}}",
+    );
+    assert!(
+        output.contains(
+            "\npre plan = make()\ncheck aaaaaaaaaaaa && bbbbbbbbbbbb\n    && cccccccccccc"
+        ),
+        "{output}"
+    );
+    assert!(output.contains("0 => { return; },"), "{output}");
+    assert!(output.contains("1 => {\n"), "{output}");
+}
+
+#[test]
+fn const_argument_expression_and_function_return_wrap() {
+    let output = stable(
+        "func very_long_function_name()->VeryLongReturnType{}func main(){f<(aaaaaaaaaaaa+bbbbbbbbbbbb+cccccccccccc)>();}",
+    );
+    assert!(
+        output.contains("very_long_function_name()\n    -> VeryLongReturnType"),
+        "{output}"
+    );
+    assert!(
+        output.contains("\n        + cccccccccccc")
+            || output.contains("\n            + cccccccccccc"),
+        "{output}"
+    );
+}
+
+#[test]
+fn prefix_operators_stay_attached_and_comments_are_standalone() {
+    let output = stable("func f(){var p=@ mut x;\n// Read the pointer.\nvar y=$ p;var z=! flag;}");
+    assert!(
+        output.contains("@mut x;\n    // Read the pointer.\n    var y = $p;"),
+        "{output}"
+    );
+    assert!(output.contains("var z = !flag;"), "{output}");
+    assert!(matches!(
+        super::format("func f() {} // trailing"),
+        Err(super::FormatError::Lexical(_))
+    ));
 }

@@ -2,12 +2,20 @@ import std::builtin;
 import std::mem;
 import std::utils;
 
+doc {
+    summary: "An owning growable sequence of elements.",
+    generics @1: "Element type.",
+}
 export unit<T> Vec {
     data: res $mut T;
     length: u64;
     capacity: u64;
 };
 
+doc {
+    summary: "Create an empty vector.",
+    returns: "A fresh vector.",
+}
 export Vec < T >::func new() -> Vec<T> {
     const initial_capacity: u64 = 1;
     var data: res = std::mem::zero_alloc<T>(initial_capacity);
@@ -15,11 +23,19 @@ export Vec < T >::func new() -> Vec<T> {
 }
 
 
+doc {
+    summary: "Get the current element count.",
+    returns: "The number of elements.",
+}
 api Vec < T >::func len(self) -> u64 {
     return self -> length;
 }
 
 
+doc {
+    summary: "Append a value, growing the vector when needed.",
+    param @1: "Value to store as the new last element.",
+}
 api Vec < T >::func push(mut self, value: T) {
     if (self -> length == self -> capacity) {
         const two: u64 = 2;
@@ -48,6 +64,11 @@ func check_index(index: u64, length: u64) {
 }
 
 
+doc {
+    summary: "Borrow the element at an index.",
+    param @1: "Zero-based index.",
+    returns: "A read-only reference, or None if the index is out of range.",
+}
 api Vec < T >::func get(self, index: u64) -> std::utils::Option<$T> {
     if (index < self->length) {
         return std::utils::Option<$T>{
@@ -60,6 +81,11 @@ api Vec < T >::func get(self, index: u64) -> std::utils::Option<$T> {
 }
 
 
+doc {
+    summary: "Mutably borrow the element at an index.",
+    param @1: "Zero-based index.",
+    returns: "A mutable reference, or None if the index is out of range.",
+}
 api Vec<T>::func get_mut(mut self, index: u64) ->  std::utils::Option<$mut T> {
     if (index < self->length) {
         return std::utils::Option<$mut T>{
@@ -72,6 +98,11 @@ api Vec<T>::func get_mut(mut self, index: u64) ->  std::utils::Option<$mut T> {
 }
 
 
+doc {
+    summary: "Replace an existing element. Debug builds check the index.",
+    param @1: "Zero-based index within the current length.",
+    param @2: "Replacement value.",
+}
 api Vec<T>::func set(mut self, index: u64, value: T) {
     if (std::builtin::is_debug()) {
         check_index(index, self -> length);
@@ -80,12 +111,20 @@ api Vec<T>::func set(mut self, index: u64, value: T) {
 }
 
 
+doc {
+    summary: "A read-only iterator over a vector.",
+    generics @1: "Element type.",
+}
 export unit<T> VecIter {
     data: $T;
     index: u64;
     length: u64;
 };
 
+doc {
+    summary: "An iterator with mutable access to a vector.",
+    generics @1: "Element type.",
+}
 export unit<T> VecIterMut {
     data: $mut T;
     index: u64;
@@ -100,24 +139,43 @@ VecIterMut<T>::func new(data: $mut T, length: u64) -> VecIterMut<T> {
     return VecIterMut<T> {data, 0, length};
 }
 
+doc {
+    summary: "Borrow the vector for read-only iteration.",
+    returns: "An iterator positioned at the first element.",
+}
 api Vec<T>::func iter(self) -> VecIter<T> {
     return VecIter<T>::new(@self -> data[0], self -> length);
 }
 
+doc {
+    summary: "Borrow the vector for mutable iteration.",
+    returns: "An iterator positioned at the first element.",
+}
 api Vec<T>::func iter_mut(mut self) -> VecIterMut<T> {
     return VecIterMut<T>::new(@mut self -> data[0], self -> length);
 }
 
+doc {
+    summary: "Check whether the iterator is positioned at an element.",
+    returns: "True while the index is below the length.",
+}
 api VecIter<T>::func has_next(self) -> bool {
     return self -> index < self -> length;
 }
 
 
+doc {
+    summary: "Advance to the next index.",
+}
 api VecIter<T>::func to_next(mut self) {
     self -> index = self -> index + 1;
 }
 
 
+doc {
+    summary: "Borrow the current element.",
+    returns: "A read-only reference to the current element.",
+}
 api VecIter<T>::func get_ref(self) -> $T {
     if (std::builtin::is_debug()) {
         check_index(self -> index, self -> length);
@@ -126,6 +184,10 @@ api VecIter<T>::func get_ref(self) -> $T {
 }
 
 
+doc {
+    summary: "Read the element at the current index by value.",
+    returns: "The current element.",
+}
 api VecIter<T>::func get_clone(self) -> T {
     if (std::builtin::is_debug()) {
         check_index(self -> index, self -> length);
@@ -134,16 +196,27 @@ api VecIter<T>::func get_clone(self) -> T {
 }
 
 
+doc {
+    summary: "Check whether the iterator is positioned at an element.",
+    returns: "True while the index is below the length.",
+}
 api VecIterMut<T>::func has_next(self) -> bool {
     return self -> index < self -> length;
 }
 
 
+doc {
+    summary: "Advance to the next index.",
+}
 api VecIterMut<T>::func to_next(mut self) {
     self -> index = self -> index + 1;
 }
 
 
+doc {
+    summary: "Mutably borrow the current element.",
+    returns: "A mutable reference to the current element.",
+}
 api VecIterMut<T>::func get_ref(self) -> $mut T {
     if (std::builtin::is_debug()) {
         check_index(self -> index, self -> length);
@@ -152,6 +225,10 @@ api VecIterMut<T>::func get_ref(self) -> $mut T {
 }
 
 
+doc {
+    summary: "Read the element at the current index by value.",
+    returns: "The current element.",
+}
 api VecIterMut<T>::func get_clone(self) -> T {
     if (std::builtin::is_debug()) {
         check_index(self -> index, self -> length);

@@ -14,6 +14,7 @@ pub enum TargetInput {
     Source {
         text: String,
         module: TempModule,
+        docs: mlc_syntax::parser::documentation::DocPool,
         lines: mlc_syntax::lexer::LineTable,
     },
     Declaration(Manifest),

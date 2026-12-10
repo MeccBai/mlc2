@@ -20,8 +20,10 @@ func main() -> i32 {
     var b = 100;
     var fa = 20.0;
     var fb = 80.0;
-    Base::swap(@mut a, @mut b); // Infer T=i32 from the reference arguments.
-    Base::swap<f64>(@mut fa, @mut fb); // Explicit type arguments follow the function name.
+    // Infer T=i32 from the reference arguments.
+    Base::swap(@mut a, @mut b);
+    // Explicit type arguments follow the function name.
+    Base::swap<f64>(@mut fa, @mut fb);
     // Base::swap(@mut fa,@mut fb) also works, inferring f64.
     println!(
         "a={} b={} fa={} fb={}",

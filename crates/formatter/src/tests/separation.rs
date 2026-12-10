@@ -21,15 +21,10 @@ fn imports_and_using_have_separate_group_gaps() {
 }
 
 #[test]
-fn trailing_comments_stay_attached_and_leading_comments_follow_the_gap() {
-    let output = stable("func a(){} // trailing\n// describes b\n#[test]# func b(){}");
+fn leading_comments_follow_the_declaration_gap() {
+    let output = stable("func a(){}\n// implementation note\n#[test]# func b(){}");
     assert!(
-        output.contains("} // trailing\n\n\n// describes b\n#[test]#\nfunc b"),
-        "{output}"
-    );
-    let output = stable("unit A{}; /* trailing */\n/* describes b */func b(){}");
-    assert!(
-        output.contains("}; /* trailing */\n\n/* describes b */\nfunc b"),
+        output.contains("}\n\n\n// implementation note\n#[test]#\nfunc b"),
         "{output}"
     );
 }
@@ -72,18 +67,26 @@ fn imports_sort_by_depth_then_length_with_stable_ties() {
 
 #[test]
 fn import_comments_move_with_their_declarations() {
-    let output = stable(
-        "// header\r\nimport longer; // long\r\n// short\r\nexport import a; // tiny\r\nfunc f(){}",
+    let output =
+        stable("// header\r\nimport longer;\r\n// short\r\nexport import a;\r\nfunc f(){}");
+    assert!(
+        output.starts_with("// header\n// short\nexport import a;\nimport longer;\n\n\nfunc f"),
+        "{output}"
     );
+}
+
+#[test]
+fn global_declaration_groups_get_the_same_gap_as_imports() {
+    let output = stable("import a;using A=B;global var a=1;global var b=2;func main(){}");
     assert!(
         output.starts_with(
-            "// header\n// short\nexport import a; // tiny\nimport longer; // long\n\n\nfunc f"
+            "import a;\n\nusing A = B;\n\nglobal var a = 1;\nglobal var b = 2;\n\n\nfunc main"
         ),
         "{output}"
     );
-    let output = stable("import longer /* inside */; /* tail */\n/* short */ import a; // final\n");
+    let output = stable("global var a=1;func main(){}");
     assert!(
-        output.contains("/* short */ import a; // final\nimport longer /* inside */ ; /* tail */"),
+        output.starts_with("global var a = 1;\n\nfunc main"),
         "{output}"
     );
 }

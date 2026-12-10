@@ -4,6 +4,7 @@ use super::Token;
 impl std::fmt::Display for Token {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
+            Self::Doc => "doc",
             Self::Macro => "macro",
             Self::Static => "static",
             Self::Pre => "pre",

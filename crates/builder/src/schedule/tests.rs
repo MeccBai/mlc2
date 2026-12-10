@@ -80,6 +80,27 @@ fn unchanged_build_reuses_all_artifacts() {
 }
 
 #[test]
+fn documentation_is_published_recovered_and_removed_independently() {
+    let project = Project::new();
+    let source = "doc {summary: \"One\",param @1: \"Input\",returns: \"Result\"} export func f(x:i32)->i32{return x;}";
+    project.write("main.mml", source);
+    let calls = count();
+    let initial = project.build(calls.clone());
+    let symbol = initial.results[0].artifact().unwrap();
+    let path = symbol.path.with_extension(mlc_manifest::DOC_EXTENSION);
+    let docs: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(docs["declarations"][0]["name"], "f");
+    assert_eq!(docs["declarations"][0]["entries"][1]["index"], 1);
+    assert_eq!(docs["declarations"][0]["entries"][1]["text"], "Input");
+    fs::remove_file(&path).unwrap();
+    assert_eq!(built(&project.build(calls.clone())), 0);
+    assert!(path.exists());
+    project.write("main.mml", "export func f(x:i32)->i32{return x;}");
+    assert!(project.build(calls).succeeded());
+    assert!(!path.exists());
+}
+
+#[test]
 fn progress_observes_each_cached_node_once() {
     let project = Project::new();
     project.write("main.mml", "import leaf; func main() {}");

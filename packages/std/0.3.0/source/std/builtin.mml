@@ -1,8 +1,26 @@
 // Compiler-provided termination and source location.
+doc {
+    summary: "Terminate the program immediately.",
+}
 export func abort();
+doc {
+    summary: "Get the source location at the call site.",
+    returns: "The rendered source location.",
+}
 export const func source_location() -> str;
 
 // Compiler and build configuration queries are compile-time constants.
+doc {
+    summary: "Operating-system identifier returned by host_os.",
+}
 export enum System { Windows, Linux, Macos };
+doc {
+    summary: "Query the operating system hosting the compiler.",
+    returns: "The compiler host operating system.",
+}
 export const func host_os() -> System;
+doc {
+    summary: "Query whether the current build uses debug mode.",
+    returns: "True for non-release builds.",
+}
 export const func is_debug() -> bool;

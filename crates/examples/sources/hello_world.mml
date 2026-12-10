@@ -6,7 +6,8 @@ import std;
 using println = std::println;
 
 func main() -> i32 {
-    var greeting: str = "Hello World!"; // str bindings are read-only by default.
+    // str bindings are read-only by default.
+    var greeting: str = "Hello World!";
     println!("{}", greeting);
     return 0;
 }

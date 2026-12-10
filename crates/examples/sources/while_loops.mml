@@ -11,11 +11,13 @@ func main() -> i32 {
     while (i < 10) {
         i = i + 1;
         if (i == 6) {
+            // Exit the loop.
             break;
-        } // Exit the loop.
+        }
         if (i % 2 == 0) {
+            // Skip the rest of this iteration.
             continue;
-        } // Skip the rest of this iteration.
+        }
         sum = sum + i;
     }
     println!("sum={}", sum);

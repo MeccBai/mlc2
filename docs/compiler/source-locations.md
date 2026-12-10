@@ -10,4 +10,4 @@ Semantic Expression and CompAtom variants carry a source Span. Use span() to rea
 - Variable already has declaration_span. This is separate from the location of each reference to that variable. Range-loop bindings now retain their actual declaration span too.
 - Compiler-created nodes without a source location may use 0..0. Artificial nodes derived from source expressions inherit the relevant source range.
 
-These positions now feed the codegen DebugInfoBuilder and Windows CodeView/PDB line tables; see [basic debugging information](debug-info.md). Debug builds additionally retain statement boundaries as SourcePosition nodes. Individual parameter declaration positions and local-variable debug records remain future work.
+These positions now feed the codegen DebugInfoBuilder and Windows CodeView/PDB line tables; see [basic debugging information](../language/debug-info.md). Debug builds additionally retain statement boundaries as SourcePosition nodes. Individual parameter declaration positions and local-variable debug records remain future work.

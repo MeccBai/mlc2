@@ -5,6 +5,7 @@ mod imports;
 mod layout;
 mod render;
 mod separation;
+mod wrap;
 
 pub use error::{FormatError, FormatIssue};
 use mlc_syntax::{lexer, parser};
@@ -17,7 +18,7 @@ pub fn format(source: &str) -> Result<String, FormatError> {
             message: error.message(),
         })
     })?;
-    let (module, errors) = parser::parse(&lexed.tokens, source.len());
+    let (module, docs, errors) = parser::parse_with_docs(&lexed.tokens, source.len());
     if !errors.is_empty() || module.is_none() {
         return Err(FormatError::Syntax(
             errors
@@ -29,8 +30,13 @@ pub fn format(source: &str) -> Result<String, FormatError> {
                 .collect(),
         ));
     }
-    let module = module.ok_or_else(|| FormatError::Syntax(vec![]))?;
-    if let Some(sorted) = imports::sorted(source, &lexed, &module) {
+    let mut module = module.ok_or_else(|| FormatError::Syntax(vec![]))?;
+    for (_, span) in &mut module {
+        if let Some(id) = docs.id(*span) {
+            span.start = docs.get(id).span.start;
+        }
+    }
+    if let Some(sorted) = imports::sorted(source, &module) {
         return format(&sorted);
     }
     let mut output = render::render(source, &lexed, &module);

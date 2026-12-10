@@ -10,7 +10,8 @@ func main() -> i32 {
     const base: i32 = 6 * 7;
     val answer = base;
     var counter: i64 = 0;
-    counter = answer; // i32 widens to i64 on assignment.
+    // i32 widens to i64 on assignment.
+    counter = answer;
     counter = counter + 1;
     // Explicit cast permits truncation; implicit i8 = 300 is an error.
     val narrowed: i8 = cast<i8>(300);

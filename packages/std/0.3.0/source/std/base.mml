@@ -2,13 +2,19 @@ import std::mem;
 import std::builtin;
 
 
-// Owned, growable, NUL-terminated UTF-8 bytes. Resource storage is cleaned up automatically.
+doc {
+    summary: "An owning, growable string with a trailing NUL and automatic buffer cleanup.",
+}
 export unit String {
     data: res $mut i8;
     length: u64;
     capacity: u64;
 };
 
+doc {
+    summary: "Create an empty string.",
+    returns: "A fresh string.",
+}
 api String::func new() -> String {
     var data: res = std::mem::alloc<i8>(1);
     data[0] = 0;
@@ -16,7 +22,11 @@ api String::func new() -> String {
 }
 
 
-// Public capacity counts usable bytes, excluding the trailing NUL.
+doc {
+    summary: "Create an empty string with reserved storage.",
+    param @1: "Requested usable capacity in bytes, excluding the trailing NUL.",
+    returns: "A fresh string.",
+}
 api String::func with_capacity(capacity: u64) -> String {
     if (capacity == u64::max()) {
         std::builtin::abort();
@@ -28,31 +38,55 @@ api String::func with_capacity(capacity: u64) -> String {
 }
 
 
+doc {
+    summary: "Create an empty string.",
+    returns: "A fresh string.",
+}
 api String::func empty() -> String {
     return String::new();
 }
 
 
+doc {
+    summary: "Get the current byte length.",
+    returns: "Length in bytes, excluding the trailing NUL.",
+}
 api String::func len(self) -> u64 {
     return self -> length;
 }
 
 
+doc {
+    summary: "Test whether the string contains any bytes.",
+    returns: "True when the length is zero.",
+}
 api String::func is_empty(self) -> bool {
     return self -> length == 0;
 }
 
 
+doc {
+    summary: "Borrow the current bytes as str.",
+    returns: "A view into this string. Use it while the storage is alive and unchanged.",
+}
 api String::func view(self) -> str {
     return str::from_parts(@self -> data[0], self -> length);
 }
 
 
+doc {
+    summary: "Borrow the address of the NUL-terminated buffer.",
+    returns: "A read-only pointer into this string. Growth may invalidate it.",
+}
 api String::func as_ptr(self) -> $i8 {
     return @self -> data[0];
 }
 
 
+doc {
+    summary: "Ensure a minimum buffer capacity.",
+    param @1: "Required capacity in bytes, including space for the terminator.",
+}
 api String::func reserve(mut self, required: u64) {
     if (required <= self -> capacity) {
         return;
@@ -77,6 +111,10 @@ api String::func reserve(mut self, required: u64) {
 }
 
 
+doc {
+    summary: "Copy a string view onto the end of this string.",
+    param @1: "Bytes to append.",
+}
 api String::func append(mut self, value: str) {
     val length = str::len(value);
     val source = str::as_ptr(value);
@@ -122,11 +160,19 @@ api String::func append(mut self, value: str) {
 
 
 // Append an owned string, consuming it after copying its bytes.
+doc {
+    summary: "Append the bytes of an owned string and consume it.",
+    param @1: "Owned string to append.",
+}
 api String::func concat(mut self, value: String) {
     self->append(value.view());
 }
 
 
+doc {
+    summary: "Append a single byte.",
+    param @1: "Raw byte to append.",
+}
 api String::func push_byte(mut self, value: i8) {
     if (self -> length > u64::max() - 2) {
         std::builtin::abort();
@@ -138,6 +184,11 @@ api String::func push_byte(mut self, value: i8) {
 }
 
 
+doc {
+    summary: "Copy a string view into new owned storage.",
+    param @1: "Source bytes.",
+    returns: "A string with its own buffer.",
+}
 api String::func from(value: str) -> String {
     val length = str::len(value);
     val source = str::as_ptr(value);
@@ -156,6 +207,10 @@ api String::func from(value: str) -> String {
 }
 
 
+doc {
+    summary: "Copy this string into independent storage.",
+    returns: "An owning copy.",
+}
 api String::func clone(self) -> String {
     return String::from(self -> view());
 }

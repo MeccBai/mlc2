@@ -21,7 +21,7 @@ MLC/
 ~~~
 
 std 和 c_std 与普通包使用相同的注册表和版本目录。工具链默认使用与编译器版本相同
-的标准包，普通源码无需添加 Requires。标准库和 C 声明的选择规则见 [CLI 与项目配置](cli.md)。
+的标准包，普通源码无需添加 Requires。标准库和 C 声明的选择规则见 [CLI 与项目配置](../language/cli.md)。
 
 标准包 source 目录中，std.mml 与 std/ 同级。std.mml 只对应 import std，库没有固定入口。
 c_std 是纯声明包，配置 DeclarationOnly=true，不生成 .lib/.a 或 DLL。

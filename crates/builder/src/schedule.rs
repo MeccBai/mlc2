@@ -1,4 +1,5 @@
 //! Dependency-driven execution and incremental build decisions.
+mod documentation;
 mod storage;
 #[cfg(test)]
 mod tests;

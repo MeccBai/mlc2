@@ -9,7 +9,8 @@ using println = std::println;
 
 func consume(memory: res $mut i32) -> i32 {
     $memory = $memory * 2;
-    return $memory; // Release the resource after copying the return value.
+    // Release the resource after copying the return value.
+    return $memory;
 }
 
 
@@ -18,9 +19,11 @@ func main() -> i32 {
     $owner = 21;
     var observed = 0;
     anonymous {
-        val view = owner; // Without res, this borrows rather than transferring ownership.
+        // Without res, this borrows rather than transferring ownership.
+        val view = owner;
         observed = $view;
-    } // Move owner only after the borrow ends.
+    // Move owner only after the borrow ends.
+    }
     val result = consume(owner);
     // owner has moved; do not read or release it again.
     println!(

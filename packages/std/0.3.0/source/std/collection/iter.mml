@@ -1,3 +1,7 @@
+doc {
+    summary: "Constraint for iterators that expose a read-only reference to the current element.",
+    generics @1: "Element type.",
+}
 export generic Iterator<T> {
     func has_next(self) -> bool;
     func to_next(mut self);
@@ -5,6 +9,10 @@ export generic Iterator<T> {
     func get_clone(self) -> T;
 };
 
+doc {
+    summary: "Constraint for iterators that expose a mutable reference to the current element.",
+    generics @1: "Element type.",
+}
 export generic IteratorMut<T> {
     func has_next(self) -> bool;
     func to_next(mut self);
@@ -12,16 +20,32 @@ export generic IteratorMut<T> {
     func get_clone(self) -> T;
 };
 
+doc {
+    summary: "An iterator over an ascending half-open range of unsigned integers.",
+}
 export unit RangeIter {
     current: u64;
     end: u64;
     step: u64;
 };
 
+doc {
+    summary: "Create an ascending range with a step of one.",
+    param @1: "Inclusive lower bound.",
+    param @2: "Exclusive upper bound.",
+    returns: "A range positioned at start.",
+}
 export func range(start: u64, end: u64) -> RangeIter {
     return range_step(start, end, cast<u64>(1));
 }
 
+doc {
+    summary: "Create an ascending range with a custom step. A zero step produces an empty range.",
+    param @1: "Inclusive lower bound.",
+    param @2: "Exclusive upper bound.",
+    param @3: "Amount added at each step.",
+    returns: "A range positioned at start.",
+}
 export func range_step(start: u64, end: u64, step: u64) -> RangeIter {
     return RangeIter::new(start, end, step);
 }
@@ -30,10 +54,17 @@ RangeIter::func new(start: u64, end: u64, step: u64) -> RangeIter {
     return RangeIter {start, end, step};
 }
 
+doc {
+    summary: "Check whether the range has a current value.",
+    returns: "True when the step is nonzero and the current value is below the upper bound.",
+}
 api RangeIter::func has_next(self) -> bool {
     return self->step != 0 && self->current < self->end;
 }
 
+doc {
+    summary: "Advance by one step, stopping at the exclusive upper bound.",
+}
 api RangeIter::func to_next(mut self) {
     if (self->current >= self->end || self->step >= self->end - self->current) {
         self->current = self->end;
@@ -42,6 +73,10 @@ api RangeIter::func to_next(mut self) {
     }
 }
 
+doc {
+    summary: "Read the current value.",
+    returns: "The current unsigned integer.",
+}
 api RangeIter::func get_clone(self) -> u64 {
     return self->current;
 }

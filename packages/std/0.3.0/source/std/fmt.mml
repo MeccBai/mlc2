@@ -7,6 +7,9 @@ import std::base;
 export using String = std::base::String;
 
 
+doc {
+    summary: "Constraint for types that can produce an owned display string.",
+}
 export generic Display {
     pub func format(self) -> String;
 };
@@ -98,6 +101,12 @@ const func<const Positions: u64, const Escapes: u64> scan_format(pattern: str) -
 }
 
 
+doc {
+    summary: "Format a pattern and its arguments into an owned string.",
+    param @1: "Compile-time format pattern.",
+    param @2: "Arguments for the placeholders, in order.",
+    returns: "Formatted text.",
+}
 export macro func format!(
     pattern: str,
     args: std::meta::Args<std::fmt::Display>
@@ -121,7 +130,8 @@ export macro func format!(
 // The unsigned magnitude also covers i64::MIN without signed negation overflow.
 func decimal(value: u64, negative: bool) -> String {
     var bytes: [i8: 21] = "";
-    var offset: u64 = 21; // 20 decimal digits plus a possible sign.
+    // 20 decimal digits plus a possible sign.
+    var offset: u64 = 21;
     val end = offset;
     var remaining = value;
     while (remaining >= 10) {
@@ -387,56 +397,100 @@ func floating(value: f64, single: bool) -> String {
 }
 
 
+doc {
+    summary: "Format the signed decimal integer for display.",
+    returns: "An owned display string.",
+}
 api i8::func format(self) -> String {
     return signed(cast<i64>($self));
 }
 
 
+doc {
+    summary: "Format the signed decimal integer for display.",
+    returns: "An owned display string.",
+}
 api i16::func format(self) -> String {
     return signed(cast<i64>($self));
 }
 
 
+doc {
+    summary: "Format the signed decimal integer for display.",
+    returns: "An owned display string.",
+}
 api i32::func format(self) -> String {
     return signed(cast<i64>($self));
 }
 
 
+doc {
+    summary: "Format the signed decimal integer for display.",
+    returns: "An owned display string.",
+}
 api i64::func format(self) -> String {
     return signed($self);
 }
 
 
+doc {
+    summary: "Format the unsigned decimal integer for display.",
+    returns: "An owned display string.",
+}
 api u8::func format(self) -> String {
     return unsigned(cast<u64>($self));
 }
 
 
+doc {
+    summary: "Format the unsigned decimal integer for display.",
+    returns: "An owned display string.",
+}
 api u16::func format(self) -> String {
     return unsigned(cast<u64>($self));
 }
 
 
+doc {
+    summary: "Format the unsigned decimal integer for display.",
+    returns: "An owned display string.",
+}
 api u32::func format(self) -> String {
     return unsigned(cast<u64>($self));
 }
 
 
+doc {
+    summary: "Format the unsigned decimal integer for display.",
+    returns: "An owned display string.",
+}
 api u64::func format(self) -> String {
     return unsigned($self);
 }
 
 
+doc {
+    summary: "Format the floating-point number for display.",
+    returns: "An owned display string.",
+}
 api f32::func format(self) -> String {
     return floating(cast<f64>($self), true);
 }
 
 
+doc {
+    summary: "Format the floating-point number for display.",
+    returns: "An owned display string.",
+}
 api f64::func format(self) -> String {
     return floating($self, false);
 }
 
 
+doc {
+    summary: "Format the boolean value for display.",
+    returns: "An owned display string.",
+}
 api bool::func format(self) -> String {
     if ($self) {
         return String::from("true");
@@ -445,6 +499,10 @@ api bool::func format(self) -> String {
 }
 
 
+doc {
+    summary: "Format the string contents for display.",
+    returns: "An owned display string.",
+}
 api String::func format(self) -> String {
     return self -> clone();
 }
@@ -478,6 +536,11 @@ func write(text: str, stream_index: u32) {
 }
 
 
+doc {
+    summary: "Write formatted output to stdout.",
+    param @1: "Compile-time format pattern.",
+    param @2: "Arguments for the placeholders, in order.",
+}
 export macro func print!(
     pattern: str,
     args: std::meta::Args<std::fmt::Display>
@@ -494,6 +557,11 @@ export macro func print!(
 }
 
 
+doc {
+    summary: "Write formatted output followed by a newline to stdout.",
+    param @1: "Compile-time format pattern.",
+    param @2: "Arguments for the placeholders, in order.",
+}
 export macro func println!(
     pattern: str,
     args: std::meta::Args<std::fmt::Display>
@@ -511,11 +579,20 @@ export macro func println!(
 }
 
 
+doc {
+    summary: "Format the string contents for display.",
+    returns: "An owned display string.",
+}
 api str::func format(self) -> String {
     return String::from($self);
 }
 
 
+doc {
+    summary: "Write formatted output to stderr.",
+    param @1: "Compile-time format pattern.",
+    param @2: "Arguments for the placeholders, in order.",
+}
 export macro func eprint!(pattern: str, args: std::meta::Args<std::fmt::Display>) pre plan = scan_format<(args.count), (str::len(pattern))>(pattern) check plan.valid {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
@@ -528,6 +605,11 @@ export macro func eprint!(pattern: str, args: std::meta::Args<std::fmt::Display>
     write(output.view(), cast<u32>(2));
 }
 
+doc {
+    summary: "Write formatted output followed by a newline to stderr.",
+    param @1: "Compile-time format pattern.",
+    param @2: "Arguments for the placeholders, in order.",
+}
 export macro func eprintln!(pattern: str, args: std::meta::Args<std::fmt::Display>) pre plan = scan_format<(args.count), (str::len(pattern))>(pattern) check plan.valid {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {

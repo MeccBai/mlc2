@@ -19,7 +19,8 @@ func apply(
 
 
 func main() -> i32 {
-    val callback = std::function(twice); // Obtain a function pointer using the builtin.
+    // Obtain a function pointer using the builtin.
+    val callback = std::function(twice);
     println!("answer={}", apply(callback, 21));
     return 0;
 }

@@ -335,7 +335,24 @@ pub fn module_parser<'tokens, I>()
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
-    item_parser()
+    documented_module_parser().map(|items| items.into_iter().map(|(_, item)| item).collect())
+}
+
+pub(super) fn documented_module_parser<'tokens, I>() -> impl Parser<
+    'tokens,
+    I,
+    Vec<(
+        Option<super::documentation::DocBlock>,
+        Spanned<TempGlobalStmt>,
+    )>,
+    extra::Err<ParseError<'tokens>>,
+> + Clone
+where
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+{
+    super::documentation::parser()
+        .or_not()
+        .then(item_parser())
         .repeated()
         .collect::<Vec<_>>()
         .then_ignore(end())

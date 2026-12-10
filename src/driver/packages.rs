@@ -415,6 +415,7 @@ pub(super) fn install(
             .with_extension(mlc_manifest::SYMBOL_EXTENSION);
         for suffix in [
             mlc_manifest::SYMBOL_EXTENSION,
+            mlc_manifest::DOC_EXTENSION,
             mlc_manifest::COFF_OBJECT_EXTENSION,
             mlc_manifest::UNIX_OBJECT_EXTENSION,
             mlc_manifest::GENERIC_EXTENSION,

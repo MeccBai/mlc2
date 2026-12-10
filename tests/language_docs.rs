@@ -5,7 +5,7 @@ use std::{fs, process::Command};
 /// and LLVM text generation, including its imported declaration modules.
 #[test]
 fn standalone_language_documentation_examples_compile() {
-    let document = include_str!("../docs/language.md");
+    let document = include_str!("../docs/language/language.md");
     let lib = support::library();
     let mut example = None;
     let mut examples = Vec::new();

@@ -8,7 +8,8 @@ using println = std::println;
 func main() -> i32 {
     var text = std::String::from("Hello");
     text.append(", world!");
-    println!("{}", text.view()); // Pass a view when retaining the owned String.
+    // Pass a view when retaining the owned String.
+    println!("{}", text.view());
     println!(
         "bytes={} empty={}",
         text.len(),

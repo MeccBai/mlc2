@@ -10,6 +10,7 @@ const WIDTH: usize = 30;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Style {
     Block,
+    Arm,
     Members,
     Vertical,
     Packed,
@@ -24,6 +25,7 @@ pub(super) struct Action {
     pub tight_before: bool,
     pub tight_after: bool,
     pub block_end: bool,
+    pub inline_statement: bool,
 }
 
 struct Group {
@@ -37,17 +39,18 @@ struct Group {
 
 pub(super) fn plan(source: &str, lexed: &Lexed, module: &TempModule) -> Vec<Action> {
     use Token::*;
-    let hints = Hints::collect(lexed, module);
+    let mut hints = Hints::collect(lexed, module);
     let mut groups: Vec<Group> = Vec::new();
     let mut stack: Vec<usize> = Vec::new();
     let mut actions = vec![Action::default(); lexed.tokens.len()];
     for (index, (token, _)) in lexed.tokens.iter().enumerate() {
         let token = kind(token);
         let style = match token {
+            LBrace if index > 0 && kind(&lexed.tokens[index - 1].0) == FatArrow => Some(Style::Arm),
             LBrace => Some(Style::Block),
             LParen | AttributeStart => Some(Style::Inline),
             LeftBracket => Some(Style::Packed),
-            LAngle if hints.contains_key(&index) => Some(Style::Vertical),
+            LAngle if hints.roles.contains_key(&index) => Some(Style::Vertical),
             _ => None,
         };
         if let Some(default) = style {
@@ -58,7 +61,7 @@ pub(super) fn plan(source: &str, lexed: &Lexed, module: &TempModule) -> Vec<Acti
             groups.push(Group {
                 open: index,
                 close: index,
-                style: hints.get(&index).copied().unwrap_or(default),
+                style: hints.roles.get(&index).copied().unwrap_or(default),
                 commas: vec![],
                 children: vec![],
                 expanded: false,
@@ -132,15 +135,7 @@ pub(super) fn plan(source: &str, lexed: &Lexed, module: &TempModule) -> Vec<Acti
             }) {
                 return false;
             }
-            let gap = lexed
-                .tokens
-                .partition_point(|(_, span)| span.end <= comment.span.start);
-            let previous_end = gap
-                .checked_sub(1)
-                .map_or(0, |index| lexed.tokens[index].1.end);
-            comment.text.starts_with("//")
-                || comment.text.contains(['\r', '\n'])
-                || source[previous_end..comment.span.start].contains(['\r', '\n'])
+            true
         });
         let child_multiline = group.children.iter().any(|child| groups[*child].expanded);
         let items = item_ranges(group);
@@ -152,11 +147,17 @@ pub(super) fn plan(source: &str, lexed: &Lexed, module: &TempModule) -> Vec<Acti
         let expanded = match style {
             Style::Block | Style::Members => true,
             Style::Inline => false,
+            Style::Arm => {
+                comment_break
+                    || child_multiline
+                    || crate::wrap::simple_width(source, lexed, open..close + 1)
+                        > crate::wrap::WIDTH
+            }
             _ => comment_break || (!nested_single && widths[close] - widths[open + 1] > WIDTH),
         };
         groups[id].expanded = expanded;
-        actions[open].tight_after = style != Style::Block && !expanded;
-        actions[close].tight_before = style != Style::Block;
+        actions[open].tight_after = !matches!(style, Style::Block | Style::Arm) && !expanded;
+        actions[close].tight_before = !matches!(style, Style::Block | Style::Arm);
         if kind(&lexed.tokens[open].0) == LAngle {
             actions[open].tight_before = true;
         }
@@ -164,6 +165,11 @@ pub(super) fn plan(source: &str, lexed: &Lexed, module: &TempModule) -> Vec<Acti
             actions[close].block_end = true;
         }
         if !expanded {
+            if style == Style::Arm {
+                for action in &mut actions[open..close] {
+                    action.inline_statement = true;
+                }
+            }
             continue;
         }
         actions[open].indent_after += 1;
@@ -188,6 +194,15 @@ pub(super) fn plan(source: &str, lexed: &Lexed, module: &TempModule) -> Vec<Acti
             }) {
                 line_width = WIDTH;
             }
+        }
+    }
+    for index in hints.lines {
+        actions[index].line = true;
+    }
+    crate::wrap::apply(source, lexed, &mut hints.wraps, &mut actions);
+    for (start, brace) in hints.headers {
+        if actions[start..brace].iter().any(|action| action.line) {
+            actions[brace].line = true;
         }
     }
     actions

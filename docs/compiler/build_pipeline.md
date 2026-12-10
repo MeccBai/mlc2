@@ -1,6 +1,6 @@
 # 构建流水线（当前实现）
 
-实际 CLI 编排已接入，命令及当前链接工具约束见 [CLI](cli.md)。
+实际 CLI 编排已接入，命令及当前链接工具约束见 [CLI](../language/cli.md)。
 本文主要描述可复用的低层构建接口；CLI 的 Package 分析在主线程完成。
 
 宏展开由 `mlc_macros` 处理。CLI 和 LSP 共享展开入口，构建计划提供模块和导入信息，`mlc_core` 继续处理展开节点的语义检查。宿主常量执行由 `mlc_ctfe` 处理，包含 LLVM 生成、worker 和求值缓存。CLI 提供诊断输出、符号命名和运行库查找接口。
@@ -9,7 +9,7 @@
 
 标准包从 MLC 指定的 packages/packages.toml 解析，源码在 packages/<name>/<version>/source/。
 std/c_std 默认可导入，子模块相对于各包入口目录定位。平台声明位于 source/targets/<triplet>/。
-旧安装目录 lib/、objects/ 不参与标准库查找。具体目录和 setup 行为见 [安装分发](distribution.md)。
+旧安装目录 lib/、objects/ 不参与标准库查找。具体目录和 setup 行为见 [安装分发](../language/distribution.md)。
 普通库依赖通过 Project.Targets.Requires 指定；解析检查版本、profile、表示方式、triplet、依赖环与冲突。
 递归扫描在启动线程池前返回导入环；重复 import 只保留一条依赖边。
 
@@ -175,7 +175,7 @@ $env:MLC = (Get-Location).Path
 ./target/debug/mlc.exe setup
 ```
 
-setup 转换注册包中的所有声明输入，并预编译所有源码模块。工具及运行库配置见 [安装分发](distribution.md)。
+setup 转换注册包中的所有声明输入，并预编译所有源码模块。工具及运行库配置见 [安装分发](../language/distribution.md)。
 标准库 `.mml` 的对象文件与模板缓存由正常构建按需生成。
 
 标准库只提供 debug/release 两档，Project.toml 的 `[Project]` 或 target 可设置 `std_type = "debug"` / `"release"`；target 优先。省略时 default/debug 使用 debug，release/rel-with-info 使用 release。该设置没有 CLI 选项，单文件入口继续忽略 Project.toml。
@@ -252,7 +252,7 @@ BuildPlan 已拒绝循环依赖，所以只需完成标记，不需要“初始�
 
 ### 编排和缓存边界
 
-运行 `./scripts/deploy.ps1 -Profile debug` 或 `-Profile release` 构建并部署到 `$env:MLC`；`-SkipBuild` 使用已有产物。安装布局见 [安装分发](distribution.md)。标准库与普通库统一放入版本化的 packages 目录。
+运行 `./scripts/deploy.ps1 -Profile debug` 或 `-Profile release` 构建并部署到 `$env:MLC`；`-SkipBuild` 使用已有产物。安装布局见 [安装分发](../language/distribution.md)。标准库与普通库统一放入版本化的 packages 目录。
 
 Package 分析及 IR 生成在主线程完成，不把 Rc 送进构建线程；taskflowrs
 调度各源码的 LLVM object 生成和缓存发布。声明文件仅 export，不生成空函数体。

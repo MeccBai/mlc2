@@ -12,7 +12,8 @@ enum State(i32) {
 };
 func main() -> i32 {
     val state = State::Running;
-    val raw = state.value(); // i32: 1. No runtime call.
+    // i32: 1. No runtime call.
+    val raw = state.value();
     match (state) {
         State::Waiting => {
             println!("waiting");

@@ -5,6 +5,10 @@ import std;
 
 using println = std::println;
 
+doc {
+    summary: "A counter accessed through its methods.",
+    member @1: "The current counter value.",
+}
 unit Counter {
     value: i32;
 };
@@ -13,9 +17,14 @@ Counter::func new(value: i32) -> Counter {
     return Counter {value};
 }
 
+doc {
+    summary: "Read the current value.",
+    param @0: "A read-only reference to the counter.",
+    returns: "The current counter value.",
+}
 pub Counter::func read(self) -> i32 {
     return self -> value;
-} // self is a read-only reference.
+}
 
 
 pub Counter::func set(mut self, value: i32) {
@@ -25,9 +34,11 @@ pub Counter::func set(mut self, value: i32) {
 
 func main() -> i32 {
     var counter = Counter::new(0);
-    counter.set(21); // Use a dot for an instance.
+    // Use a dot for an instance.
+    counter.set(21);
     val borrowed = @mut counter;
-    borrowed -> set(42); // Use an arrow for a reference.
+    // Use an arrow for a reference.
+    borrowed -> set(42);
     println!("value={}", counter.read());
     return 0;
 }

@@ -39,10 +39,18 @@ pub(super) fn gaps(lexed: &Lexed, module: &TempModule) -> Vec<usize> {
     gaps
 }
 
-fn directive(item: &TempGlobalStmt) -> Option<bool> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Directive {
+    Import,
+    Using,
+    Global,
+}
+
+fn directive(item: &TempGlobalStmt) -> Option<Directive> {
     match item {
-        TempGlobalStmt::Import(_) => Some(false),
-        TempGlobalStmt::Using(_) => Some(true),
+        TempGlobalStmt::Import(_) => Some(Directive::Import),
+        TempGlobalStmt::Using(_) => Some(Directive::Using),
+        TempGlobalStmt::Variable(_) => Some(Directive::Global),
         _ => None,
     }
 }

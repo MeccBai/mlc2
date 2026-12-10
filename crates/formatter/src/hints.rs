@@ -1,21 +1,33 @@
 //! AST-derived delimiter roles: comparisons must never be mistaken for generics.
 use crate::layout::Style;
 use mlc_syntax::{
-    lexer::{Lexed, token::Token},
+    lexer::{Lexed, TokenPack, token::Token},
     parser::out::*,
 };
 use std::collections::HashMap;
 
+pub(super) struct Wrap {
+    pub start: usize,
+    pub end: usize,
+    pub breaks: Vec<usize>,
+}
+
 pub(super) struct Hints<'a> {
     lexed: &'a Lexed,
     pub roles: HashMap<usize, Style>,
+    pub wraps: Vec<Wrap>,
+    pub lines: Vec<usize>,
+    pub headers: Vec<(usize, usize)>,
 }
 
 impl<'a> Hints<'a> {
-    pub fn collect(lexed: &'a Lexed, module: &TempModule) -> HashMap<usize, Style> {
+    pub fn collect(lexed: &'a Lexed, module: &TempModule) -> Self {
         let mut this = Self {
             lexed,
             roles: HashMap::new(),
+            wraps: Vec::new(),
+            lines: Vec::new(),
+            headers: Vec::new(),
         };
         for (item, span) in module {
             match item {
@@ -46,12 +58,30 @@ impl<'a> Hints<'a> {
                         );
                     }
                     this.signature(f.name_span, &[], &f.params, f.return_type.as_ref());
+                    if let Some((binding, check)) = &f.pre {
+                        if let Some(pre) = this.find(span.start, binding.name_span.start, |token| {
+                            *token == TokenPack::KeyWord(Token::Pre)
+                        }) {
+                            this.lines.push(pre);
+                        }
+                        if let Some(check) = this.find(
+                            binding.initializer.1.end,
+                            check.1.start,
+                            |token| matches!(token, TokenPack::Ident(name) if name == "check"),
+                        ) {
+                            this.lines.push(check);
+                        }
+                        this.variable(binding);
+                        this.expr(check);
+                    }
                     this.scope(&f.body);
                 }
                 TempGlobalStmt::Unit(unit) => {
                     this.generics(&unit.generics);
-                    if unit.is_union {
-                        this.after(unit.name_span.end, Token::LeftBracket, Style::Members);
+                    if unit.is_union
+                        && let Some(first) = unit.members.first()
+                    {
+                        this.before(first.ty.1.start, Token::LeftBracket, Style::Members);
                     }
                     for member in &unit.members {
                         this.ty(&member.ty);
@@ -60,6 +90,7 @@ impl<'a> Hints<'a> {
                 TempGlobalStmt::Using(using) => this.ty(&using.target),
                 TempGlobalStmt::Variable(var) => this.variable(var),
                 TempGlobalStmt::Generic(generic) => {
+                    this.generics(&generic.parameters);
                     for (requirement, _) in &generic.requirements {
                         if let TempConstraints::Interface(symbol) = requirement {
                             this.interface(symbol);
@@ -72,10 +103,18 @@ impl<'a> Hints<'a> {
                         this.macro_binding(binding);
                     }
                 }
-                TempGlobalStmt::Enum(_) | TempGlobalStmt::Import(_) => (),
+                TempGlobalStmt::Enum(enumeration) => {
+                    if let Some(ty) = &enumeration.underlying {
+                        this.ty(ty);
+                    }
+                    for value in enumeration.values.iter().flatten() {
+                        this.expr(value);
+                    }
+                }
+                TempGlobalStmt::Import(_) => (),
             }
         }
-        this.roles
+        this
     }
 
     fn macro_binding(&mut self, binding: &TempMacroBinding) {
@@ -105,11 +144,13 @@ impl<'a> Hints<'a> {
     }
 
     fn before(&mut self, offset: usize, kind: Token, style: Style) {
-        if let Some(index) = self
+        let end = self
             .lexed
             .tokens
+            .partition_point(|(_, span)| span.end <= offset);
+        if let Some(index) = self.lexed.tokens[..end]
             .iter()
-            .rposition(|(token, span)| span.end <= offset && crate::render::kind(token) == kind)
+            .rposition(|(token, _)| crate::render::kind(token) == kind)
         {
             self.roles.insert(index, style);
         }
@@ -118,6 +159,109 @@ impl<'a> Hints<'a> {
     fn generics(&mut self, params: &[TempGenericParam]) {
         if let Some(first) = params.first() {
             self.before(first.name_span.start, Token::LAngle, Style::Vertical);
+        }
+        for param in params {
+            if let Some(ty) = &param.const_type {
+                self.ty(ty);
+            }
+            if let Some(first) = param.constraint_args.first() {
+                self.before(first.1.start, Token::LAngle, Style::Vertical);
+            }
+            for ty in &param.constraint_args {
+                self.ty(ty);
+            }
+        }
+    }
+
+    fn index(&self, offset: usize) -> usize {
+        self.lexed
+            .tokens
+            .partition_point(|(_, span)| span.start < offset)
+    }
+
+    fn find(
+        &self,
+        start: usize,
+        end: usize,
+        predicate: impl Fn(&TokenPack) -> bool,
+    ) -> Option<usize> {
+        let first = self.index(start);
+        self.lexed.tokens[first..self.index(end)]
+            .iter()
+            .position(|(token, _)| predicate(token))
+            .map(|index| first + index)
+    }
+
+    fn wrap(&mut self, span: Span, breaks: Vec<usize>) {
+        if !breaks.is_empty() {
+            self.wraps.push(Wrap {
+                start: self.index(span.start),
+                end: self.index(span.end),
+                breaks,
+            });
+        }
+    }
+
+    fn chain(&self, expr: &TempExpr, span: Span, breaks: &mut Vec<usize>) {
+        match expr {
+            TempExpr::Member {
+                base, name_span, ..
+            } => {
+                self.chain(&base.0, base.1, breaks);
+                if let Some(index) = self.find(base.1.end, name_span.start, |token| {
+                    matches!(token, TokenPack::Operator(Token::Dot | Token::Arrow))
+                }) {
+                    breaks.push(index);
+                }
+            }
+            TempExpr::Call {
+                callee: TempCallee::Expr(callee),
+                args,
+            } => {
+                if callee.1.start > span.start
+                    && let Some(index) = self.index(callee.1.start).checked_sub(1)
+                    && crate::render::kind(&self.lexed.tokens[index].0) == Token::Pipe
+                {
+                    if let Some(first) = args.first() {
+                        self.chain(&first.0, first.1, breaks);
+                    }
+                    breaks.push(index);
+                } else {
+                    self.chain(&callee.0, callee.1, breaks);
+                }
+            }
+            _ => (),
+        }
+    }
+
+    fn binary_breaks(&self, expr: &TempExpr, breaks: &mut Vec<usize>) {
+        let TempExpr::Binary {
+            operands,
+            operators,
+        } = expr
+        else {
+            return;
+        };
+        for (position, operand) in operands.iter().enumerate() {
+            if position > 0
+                && operators[position - 1] != mlc_syntax::operators::Operator::Index
+                && let Some(index) =
+                    self.find(operands[position - 1].1.end, operand.1.start, |token| {
+                        matches!(token, TokenPack::Operator(_))
+                    })
+            {
+                breaks.push(index);
+            }
+            self.binary_breaks(&operand.0, breaks);
+        }
+    }
+
+    fn header(&mut self, (expr, span): &Spanned<TempExpr>, statement: Span) {
+        self.expr_at(expr, *span);
+        if let Some(brace) = self.find(span.end, statement.end, |token| {
+            *token == TokenPack::KeyWord(Token::LBrace)
+        }) {
+            self.headers.push((self.index(span.start), brace));
         }
     }
 
@@ -136,11 +280,28 @@ impl<'a> Hints<'a> {
             }
         }
         if let Some(ty) = returns {
+            let start = params
+                .last()
+                .and_then(|param| param.ty.as_ref().map(|ty| ty.1.end))
+                .unwrap_or(name.end);
+            let breaks = self
+                .find(start, ty.1.start, |token| {
+                    *token == TokenPack::Operator(Token::Arrow)
+                })
+                .into_iter()
+                .collect();
+            self.wrap((name.start..ty.1.end).into(), breaks);
             self.ty(ty);
         }
     }
 
     fn interface(&mut self, symbol: &TempInterfaceSymbol) {
+        if let Some(first) = symbol.owner_args.first() {
+            self.before(first.1.start, Token::LAngle, Style::Vertical);
+        }
+        for ty in &symbol.owner_args {
+            self.ty(ty);
+        }
         self.signature(
             symbol.name_span,
             &symbol.generics,
@@ -179,8 +340,8 @@ impl<'a> Hints<'a> {
             TempType::Array { element, .. } | TempType::MetaArray { element, .. } => {
                 self.ty(element)
             }
-            TempType::ConstArgument(_)
-            | TempType::Path(_)
+            TempType::ConstArgument(expr) => self.expr_at(expr, *span),
+            TempType::Path(_)
             | TempType::InferredResource
             | TempType::MutableStr
             | TempType::ConstStr => (),
@@ -188,6 +349,13 @@ impl<'a> Hints<'a> {
     }
 
     fn expr(&mut self, (expr, span): &Spanned<TempExpr>) {
+        self.expr_at(expr, *span);
+    }
+
+    fn expr_at(&mut self, expr: &TempExpr, span: Span) {
+        let mut chain = Vec::new();
+        self.chain(expr, span, &mut chain);
+        self.wrap(span, chain);
         match expr {
             TempExpr::Init { target, values } => {
                 self.after(
@@ -218,9 +386,14 @@ impl<'a> Hints<'a> {
                         };
                         self.within(start, span.end, Token::LParen, Style::Vertical);
                     }
-                    TempCallee::Associated { owner, .. } => self.ty(owner),
+                    TempCallee::Associated { owner, .. } => {
+                        self.ty(owner);
+                        self.within(owner.1.end, span.end, Token::LParen, Style::Vertical);
+                    }
                     TempCallee::GenericPath { args: types, .. } => {
-                        self.after(span.start, Token::LAngle, Style::Vertical);
+                        if let Some(first) = types.first() {
+                            self.before(first.1.start, Token::LAngle, Style::Vertical);
+                        }
                         for ty in types {
                             self.ty(ty);
                         }
@@ -241,6 +414,9 @@ impl<'a> Hints<'a> {
             }
             TempExpr::Group(inner) | TempExpr::Unary { value: inner, .. } => self.expr(inner),
             TempExpr::Binary { operands, .. } => {
+                let mut breaks = Vec::new();
+                self.binary_breaks(expr, &mut breaks);
+                self.wrap(span, breaks);
                 for value in operands {
                     self.expr(value);
                 }
@@ -256,7 +432,7 @@ impl<'a> Hints<'a> {
     }
 
     fn scope(&mut self, scope: &TempScope) {
-        for (stmt, _) in &scope.statements {
+        for (stmt, span) in &scope.statements {
             match stmt {
                 TempStmt::Variable(var) => self.variable(var),
                 TempStmt::Assignment { target, value }
@@ -275,20 +451,20 @@ impl<'a> Hints<'a> {
                     then_scope,
                     else_scope,
                 } => {
-                    self.expr(condition);
+                    self.header(condition, *span);
                     self.scope(then_scope);
                     if let Some(scope) = else_scope {
                         self.scope(scope);
                     }
                 }
                 TempStmt::While { condition, scope } => {
-                    self.expr(condition);
+                    self.header(condition, *span);
                     self.scope(scope);
                 }
                 TempStmt::For {
                     iterator, scope, ..
                 } => {
-                    self.expr(iterator);
+                    self.header(iterator, *span);
                     self.scope(scope);
                 }
                 TempStmt::StaticMatch { value, branches } | TempStmt::Match { value, branches } => {

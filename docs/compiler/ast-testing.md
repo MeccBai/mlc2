@@ -1,6 +1,6 @@
 # 源码到 AST 的端到端测试
 
-入口：`../crates/core/src/ast/tests.rs`。所有用例从普通源码字符串开始，依次经过
+入口：`../../crates/core/src/ast/tests.rs`。所有用例从普通源码字符串开始，依次经过
 lexer、Chumsky parser、`AbstractSyntaxTree::new` 和 `analysis(&mut package)`，
 不手工组装 Temp AST 或符号表。new 只持有分组后的 Temp 数据，analysis 才进行语义分析。
 

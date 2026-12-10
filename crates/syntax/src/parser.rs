@@ -1,4 +1,5 @@
 pub mod diagnostic;
+pub mod documentation;
 mod expr;
 mod func;
 mod generic;
@@ -29,11 +30,39 @@ pub fn parse(
     tokens: &[SpannedToken],
     source_len: usize,
 ) -> (Option<TempModule>, Vec<ParseError<'_>>) {
+    let (module, _, errors) = parse_with_docs(tokens, source_len);
+    (module, errors)
+}
+
+pub fn parse_with_docs(
+    tokens: &[SpannedToken],
+    source_len: usize,
+) -> (
+    Option<TempModule>,
+    documentation::DocPool,
+    Vec<ParseError<'_>>,
+) {
     let end_span: Span = (source_len..source_len).into();
     let input = tokens.map(end_span, |(token, span)| (token, span));
     // Deeply nested expressions can exhaust the Windows main thread stack in debug builds.
-    let (module, mut errors) = stacker::maybe_grow(2 * 1024 * 1024, 8 * 1024 * 1024, || {
-        module_parser().parse(input).into_output_errors()
+    let (items, mut errors) = stacker::maybe_grow(2 * 1024 * 1024, 8 * 1024 * 1024, || {
+        glob::documented_module_parser()
+            .parse(input)
+            .into_output_errors()
+    });
+    let mut docs = documentation::DocPool::default();
+    let module: Option<TempModule> = items.map(|items| {
+        items
+            .into_iter()
+            .map(|(doc, item)| {
+                if let Some(doc) = doc {
+                    if let Err((span, reason)) = docs.insert(&item, doc) {
+                        errors.push(Rich::custom(span, reason));
+                    }
+                }
+                item
+            })
+            .collect()
     });
     if let Some(module) = &module {
         for (item, span) in module {
@@ -56,7 +85,7 @@ pub fn parse(
             }
         }
     }
-    (module, errors)
+    (module, docs, errors)
 }
 
 #[cfg(test)]

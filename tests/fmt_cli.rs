@@ -25,7 +25,7 @@ fn formats_one_file_without_resolving_imports_or_loading_project() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("Project.toml"), "invalid [").unwrap();
     let file = root.path().join("main.mml");
-    fs::write(&file, "import missing;func main(){var a=1;// keep\n}").unwrap();
+    fs::write(&file, "import missing;func main(){var a=1;\n// keep\n}").unwrap();
     fs::write(root.path().join("other.mml"), "broken").unwrap();
     let first = invoke(root.path(), &["fmt", "main.mml"]);
     let summary = String::from_utf8_lossy(&first.stdout);
@@ -34,7 +34,7 @@ fn formats_one_file_without_resolving_imports_or_loading_project() {
     assert!(!first.stderr.contains(&b'\r'));
     success(first);
     let text = fs::read_to_string(&file).unwrap();
-    assert!(text.contains("    var a = 1; // keep\n"));
+    assert!(text.contains("    var a = 1;\n    // keep\n"));
     let modified = fs::metadata(&file).unwrap().modified().unwrap();
     let second = invoke(root.path(), &["fmt", "main.mml"]);
     assert!(String::from_utf8_lossy(&second.stdout).contains("0 changed, 1 unchanged"));

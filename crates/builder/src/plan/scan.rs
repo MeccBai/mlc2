@@ -143,7 +143,8 @@ impl Scanner<'_> {
                     ),
                 ])
             })?;
-            let (module, errors) = mlc_syntax::parser::parse(&tokens.tokens, text.len());
+            let (module, docs, errors) =
+                mlc_syntax::parser::parse_with_docs(&tokens.tokens, text.len());
             if !errors.is_empty() {
                 return Err(mlc_diagnostic::Report::new(
                     errors
@@ -173,6 +174,7 @@ impl Scanner<'_> {
                 TargetInput::Source {
                     text,
                     module,
+                    docs,
                     lines: tokens.lines,
                 },
                 imports,

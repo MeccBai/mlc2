@@ -206,7 +206,7 @@ fn utf16_positions_and_percent_encoded_paths_match_source_tokens() {
     let dir = root.path().join("项目 😀");
     fs::create_dir(&dir).unwrap();
     let path = dir.join("main.mml");
-    let text = "func main()->i32{/*😀*/var answer=42;return answer;}";
+    let text = "func main()->i32{\n//😀\nvar answer=42;return answer;}";
     fs::write(&path, text).unwrap();
     let raw = uri(&path);
     let mut uri = String::new();

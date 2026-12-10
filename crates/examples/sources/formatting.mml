@@ -12,7 +12,8 @@ func main() -> i32 {
     var message = format!("answer={} ready={}", 42, true);
     println!("{}", message.view());
     println!("{{value}}={}", cast<f32>(1.5));
-    print!("do"); // No trailing newline.
+    // No trailing newline.
+    print!("do");
     println!("ne");
     println!("");
     // Only {} placeholders are supported; each must have exactly one argument.

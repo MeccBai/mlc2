@@ -2,20 +2,50 @@ import std::builtin;
 import std::mem;
 import std::fmt;
 
+doc {
+    summary: "Successful result payload.",
+    generics @1: "Payload type.",
+    member @1: "Successful value.",
+}
 export unit Success<T> {
     pub value: T;
 };
 
+doc {
+    summary: "Failed result payload.",
+    generics @1: "Error type.",
+    member @1: "Error value.",
+}
 export unit Failure<T> {
     pub error: T;
 };
 
+doc {
+    summary: "Either a successful value or an error.",
+    generics @1: "Success type.",
+    generics @2: "Error type.",
+    variant @1: "Successful result.",
+    variant @2: "Failed result.",
+}
 export union Result<T, U> [Success<T>, Failure<U>];
 
+doc {
+    summary: "Empty value used by Option.",
+}
 export unit None {};
 
+doc {
+    summary: "An optional value.",
+    generics @1: "Type of the present value.",
+    variant @1: "Present value.",
+    variant @2: "Absent value.",
+}
 export union Option<T> [T, None];
 
+doc {
+    summary: "Read the successful value. Terminates execution on failure.",
+    returns: "Successful payload.",
+}
 export Result<T,U>::func unwrap(self) -> T {
     match (value = self) {
         Success<T> => {
@@ -29,6 +59,10 @@ export Result<T,U>::func unwrap(self) -> T {
     }
 }
 
+doc {
+    summary: "Read the present value. Terminates execution when absent.",
+    returns: "Present payload.",
+}
 export Option<T>::func unwrap(self) -> T {
     match (value = self) {
         T => {

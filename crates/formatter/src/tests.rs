@@ -12,7 +12,7 @@ fn stable(source: &str) -> String {
     let lexed = lexer::tokenize(&output).unwrap();
     let original = lexer::tokenize(source).unwrap();
     let (module, _) = parser::parse(&original.tokens, source.len());
-    let sorted = imports::sorted(source, &original, &module.unwrap());
+    let sorted = imports::sorted(source, &module.unwrap());
     let original = lexer::tokenize(sorted.as_deref().unwrap_or(source)).unwrap();
     let comment_gaps = |lexed: &lexer::Lexed| {
         lexed
@@ -44,6 +44,14 @@ fn fixed_indentation_and_spacing() {
 }
 
 #[test]
+fn documentation_stays_with_the_following_declaration() {
+    let output = stable(
+        "func a(){}doc{summary:\"Identity\",param @1:\"input\",returns:\"output\"}func f(x:i32)->i32{return x;}",
+    );
+    assert!(output.contains("}\n\n\ndoc {\n    summary: \"Identity\",\n    param @1: \"input\",\n    returns: \"output\"\n}\nfunc f"), "{output}");
+}
+
+#[test]
 fn formats_type_bound_macros_and_macro_units() {
     let output = stable(
         "macro<T> func dump!(self){}macro unit DumpAble{pub func dump(self)=dump!();};unit Point:DumpAble&&Other{};",
@@ -58,21 +66,21 @@ fn formats_type_bound_macros_and_macro_units() {
 
 #[test]
 fn comments_keep_their_token_gaps() {
-    let source = "// 文件头\r\nfunc main(){// entry\r\nvar a=1; // trailing\r\n/* before */ a = a /* middle */ + 1;\r\n// empty tail\r\n}\r\n// EOF";
+    let source = "// 文件头\r\nfunc main(){\r\n// entry\r\nvar a=1;\r\n// before\r\na = a + 1;\r\n// empty tail\r\n}\r\n// EOF";
     let output = stable(source);
-    assert!(output.contains("var a = 1; // trailing\n"));
-    assert!(output.contains("a /* middle */ + 1"));
+    assert!(output.contains("    var a = 1;\n    // before\n"));
+    assert!(output.contains("a = a + 1"));
     assert!(output.ends_with("// EOF\n"));
-    assert_eq!(lexer::tokenize(source).unwrap().comments.len(), 7);
+    assert_eq!(lexer::tokenize(source).unwrap().comments.len(), 5);
 }
 
 #[test]
 fn empty_files_blocks_and_adjacent_comments() {
     assert_eq!(stable(""), "");
     assert_eq!(stable("// alone"), "// alone\n");
-    stable("/* one */ /* two */\nfunc main(){/* empty */}");
-    stable("func main(){var x=1;// a\n// b\nx=x+1;}");
-    stable("// keep trailing spaces   \n/* block */");
+    stable("// one\n// two\nfunc main(){\n// empty\n}");
+    stable("func main(){var x=1;\n// a\n// b\nx=x+1;}");
+    stable("// keep trailing spaces   \n// block");
     stable("func main(){var x=1 .value;}");
 }
 

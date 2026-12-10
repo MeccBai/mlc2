@@ -1,11 +1,8 @@
-use mlc_syntax::{
-    lexer::Lexed,
-    parser::out::{TempGlobalStmt, TempModule},
-};
+use mlc_syntax::parser::out::{TempGlobalStmt, TempModule};
 
 // Reorder complete import declarations, carrying their comments with them.
 // Other declarations are barriers: in particular, never move imports across using.
-pub(super) fn sorted(source: &str, lexed: &Lexed, module: &TempModule) -> Option<String> {
+pub(super) fn sorted(source: &str, module: &TempModule) -> Option<String> {
     let mut edits = Vec::new();
     let mut start = 0;
     while start < module.len() {
@@ -31,24 +28,7 @@ pub(super) fn sorted(source: &str, lexed: &Lexed, module: &TempModule) -> Option
         });
         if order.iter().copied().ne(start..end) {
             let mut boundaries = vec![module[start].1.start];
-            for index in start..end {
-                let span = module[index].1;
-                let limit = module
-                    .get(index + 1)
-                    .map_or(source.len(), |(_, span)| span.start);
-                let mut trailing = span.end;
-                for comment in lexed
-                    .comments
-                    .iter()
-                    .filter(|comment| comment.span.start >= span.end && comment.span.start < limit)
-                {
-                    if source[trailing..comment.span.start].contains(['\r', '\n']) {
-                        break;
-                    }
-                    trailing = comment.span.end;
-                }
-                boundaries.push(trailing);
-            }
+            boundaries.extend(module[start..end].iter().map(|(_, span)| span.end));
             let mut replacement = String::new();
             for index in order {
                 let offset = index - start;

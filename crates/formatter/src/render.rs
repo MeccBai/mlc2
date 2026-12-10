@@ -55,11 +55,7 @@ pub(super) fn kind(token: &TokenPack) -> Token {
     }
 }
 
-fn has_line(text: &str) -> bool {
-    text.contains(['\r', '\n'])
-}
-
-fn space_before(previous: Option<&Token>, current: &Token) -> bool {
+pub(super) fn space_before(previous: Option<&Token>, current: &Token) -> bool {
     use Token::*;
     let Some(previous) = previous else {
         return false;
@@ -106,7 +102,6 @@ pub(super) fn render(
     let mut writer = Writer::default();
     let mut comments = lexed.comments.iter().peekable();
     let mut previous = None;
-    let mut source_end = 0;
     let actions = crate::layout::plan(source, lexed, module);
     let gaps = crate::separation::gaps(lexed, module);
 
@@ -116,30 +111,10 @@ pub(super) fn render(
         let start = token.map_or(source.len(), |(_, span)| span.start);
         let mut gap = gaps[index];
         while let Some(comment) = comments.next_if(|comment| comment.span.start < start) {
-            let standalone = has_line(&source[source_end..comment.span.start]);
-            if standalone {
-                if gap > 0 {
-                    writer.blank_lines(gap);
-                    gap = 0;
-                } else {
-                    writer.newline();
-                }
-            } else {
-                writer.space();
-            }
+            writer.blank_lines(gap);
+            gap = 0;
             writer.text(&comment.text);
-            source_end = comment.span.end;
-            let next_start = comments
-                .peek()
-                .map_or(start, |next| next.span.start.min(start));
-            if comment.text.starts_with("//")
-                || standalone
-                || has_line(&source[source_end..next_start])
-            {
-                writer.newline();
-            } else {
-                writer.space();
-            }
+            writer.newline();
         }
         let Some((packed, span)) = token else {
             break;
@@ -167,9 +142,9 @@ pub(super) fn render(
             writer.space();
         }
         writer.text(&source[span.into_range()]);
-        writer.pending_line = action.block_end || matches!(current, Semicolon | AttributeEnd);
+        writer.pending_line = action.block_end
+            || (!action.inline_statement && matches!(current, Semicolon | AttributeEnd));
         writer.indent += action.indent_after;
-        source_end = span.end;
         previous = Some(current);
     }
     writer.newline();

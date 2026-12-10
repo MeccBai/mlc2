@@ -1,6 +1,6 @@
 # Union / Variant 实现
 
-使用方法见 [Union 语法](language.md#15-union--variant)。
+使用方法见 [Union 语法](../language/language.md#15-union--variant)。
 
 ## 复用与 lowering
 

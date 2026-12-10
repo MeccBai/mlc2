@@ -137,6 +137,7 @@ macro_rules! source_file {
 pub const SOURCE_EXTENSION: &str = source_file!();
 pub const SOURCE_SUFFIX: &str = source_file!("");
 pub const SYMBOL_EXTENSION: &str = "sym";
+pub const DOC_EXTENSION: &str = "mdoc";
 pub const GENERIC_EXTENSION: &str = "mg";
 pub const LLVM_IR_EXTENSION: &str = "ll";
 pub const COFF_OBJECT_EXTENSION: &str = "obj";

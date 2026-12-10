@@ -73,6 +73,7 @@ pub(super) fn run(
                 && artifact.manifest.config.object == ObjectMode::Source
                 && artifact.manifest.config.source_file == target.file.to_string_lossy()
             {
+                super::documentation::publish(target, &artifact.path)?;
                 return Ok(NodeResult::Cached(artifact));
             }
         }
@@ -150,6 +151,7 @@ pub(super) fn run(
         object.as_deref(),
         &options.target,
     )?;
+    super::documentation::publish(target, &artifact.path)?;
     artifact.warnings.splice(0..0, warnings);
     Ok(NodeResult::Built(artifact))
 }

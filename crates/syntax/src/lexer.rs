@@ -46,10 +46,14 @@ impl fmt::Display for TokenPack {
 pub struct TokenError {
     pub span: Range<usize>,
     pub context: String,
+    reason: Option<&'static str>,
 }
 
 impl TokenError {
     pub fn message(&self) -> String {
+        if let Some(reason) = self.reason {
+            return reason.into();
+        }
         format!("Unrecognized token `{}`", self.context.escape_debug())
     }
 }
@@ -71,9 +75,24 @@ pub fn tokenize(source: &str) -> Result<Lexed, TokenError> {
         let token = token.map_err(|_| TokenError {
             span: range.clone(),
             context: source[range.clone()].to_owned(),
+            reason: None,
         })?;
 
         if token.is_comment() {
+            let start = source[..range.start]
+                .rfind(['\r', '\n'])
+                .map_or(0, |i| i + 1);
+            if token == Token::MultiLineComment
+                || !without_utf8_bom(&source[start..range.start])
+                    .trim()
+                    .is_empty()
+            {
+                return Err(comment_error(
+                    source,
+                    range,
+                    "Comments must be standalone // lines",
+                ));
+            }
             comments.push(Comment {
                 text: source[range.clone()].to_owned(),
                 span: range.into(),
@@ -94,6 +113,19 @@ pub fn tokenize(source: &str) -> Result<Lexed, TokenError> {
         tokens.push((packed, range.into()));
     }
 
+    for comment in &comments {
+        let gap = tokens.partition_point(|(_, span): &SpannedToken| span.end <= comment.span.start);
+        let before = gap.checked_sub(1).map(|index| &tokens[index].0);
+        let after = tokens.get(gap).map(|(token, _)| token);
+        if !comment_boundary(before, after) {
+            return Err(comment_error(
+                source,
+                comment.span.into_range(),
+                "Comment must be at a declaration, statement or list boundary",
+            ));
+        }
+    }
+
     Ok(Lexed {
         tokens,
         comments,
@@ -101,9 +133,48 @@ pub fn tokenize(source: &str) -> Result<Lexed, TokenError> {
     })
 }
 
+fn comment_error(source: &str, span: Range<usize>, reason: &'static str) -> TokenError {
+    TokenError {
+        context: source[span.clone()].into(),
+        span,
+        reason: Some(reason),
+    }
+}
+
+fn comment_boundary(before: Option<&TokenPack>, after: Option<&TokenPack>) -> bool {
+    use Token::*;
+    use TokenPack::{KeyWord, Operator};
+    match (before, after) {
+        (None, _) | (_, None) => true,
+        (
+            Some(
+                KeyWord(Semicolon | LBrace | RBrace | AttributeEnd | LParen | LeftBracket)
+                | Operator(Comma),
+            ),
+            _,
+        ) => true,
+        (_, Some(KeyWord(RParen | RightBracket | RBrace))) => true,
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_inline_block_and_expression_comments() {
+        for source in [
+            "func main() {} // trailing",
+            "/* block */\nfunc main() {}",
+            "func main(){var x = 1 +\n// operand\n2;}",
+        ] {
+            assert!(
+                tokenize(source).unwrap_err().message().contains("Comment"),
+                "{source}"
+            );
+        }
+    }
 
     #[test]
     fn windows_line_endings_preserve_original_offsets() {
@@ -149,12 +220,12 @@ mod tests {
 
     #[test]
     fn retains_comment_text_and_source_span_outside_the_parser_stream() {
-        let source = "var a = 1; // keep me\n/* and me */ var b = 2;";
+        let source = "var a = 1;\n// keep me\n// and me\nvar b = 2;";
         let lexed = tokenize(source).unwrap();
 
         assert_eq!(lexed.comments.len(), 2);
         assert_eq!(lexed.comments[0].text, "// keep me");
-        assert_eq!(lexed.comments[1].text, "/* and me */");
+        assert_eq!(lexed.comments[1].text, "// and me");
         for comment in &lexed.comments {
             assert_eq!(&source[comment.span.into_range()], comment.text);
         }
