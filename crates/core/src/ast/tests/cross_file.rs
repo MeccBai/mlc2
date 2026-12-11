@@ -41,5 +41,6 @@ fn analyze(package: &mut PackageSymbolTable, ast: &mut AbstractSyntaxTree) {
 mod access;
 mod function_pointer;
 mod instantiation;
+mod operator_overload;
 mod union;
 mod visibility;

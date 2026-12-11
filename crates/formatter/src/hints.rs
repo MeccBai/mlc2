@@ -487,6 +487,13 @@ impl<'a> Hints<'a> {
                         self.scope(scope);
                     }
                 }
+                TempStmt::Environment { bindings, scope } => {
+                    self.within(span.start, span.end, Token::LParen, Style::Vertical);
+                    for binding in bindings {
+                        self.expr(&binding.value);
+                    }
+                    self.scope(scope);
+                }
                 TempStmt::Anonymous(scope) => self.scope(scope),
                 TempStmt::MacroFor {
                     sequence, scope, ..

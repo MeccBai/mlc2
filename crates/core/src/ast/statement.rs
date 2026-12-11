@@ -6,6 +6,7 @@ mod assignment;
 mod compound;
 mod control;
 pub mod creator;
+mod environment;
 mod exits;
 mod iterator;
 mod usage;

@@ -23,6 +23,26 @@ fn literal(kind: TempLiteralKind, text: &str) -> TempExpr {
 }
 
 #[test]
+fn global_var_storage_cannot_be_borrowed() {
+    for (declarations, expression) in [
+        ("global var g = 0;", "@g"),
+        ("global var g = 0;", "@mut g"),
+        ("global var g:[i32:1] = [0];", "@g[0]"),
+        (
+            "unit Box { pub item:i32; }; global var g = Box{0};",
+            "@mut g.item",
+        ),
+    ] {
+        assert_error(
+            &format!("{declarations} func main() {{ val p = {expression}; }}"),
+            expression,
+            CompileError::IllegalUse(IllegalUseError::GlobalVariableBorrow),
+        );
+    }
+    valid("global var g = 0; global val fixed = 1; func main() { g += 2; val p = @fixed; var local = g; val q = @mut local; }");
+}
+
+#[test]
 fn invalid_operands_keep_their_diagnostic_spans() {
     for (source, expression, error) in [
         (
@@ -141,6 +161,7 @@ fn ordinary_call_never_falls_back_to_the_same_named_generic() {
         let span = (0..8).into();
         let ty = symbols.get_base(DataType::Integer, 32, true);
         let symbol = FuncSymbol {
+            environment: 0,
             parameter_spans: Vec::new(),
             const_generics: vec![],
             const_instance: None,

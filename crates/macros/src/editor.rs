@@ -15,6 +15,7 @@ pub fn reflection_bindings(scope: &TempScope, result: &mut Vec<(Span, Spanned<St
                 reflection_bindings(scope, result);
             }
             TempStmt::Anonymous(scope)
+            | TempStmt::Environment { scope, .. }
             | TempStmt::While { scope, .. }
             | TempStmt::For { scope, .. } => reflection_bindings(scope, result),
             TempStmt::If {

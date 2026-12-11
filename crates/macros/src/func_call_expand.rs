@@ -160,6 +160,7 @@ impl Expander<'_> {
             let ident = format!("__macro_arg_{i}");
             substitutions.insert(parameter.name.clone(), ident.clone());
             parameters.push(TempParam {
+                environment: false,
                 name: ident,
                 name_span: span,
                 ty: parameter.ty.clone(),
@@ -178,6 +179,7 @@ impl Expander<'_> {
                 constraint_args: vec![],
             });
             parameters.push(TempParam {
+                environment: false,
                 name: ident,
                 name_span: span,
                 ty: Some(ty(&generic, span)),
@@ -351,6 +353,7 @@ fn unroll(
             mut statement => {
                 match &mut statement {
                     TempStmt::Anonymous(scope)
+                    | TempStmt::Environment { scope, .. }
                     | TempStmt::While { scope, .. }
                     | TempStmt::For { scope, .. } => unroll(scope, pack, start, end, span)?,
                     TempStmt::If {

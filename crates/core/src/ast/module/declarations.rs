@@ -163,6 +163,35 @@ pub(super) fn parse(
                 return None;
             }
             let (mut symbol, name_span) = InterfaceSymbol::new(&mut config, symbol, &mut symbols);
+            let overload = if config.is_poisoned() {
+                return None;
+            } else {
+                use crate::ast::attribute::{
+                    FuncAttribute, invalid_operator, validate::operator_owner,
+                };
+                let key = symbol.attributes.iter().find_map(|attribute| {
+                    let FuncAttribute::Operator(operator) = attribute else {
+                        return None;
+                    };
+                    let (_, owner) =
+                        operator_owner(symbol.owner, symbols).expect("validated operator owner");
+                    Some((owner.to_owned(), operator.clone()))
+                });
+                if let Some((owner, operator)) = &key
+                    && symbols
+                        .local()
+                        .operator_interfaces
+                        .contains_key(&(owner.clone(), operator.clone()))
+                {
+                    invalid_operator(
+                        config,
+                        name_span,
+                        format!("{owner} already has an overload for {operator:?}"),
+                    );
+                    return None;
+                }
+                key
+            };
             if symbol.exported && !config.is_poisoned() {
                 crate::ast::types::visibility::check_exported_types(
                     config,
@@ -196,6 +225,13 @@ pub(super) fn parse(
             } else {
                 EnumBool::True(symbols.local_mut().interfaces.insert(ident, symbol))
             };
+            if let Some(key) = overload {
+                let entry = match index {
+                    EnumBool::True(index) => (index, false),
+                    EnumBool::False(index) => (index, true),
+                };
+                symbols.local_mut().operator_interfaces.insert(key, entry);
+            }
             Some((index, body))
         })
         .collect::<Vec<_>>();

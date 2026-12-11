@@ -25,6 +25,7 @@ pub(super) fn parse(
                 return;
             }
             let name = temp_variable.name.clone();
+            let mutable = temp_variable.value_type == crate::ast::types::ValueType::Flex;
             temp_variable.name = config.symbol_name(&name);
             if let Some(declaration) = Binding::declare(config, temp_variable, symbols, None) {
                 if let Ok(globals) = &mut initializers {
@@ -33,10 +34,11 @@ pub(super) fn parse(
                         Err(error) => initializers = Err(error),
                     }
                 }
-                symbols
-                    .local_mut()
-                    .globals
-                    .insert(name, (order, declaration.binding));
+                let local = symbols.local_mut();
+                if mutable {
+                    local.global_vars.insert(declaration.binding.name.clone());
+                }
+                local.globals.insert(name, (order, declaration.binding));
             }
         });
 

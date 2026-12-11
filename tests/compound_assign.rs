@@ -51,8 +51,13 @@ fn arithmetic_and_places_run_with_single_target_evaluation() {
         root.path().join("main.mml"),
         r#"
 unit Pair { pub value:i32; }
+#[operator(Add)]#
+pub Pair::func add(self, other:$Pair, env extra:i32)->Pair {
+    return Pair{self->value + other->value + extra};
+}
 func index(count:$mut i32)->i32 { $count += 1; return 0; }
 func change(p:$mut i32)->i32 { $p=100; return 2; }
+func change_pair(p:$mut Pair)->Pair { $p=Pair{100}; return Pair{2}; }
 func<T> add(p:$mut T,value:T) { $p += value; }
 func reversed(a:$[i32:5])->[i32:5] { return [($a)[4],($a)[3],($a)[2],($a)[1],($a)[0]]; }
 func main()->i32 {
@@ -87,6 +92,17 @@ func main()->i32 {
     var reversed_once = reversed(@sequence);
     sequence = reversed(@sequence);
     if(reversed_once[0]!=5 || sequence[0]!=5 || sequence[4]!=1){return 11;}
+    var pairs=[Pair{5}];
+    var pair_index_calls=0;
+    val rhs=Pair{2};
+    anonymous env(extra=3) {
+        pairs[index(@mut pair_index_calls)] += rhs;
+        if(pairs[0].value!=10 || pair_index_calls!=1){return 14;}
+        var changed=Pair{1};
+        changed += change_pair(@mut changed);
+        if(changed.value!=6){return 16;}
+    }
+    if(pairs[0].add(@rhs,4).value!=16){return 15;}
     return 0;
 }
 "#,

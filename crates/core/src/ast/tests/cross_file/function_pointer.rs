@@ -6,7 +6,7 @@ fn exported_function_pointer_signatures_resolve_across_files() {
     let mut owner = ast(
         1,
         "owner",
-        "export func apply(f:func(i32)->i32,x:i32)->i32{return f(x);} export func<T> generic_apply(f:func(T)->T,x:T)->T{return f(x);}",
+        "export func apply(f:func(i32)->i32,x:i32)->i32{return function_call(f,x);} export func<T> generic_apply(f:func(T)->T,x:T)->T{return function_call(f,x);}",
     );
     publish(&mut package, &mut owner);
     analyze(&mut package, &mut owner);

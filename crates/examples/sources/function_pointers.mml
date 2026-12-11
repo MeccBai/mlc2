@@ -14,7 +14,7 @@ func apply(
     callback: func(i32) -> i32,
     value: i32
 ) -> i32 {
-    return callback(value);
+    return function_call(callback, value);
 }
 
 

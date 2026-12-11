@@ -1,7 +1,7 @@
 # mlc_formatter
 
-唯一入口：`format(&str) -> Result<String, FormatError>`。不提供排版配置，
-不做符号重命名、语义分析或 import 加载，也不写文件。
+`format(&str) -> Result<String, FormatError>` 提供固定样式排版。
+`RenamePlan` 提供 `mlc fmt --rename` 所用的语法级改名。两者均在内存中处理源码。
 
 ```rust
 let output = mlc_formatter::format("func main(){var x=1;}")?;

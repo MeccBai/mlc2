@@ -2,7 +2,7 @@
 use super::{Binding, Statement};
 use crate::ast::{
     config::Config,
-    linear::build,
+    linear::{OperandInput, OperandSource, build},
     symbols::{Resolution, StatementContext},
 };
 use crate::parser::out::{Span, Spanned, TempExpr, TempPath};
@@ -31,15 +31,9 @@ pub(super) fn lower(
         },
         span,
     );
-    let initializer = (
-        TempExpr::Unary {
-            op: Operator::MutOf,
-            value: Box::new(target),
-        },
-        span,
-    );
-    let value = build::resolve(config, initializer, symbols, Some(context))?;
-    let ty = value.ty.with_immutability(true, symbols);
+    let (place, place_type) = build::place(config, target, symbols, Some(context), span)?;
+    let reference = place_type.make_ref(symbols, true);
+    let ty = reference.with_immutability(true, symbols);
     let binding = Rc::new(Binding {
         constant: Default::default(),
         read_count: Default::default(),
@@ -50,6 +44,18 @@ pub(super) fn lower(
     if !context.declare(config, binding.clone(), span) {
         return Err(crate::ast::linear::EirError { span });
     }
-    let declaration = Statement::declare_operand(binding, value.into_input(span));
+    let declaration = Statement::declare_operand(
+        binding,
+        Ok(OperandInput {
+            source: OperandSource::Unary {
+                op: Operator::MutOf,
+                input: Box::new(place.source),
+                ty: reference,
+                span,
+            },
+            target: None,
+            transfer: None,
+        }),
+    );
     Ok((declaration, dereference))
 }

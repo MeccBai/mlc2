@@ -12,7 +12,7 @@ pub(super) fn resolve_binary(
     context: Option<&StatementContext>,
     compound_target: Option<TypeIndex>,
 ) -> Result<ResolvedOperand, EirError> {
-    let mut operands = operands
+    let operands = operands
         .into_iter()
         .map(|operand| {
             let at = operand.1;
@@ -24,6 +24,23 @@ pub(super) fn resolve_binary(
             value.map(|value| (value, at))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    if operands
+        .iter()
+        .any(|(operand, _)| super::overload::unit(operand.ty, symbols))
+    {
+        return super::overload::infix(config, operands, &operators, symbols, context);
+    }
+    resolve_native(config, operands, operators, span, symbols, compound_target)
+}
+
+pub(super) fn resolve_native(
+    config: &mut Config,
+    mut operands: Vec<(ResolvedOperand, Span)>,
+    operators: Vec<Operator>,
+    span: Span,
+    symbols: &mut dyn Resolution,
+    compound_target: Option<TypeIndex>,
+) -> Result<ResolvedOperand, EirError> {
     for (operand, _) in &operands {
         if operand.ty.is_empty() || operand.initializer {
             config.submit_error(

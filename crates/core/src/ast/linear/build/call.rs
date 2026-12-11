@@ -7,7 +7,6 @@ pub(super) enum Target {
     Direct(FuncIndex),
     Inferred(FuncIndex),
     Explicit(FuncIndex),
-    Indirect,
 }
 
 pub(super) fn target(
@@ -30,13 +29,10 @@ pub(super) fn target(
     let TempCallee::Expr(callee) = callee else {
         return None;
     };
-    let path = match &callee.0 {
-        TempExpr::Path(path) => path,
-        TempExpr::Member { .. } | TempExpr::MacroMember { .. } => return None,
-        _ => return Some(Target::Indirect),
+    let TempExpr::Path(path) = &callee.0 else {
+        return None;
     };
     match symbols.resolve_path(config, path, context)? {
-        PathSymbol::Variable(_) => Some(Target::Indirect),
         PathSymbol::Function { index, generic } => {
             let symbol = symbols.get_function(index, generic);
             (symbol.builtin().is_none()).then_some(if generic {
@@ -59,21 +55,14 @@ pub(super) fn resolve_call(
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
     let pipeline = matches!(&callee, TempCallee::Expr(callee) if callee.1.start > span.start);
-    let (index, pointer) = match (target, callee) {
-        (Target::Direct(index) | Target::Inferred(index), _) => (index, None),
-        (Target::Explicit(index), TempCallee::GenericPath { args, .. }) => (
-            instantiate_explicit(config, index, args, span, symbols, context)?,
-            None,
-        ),
-        (Target::Indirect, TempCallee::Expr(callee)) => {
-            let callee_span = callee.1;
-            let pointer = resolve(config, *callee, symbols, context)?;
-            let (index, pointer) = pointer_target(config, pointer, callee_span, span, symbols)?;
-            (index, Some(pointer))
+    let index = match (target, callee) {
+        (Target::Direct(index) | Target::Inferred(index), _) => index,
+        (Target::Explicit(index), TempCallee::GenericPath { args, .. }) => {
+            instantiate_explicit(config, index, args, span, symbols, context)?
         }
         _ => unreachable!("resolved callee"),
     };
-    let arguments = args
+    let mut arguments = args
         .into_iter()
         .map(|arg| {
             let span = arg.1;
@@ -81,52 +70,68 @@ pub(super) fn resolve_call(
         })
         .collect::<Result<Vec<_>, _>>()?;
 
+    let symbol = symbols.get_function(index, matches!(target, Target::Inferred(_)));
+    if symbol.const_signature.is_none() {
+        super::environment::complete(
+            config,
+            &mut arguments,
+            &symbol.params,
+            symbol.environment,
+            false,
+            span,
+            symbols,
+            context,
+        )?;
+    }
     let index = if matches!(target, Target::Inferred(_)) {
         instantiate_inferred(config, index, &arguments, span, symbols, context)?
     } else {
         index
     };
     finish(
-        config, index, pointer, arguments, pipeline, span, symbols, context,
+        config, index, None, arguments, pipeline, span, symbols, context,
     )
-}
-
-fn pointer_target(
-    config: &mut Config,
-    pointer: ResolvedOperand,
-    callee_span: Span,
-    span: Span,
-    symbols: &dyn Resolution,
-) -> Result<(FuncIndex, Box<OperandSource>), EirError> {
-    let signature = if pointer.ty.is_empty() {
-        None
-    } else {
-        match symbols.get_type(pointer.ty).unqualified() {
-            crate::ast::types::CompileType::Function(function) => Some(function.signature),
-            _ => None,
-        }
-    };
-    let index =
-        signature.ok_or_else(|| illegal(config, IllegalUseError::SymbolNotCallable, span))?;
-    Ok((index, Box::new(pointer.into_input(callee_span)?.source)))
 }
 
 pub(super) fn indirect(
     config: &mut Config,
-    pointer: ResolvedOperand,
-    args: Vec<(Span, ResolvedOperand)>,
-    callee_span: Span,
+    args: Vec<Spanned<TempExpr>>,
+    pipeline: bool,
     span: Span,
-    symbols: &dyn Resolution,
+    symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
-    let (index, pointer) = pointer_target(config, pointer, callee_span, span, symbols)?;
+    let mut args = args.into_iter();
+    let first = args
+        .next()
+        .ok_or_else(|| illegal(config, IllegalUseError::ArgumentCountMismatch, span))?;
+    let pointer_span = first.1;
+    let pointer = resolve(config, first, symbols, context)?;
+    let index = if !pointer.ty.is_empty()
+        && let crate::ast::types::CompileType::Function(function) =
+            symbols.get_type(pointer.ty).unqualified()
+    {
+        function.signature
+    } else {
+        return Err(illegal(
+            config,
+            IllegalUseError::SymbolNotCallable,
+            pointer_span,
+        ));
+    };
+    let pointer = Box::new(pointer.into_input(pointer_span)?.source);
+    let args = args
+        .map(|arg| {
+            let at = arg.1;
+            resolve(config, arg, symbols, context).map(|arg| (at, arg))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     finish(
         config,
         index,
         Some(pointer),
         args,
-        callee_span.start > span.start,
+        pipeline,
         span,
         symbols,
         context,
@@ -481,6 +486,15 @@ pub(super) fn unresolved(
         Some(PathSymbol::Variable(binding)) if binding.is_poisoned() => {
             config.propagate_poison();
             return EirError { span };
+        }
+        Some(PathSymbol::Variable(binding))
+            if !binding.var_type.is_empty()
+                && matches!(
+                    symbols.get_type(binding.var_type).unqualified(),
+                    crate::ast::types::CompileType::Function(_)
+                ) =>
+        {
+            CompileError::IllegalUse(IllegalUseError::ExplicitFunctionCallRequired)
         }
         Some(PathSymbol::EnumValue(_) | PathSymbol::Variable(_)) => {
             CompileError::IllegalUse(IllegalUseError::SymbolNotCallable)

@@ -1,5 +1,6 @@
 use crate::ast::builtins::Builtin;
 use crate::lexer::Span;
+use mlc_syntax::operators::Operator;
 pub(crate) mod validate;
 use crate::{ast::config::Config, diagnostic::warning::Warning};
 use std::{
@@ -27,6 +28,7 @@ pub enum FuncAttribute {
     Abort,
     Interrupt(String),
     Builtin(Builtin),
+    Operator(Operator),
 }
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub enum UnitAttribute {
@@ -58,6 +60,32 @@ fn attribute_parse<T: Attribute + PartialEq + Eq + std::hash::Hash>(
 
 impl Attribute for FuncAttribute {
     fn new(config: &mut Config, name: &str, span: Span) -> Self {
+        if name == "operator" {
+            invalid_operator(config, span, "operator requires a tag such as Add");
+            return Self::Empty;
+        }
+        if let Some(operator) = name
+            .strip_prefix("operator(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            return match operator {
+                "Add" => Self::Operator(Operator::Add),
+                "Sub" => Self::Operator(Operator::Subtract),
+                "Mul" => Self::Operator(Operator::Multiply),
+                "Div" => Self::Operator(Operator::Divide),
+                "Mod" => Self::Operator(Operator::Remainder),
+                "Eq" => Self::Operator(Operator::Equal),
+                "NotEq" => Self::Operator(Operator::NotEqual),
+                "Great" => Self::Operator(Operator::Greater),
+                "Less" => Self::Operator(Operator::Less),
+                "GreatEq" => Self::Operator(Operator::GreaterOrEqual),
+                "LessEq" => Self::Operator(Operator::LessOrEqual),
+                _ => {
+                    invalid_operator(config, span, "unknown operator tag");
+                    Self::Empty
+                }
+            };
+        }
         if let Some(handler) = name
             .strip_prefix("interrupt(")
             .and_then(|s| s.strip_suffix(')'))
@@ -77,8 +105,26 @@ impl Attribute for FuncAttribute {
     }
 
     fn parse(config: &mut Config, names: Vec<String>, span: Span) -> HashSet<Self> {
+        if names
+            .iter()
+            .filter(|name| name.starts_with("operator("))
+            .count()
+            > 1
+        {
+            invalid_operator(config, span, "a method can overload only one operator");
+        }
         attribute_parse::<Self>(config, names, span)
     }
+}
+
+pub(super) fn invalid_operator(config: &mut Config, span: Span, reason: impl Into<String>) {
+    use crate::diagnostic::error::{CompileError, IllegalUseError};
+    config.submit_error(
+        CompileError::IllegalUse(IllegalUseError::InvalidOperator {
+            reason: reason.into(),
+        }),
+        span,
+    );
 }
 
 impl Attribute for UnitAttribute {

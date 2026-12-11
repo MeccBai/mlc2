@@ -134,7 +134,7 @@ $catalogueLock = [IO.File]::Open($lockPath, [IO.FileMode]::CreateNew, [IO.FileAc
 try {
     $records = Read-PackageRecords $destinationCatalogue
     foreach ($name in @('std', 'c_std')) {
-        if ($sourceRecords.Contains("$name/0.3.0")) {
+        if ($sourceRecords.Contains("$name/0.3.1")) {
             $records.Remove("$name/0.2.4")
             $records.Remove("$name/0.2.5")
         }

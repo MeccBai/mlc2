@@ -29,7 +29,7 @@ pub(super) fn associated(
     )
     .ok_or(EirError { span })?;
     let owner = owner.with_immutability(false, symbols);
-    let args = resolve_arguments(config, args, symbols, context)?;
+    let mut args = resolve_arguments(config, args, symbols, context)?;
     let Some((index, generic)) = associated_candidate(owner, name, symbols) else {
         config.submit_error(CompileError::Resolve(ResolveError::UnknownInterface), span);
         return Err(EirError { span });
@@ -42,6 +42,16 @@ pub(super) fn associated(
             span,
         ));
     }
+    super::environment::complete(
+        config,
+        &mut args,
+        &symbol.params,
+        symbol.environment,
+        false,
+        span,
+        symbols,
+        context,
+    )?;
     let index = if generic {
         let symbol = symbol.clone();
         let mut bindings = HashMap::new();
@@ -189,8 +199,16 @@ pub(super) fn member(
             symbols,
             context,
         )?;
-        let args = resolve_arguments(config, args, symbols, context)?;
-        return call::indirect(config, pointer, args, callee_span, span, symbols, context);
+        let error = if !pointer.ty.is_empty()
+            && matches!(
+                symbols.get_type(pointer.ty).unqualified(),
+                crate::ast::types::CompileType::Function(_)
+            ) {
+            IllegalUseError::ExplicitFunctionCallRequired
+        } else {
+            IllegalUseError::SymbolNotCallable
+        };
+        return Err(illegal(config, error, callee_span));
     }
     let owner = owner.with_immutability(false, symbols);
     let Some((index, generic)) = associated_candidate(owner, name, symbols) else {
@@ -320,6 +338,25 @@ fn method(
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
+    let args = resolve_arguments(config, args, symbols, context)?;
+    method_values(
+        config, base, base_span, index, generic, indirect, args, pipeline, span, symbols, context,
+    )
+}
+
+pub(super) fn method_values(
+    config: &mut Config,
+    base: ResolvedOperand,
+    base_span: Span,
+    index: InterfaceIndex,
+    generic: bool,
+    indirect: bool,
+    mut args: Vec<(Span, ResolvedOperand)>,
+    pipeline: bool,
+    span: Span,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
     let symbol = symbols.get_interface(index, generic).clone();
     let mut values = Vec::new();
     if symbol.receiver_type.is_some() {
@@ -348,7 +385,17 @@ fn method(
         };
         values.push((base_span, receiver));
     }
-    values.extend(resolve_arguments(config, args, symbols, context)?);
+    super::environment::complete(
+        config,
+        &mut args,
+        &symbol.params,
+        symbol.environment,
+        false,
+        span,
+        symbols,
+        context,
+    )?;
+    values.extend(args);
     let index = if generic {
         infer_instance(
             config,
@@ -400,10 +447,32 @@ pub(super) fn path_call(
             bindings.insert(symbol.generic_map[name], ty);
         }
         let index = instantiate(config, index, &bindings, span, symbols, context)?;
-        let values = resolve_arguments(config, args, symbols, context)?;
+        let mut values = resolve_arguments(config, args, symbols, context)?;
+        let symbol = symbols.get_interface_regular(index);
+        super::environment::complete(
+            config,
+            &mut values,
+            &symbol.params,
+            symbol.environment,
+            symbol.receiver_type.is_some(),
+            span,
+            symbols,
+            context,
+        )?;
         return finish(config, index, values, pipeline, span, symbols);
     }
-    let values = resolve_arguments(config, args, symbols, context)?;
+    let mut values = resolve_arguments(config, args, symbols, context)?;
+    let symbol = symbols.get_interface(index, generic);
+    super::environment::complete(
+        config,
+        &mut values,
+        &symbol.params,
+        symbol.environment,
+        symbol.receiver_type.is_some(),
+        span,
+        symbols,
+        context,
+    )?;
     let index = if generic {
         infer_instance(
             config,

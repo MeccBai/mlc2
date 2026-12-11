@@ -53,6 +53,8 @@ pub struct StatementContext {
     belong: EnumBool<InterfaceIndex, FuncIndex>,
     frames: Vec<ScopeFrame>,
     receiver: Option<Rc<Binding>>,
+    pub(crate) environment: HashMap<String, Rc<Binding>>,
+    pub(crate) in_environment: bool,
     generic_parameters: HashMap<String, GenericIndex>,
     parameters: HashMap<String, Rc<Binding>>,
     type_bindings: HashMap<String, crate::ast::TypeIndex>,
@@ -83,10 +85,24 @@ impl StatementContext {
             belong,
             frames: vec![ScopeFrame::new()],
             receiver: None,
+            environment: HashMap::new(),
+            in_environment: false,
             generic_parameters: HashMap::new(),
             parameters: HashMap::new(),
             type_bindings: HashMap::new(),
             instantiation_actives: None,
+        }
+    }
+
+    pub(crate) fn register_environment_parameters(
+        &mut self,
+        parameters: &[crate::ast::linear::VariableId],
+        count: usize,
+    ) {
+        for parameter in parameters.iter().rev().take(count) {
+            if let Some(binding) = self.lookup(&parameter.name).cloned() {
+                self.environment.insert(parameter.name.clone(), binding);
+            }
         }
     }
 

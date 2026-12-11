@@ -48,6 +48,7 @@ pub struct FuncSymbol {
     pub name: String,
     pub params: Vec<(TypeIndex, String)>,
     pub parameter_spans: Vec<Span>,
+    pub environment: usize,
     pub ret_type: Option<TypeIndex>,
     pub generics: Vec<String>,
     pub generic_map: HashMap<String, GenericIndex>,
@@ -82,6 +83,7 @@ pub struct InterfaceSymbol {
     pub name: String,
     pub params: Vec<(TypeIndex, String)>,
     pub parameter_spans: Vec<Span>,
+    pub environment: usize,
     pub ret_type: Option<TypeIndex>,
 }
 
@@ -97,6 +99,16 @@ impl FuncSymbol {
     ) -> (Self, Span) {
         let name_span = prototype.name_span;
         let mut attributes = FuncAttribute::parse(config, prototype.attributes, name_span);
+        if attributes
+            .iter()
+            .any(|attribute| matches!(attribute, FuncAttribute::Operator(_)))
+        {
+            attribute::invalid_operator(
+                config,
+                name_span,
+                "operator attributes require an interface with a Unit receiver",
+            );
+        }
         if prototype.visibility == TempVisibility::Export
             && attributes
                 .iter()
@@ -125,6 +137,11 @@ impl FuncSymbol {
         let (type_params, const_generics) = super::const_generic::split(config, prototype.generics);
         let (generics, generic_map, types) =
             bindings::generics(config, "func", &name, type_params, symbols);
+        let environment = prototype
+            .params
+            .iter()
+            .filter(|param| param.environment)
+            .count();
         let parameter_spans = prototype
             .params
             .iter()
@@ -145,6 +162,13 @@ impl FuncSymbol {
         };
 
         validate::parameters(config, &attributes, &params, symbols, name_span);
+        super::linear::build::environment::validate(
+            config,
+            &params,
+            environment,
+            symbols,
+            name_span,
+        );
         (
             Self {
                 const_generics,
@@ -154,6 +178,7 @@ impl FuncSymbol {
                 name,
                 params,
                 parameter_spans,
+                environment,
                 ret_type,
                 generics,
                 generic_map,
@@ -184,6 +209,7 @@ impl FuncBody {
                 &HashMap::new(),
                 symbol.span,
             );
+            context.register_environment_parameters(&parameters, symbol.environment);
             Statement::parse_scope_with_tail(config, prototype, symbols, &mut context)
         } else {
             (Vec::new(), None)
@@ -273,6 +299,11 @@ impl InterfaceSymbol {
         let name = SymbolName::callable(owner_name.as_deref(), &prototype.name);
         let (generics, generic_map, types) =
             bindings::generics(config, "interface", &name, prototype.generics, symbols);
+        let environment = prototype
+            .params
+            .iter()
+            .filter(|param| param.environment)
+            .count();
         let parameter_spans = prototype
             .params
             .iter()
@@ -286,7 +317,7 @@ impl InterfaceSymbol {
             symbols,
         );
 
-        let (public, exported) = match prototype.visibility {
+        let (public, mut exported) = match prototype.visibility {
             TempVisibility::Public => (true, false),
             TempVisibility::Private => (false, false),
             TempVisibility::Export => (false, true),
@@ -326,6 +357,24 @@ impl InterfaceSymbol {
                 )
             })
             .unwrap_or(TypeIndex::empty());
+        if let Some(operator) = attributes.iter().find_map(|attribute| match attribute {
+            FuncAttribute::Operator(operator) => Some(operator),
+            _ => None,
+        }) && !config.is_poisoned()
+        {
+            exported = attribute::validate::operator(
+                config,
+                symbols,
+                owner,
+                &params[..params.len() - environment],
+                ret_type,
+                operator,
+                public,
+                prototype.has_self,
+                prototype.mutable,
+                name_span,
+            );
+        }
         let name = if owner.is_empty() {
             name
         } else {
@@ -353,6 +402,13 @@ impl InterfaceSymbol {
             );
         }
         attribute::validate::parameters(config, &attributes, &params, symbols, name_span);
+        super::linear::build::environment::validate(
+            config,
+            &params,
+            environment,
+            symbols,
+            name_span,
+        );
         let receiver_type = (prototype.has_self && !owner.is_empty())
             .then(|| owner.make_ref(symbols, prototype.mutable));
         (
@@ -361,6 +417,7 @@ impl InterfaceSymbol {
                 name,
                 params,
                 parameter_spans,
+                environment,
                 ret_type,
                 generics: generics,
                 generic_map: generic_map,
@@ -401,6 +458,7 @@ impl Interface {
                 &HashMap::new(),
                 symbol.span,
             );
+            context.register_environment_parameters(&parameters, symbol.environment);
             Statement::parse_scope_with_tail(config, prototype, symbols, &mut context)
         } else {
             (Vec::new(), None)

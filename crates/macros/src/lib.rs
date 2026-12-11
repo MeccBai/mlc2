@@ -317,6 +317,12 @@ impl Expander<'_> {
                     self.expression(iterator, owner, &constants, depth)?;
                     self.scope(scope, owner, &constants, depth)?;
                 }
+                TempStmt::Environment { bindings, scope } => {
+                    for binding in bindings {
+                        self.expression(&mut binding.value, owner, &constants, depth)?;
+                    }
+                    self.scope(scope, owner, &constants, depth)?;
+                }
                 TempStmt::Anonymous(scope) => self.scope(scope, owner, &constants, depth)?,
                 TempStmt::StaticMatch { value, branches } | TempStmt::Match { value, branches } => {
                     self.expression(value, owner, &constants, depth)?;

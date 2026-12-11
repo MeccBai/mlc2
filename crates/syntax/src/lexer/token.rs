@@ -182,6 +182,8 @@ pub enum Token {
     Null,
     #[token("anonymous")]
     Anonymous,
+    #[token("env")]
+    Environment,
 
     #[token("_", priority = 3)]
     Default,

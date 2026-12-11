@@ -107,7 +107,12 @@ pub enum Commands {
     /// Create a new project directory with a manifest and an entry source file.
     Init { project: PathBuf },
     /// Format one source file, or all project sources when no input is given.
-    Fmt { input: Option<PathBuf> },
+    Fmt {
+        input: Option<PathBuf>,
+        /// Normalize identifier spelling along with layout.
+        #[arg(long)]
+        rename: bool,
+    },
     /// Generate LLVM IR only, without object emission or linking.
     Ll { input: PathBuf },
     /// Convert a restricted C header or declaration TOML to a binary symbol table.

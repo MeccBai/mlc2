@@ -437,6 +437,14 @@ impl Statement {
                 symbols,
                 context.as_deref(),
             ),
+            TempStmt::Environment { bindings, scope } => super::environment::build(
+                config,
+                bindings,
+                scope,
+                symbols,
+                context.as_deref(),
+                span,
+            ),
             TempStmt::Anonymous(scope) => {
                 let mut child = context
                     .as_deref()

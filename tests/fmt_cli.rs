@@ -99,3 +99,57 @@ fn rejects_missing_file_and_directory_argument() {
     );
     assert!(!invoke(root.path(), &["fmt", "."]).status.success());
 }
+
+#[test]
+fn rename_normalizes_project_identifiers_and_is_idempotent() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    fs::write(&path, "unit http_result{pub statusCode:i32;} func ReadResult(inputNumber:i32)->http_result { const limitValue=6; var returnValue=http_result{inputNumber+limitValue};return returnValue;}").unwrap();
+    let caller = root.path().join("caller.mml");
+    fs::write(&caller, "import main;func run(){main::ReadResult(1);}").unwrap();
+    success(invoke(root.path(), &["fmt", "--rename"]));
+    let formatted = fs::read_to_string(&path).unwrap();
+    for expected in [
+        "unit HttpResult",
+        "status_code",
+        "func read_result(input_number:",
+        "const LIMIT_VALUE",
+        "var return_value",
+    ] {
+        assert!(formatted.contains(expected), "{expected}: {formatted}");
+    }
+    success(invoke(root.path(), &["fmt", "--rename"]));
+    assert_eq!(fs::read_to_string(&path).unwrap(), formatted);
+    assert!(
+        fs::read_to_string(caller)
+            .unwrap()
+            .contains("main::read_result(1)")
+    );
+}
+
+#[test]
+fn rename_rejects_collisions_before_writing() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let original = "func main(){var aName=1;var a_name=2;}";
+    fs::write(&path, original).unwrap();
+    let output = invoke(root.path(), &["fmt", "--rename"]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("same name a_name"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+}
+
+#[test]
+fn refuses_to_format_library_sources() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("entry.mml");
+    let original = "export func ReadValue(){}";
+    fs::write(&file, original).unwrap();
+    fs::write(root.path().join("Project.toml"), "[Project]\nName='library'\nVersion='1'\nOutputDir='out'\n[[Project.Targets]]\nName='library'\nType='static'").unwrap();
+    for args in [&["fmt", "entry.mml"][..], &["fmt", "--rename"][..]] {
+        let output = invoke(root.path(), args);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("library"));
+    }
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+}

@@ -60,14 +60,20 @@ success 为 false，退出码保持该值。
 ```powershell
 mlc fmt main.mml     # 原地格式化单个文件
 mlc fmt             # 递归格式化整个项目的 .mml 源码
+mlc fmt --rename    # 同时按约定整理标识符
 ```
 
 不提供样式配置。项目根目录为当前目录或最近的包含 Project.toml 的父目录；
 无配置时使用当前目录。跳过隐藏目录、符号链接、build、target、objects、tools、
-runtimes，以及项目配置的输出/缓存目录。不加载 import，不要求语义分析成功。
-单文件模式不读取项目配置。项目中任一文件存在词法/语法错误时，本次不写回任何文件。
+runtimes、packages，以及项目配置的输出、缓存和库目录。静态库和动态库项目禁止格式化。
+不加载 import，不要求语义分析成功。项目中任一文件存在词法或语法错误时，本次不写回任何文件。
 所有输出先暂存，再逐文件原子替换；文件系统写入失败不保证整个项目回滚。
 格式未改变的文件不会重写，保留时间戳。
+
+`--rename` 按声明语法收集名称。类型、泛型参数和枚举项使用 `UpperCamelCase`，
+常量使用 `SCREAMING_SNAKE_CASE`，函数、宏、字段、参数和局部变量使用 `snake_case`。
+处理范围内相同拼写的标识符统一替换。模块路径和 C ABI 声明保留原拼写。
+目标名称冲突或命名类别冲突时整次报错。跨文件改名使用项目模式。
 
 ```powershell
 cargo build --bins
@@ -99,7 +105,7 @@ mlc example hello-world   # 仅打印源码，不编译或运行
 mlc example generics
 mlc ll main.mml             # 仅生成 LLVM IR，默认 build/ll/<mode>/<triplet>
 mlc ll main.mml -o ir       # 指定 .ll 输出目录
-mlc symbols packages/c_std/0.3.0/source/c_std/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
+mlc symbols packages/c_std/0.3.1/source/c_std/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
 mlc symbols c_api.toml -o declarations/c_api.sym
 mlc symbols native.h       # 固定宽度 C 声明 → native.sym
 mlc symbols native.h --module c_std::native --triplet x86_64-pc-windows-msvc

@@ -92,6 +92,7 @@ null 已有词法与临时节点，但尚无完整的公共空指针初始化约
 | global var / val / const ... | 当前模块的全局变量     |
 
 全部变量必须初始化。省略类型时由右侧推断。
+`global var` 及其按值存储的字段和数组元素禁止使用 `@` 或 `@mut` 取引用。可以直接读取和赋值。
 可变性存储在类型本身，不是 TypeIndex 上的独立标志。
 val 引用自身不可重绑，但若其 pointee 为可变，仍可通过引用修改 pointee。
 const 不是任意函数的编译期执行；普通用户函数调用不能作为 const 初始化器。
@@ -242,6 +243,34 @@ func main() -> i32 {
 索引接受数组与整型索引；Ref 的索引访问已开放，可用于指针指向的动态存储。
 普通 Ref 的索引不携带容量，不提供自动长度或完整边界安全保证。
 取引用和解引用的组合注意优先级，复杂表达式可以明确加括号。
+
+### 运算符重载与 ENV
+
+`#[operator(Add)]#` 将普通 interface 绑定到运算符。每个 Unit 对同一种运算符只能声明一个重载，声明须和 Unit 位于同一模块，使用 `pub` 和只读 `self`，导出随 Unit。左右操作数必须是同一个具体 Unit 类型。右参可以按值或以只读引用接收。算术重载返回该 Unit，比较重载返回 `bool`。
+
+支持 `Add`、`Sub`、`Mul`、`Div`、`Mod`、`Eq`、`NotEq`、`Great`、`Less`、`GreatEq` 和 `LessEq`。各运算独立绑定。复合赋值通过对应的算术运算求值再写回，左侧位置只求值一次。
+
+`env` 参数连续放在签名末尾。直接调用可按位置显式传入全部 ENV 实参，也可完全省略，由编译器按名字从当前词法环境查找，再检查类型。部分传入会报错。ENV 参数和块内绑定均不能含有拥有型资源。ENV 块不可嵌套。环境只在当前函数体内生效，函数收到的 ENV 参数可以在自己的函数体内继续作为 ENV 使用。
+
+带 ENV 的重载仅在 `anonymous env(...)` 中可使用运算符写法。普通方法调用可以显式传入全部 ENV 实参。
+
+```rust
+unit Point { pub x:i32; }
+
+#[operator(Add)]#
+pub Point::func add(self, other:$Point, env offset:i32) -> Point {
+    return Point{self->x + other->x + offset};
+}
+
+func main() -> i32 {
+    var point = Point{1};
+    val other = Point{2};
+    anonymous env(offset = 3) {
+        point += other;
+    }
+    return point.add(@other, 4).x - 12;
+}
+```
 
 ## 8. Unit、初始化列表与字段
 
@@ -540,11 +569,11 @@ func max(a:i32,b:i32) -> i32 {
     return b;
 }
 func<T> identity(value:T) -> T { return value; }
-func apply(f:func(i32,i32)->i32) -> i32 { return f(4,7); }
+func apply(f:func(i32,i32)->i32) -> i32 { return function_call(f,4,7); }
 func main() -> i32 {
     var pointer:func(i32,i32)->i32 = function_get(max);
     var specialized = function_get<u32>(identity);
-    var result = specialized(cast<u32>(42));
+    var result = function_call(specialized,cast<u32>(42));
     return apply(pointer);
 }
 ```
@@ -557,7 +586,8 @@ function_get<T1,T2>(name) 按顺序实例化泛型函数，实参必须完整且
 func(T)->T 中的泛型随外层声明实例化，也参与泛型函数调用推断。
 类型身份由参数、返回类型、可变参数标志和 ABI 决定，不包含函数名称。
 显式 func(...) 类型为内部 ABI；C ABI 指针可从外部函数自动推断，但不能赋给内部 ABI 类型。
-支持间接调用与相同签名的复制、赋值；不支持 lambda、null 函数指针、算术或值 match。
+间接调用使用 `function_call(pointer, args...)`，签名中的参数全部按位置显式传入，包括 ENV 参数。
+支持相同签名的复制和赋值。不支持 lambda、null 函数指针、算术或值 match。
 不能取得 Interface、cast、alloc 等编译器内建函数的地址。
 
 ## 17. 控制流与作用域
@@ -665,6 +695,7 @@ Unit 和固定数组递归析构资源成员；Union 只析构活跃候选。
 |-----------------------------|-------------------------------|------------------|
 | cast<T>(value)              | 显式基本类型 / Ref 转换       | 否               |
 | const_c_str("text")         | 静态只读 C 字符串，自动追加零 | 否               |
+| function_call(pointer, args...) | 显式间接调用 | 否 |
 | function_get(name)         | 普通函数地址                  | 否               |
 | function_get<T,...>(name)  | 泛型函数实例地址              | 否               |
 | std::mem::alloc<T>(count)   | 分配 count 个 T，返回 Res     | import std::mem; |
@@ -739,7 +770,7 @@ using Number = i32;
 func identity(value:Number) -> Number { return value; }
 func main() -> i32 {
     var callback:func(i32)->i32 = function_get(identity);
-    return callback(42);
+    return function_call(callback,42);
 }
 ```
 

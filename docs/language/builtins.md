@@ -1,6 +1,6 @@
 # Built-in functions
 
-`cast`, `str::len`, `const_c_str` and `function_get` are compiler-owned names.
+`cast`, `str::len`, `const_c_str`, `function_get` and `function_call` are compiler-owned names.
 Memory operations require `import std::mem;` or an import that re-exports it; the old bare `alloc`/`dealloc`
 interfaces are not provided.
 
@@ -49,7 +49,9 @@ builtin conversion interface is `cast<i8>(300)`.
 
 `function_get(name)` obtains a function pointer; `function_get<T,...>(name)`
 explicitly instantiates its generic target. The pointer type is `func(args) -> T`;
-Interface addresses and capturing lambdas are not supported.
+invoke it with `function_call(pointer, args...)`. An indirect call supplies every
+parameter explicitly, including ENV parameters. Interface method addresses
+and capturing lambdas are not supported.
 
 Resource ownership does not provide a complete borrow checker. Ordinary references
 can be indexed, and callers remain responsible for bounds and alias lifetime safety.

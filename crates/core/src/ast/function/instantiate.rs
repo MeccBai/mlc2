@@ -225,6 +225,16 @@ impl FuncIndex {
             return FuncIndex::empty();
         }
 
+        crate::ast::linear::build::environment::validate(
+            config,
+            &symbol.params,
+            symbol.environment,
+            symbols,
+            span,
+        );
+        if config.is_poisoned() {
+            return FuncIndex::empty();
+        }
         symbol.name = name.clone();
         symbol.generics.clear();
         symbol.generic_map.clear();
@@ -311,6 +321,16 @@ impl InterfaceIndex {
         )
         .is_none()
         {
+            return InterfaceIndex::empty();
+        }
+        crate::ast::linear::build::environment::validate(
+            config,
+            &symbol.params,
+            symbol.environment,
+            symbols,
+            span,
+        );
+        if config.is_poisoned() {
             return InterfaceIndex::empty();
         }
         let Some(owner) = substitute(config, symbol.owner, params, symbols, actives, span) else {

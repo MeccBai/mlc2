@@ -161,7 +161,7 @@ fn nested_aggregate_fields_emit_typed_instructions_before_initialization() {
 
 #[test]
 fn declared_array_initialization_resolves_direct_and_indirect_calls() {
-    let source = "func id(x:i64)->i64{return x;} func main(f:func(i64)->i64){var a:[i64:4]=[id(1),f(2),4294967296];}";
+    let source = "func id(x:i64)->i64{return x;} func main(f:func(i64)->i64){var a:[i64:4]=[id(1),function_call(f,2),4294967296];}";
     let (ast, _) = parse(source);
     let body = ast.body.last().unwrap().eir().unwrap();
     let [Stmt::Declare { initializer, .. }] = body.statements() else {
@@ -170,7 +170,7 @@ fn declared_array_initialization_resolves_direct_and_indirect_calls() {
     let instructions = body.instructions(*initializer);
     assert_eq!(
         &source[body.span(*initializer).into_range()],
-        "[id(1),f(2),4294967296]"
+        "[id(1),function_call(f,2),4294967296]"
     );
     assert!(
         instructions

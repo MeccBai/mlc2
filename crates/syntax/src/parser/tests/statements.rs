@@ -1,6 +1,41 @@
 use super::*;
 
 #[test]
+fn anonymous_env_keeps_ordered_bindings_and_ordinary_nested_scopes() {
+    let source = r#"func main() {
+        anonymous env(KEY = "abc", API = base("users"),) {
+            anonymous { request("/users"); }
+        }
+    }"#;
+    let module = parse_ok(source);
+    let TempGlobalStmt::Func(function) = &module[0].0 else {
+        panic!("expected function");
+    };
+    let TempStmt::Environment { bindings, scope } =
+        &function.body.as_ref().unwrap().statements[0].0
+    else {
+        panic!("expected env block");
+    };
+    assert_eq!(bindings.len(), 2);
+    assert_eq!(bindings[0].name, "KEY");
+    assert_eq!(&source[bindings[1].name_span.into_range()], "API");
+    assert!(matches!(bindings[1].value.0, TempExpr::Call { .. }));
+    assert!(matches!(scope.statements[0].0, TempStmt::Anonymous(_)));
+}
+
+#[test]
+fn anonymous_env_rejects_empty_and_duplicate_bindings() {
+    for source in [
+        "func main() { anonymous env() {} }",
+        "func main() { anonymous env(KEY = 1, KEY = 2) {} }",
+    ] {
+        let lexed = tokenize(source).unwrap();
+        let (_, errors) = parse(&lexed.tokens, source.len());
+        assert!(!errors.is_empty(), "{source} should be rejected");
+    }
+}
+
+#[test]
 fn resource_types_parse_in_parameters_returns_and_variables() {
     let module = parse_ok("func f(p:res $mut i32) -> res $i32 { var t:res $mut i32 = p; }");
     let TempGlobalStmt::Func(function) = &module[0].0 else {

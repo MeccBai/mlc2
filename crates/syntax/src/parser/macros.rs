@@ -60,6 +60,7 @@ where
             name,
             name_span,
             ty: Some(ty),
+            environment: false,
         });
     let typed = operator(Token::LAngle)
         .ignore_then(spanned_ident().map(|(name, _)| name))

@@ -5,12 +5,17 @@ pub struct TempParam {
     pub name: String,
     pub name_span: Span,
     pub ty: Option<Spanned<TempType>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub environment: bool,
 }
 
 impl TempParam {
     pub fn dump(&self) -> String {
         match &self.ty {
-            Some((ty, _)) => format!("{}: {}", self.name, ty.dump()),
+            Some((ty, _)) => {
+                let prefix = if self.environment { "env " } else { "" };
+                format!("{prefix}{}: {}", self.name, ty.dump())
+            }
             None => self.name.clone(),
         }
     }

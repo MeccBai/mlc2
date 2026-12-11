@@ -14,7 +14,9 @@ pub(in crate::ast) use aggregate::{declared_array, prepare, prepare_binding};
 mod binary;
 mod builtin;
 mod call;
+pub(in crate::ast) mod environment;
 mod interface;
+mod overload;
 use crate::parser::out::{Span, Spanned, TempExpr, TempLiteralKind, TempType};
 pub(in crate::ast) use interface::infer_instance as infer_interface;
 
@@ -277,6 +279,14 @@ pub(in crate::ast) fn resolve(
         TempExpr::Unary { op, value } => {
             let input_span = value.1;
             let mut input = resolve(config, *value, symbols, context)?;
+            if matches!(op, Operator::AddressOf | Operator::MutOf)
+                && input
+                    .source
+                    .as_ref()
+                    .is_some_and(|source| global_var_storage(source, symbols.local()))
+            {
+                return Err(illegal(config, IllegalUseError::GlobalVariableBorrow, span));
+            }
             validate_unary(
                 &op,
                 input.ty,
@@ -444,7 +454,7 @@ pub(in crate::ast) fn resolve(
                 }
                 _ => None,
             };
-            if let Some((path, explicit, _)) = path {
+            if let Some((path, explicit, pipeline)) = path {
                 let types = explicit.unwrap_or_default();
                 if path.segments == ["function_get"] {
                     return builtin::function_address(
@@ -455,6 +465,12 @@ pub(in crate::ast) fn resolve(
                         symbols,
                         context,
                     );
+                }
+                if path.segments == ["function_call"] {
+                    if explicit.is_some() {
+                        return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
+                    }
+                    return call::indirect(config, args, pipeline, span, symbols, context);
                 }
                 if explicit.is_some()
                     && crate::ast::builtins::numeric_constant(&path.segments).is_some()
@@ -495,6 +511,13 @@ pub(in crate::ast) fn resolve(
             }
             if let Some(target) = call::target(config, &callee, symbols, context) {
                 return call::resolve_call(config, target, args, callee, span, symbols, context);
+            }
+            if path.is_none() {
+                return Err(illegal(
+                    config,
+                    IllegalUseError::ExplicitFunctionCallRequired,
+                    span,
+                ));
             }
             return Err(call::unresolved(
                 config,
@@ -732,6 +755,24 @@ pub(in crate::ast) fn compound_value(
     span: Span,
 ) -> Result<OperandInput, EirError> {
     use crate::ast::types::{CompileType, base_type::DataType};
+    if overload::unit(target, symbols) {
+        let at = value.1;
+        let right = resolve(config, value, symbols, context)?;
+        let left = ResolvedOperand::value(
+            OperandSource::Prepared(Box::new(place.clone()), span),
+            target,
+        );
+        let result = overload::resolve(
+            config,
+            (left, span),
+            &op,
+            (right, at),
+            span,
+            symbols,
+            context,
+        )?;
+        return prepare(config, result, target, span, symbols).map(|(input, _)| input);
+    }
     if !matches!(symbols.get_type(target).unqualified(), CompileType::Base(base)
         if matches!(base.data_type(), DataType::Integer | DataType::Float))
     {
@@ -750,6 +791,17 @@ pub(in crate::ast) fn compound_value(
         target: Some(target),
         transfer: None,
     })
+}
+
+fn global_var_storage(source: &OperandSource, symbols: &crate::ast::SymbolTable) -> bool {
+    match source {
+        OperandSource::Result { value: ExprResult::Global { id, .. }, .. } => {
+            symbols.global_vars.contains(&id.name)
+        }
+        OperandSource::Member { base, through_ref: false, .. }
+        | OperandSource::Index { base, through_ref: false, .. } => global_var_storage(base, symbols),
+        _ => false,
+    }
 }
 
 pub(in crate::ast) fn place(

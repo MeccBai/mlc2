@@ -3,21 +3,33 @@ mod error;
 mod hints;
 mod imports;
 mod layout;
+mod rename;
 mod render;
+pub use rename::RenamePlan;
 mod separation;
 mod wrap;
 
 pub use error::{FormatError, FormatIssue};
 use mlc_syntax::{lexer, parser};
 
-/// Format a complete translation unit. Invalid input never produces partial output.
-pub fn format(source: &str) -> Result<String, FormatError> {
-    let lexed = lexer::tokenize(source).map_err(|error| {
-        FormatError::Lexical(FormatIssue {
-            span: error.span.clone(),
-            message: error.message(),
-        })
-    })?;
+fn lexical_error(error: lexer::TokenError) -> FormatError {
+    FormatError::Lexical(FormatIssue {
+        message: error.message(),
+        span: error.span,
+    })
+}
+
+fn parse_source(
+    source: &str,
+) -> Result<
+    (
+        lexer::Lexed,
+        parser::TempModule,
+        parser::documentation::DocPool,
+    ),
+    FormatError,
+> {
+    let lexed = lexer::tokenize(source).map_err(lexical_error)?;
     let (module, docs, errors) = parser::parse_with_docs(&lexed.tokens, source.len());
     if !errors.is_empty() || module.is_none() {
         return Err(FormatError::Syntax(
@@ -30,7 +42,12 @@ pub fn format(source: &str) -> Result<String, FormatError> {
                 .collect(),
         ));
     }
-    let mut module = module.ok_or_else(|| FormatError::Syntax(vec![]))?;
+    Ok((lexed, module.expect("checked module"), docs))
+}
+
+/// Format a complete translation unit. Invalid input never produces partial output.
+pub fn format(source: &str) -> Result<String, FormatError> {
+    let (lexed, mut module, docs) = parse_source(source)?;
     for (_, span) in &mut module {
         if let Some(id) = docs.id(*span) {
             span.start = docs.get(id).span.start;

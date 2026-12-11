@@ -58,6 +58,7 @@ impl FunctionType {
                 span: (0..0).into(),
                 name,
                 params,
+                environment: 0,
                 parameter_spans: Vec::new(),
                 ret_type: returns,
                 generics: Default::default(),

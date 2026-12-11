@@ -1,4 +1,4 @@
-use super::{Spanned, TempExpr, TempVar};
+use super::{Span, Spanned, TempExpr, TempVar};
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "data")]
@@ -10,6 +10,13 @@ pub enum TempMatchPattern {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempScope {
     pub statements: Vec<Spanned<TempStmt>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TempEnvBinding {
+    pub name: String,
+    pub name_span: Span,
+    pub value: Spanned<TempExpr>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -92,6 +99,10 @@ pub enum TempStmt {
         scope: TempScope,
     },
     Anonymous(TempScope),
+    Environment {
+        bindings: Vec<TempEnvBinding>,
+        scope: TempScope,
+    },
     Continue,
     Break,
 }

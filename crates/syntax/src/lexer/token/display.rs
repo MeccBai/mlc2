@@ -81,6 +81,7 @@ impl std::fmt::Display for Token {
             Self::Return => "return",
             Self::Null => "null",
             Self::Anonymous => "anonymous",
+            Self::Environment => "env",
             Self::Default => "_",
             Self::Ident => "identifier",
             Self::IntLiteral => "integer literal",

@@ -12,37 +12,37 @@ import c_std::io;
 func max(a:i32,b:i32)->i32 { if(a>b){return a;}else{return b;} }
 func<T> identity(a:T)->T { return a; }
 func other(a:i32,b:i32)->i32 { return a+b; }
-func apply(f:func(i32,i32)->i32)->i32 { return f(4,7); }
+func apply(f:func(i32,i32)->i32)->i32 { return function_call(f,4,7); }
 func make()->func(i32,i32)->i32 { return function_get(max); }
-func<T> apply_typed(f:func(T)->T,x:T)->T { return f(x); }
+func<T> apply_typed(f:func(T)->T,x:T)->T { return function_call(f,x); }
 unit TypedHolder<T> {pub callback:func(T)->T;};
 global var global_ptr=function_get(max);
 unit Holder<F> { pub callback:F; };
-func<F> invoke(f:F)->i32 { return f(4,7); }
+func<F> invoke(f:F)->i32 { return function_call(f,4,7); }
 func<F> check_holder(ptr:F)->i32 {
     var holder=Holder<F>{ptr};
-    if(holder.callback(4,7)!=11){return 5;}
+    if(function_call(holder.callback,4,7)!=11){return 5;}
     var borrowed=@holder;
-    if(borrowed->callback(4,7)!=11){return 6;}
+    if(function_call(borrowed->callback,4,7)!=11){return 6;}
     return 0;
 }
 func main()->i32 {
-    if(global_ptr(4,7)!=7){return 8;}
+    if(function_call(global_ptr,4,7)!=7){return 8;}
     var ptr:func(i32,i32)->i32=make();
     if(apply(ptr)!=7){return 9;}
     var typed=TypedHolder<u32>{function_get<u32>(identity)};
     if(apply_typed(typed.callback,cast<u32>(42))!=cast<u32>(42)){return 10;}
-    if(ptr(4,7)!=7){return 1;}
+    if(function_call(ptr,4,7)!=7){return 1;}
     ptr=function_get(other);
-    if(ptr(4,7)!=11){return 2;}
+    if(function_call(ptr,4,7)!=11){return 2;}
     var ptr_i=function_get<u32>(identity);
-    if(ptr_i(cast<u32>(42))!=cast<u32>(42)){return 3;}
+    if(function_call(ptr_i,cast<u32>(42))!=cast<u32>(42)){return 3;}
     if(invoke(function_get(max))!=7){return 4;}
     if(check_holder(ptr)!=0){return 5;}
     var refs=@ptr;
-    if(($refs)(4,7)!=11){return 7;}
+    if(function_call($refs,4,7)!=11){return 7;}
     var print=function_get(c_std::io::printf);
-    print(const_c_str("function pointer: %d\n"),ptr(4,7));
+    function_call(print,const_c_str("function pointer: %d\n"),function_call(ptr,4,7));
     return 0;
 }
 "#;

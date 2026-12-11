@@ -259,7 +259,7 @@ func twice(x:i32)->i32 {return x*2;}
 func consume(x:i32) {}
 func main()->i32 {
     val callback=function_get(twice);
-    var a=3 |> callback;
+    var a={callback,3} |> function_call;
     var p=Pair{a,4,5} |> identity;
     a |> consume;
     const_c_str("%d\n") |> c_std::io::printf(p.x+p.y+p.z);

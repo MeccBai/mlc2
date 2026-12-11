@@ -52,16 +52,22 @@ impl Symbols {
     pub fn public_hash(&self) -> Result<String, String> {
         let mut value = self.clone();
         value.inner.retain(|(item, _)| {
-            matches!(
-                item,
+            match item {
+                // Core derives overload visibility from the resolved owner.
+                TempGlobalStmt::Interface(interface) => interface
+                    .symbol
+                    .attributes
+                    .iter()
+                    .any(|attribute| attribute.starts_with("operator(")),
                 TempGlobalStmt::Using(_)
-                    | TempGlobalStmt::MacroFunc(_)
-                    | TempGlobalStmt::MacroBinding(_)
-                    | TempGlobalStmt::MacroUnit(_)
-                    | TempGlobalStmt::Unit(_)
-                    | TempGlobalStmt::Enum(_)
-                    | TempGlobalStmt::Generic(_)
-            )
+                | TempGlobalStmt::MacroFunc(_)
+                | TempGlobalStmt::MacroBinding(_)
+                | TempGlobalStmt::MacroUnit(_)
+                | TempGlobalStmt::Unit(_)
+                | TempGlobalStmt::Enum(_)
+                | TempGlobalStmt::Generic(_) => true,
+                _ => false,
+            }
         });
         // Sorting the canonical encoded declarations avoids source-order noise.
         let mut keyed = value

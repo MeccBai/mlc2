@@ -40,6 +40,9 @@ pub enum ResolveError {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum IllegalUseError {
+    InvalidOperator {
+        reason: String,
+    },
     DivisionByZero,
     ConstantEvaluation {
         reason: String,
@@ -91,6 +94,19 @@ pub enum IllegalUseError {
     TypeUsedAsValue,
     UnsupportedSymbolValue,
     SymbolNotCallable,
+    EnvironmentOwnsResource,
+    GlobalVariableBorrow,
+    NestedEnvironment,
+    EnvironmentArguments,
+    MissingEnvironment {
+        name: String,
+    },
+    EnvironmentTypeMismatch {
+        name: String,
+        expected: String,
+        found: String,
+    },
+    ExplicitFunctionCallRequired,
     GenericCountMismatch,
     GenericInferenceMissing {
         name: String,

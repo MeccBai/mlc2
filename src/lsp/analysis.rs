@@ -331,6 +331,7 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
                 params.push((
                     scope,
                     TempParam {
+                        environment: false,
                         name: "self".into(),
                         name_span: *span,
                         ty: None,

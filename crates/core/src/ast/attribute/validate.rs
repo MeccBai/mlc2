@@ -20,6 +20,95 @@ pub(crate) fn callable(
     }
 }
 
+pub(crate) fn operator_owner(
+    owner: TypeIndex,
+    symbols: &dyn Resolution,
+) -> Option<(crate::ast::config::FileId, &str)> {
+    if owner.is_empty() {
+        return None;
+    }
+    let CompileType::Unit(unit) = symbols.get_type(owner).unqualified() else {
+        return None;
+    };
+    if unit.variant.is_some() {
+        return None;
+    }
+    Some(match &unit.application {
+        Some(application) => (application.template.file_id(), &application.template_name),
+        None => (owner.file_id(), &unit.name),
+    })
+}
+
+pub(crate) fn operator(
+    config: &mut Config,
+    symbols: &dyn Resolution,
+    owner: TypeIndex,
+    params: &[(TypeIndex, String)],
+    returns: Option<TypeIndex>,
+    operator: &mlc_syntax::operators::Operator,
+    public: bool,
+    has_self: bool,
+    mutable: bool,
+    span: Span,
+) -> bool {
+    let Some((file, _)) = operator_owner(owner, symbols) else {
+        super::invalid_operator(config, span, "expected a Unit receiver");
+        return false;
+    };
+    let CompileType::Unit(unit) = symbols.get_type(owner).unqualified() else {
+        unreachable!("validated Unit owner");
+    };
+    let reason = if file != config.file_id() {
+        Some("declare the method in the Unit's defining module")
+    } else if !public || !has_self || mutable {
+        Some("the method must be public and take read-only self")
+    } else if unit
+        .application
+        .as_ref()
+        .is_some_and(|application| application.concrete)
+    {
+        Some("overloads apply to the whole generic Unit")
+    } else if !matches!(params, [(ty, _)] if !ty.is_empty() && rhs_base(*ty, symbols).is_some_and(|base| owner.type_check(false, &base, symbols)))
+    {
+        Some("expected one other operand of the same Unit type")
+    } else if !returns.is_some_and(|ty| {
+        if operator.changes_binary_result_type() {
+            ty.type_check(
+                false,
+                &symbols.get_base(crate::ast::types::base_type::DataType::Boolean, 1, false),
+                symbols,
+            )
+        } else {
+            owner.type_check(false, &ty, symbols)
+        }
+    }) {
+        Some(if operator.changes_binary_result_type() {
+            "comparison overloads must return bool"
+        } else {
+            "arithmetic overloads must return the receiver Unit type"
+        })
+    } else {
+        None
+    };
+    if let Some(reason) = reason {
+        super::invalid_operator(config, span, reason);
+        return false;
+    }
+    unit.exported
+}
+
+pub(crate) fn rhs_base(ty: TypeIndex, symbols: &dyn Resolution) -> Option<TypeIndex> {
+    match symbols.get_type(ty).unqualified() {
+        CompileType::Ref(reference)
+            if reference.level == 1 && !reference.ownership && !reference.mut_base =>
+        {
+            Some(reference.base)
+        }
+        CompileType::Unit(_) => Some(ty),
+        _ => None,
+    }
+}
+
 pub(crate) fn parameters(
     config: &mut Config,
     attributes: &HashSet<FuncAttribute>,

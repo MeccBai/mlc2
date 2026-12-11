@@ -1,7 +1,7 @@
 use mlc_diagnostic::{Diagnostic, Report};
 // Formatting owns file discovery and publication, never build/import resolution.
-use mlc_builder::project::ProjectFile;
-use mlc_formatter::{FormatError, format};
+use mlc_builder::project::{ProjectFile, TargetKind};
+use mlc_formatter::{FormatError, RenamePlan, format};
 use std::{
     fs,
     io::Write,
@@ -11,6 +11,7 @@ use std::{
 pub(super) fn run(
     cwd: &Path,
     input: Option<&Path>,
+    rename: bool,
     progress: &super::Progress,
 ) -> Result<i32, Report> {
     progress.stage("Discovering sources", 0);
@@ -25,15 +26,29 @@ pub(super) fn run(
             )
             .into());
         }
+        let path = file.canonicalize().map_err(|e| error(&file, e))?;
+        if library_source(&path) {
+            return Err(error(&file, "Formatting library sources is disabled").into());
+        }
         files.push(file);
     } else {
         let root = cwd
             .ancestors()
             .find(|root| root.join("Project.toml").is_file() || root.join("project.toml").is_file())
             .unwrap_or(cwd);
+        if root
+            .ancestors()
+            .any(|part| part.file_name().is_some_and(|name| name == "packages"))
+        {
+            return Err(error(root, "Formatting library sources is disabled").into());
+        }
         let project = ProjectFile::load(root)?;
         let mut excluded = vec![];
         if let Some(project) = project {
+            if library_project(&project) {
+                return Err(error(root, "Formatting library projects is disabled").into());
+            }
+            excluded.extend(library_roots(root, &project));
             excluded.push(root.join(project.project.output_dir));
             if let Some(cache) = project.project.lib_cache_dir {
                 excluded.push(root.join(cache));
@@ -51,15 +66,41 @@ pub(super) fn run(
             .collect();
         discover(root, &excluded, &mut files)?;
     }
+    files.retain(|file| {
+        !file
+            .ancestors()
+            .any(|part| part.file_name().is_some_and(|name| name == "packages"))
+    });
     files.sort();
+    let files = files
+        .into_iter()
+        .map(|file| {
+            let source = fs::read_to_string(&file).map_err(|e| error(&file, e))?;
+            Ok((file, source))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let plan = if rename {
+        let mut plan = RenamePlan::default();
+        for (file, source) in &files {
+            plan.collect(source)
+                .map_err(|issue| Report::new(source_diagnostics(file, source, issue)))?;
+        }
+        plan.validate()?;
+        Some(plan)
+    } else {
+        None
+    };
     progress.stage("Formatting sources", files.len());
 
     // Prepare every output first: one syntax error must not partially format a project.
     let mut changed = Vec::new();
     let mut diagnostics = Vec::new();
-    for file in files {
-        let source = fs::read_to_string(&file).map_err(|e| error(&file, e))?;
-        match format(&source) {
+    for (file, source) in files {
+        let output = match &plan {
+            Some(plan) => plan.rewrite(&source),
+            None => format(&source),
+        };
+        match output {
             Ok(output) if output != source => changed.push((file, source, output)),
             Ok(_) => progress.formatted(false),
             Err(issue) => diagnostics.extend(source_diagnostics(&file, &source, issue)),
@@ -104,6 +145,66 @@ pub(super) fn run(
     Ok(0)
 }
 
+fn library_roots(root: &Path, project: &ProjectFile) -> Vec<PathBuf> {
+    project
+        .project
+        .targets
+        .iter()
+        .filter(|target| target.kind != TargetKind::Bin)
+        .map(|target| target.source_path(root))
+        .chain(
+            project
+                .project
+                .lib_dirs
+                .iter()
+                .flatten()
+                .map(|path| root.join(path)),
+        )
+        .chain(
+            project
+                .project
+                .targets
+                .iter()
+                .flat_map(|target| target.lib_dirs.iter().flatten())
+                .map(|path| root.join(path)),
+        )
+        .collect()
+}
+
+fn library_source(path: &Path) -> bool {
+    if path
+        .ancestors()
+        .any(|part| part.file_name().is_some_and(|name| name == "packages"))
+    {
+        return true;
+    }
+    path.ancestors()
+        .skip(1)
+        .find_map(|root| {
+            ProjectFile::load(root)
+                .ok()
+                .flatten()
+                .map(|project| (root, project))
+        })
+        .is_some_and(|(root, project)| {
+            library_project(&project)
+                || library_roots(root, &project).iter().any(|entry| {
+                    entry
+                        .canonicalize()
+                        .is_ok_and(|entry| path.starts_with(entry))
+                })
+        })
+}
+
+fn library_project(project: &ProjectFile) -> bool {
+    !project.project.targets.is_empty()
+        && project
+            .project
+            .targets
+            .iter()
+            .all(|target| target.kind != TargetKind::Bin)
+}
+
 fn discover(root: &Path, excluded: &[PathBuf], files: &mut Vec<PathBuf>) -> Result<(), String> {
     for entry in fs::read_dir(root).map_err(|e| error(root, e))? {
         let entry = entry.map_err(|e| error(root, e))?;
@@ -119,7 +220,7 @@ fn discover(root: &Path, excluded: &[PathBuf], files: &mut Vec<PathBuf>) -> Resu
             if name.starts_with('.')
                 || matches!(
                     name.as_ref(),
-                    "build" | "target" | "objects" | "tools" | "runtimes"
+                    "build" | "target" | "objects" | "tools" | "runtimes" | "packages"
                 )
             {
                 continue;
@@ -128,6 +229,10 @@ fn discover(root: &Path, excluded: &[PathBuf], files: &mut Vec<PathBuf>) -> Resu
             if excluded
                 .iter()
                 .any(|excluded| canonical.starts_with(excluded))
+                || ProjectFile::load(&path)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|project| library_project(&project))
             {
                 continue;
             }
@@ -137,7 +242,12 @@ fn discover(root: &Path, excluded: &[PathBuf], files: &mut Vec<PathBuf>) -> Resu
                 .extension()
                 .is_some_and(|extension| extension == mlc_manifest::SOURCE_EXTENSION)
         {
-            files.push(path);
+            if !excluded
+                .iter()
+                .any(|root| path.canonicalize().is_ok_and(|path| path.starts_with(root)))
+            {
+                files.push(path);
+            }
         }
     }
     Ok(())

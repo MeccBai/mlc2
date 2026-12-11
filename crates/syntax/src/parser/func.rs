@@ -34,14 +34,17 @@ where
                 span,
             });
 
-    let typed_param = spanned_ident()
+    let typed_param = keyword(Token::Environment)
+        .or_not()
+        .then(spanned_ident())
         .then_ignore(operator(Token::Colon))
         .then(type_parser())
-        .map(|((name, name_span), ty)| {
+        .map(|((environment, (name, name_span)), ty)| {
             ParsedParam::Typed(Param {
                 name,
                 name_span,
                 ty: Some(ty),
+                environment: environment.is_some(),
             })
         });
 
@@ -84,6 +87,22 @@ where
                 .find(|param| matches!(param, ParsedParam::Variadic(_)))
             {
                 return Err(Rich::custom(*span, "... must be the last parameter"));
+            }
+            if let Some(first_env) = params
+                .iter()
+                .position(|param| matches!(param, ParsedParam::Typed(p) if p.environment))
+            {
+                for param in &params[first_env + 1..] {
+                    let invalid = match param {
+                        ParsedParam::Typed(p) if p.environment => continue,
+                        ParsedParam::Typed(p) => p.name_span,
+                        ParsedParam::Receiver { span, .. } | ParsedParam::Variadic(span) => *span,
+                    };
+                    return Err(Rich::custom(
+                        invalid,
+                        "env parameters must follow all ordinary parameters",
+                    ));
+                }
             }
             Ok((generics, name, params, return_type))
         })
@@ -139,6 +158,7 @@ where
                             name: "...".to_owned(),
                             name_span,
                             ty: None,
+                            environment: false,
                         }),
                         ParsedParam::Receiver { .. } => {
                             Err(Rich::custom(span, "self is only valid in an interface"))
@@ -206,6 +226,7 @@ where
                             name: "...".to_owned(),
                             name_span,
                             ty: None,
+                            environment: false,
                         }),
                         ParsedParam::Receiver { .. } => Err(Rich::custom(
                             span,

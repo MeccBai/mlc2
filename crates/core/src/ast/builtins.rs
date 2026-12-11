@@ -374,6 +374,7 @@ impl BuiltinModule {
                             .into_iter()
                             .take(definition.arguments)
                             .map(|(name, ty)| TempParam {
+                                environment: false,
                                 name: name.into(),
                                 name_span: span,
                                 ty: Some(ty),

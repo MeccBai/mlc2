@@ -6,7 +6,7 @@ use crate::lexer::{TokenPack, token::Token};
 use super::{
     MatchPattern, ParseError, Scope, Spanned, Statement,
     expr::{expression_parser, iterator_expression_parser},
-    out::{Span, TempForBinding, TempVar},
+    out::{Span, TempEnvBinding, TempForBinding, TempVar},
     split::{ident, keyword, operator, spanned_ident, type_parser},
 };
 
@@ -213,10 +213,34 @@ where
                 None => Statement::Assignment { target, value },
             });
 
+        let bindings = spanned_ident()
+            .then_ignore(operator(Token::Assign))
+            .then(expression.clone())
+            .map(|((name, name_span), value)| TempEnvBinding {
+                name,
+                name_span,
+                value,
+            })
+            .separated_by(operator(Token::Comma))
+            .at_least(1)
+            .allow_trailing()
+            .collect::<Vec<_>>()
+            .delimited_by(keyword(Token::LParen), keyword(Token::RParen))
+            .try_map(|bindings, _| {
+                let mut seen = std::collections::HashSet::new();
+                if let Some(binding) = bindings.iter().find(|binding| !seen.insert(&binding.name)) {
+                    return Err(Rich::custom(binding.name_span, "Duplicate env binding"));
+                }
+                Ok(bindings)
+            });
         let expression_statement = expression.then_ignore(semicolon).map(Statement::Expression);
         let anonymous = keyword(Token::Anonymous)
-            .ignore_then(scope)
-            .map(Statement::Anonymous);
+            .ignore_then(keyword(Token::Environment).ignore_then(bindings).or_not())
+            .then(scope)
+            .map(|(bindings, scope)| match bindings {
+                Some(bindings) => Statement::Environment { bindings, scope },
+                None => Statement::Anonymous(scope),
+            });
 
         choice((
             variable,

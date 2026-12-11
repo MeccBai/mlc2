@@ -1,11 +1,13 @@
 //! Source-to-AST integration coverage for this binary crate.
 //! Tests never fabricate Temp nodes or pre-populate symbol arenas.
 mod cross_file;
+mod environment;
 mod function_pointer;
 mod generic_diagnostics;
 mod generic_inference;
 mod numeric_initialization;
 mod operand_resolution;
+mod operator_overload;
 mod resources;
 mod spans;
 mod union;

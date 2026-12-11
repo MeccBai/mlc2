@@ -1,6 +1,6 @@
 use super::*;
-use mlc_syntax::operators::Operator as AstOp;
 use crate::instruction::{Condition, FloatCondition, Operator as IrOp};
+use mlc_syntax::operators::Operator as AstOp;
 
 impl Expander<'_> {
     pub(super) fn binary(&mut self, mut left: Lowered, op: &AstOp, mut right: Lowered) -> Lowered {
@@ -62,9 +62,10 @@ impl Expander<'_> {
 
     pub(super) fn emit_unary(&mut self, op: &AstOp, mut operand: Lowered) -> Lowered {
         if matches!(op, AstOp::AddressOf | AstOp::MutOf) {
-            if operand.value.in_reg {
-                unsupported("address of SSA-only value");
+            if *op == AstOp::MutOf && operand.value.in_reg {
+                fail("Checked mutable borrow has no storage");
             }
+            self.address(&mut operand.value);
             operand.value.ty = LlvmType::Ptr;
             operand.value.in_reg = true;
             operand.signed = false;

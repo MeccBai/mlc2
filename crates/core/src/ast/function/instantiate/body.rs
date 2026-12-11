@@ -32,6 +32,11 @@ fn build_body(
         .filter_map(|(name, index)| generics.get(index).map(|ty| (name.clone(), *ty)))
         .collect();
     let mut context = bindings::context(config, belong, parameters, generic_map, &types, span);
+    let environment = match *context.belong() {
+        EnumBool::False(index) => symbols.get_function_regular(index).environment,
+        EnumBool::True(index) => symbols.get_interface_regular(index).environment,
+    };
+    context.register_environment_parameters(parameters, environment);
     for (name, (ty, value)) in config.const_arguments.clone() {
         context.insert_parameter(
             config,

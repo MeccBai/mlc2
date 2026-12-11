@@ -53,6 +53,12 @@ pub(super) fn substitute_scope(scope: &mut TempScope, names: &HashMap<String, St
                 substitute_expr(target, names);
                 substitute_expr(value, names)
             }
+            TempStmt::Environment { bindings, scope } => {
+                for binding in bindings {
+                    substitute_expr(&mut binding.value, names);
+                }
+                substitute_scope(scope, names);
+            }
             TempStmt::MacroFor { scope, .. } | TempStmt::Anonymous(scope) => {
                 substitute_scope(scope, names)
             }

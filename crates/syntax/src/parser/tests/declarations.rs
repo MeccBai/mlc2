@@ -6,6 +6,38 @@ fn parses_import() {
 }
 
 #[test]
+fn env_parameters_are_marked_on_function_and_interface_signatures() {
+    let module = parse_ok(
+        "func request(path:str, env KEY:str, env API:str) {} Client::func request(self, path:str, env KEY:str);",
+    );
+    let TempGlobalStmt::Func(function) = &module[0].0 else {
+        panic!("expected function");
+    };
+    assert!(!function.symbol.params[0].environment);
+    assert_eq!(function.symbol.params[1].dump(), "env KEY: str");
+    assert!(function.symbol.params[2].environment);
+    let TempGlobalStmt::Interface(method) = &module[1].0 else {
+        panic!("expected interface");
+    };
+    assert!(method.symbol.has_self);
+    assert!(!method.symbol.params[0].environment);
+    assert!(method.symbol.params[1].environment);
+}
+
+#[test]
+fn env_parameters_must_form_the_tail() {
+    for source in [
+        "func request(env KEY:str, path:str) {}",
+        "func request(env KEY:str, ...) {}",
+        "Client::func request(env KEY:str, self) {}",
+    ] {
+        let lexed = tokenize(source).unwrap();
+        let (_, errors) = parse(&lexed.tokens, source.len());
+        assert!(!errors.is_empty(), "{source} should be rejected");
+    }
+}
+
+#[test]
 fn variadic_marker_is_the_last_function_or_interface_parameter() {
     let module = parse_ok(
         "func tt(...) -> int; func mixed(a:i32, ...) -> int; Point::func method(self, a:i32, ...); generic G { func required(self, ...); };",

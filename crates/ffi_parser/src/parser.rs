@@ -122,6 +122,7 @@ impl Parser {
                     }
                     let name_span = self.tokens[self.cursor - 1].span.clone().into();
                     params.push(TempParam {
+                        environment: false,
                         name: "...".into(),
                         name_span,
                         ty: None,
@@ -142,6 +143,7 @@ impl Parser {
                     return Err(self.error(format!("Duplicate parameter: {name}")));
                 }
                 params.push(TempParam {
+                    environment: false,
                     name,
                     name_span,
                     ty: Some(ty),
