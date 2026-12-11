@@ -1,6 +1,6 @@
 use super::*;
-use mlc_core::{
-    ast::{AbstractSyntaxTree, Config, Function, config::FileId, symbols::PackageSymbolTable},
+use mlc_core::ast::{
+    AbstractSyntaxTree, Config, Function, config::FileId, symbols::PackageSymbolTable,
 };
 use mlc_diagnostic::{error::ErrorHandle, warning::WarningHandle};
 
@@ -193,9 +193,13 @@ fn global_initializers_cannot_move_the_same_binding_twice() {
         initializers.assignments.push((target, source));
     }
     assert_eq!(
-        check_globals(&initializers, SafeConfig::default())
-            .unwrap_err()
-            .kind,
+        check_globals(
+            &initializers,
+            SafeConfig::default(),
+            &mlc_core::ast::SymbolTable::new()
+        )
+        .unwrap_err()
+        .kind,
         SafetyErrorKind::UseAfterMove,
     );
 }

@@ -13,10 +13,10 @@ func max(a:i32,b:i32)->i32 { if(a>b){return a;}else{return b;} }
 func<T> identity(a:T)->T { return a; }
 func other(a:i32,b:i32)->i32 { return a+b; }
 func apply(f:func(i32,i32)->i32)->i32 { return f(4,7); }
-func make()->func(i32,i32)->i32 { return std::function(max); }
+func make()->func(i32,i32)->i32 { return function_get(max); }
 func<T> apply_typed(f:func(T)->T,x:T)->T { return f(x); }
 unit TypedHolder<T> {pub callback:func(T)->T;};
-global var global_ptr=std::function(max);
+global var global_ptr=function_get(max);
 unit Holder<F> { pub callback:F; };
 func<F> invoke(f:F)->i32 { return f(4,7); }
 func<F> check_holder(ptr:F)->i32 {
@@ -30,18 +30,18 @@ func main()->i32 {
     if(global_ptr(4,7)!=7){return 8;}
     var ptr:func(i32,i32)->i32=make();
     if(apply(ptr)!=7){return 9;}
-    var typed=TypedHolder<u32>{std::function<u32>(identity)};
+    var typed=TypedHolder<u32>{function_get<u32>(identity)};
     if(apply_typed(typed.callback,cast<u32>(42))!=cast<u32>(42)){return 10;}
     if(ptr(4,7)!=7){return 1;}
-    ptr=std::function(other);
+    ptr=function_get(other);
     if(ptr(4,7)!=11){return 2;}
-    var ptr_i=std::function<u32>(identity);
+    var ptr_i=function_get<u32>(identity);
     if(ptr_i(cast<u32>(42))!=cast<u32>(42)){return 3;}
-    if(invoke(std::function(max))!=7){return 4;}
+    if(invoke(function_get(max))!=7){return 4;}
     if(check_holder(ptr)!=0){return 5;}
     var refs=@ptr;
     if(($refs)(4,7)!=11){return 7;}
-    var print=std::function(c_std::io::printf);
+    var print=function_get(c_std::io::printf);
     print(const_c_str("function pointer: %d\n"),ptr(4,7));
     return 0;
 }

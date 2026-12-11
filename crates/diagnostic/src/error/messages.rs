@@ -117,6 +117,7 @@ impl fmt::Display for IllegalUseError {
             RequirementUnmet { ty, requirement, reason } => return write!(f, "Type `{ty}` does not satisfy generic requirement `{requirement}`: {reason}"),
             PrivateUnitInitializer { unit, member } => return write!(f, "Cannot directly initialize {unit} outside its interfaces because field {member} is private"),
             MemberAccessViolation => "Invalid member access: check pub and export visibility and use -> for self",
+            ArrayIndexOutOfBounds { index, length } => return write!(f, "Array index {index} is out of bounds for length {length}"),
             InvalidIndexAccess => "Indexing requires an array or reference and an integer index",
             InvalidDereference => "Only reference types can be dereferenced",
             UnsupportedGenericCall => "Unsupported generic call",

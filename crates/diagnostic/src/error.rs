@@ -116,6 +116,10 @@ pub enum IllegalUseError {
         member: String,
     },
     InvalidIndexAccess,
+    ArrayIndexOutOfBounds {
+        index: i128,
+        length: usize,
+    },
     InvalidDereference,
     UnsupportedGenericCall,
     MacroExpansionRequired,

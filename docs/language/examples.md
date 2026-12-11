@@ -24,7 +24,7 @@ mlc run swap.mml
 | 函数与泛型 | const-functions | 编译期求值、循环与递归 |
 | 函数与泛型 | aliases | 类型别名与函数别名 |
 | 函数与泛型 | pipelines | 单值传入、参数拆分与连续调用 |
-| 函数与泛型 | function-pointers | std::function 与回调 |
+| 函数与泛型 | function-pointers | function_get 与回调 |
 | 函数与泛型 | generics | 普通泛型函数的推断与显式参数 |
 | 函数与泛型 | associated-generics | Base::swap(...) 与 Base::swap<f64>(...) |
 | 函数与泛型 | constraints | && 合并类型、符号与位宽约束 |

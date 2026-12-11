@@ -60,10 +60,9 @@ impl LinearBody {
                 span,
             } => {
                 let mut operands = operands.into_iter();
-                let value = self.infix(
-                    crate::ast::operand::infix_steps(&operators),
-                    |body, _| body.lower_operand_source(operands.next().unwrap()).0,
-                );
+                let value = self.infix(crate::ast::operand::infix_steps(&operators), |body, _| {
+                    body.lower_operand_source(operands.next().unwrap()).0
+                });
                 (value, span)
             }
             OperandSource::Unary {
@@ -188,7 +187,21 @@ impl LinearBody {
                     source,
                     through_ref,
                 });
-                let index = self.prepare_value(*index);
+                let index_target = index.target;
+                let (source, index_span) = self.lower_input(*index);
+                let constant_index = match &source {
+                    ExprResult::Const { literal, .. } if index_target.is_none() => {
+                        literal.value.parse().ok()
+                    }
+                    _ => None,
+                };
+                let index = self.temp();
+                self.instructions.push(ExprInst::Prepare {
+                    dst: index,
+                    source,
+                    target: index_target,
+                });
+                let index = value_result(index, index_target);
                 let dst = ExprIdent {
                     id: self.temp(),
                     ty: element_type,
@@ -200,6 +213,9 @@ impl LinearBody {
                     owner,
                     through_ref,
                     index,
+                    index_span,
+                    constant_index,
+                    check_bounds: false,
                     span,
                 });
                 (ExprResult::TypedPlace(dst), span)

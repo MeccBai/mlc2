@@ -39,7 +39,7 @@ pub(crate) enum ConstantValue {
     Infix(Vec<Self>, Vec<Operator>),
     Aggregate(TypeIndex, bool, Vec<Self>),
     Field(Box<Self>, usize),
-    Index(Box<Self>, Box<Self>),
+    Index(Box<Self>, Box<Self>, Span),
 }
 
 impl ConstantValue {
@@ -53,7 +53,7 @@ impl ConstantValue {
             | Self::ConvertScalar(value, _)
             | Self::Negated(value)
             | Self::Field(value, _) => value.is_inline(),
-            Self::Index(base, index) => base.is_inline() && index.is_inline(),
+            Self::Index(base, index, _) => base.is_inline() && index.is_inline(),
             Self::Infix(values, _)
             | Self::Aggregate(_, _, values)
             | Self::StringOperation { values, .. } => values.iter().all(Self::is_inline),
@@ -301,12 +301,25 @@ impl ConstantValue {
                 };
                 values.into_iter().nth(field)
             }
-            Self::Index(base, index) => {
-                let index = index.scalar(config, symbols)?.value.parse::<usize>().ok()?;
-                let ConstantData::Array { values, .. } = base.materialize(config, symbols)? else {
+            Self::Index(base, index, span) => {
+                let index = index.scalar(config, symbols)?.value.parse::<i128>().ok()?;
+                let ConstantData::Array { ty, values } = base.materialize(config, symbols)? else {
                     return None;
                 };
-                values.into_iter().nth(index)
+                let CompileType::List(array) = symbols.get_type(ty).unqualified() else {
+                    return None;
+                };
+                if index < 0 || index >= array.length as i128 {
+                    config.submit_error(
+                        CompileError::IllegalUse(IllegalUseError::ArrayIndexOutOfBounds {
+                            index,
+                            length: array.length,
+                        }),
+                        span,
+                    );
+                    return None;
+                }
+                values.into_iter().nth(index as usize)
             }
         }
     }

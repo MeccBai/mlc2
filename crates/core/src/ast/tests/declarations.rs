@@ -5,7 +5,7 @@ use super::*;
 valid_case!(empty_module, "");
 valid_case!(
     comments_and_whitespace,
-    "// heading\n /* comment */ func main() {} // end\n"
+    "// heading\n    // comment\nfunc main() {}\n// end\n"
 );
 valid_case!(
     variable_qualifiers_and_explicit_types,

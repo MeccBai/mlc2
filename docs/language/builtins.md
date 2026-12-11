@@ -1,6 +1,6 @@
 # Built-in functions
 
-`cast`, `str::len`, `const_c_str` and `std::function` are compiler-owned names.
+`cast`, `str::len`, `const_c_str` and `function_get` are compiler-owned names.
 Memory operations require `import std::mem;` or an import that re-exports it; the old bare `alloc`/`dealloc`
 interfaces are not provided.
 
@@ -47,7 +47,7 @@ out-of-range integer constants. A later implicit narrowing remains checked:
 Type names are not conversion functions: `i8(300)` is unsupported. The only
 builtin conversion interface is `cast<i8>(300)`.
 
-`std::function(name)` obtains a function pointer; `std::function<T,...>(name)`
+`function_get(name)` obtains a function pointer; `function_get<T,...>(name)`
 explicitly instantiates its generic target. The pointer type is `func(args) -> T`;
 Interface addresses and capturing lambdas are not supported.
 

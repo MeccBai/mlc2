@@ -336,13 +336,24 @@ pub(in crate::ast) fn resolve(
             let projection =
                 index_projection(base.ty, index.ty, base.is_writable(symbols), symbols)
                     .ok_or_else(|| illegal(config, IllegalUseError::InvalidIndexAccess, span))?;
+            if !projection.through_ref
+                && let Some(recipe) = index.constant.as_ref().filter(|recipe| recipe.is_inline())
+                && let Some(literal) = recipe.clone().scalar(config, symbols)
+            {
+                index = scalar_constant(literal, index_span);
+            }
+            if config.is_poisoned() {
+                return Err(EirError { span: index_span });
+            }
             let constant = if projection.through_ref {
                 None
             } else {
                 base.constant
                     .take()
                     .zip(index.constant.take())
-                    .map(|(base, index)| ConstantValue::Index(Box::new(base), Box::new(index)))
+                    .map(|(base, index)| {
+                        ConstantValue::Index(Box::new(base), Box::new(index), index_span)
+                    })
             };
             let source = OperandSource::Index {
                 base: Box::new(base.into_input(base_span)?.source),
@@ -435,7 +446,7 @@ pub(in crate::ast) fn resolve(
             };
             if let Some((path, explicit, _)) = path {
                 let types = explicit.unwrap_or_default();
-                if path.segments == ["std", "function"] {
+                if path.segments == ["function_get"] {
                     return builtin::function_address(
                         config,
                         types.to_vec(),

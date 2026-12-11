@@ -267,7 +267,7 @@ fn finish(
     Ok(value)
 }
 
-fn instantiate_explicit(
+pub(super) fn instantiate_explicit(
     config: &mut Config,
     index: FuncIndex,
     mut arguments: Vec<Spanned<crate::parser::out::TempType>>,

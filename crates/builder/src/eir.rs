@@ -1,8 +1,6 @@
 //! Final EIR passes shared by the normal backend and native CTFE.
 use crate::project::SafeConfig;
-use mlc_core::{
-    ast::{Function, config::FileId, symbols::PackageSymbolTable},
-};
+use mlc_core::ast::{Function, config::FileId, symbols::PackageSymbolTable};
 use mlc_diagnostic::{Diagnostic, Report};
 use std::{path::Path, rc::Rc, sync::Arc};
 
@@ -39,7 +37,7 @@ pub fn finalize_function(
     source_file: &Path,
 ) -> Result<(), Report> {
     check_function(function, package, safe, source_file)?;
-    if !optimized && !safe.division_by_zero {
+    if !optimized && !safe.division_by_zero && !safe.array_bounds {
         return Ok(());
     }
     let body = match function {
@@ -53,6 +51,9 @@ pub fn finalize_function(
     if safe.division_by_zero {
         mlc_securer::inject_division_checks(body);
     }
+    if safe.array_bounds {
+        mlc_securer::inject_array_checks(body);
+    }
     Ok(())
 }
 
@@ -65,7 +66,7 @@ pub fn check_globals(
     if let Some(symbols) = package.file(file)
         && let Ok(initializers) = &symbols.global_initializers
     {
-        mlc_securer::check_globals(initializers, safe)
+        mlc_securer::check_globals(initializers, safe, package)
             .map_err(|error| safety_report(source_file, error))?;
     }
     Ok(())
@@ -78,11 +79,15 @@ pub fn finalize_globals(
     source_file: &Path,
 ) -> Result<(), Report> {
     check_globals(package, file, safe, source_file)?;
-    if safe.division_by_zero
-        && let Some(symbols) = package.file_mut(file)
+    if let Some(symbols) = package.file_mut(file)
         && let Ok(initializers) = &mut symbols.global_initializers
     {
-        mlc_securer::inject_division_checks(&mut initializers.body);
+        if safe.division_by_zero {
+            mlc_securer::inject_division_checks(&mut initializers.body);
+        }
+        if safe.array_bounds {
+            mlc_securer::inject_array_checks(&mut initializers.body);
+        }
     }
     Ok(())
 }

@@ -166,3 +166,63 @@ fn rejects_a_runtime_generic_argument() {
         "{report}"
     );
 }
+
+#[test]
+fn array_bounds_check_constant_indices_without_a_runtime_guard() {
+    let safe: SafeConfig = toml::from_str("ArrayBounds = false").unwrap();
+    for (source, index) in [
+        ("func main()->i32{var a=[1,2];return a[2];}", "2"),
+        ("func main()->i32{var a=[1,2];return a[-1];}", "-1"),
+        ("func main()->i32{var a=[1,2];return a[1+1];}", "1+1"),
+        (
+            "func main()->i32{const a:[i32:2]=[1,2];const x=a[2];return x;}",
+            "2",
+        ),
+        (
+            "global var a=[1,2];global var x=a[3];func main()->i32{return x;}",
+            "3",
+        ),
+    ] {
+        let report = generate_eir(source, safe, false).unwrap_err();
+        let diagnostic = &report.diagnostics[0];
+        assert!(
+            diagnostic.message.contains("out of bounds for length 2"),
+            "{report}"
+        );
+        assert_eq!(
+            &source[diagnostic.source.as_ref().unwrap().span.clone()],
+            index
+        );
+    }
+}
+
+#[test]
+fn dynamic_array_indices_are_guarded_only_when_enabled() {
+    let source = "func at(index:i32)->i32{var a=[1,2];return a[index];}         func pointer_at(p:$i32,index:i32)->i32{return p[index];}         func main()->i32{var a=[1,2];return a[1];}";
+    let safe = SafeConfig::default();
+    let guarded = generate_eir(source, safe, true).unwrap();
+    assert_eq!(
+        guarded.matches(r#"call void @"llvm.trap"()"#).count(),
+        1,
+        "{guarded}"
+    );
+    assert!(
+        guarded.contains("sext i32") && guarded.contains("icmp ult i64"),
+        "{guarded}"
+    );
+    let root = tempfile::tempdir().unwrap();
+    IrCompiler::init(HOST_TRIPLET)
+        .unwrap()
+        .emit(guarded, &root.path().join("main.obj"))
+        .unwrap();
+    let unchecked = generate_eir(
+        source,
+        SafeConfig {
+            array_bounds: false,
+            ..safe
+        },
+        true,
+    )
+    .unwrap();
+    assert!(!unchecked.contains("llvm.trap"), "{unchecked}");
+}

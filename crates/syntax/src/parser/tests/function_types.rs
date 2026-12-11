@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn function_types_are_recursive_and_keep_spans() {
     let module = parse_ok(
-        "unit<T> Holder{callback:func(T,$mut T)->T; list:[func():2];} func apply(f:func(func(i32)->i32)->func(i32)->i32){} func main(){var f:func(i32,...)=std::function(print);}",
+        "unit<T> Holder{callback:func(T,$mut T)->T; list:[func():2];} func apply(f:func(func(i32)->i32)->func(i32)->i32){} func main(){var f:func(i32,...)=function_get(print);}",
     );
     let TempGlobalStmt::Unit(unit) = &module[0].0 else {
         panic!("unit expected")

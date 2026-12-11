@@ -268,6 +268,9 @@ pub enum ExprInst {
         owner: TypeIndex,
         through_ref: bool,
         index: ExprResult,
+        index_span: Span,
+        constant_index: Option<i128>,
+        check_bounds: bool,
         span: Span,
     },
     MemberAddress {
@@ -542,6 +545,10 @@ impl LinearBody {
 
     pub fn instructions(&self, expression: Expr) -> &[ExprInst] {
         &self.instructions[self.range(expression)]
+    }
+
+    pub fn instruction_stream_mut(&mut self) -> &mut [ExprInst] {
+        &mut self.instructions
     }
 
     pub fn instruction_stream(&self) -> &[ExprInst] {

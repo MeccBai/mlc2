@@ -14,7 +14,7 @@ fn exported_function_pointer_signatures_resolve_across_files() {
     let mut caller = ast(
         2,
         "caller",
-        "func id(x:i32)->i32{return x;}func main()->i32{var p:func(i32)->i32=std::function(id);var a=owner::apply(p,1);return owner::generic_apply(p,a);}",
+        "func id(x:i32)->i32{return x;}func main()->i32{var p:func(i32)->i32=function_get(id);var a=owner::apply(p,1);return owner::generic_apply(p,a);}",
     );
     analyze(&mut package, &mut caller);
 }

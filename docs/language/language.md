@@ -345,7 +345,7 @@ self / mut self 只能位于第一个参数位置。
 self 是 owner 的非拥有型引用；mut self 是可变引用。
 成员访问使用 self->field，基本类型本体使用 $self；可变接口允许写入两者。
 Interface 可以带普通参数、泛型和返回类型；没有继承或虚方法分派。
-成员调用不允许作为管道目标，std::function 也不支持取得 Interface 的地址。
+成员调用不允许作为管道目标，function_get 也不支持取得 Interface 的地址。
 
 ## 11. 可见性
 
@@ -542,15 +542,15 @@ func max(a:i32,b:i32) -> i32 {
 func<T> identity(value:T) -> T { return value; }
 func apply(f:func(i32,i32)->i32) -> i32 { return f(4,7); }
 func main() -> i32 {
-    var pointer:func(i32,i32)->i32 = std::function(max);
-    var specialized = std::function<u32>(identity);
+    var pointer:func(i32,i32)->i32 = function_get(max);
+    var specialized = function_get<u32>(identity);
     var result = specialized(cast<u32>(42));
     return apply(pointer);
 }
 ```
 
-std::function(name) 显式取得普通函数地址，不需 import；不允许直接把函数名称当值。
-std::function<T1,T2>(name) 按顺序实例化泛型函数，实参必须完整且具体。
+function_get(name) 显式取得普通函数地址，不需 import；不允许直接把函数名称当值。
+function_get<T1,T2>(name) 按顺序实例化泛型函数，实参必须完整且具体。
 类型语法只写参数类型，不写参数名；无返回值为 func()，... 只能在末尾。
 签名可递归嵌套，并用于返回值、Unit 字段、数组和 Union 候选。
 当前 using 只接受路径目标，using Callback = func(i32)->i32; 尚不可用。
@@ -665,8 +665,8 @@ Unit 和固定数组递归析构资源成员；Union 只析构活跃候选。
 |-----------------------------|-------------------------------|------------------|
 | cast<T>(value)              | 显式基本类型 / Ref 转换       | 否               |
 | const_c_str("text")         | 静态只读 C 字符串，自动追加零 | 否               |
-| std::function(name)         | 普通函数地址                  | 否               |
-| std::function<T,...>(name)  | 泛型函数实例地址              | 否               |
+| function_get(name)         | 普通函数地址                  | 否               |
+| function_get<T,...>(name)  | 泛型函数实例地址              | 否               |
 | std::mem::alloc<T>(count)   | 分配 count 个 T，返回 Res     | import std::mem; |
 | std::mem::dealloc<T>(owner) | 消耗并释放 Res                | import std::mem; |
 
@@ -738,7 +738,7 @@ using 为类型或符号指定别名。也可以用枚举类型的别名访问�
 using Number = i32;
 func identity(value:Number) -> Number { return value; }
 func main() -> i32 {
-    var callback:func(i32)->i32 = std::function(identity);
+    var callback:func(i32)->i32 = function_get(identity);
     return callback(42);
 }
 ```
@@ -808,7 +808,7 @@ pub func ordinary() {}
 self.value
 // 不允许成员管道
 value |> value.method()
-// 使用 std::function(ordinary)
+// 使用 function_get(ordinary)
 var pointer = ordinary;
 // Union 本体不能按值匹配，右侧必须是 Ref
 match (payload = object) {}

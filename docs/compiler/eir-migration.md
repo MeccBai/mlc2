@@ -11,11 +11,12 @@
 
 securer 在优化前检查资源 move 和引用返回，在优化后为除法和取余插入除零检查。整数和浮点数除数为零时触发运行时 trap。没有引用参数、引用 receiver 或分配调用的函数不能返回借用引用。
 
-项目可以在 Project.toml 中分别控制这三项检查。三项默认开启。
+项目可以在 Project.toml 中分别控制运行时守卫和可配置的静态检查。各项默认开启。已知长度的数组下标若在编译期可确定越界，会直接报错。`ArrayBounds` 控制动态下标的运行时检查。
 
 ~~~toml
 [Safe]
 DivisionByZero = true
+ArrayBounds = true
 MoveCheck = true
 EscapeAnalysis = true
 ~~~

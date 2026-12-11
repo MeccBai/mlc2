@@ -253,7 +253,7 @@ func identity(p:Pair)->Pair {return p;}
 func twice(x:i32)->i32 {return x*2;}
 func consume(x:i32) {}
 func main()->i32 {
-    val callback=std::function(twice);
+    val callback=function_get(twice);
     var a=3 |> callback;
     var p=Pair{a,4,5} |> identity;
     a |> consume;

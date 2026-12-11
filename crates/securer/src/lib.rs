@@ -8,7 +8,7 @@ use mlc_core::ast::{
     TypeIndex,
     builtins::Builtin,
     linear::{Callee, Expr, ExprInst, GlobalInitializers, Intrinsic, LinearBody, Stmt},
-    types::TypeLookup,
+    types::{CompileType, TypeLookup},
 };
 use mlc_syntax::{operators::Operator, parser::out::Span};
 
@@ -16,6 +16,7 @@ use mlc_syntax::{operators::Operator, parser::out::Span};
 #[serde(default, rename_all = "PascalCase", deny_unknown_fields)]
 pub struct SafeConfig {
     pub division_by_zero: bool,
+    pub array_bounds: bool,
     pub move_check: bool,
     pub escape_analysis: bool,
 }
@@ -24,6 +25,7 @@ impl Default for SafeConfig {
     fn default() -> Self {
         Self {
             division_by_zero: true,
+            array_bounds: true,
             move_check: true,
             escape_analysis: true,
         }
@@ -33,6 +35,7 @@ impl Default for SafeConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SafetyErrorKind {
     UseAfterMove,
+    ArrayIndexOutOfBounds { index: i128, length: usize },
     ReferenceReturnWithoutSource,
 }
 
@@ -45,6 +48,13 @@ pub struct SafetyError {
 impl fmt::Display for SafetyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self.kind {
+            SafetyErrorKind::ArrayIndexOutOfBounds { index, length } => {
+                return mlc_diagnostic::error::IllegalUseError::ArrayIndexOutOfBounds {
+                    index,
+                    length,
+                }
+                .fmt(f);
+            }
             SafetyErrorKind::UseAfterMove => "Use of a moved value",
             SafetyErrorKind::ReferenceReturnWithoutSource => {
                 "Returning a reference requires a reference parameter or an allocation"
@@ -63,6 +73,7 @@ pub fn check(
     receiver: Option<TypeIndex>,
     symbols: &dyn TypeLookup,
 ) -> Result<(), SafetyError> {
+    check_array_indices(body, symbols)?;
     if safe.move_check {
         moves::check(body, symbols)?;
     }
@@ -75,11 +86,51 @@ pub fn check(
 pub fn check_globals(
     initializers: &GlobalInitializers,
     safe: SafeConfig,
+    symbols: &dyn TypeLookup,
 ) -> Result<(), SafetyError> {
+    check_array_indices(&initializers.body, symbols)?;
     if safe.move_check {
         moves::check_globals(initializers)?;
     }
     Ok(())
+}
+
+fn check_array_indices(body: &LinearBody, symbols: &dyn TypeLookup) -> Result<(), SafetyError> {
+    for instruction in body.instruction_stream() {
+        if let ExprInst::IndexAddress {
+            owner,
+            through_ref: false,
+            constant_index: Some(index),
+            index_span,
+            ..
+        } = instruction
+            && let CompileType::List(array) = symbols.get_type(*owner).unqualified()
+            && (*index < 0 || *index >= array.length as i128)
+        {
+            return Err(SafetyError {
+                kind: SafetyErrorKind::ArrayIndexOutOfBounds {
+                    index: *index,
+                    length: array.length,
+                },
+                span: *index_span,
+            });
+        }
+    }
+    Ok(())
+}
+
+pub fn inject_array_checks(body: &mut LinearBody) {
+    for instruction in body.instruction_stream_mut() {
+        if let ExprInst::IndexAddress {
+            through_ref: false,
+            constant_index: None,
+            check_bounds,
+            ..
+        } = instruction
+        {
+            *check_bounds = true;
+        }
+    }
 }
 
 /// Inserts guards immediately before each division or remainder. Both the guard and

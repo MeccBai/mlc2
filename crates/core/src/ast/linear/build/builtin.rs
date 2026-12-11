@@ -67,32 +67,10 @@ pub(super) fn function_address(
             arg_span,
         ));
     }
-    if symbol.generics.len() != generics.len() {
-        return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
-    }
     if generic {
-        let mut bindings = std::collections::HashMap::new();
-        for (name, ty) in symbol.generics.iter().zip(generics) {
-            let ty = type_argument(config, ty, symbols, context)?;
-            if ty.is_generic(symbols) {
-                return Err(illegal(
-                    config,
-                    IllegalUseError::UnsupportedGenericCall,
-                    span,
-                ));
-            }
-            bindings.insert(symbol.generic_map[name], ty);
-        }
-        index = index.instantiation(
-            config,
-            &bindings,
-            symbols,
-            context.and_then(|ctx| ctx.instantiation_actives()),
-            span,
-        );
-        if config.is_poisoned() {
-            return Err(EirError { span });
-        }
+        index = super::call::instantiate_explicit(config, index, generics, span, symbols, context)?;
+    } else if !generics.is_empty() {
+        return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
     }
     let signature = FunctionType::new(index, symbols.get_function_regular(index));
     let name = signature.format(symbols);
