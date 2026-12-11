@@ -225,14 +225,19 @@ fn lldb_steps_into_shared_generic_sources_and_skips_pipeline_stages() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(output.status.success(), "{log}");
-    assert!(log.contains("main::id<i32> at main.mml:2"), "{log}");
-    assert!(log.contains("main::id<f64> at main.mml:2"), "{log}");
+    assert!(log.contains("main::id<i32>(x=1) at main.mml:2"), "{log}");
+    assert!(log.contains("main::id<f64>(x=1.5) at main.mml:2"), "{log}");
     assert!(log.contains("main::value at main.mml:4"), "{log}");
     // Only the final direct add is entered; the preceding pipeline add is skipped.
     let stops: Vec<_> = log.split("(lldb) step").collect();
     assert!(stops[4].contains("main::main at main.mml:10"), "{log}");
-    assert!(!stops[4].contains("main::add at"), "{log}");
-    assert!(stops[5].contains("main::add at main.mml:5"), "{log}");
+    assert!(!stops[4].contains("main::add"), "{log}");
+    assert!(
+        stops[5]
+            .lines()
+            .any(|line| line.contains("main::add(") && line.contains(" at main.mml:5")),
+        "{log}"
+    );
     assert!(stops[6].contains("main::main at main.mml:12"), "{log}");
     assert!(!stops[6].contains("__mlc_macro_"), "{log}");
     assert!(log.contains("exited with status = 0"), "{log}");
@@ -398,4 +403,266 @@ fn all_four_modes_build_run_and_invalidate_object_cache() {
         assert_ne!(previous.as_ref(), Some(&key));
         previous = Some(key);
     }
+}
+
+const VARIABLE_SOURCE: &str = "unit Pair { pub x:i32; pub y:i32; };
+func inspect(input:i32)->i32 {
+    var local = input+1;
+    anonymous {
+        var inner = local+2;
+        local = inner+1;
+    }
+    return local;
+}
+func main()->i32 {
+    var pair = Pair{20,22};
+    var items = [pair.x,pair.y];
+    val address = @pair.x;
+    var marker = inspect(items[0]);
+    return marker-$address-4;
+}
+";
+
+fn variable_fixture() -> tempfile::TempDir {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("main.mml"), VARIABLE_SOURCE).unwrap();
+    fs::write(root.path().join("config.toml"), "").unwrap();
+    root
+}
+
+#[test]
+fn debug_ir_describes_parameters_locals_and_source_types() {
+    let root = variable_fixture();
+    invoke(
+        root.path(),
+        &["ll", "main.mml", "--debug", "--config", "config.toml"],
+    );
+    let ir = fs::read_to_string(root.path().join(format!(
+        "build/ll/debug/{}/main.ll",
+        mlc_manifest::Target::default().triplet()
+    )))
+    .unwrap();
+
+    assert!(ir.contains("emissionKind: FullDebug"), "{ir}");
+    for name in ["input", "local", "inner", "pair", "items", "address"] {
+        assert!(
+            ir.contains(&format!("!DILocalVariable(name: \"{name}\"")),
+            "{name} is missing from debug metadata:\n{ir}"
+        );
+    }
+    let parameter = ir
+        .lines()
+        .find(|line| line.contains("!DILocalVariable(name: \"input\""))
+        .unwrap();
+    assert!(parameter.contains("arg: 1"), "{parameter}");
+    assert!(
+        ir.contains("#dbg_declare(") || ir.contains("llvm.dbg.declare"),
+        "{ir}"
+    );
+    assert!(ir.contains("!DILexicalBlock("), "{ir}");
+    for tag in [
+        "DW_TAG_array_type",
+        "DW_TAG_structure_type",
+        "DW_TAG_member",
+    ] {
+        assert!(ir.contains(tag), "{tag} is missing:\n{ir}");
+    }
+    assert!(
+        ir.contains("DW_TAG_pointer_type") || ir.contains("DW_TAG_reference_type"),
+        "{ir}"
+    );
+}
+
+#[test]
+#[ignore = "Requires Scoop LLDB, bundled linker and MSVC/UCRT libraries"]
+fn lldb_reads_source_variables_in_the_callee_and_caller() {
+    let root = variable_fixture();
+    invoke(
+        root.path(),
+        &["build", "main.mml", "--debug", "--config", "config.toml"],
+    );
+    let mut command = Command::new("lldb");
+    command.current_dir(root.path()).arg("--batch");
+    for action in [
+        "breakpoint set --file main.mml --line 3",
+        "breakpoint set --file main.mml --line 6",
+        "breakpoint set --file main.mml --line 8",
+        "run",
+        "frame variable",
+        "continue",
+        "thread backtrace",
+        "frame variable input local inner",
+        "frame select 1",
+        "frame variable pair items address",
+        "continue",
+        "frame variable",
+        "continue",
+    ] {
+        command.args(["-o", action]);
+    }
+    let output = command.arg("build/debug/main.exe").output().unwrap();
+    let log = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.status.success(), "{log}");
+    for expected in [
+        "main::inspect",
+        "main::main",
+        "input = 20",
+        "local = 21",
+        "inner = 23",
+        "x = 20",
+        "y = 22",
+        "[0] = 20",
+        "[1] = 22",
+        "address = ",
+        "exited with status = 0",
+    ] {
+        assert!(log.contains(expected), "missing {expected}:\n{log}");
+    }
+    let normalized = log.replace("\r\n", "\n");
+    let mut snapshots = normalized.split("(lldb) frame variable\n").skip(1);
+    let mut variables = || snapshots.next().unwrap().split("(lldb)").next().unwrap();
+    let before_initializer = variables();
+    assert!(before_initializer.contains("input = 20"), "{log}");
+    assert!(!before_initializer.contains("local = "), "{log}");
+    let after_block = variables();
+    assert!(after_block.contains("local = 24"), "{log}");
+    assert!(!after_block.contains("inner = "), "{log}");
+}
+
+#[test]
+fn debug_info_skips_macro_bound_methods() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("main.mml"),
+        "import std::meta;\nunit Item {pub x:i32;};\nmacro<T> func generated!(self)->i32{return 7;}\npub Item::func value(self)->i32=generated!<Item>();\nfunc main()->i32{var item=Item{5};return item.value()-7;}\n",
+    )
+    .unwrap();
+    fs::write(root.path().join("config.toml"), "").unwrap();
+    invoke(
+        root.path(),
+        &["ll", "main.mml", "--debug", "--config", "config.toml"],
+    );
+    let directory = root.path().join(format!(
+        "build/ll/debug/{}",
+        mlc_manifest::Target::default().triplet()
+    ));
+    let ir = fs::read_to_string(directory.join("main.ll")).unwrap();
+    let call = ir
+        .lines()
+        .find(|line| line.contains("call i32 @\"main::main::__mlc_step_over_"))
+        .unwrap_or_else(|| panic!("missing stepping wrapper:\n{ir}"));
+    assert!(
+        ir.contains(&format!(
+            "!{} = !DILocation(line: 15728639,",
+            debug_id(call)
+        )),
+        "{ir}"
+    );
+    let files = fs::read_dir(directory).unwrap().map(Result::unwrap);
+    for file in files.filter(|file| file.path().extension().is_some_and(|ext| ext == "ll")) {
+        let ir = fs::read_to_string(file.path()).unwrap();
+        assert!(
+            !ir.lines()
+                .any(|line| line.contains("DISubprogram") && line.contains("Item::value")),
+            "{ir}"
+        );
+    }
+}
+
+fn union_fixture() -> tempfile::TempDir {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("config.toml"), "").unwrap();
+    fs::write(
+        root.path().join("main.mml"),
+        "unit Pair { pub x:i64; pub y:i32; };\nunion Choice [i32, Pair];\nfunc main()->i32 {\n    var choice = Choice{42};\n    choice = Choice{Pair{99,7}};\n    return 0;\n}\n",
+    ).unwrap();
+    root
+}
+
+#[test]
+fn debug_ir_uses_the_union_payload_alignment() {
+    let root = union_fixture();
+    invoke(
+        root.path(),
+        &["ll", "main.mml", "--debug", "--config", "config.toml"],
+    );
+    let ir = fs::read_to_string(root.path().join(format!(
+        "build/ll/debug/{}/main.ll",
+        mlc_manifest::Target::default().triplet()
+    )))
+    .unwrap();
+    assert!(ir.contains("DW_TAG_union_type"), "{ir}");
+    let payload = ir
+        .lines()
+        .find(|line| line.contains("name: \"__mlc_payload\""))
+        .unwrap();
+    assert!(payload.contains("offset: 64"), "{payload}");
+    assert!(ir.contains("name: \"__mlc_variant_1_693332\""), "{ir}");
+}
+
+#[test]
+#[ignore = "Requires Scoop LLDB with Python, bundled linker and MSVC/UCRT libraries"]
+fn lldb_displays_only_the_active_union_variant() {
+    let root = union_fixture();
+    invoke(
+        root.path(),
+        &["build", "main.mml", "--debug", "--config", "config.toml"],
+    );
+    let formatters = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("debugger/mlc_lldb.py")
+        .to_string_lossy()
+        .replace('\\', "/");
+    let output = Command::new("lldb")
+        .current_dir(root.path())
+        .args([
+            "--batch",
+            "-o",
+            &format!("command script import \"{formatters}\""),
+            "-o",
+            "breakpoint set --file main.mml --line 5",
+            "-o",
+            "breakpoint set --file main.mml --line 6",
+            "-o",
+            "run",
+            "-o",
+            "frame variable choice",
+            "-o",
+            "continue",
+            "-o",
+            "frame variable choice",
+            "build/debug/main.exe",
+        ])
+        .output()
+        .unwrap();
+    let log = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.status.success(), "{log}");
+    let displays: Vec<_> = log
+        .split("(lldb) frame variable choice")
+        .skip(1)
+        .map(|s| s.split("(lldb)").next().unwrap())
+        .collect();
+    assert_eq!(displays.len(), 2, "{log}");
+    assert!(
+        displays[0].contains("i32") && displays[0].contains("value = 42"),
+        "{log}"
+    );
+    assert!(
+        displays[1].contains("Pair")
+            && displays[1].contains("x = 99")
+            && displays[1].contains("y = 7"),
+        "{log}"
+    );
+    assert!(
+        !displays[0].contains("Pair") && !displays[1].contains("value = 42"),
+        "{log}"
+    );
+    assert!(!log.contains("__mlc_payload"), "{log}");
 }

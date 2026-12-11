@@ -108,6 +108,7 @@ if ($BinariesOnly) {
     Write-Host "Copied $Profile executables to $installationRoot"
     return
 }
+$debugFormatter = Require-File (Join-Path $repositoryRoot 'debugger/mlc_lldb.py')
 $sourceCatalogue = Require-File (Join-Path $repositoryRoot 'packages/packages.toml')
 $destinationCatalogue = Join-Path $installationRoot 'packages/packages.toml'
 $sourceRecords = Read-PackageRecords $sourceCatalogue
@@ -141,6 +142,7 @@ try {
     foreach ($key in $sourceRecords.Keys) { $records[$key] = $sourceRecords[$key] }
     foreach ($program in $programs) { Publish-File (Join-Path $artifactRoot $program) (Join-Path $installationRoot $program) }
     Publish-File $llvmDll (Join-Path $installationRoot 'LLVM-C.dll')
+    Publish-File $debugFormatter (Join-Path $installationRoot 'mlc_lldb.py')
     foreach ($pdb in @('mlc.pdb', 'mlc_build.pdb', 'mlc_fmt.pdb', 'mlc_lsp.pdb')) {
         $source = Join-Path $artifactRoot $pdb
         $destination = Join-Path $installationRoot $pdb

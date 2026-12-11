@@ -16,6 +16,7 @@ use mlc_core::{
 };
 use mlc_diagnostic::{Diagnostic, Report, error::ErrorHandle, warning::WarningHandle};
 use mlc_syntax::lexer::{self, Lexed, TokenPack};
+use mlc_syntax::parser::documentation::{DocBlock, DocKey};
 use serde_json::{Value, json};
 use std::{
     cell::RefCell,
@@ -45,6 +46,9 @@ pub struct Snapshot {
     files: HashMap<usize, File>,
     occurrences: HashMap<usize, Vec<Occurrence>>,
     declarations: HashMap<String, Declaration>,
+    documentation: HashMap<(usize, usize), Rc<str>>,
+    module_paths: HashMap<String, usize>,
+    import_paths: Vec<(Span, usize)>,
     diagnostics: Vec<Diagnostic>,
     aliases: HashMap<String, String>,
 }
@@ -117,6 +121,7 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
     let mut files = HashMap::new();
     let mut parsed_modules = HashMap::new();
     let mut declarations = HashMap::new();
+    let mut documentation = HashMap::new();
     let mut aliases = HashMap::new();
     for id in &plan.order {
         let target = &plan.targets[id.0];
@@ -150,6 +155,14 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
         let mut reflected = Vec::new();
         let mut receivers = vec![];
         for (item, span) in &module {
+            if let TargetInput::Source { docs, .. } = &target.input
+                && let Some(doc) = docs.id(*span)
+                && let Some(name) = documented_name(item)
+            {
+                let markdown: Rc<str> = render_documentation(docs.get(doc), &text).into();
+                documentation.insert((id.0, span.start), Rc::clone(&markdown));
+                documentation.insert((id.0, name.start), markdown);
+            }
             match item {
                 TempGlobalStmt::Unit(unit) => {
                     generics.extend(unit.generics.iter().cloned().map(|g| (*span, g)));
@@ -489,12 +502,39 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
             Some((path, metadata.modified().ok()?, metadata.len()))
         })
         .collect();
+    let entry = &plan.targets[plan.entry.0];
+    let mut module_paths: HashMap<_, _> = plan
+        .visible_imports(plan.entry)
+        .into_iter()
+        .map(|id| (plan.targets[id.0].module_name.clone(), id.0))
+        .collect();
+    module_paths.extend(
+        entry
+            .imports
+            .iter()
+            .map(|(path, id)| (path.join("::"), id.0)),
+    );
+    let import_paths = match &entry.input {
+        TargetInput::Source { module, .. } => module
+            .iter()
+            .filter_map(|(item, span)| {
+                let TempGlobalStmt::Import(import) = item else {
+                    return None;
+                };
+                Some((*span, entry.imports.get(import.path())?.0))
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
     Ok(Snapshot {
         stamps,
         file: plan.entry.0,
         files,
         occurrences,
         declarations,
+        documentation,
+        module_paths,
+        import_paths,
         diagnostics,
         aliases,
     })
@@ -525,7 +565,7 @@ impl Snapshot {
                 )
             })
     }
-    fn named(&self, index: usize) -> Option<&Declaration> {
+    fn path_prefix(&self, index: usize) -> String {
         let file = &self.files[&self.file];
         let tokens = &file.lexed.tokens;
         let mut start = index;
@@ -535,10 +575,16 @@ impl Snapshot {
         {
             start -= 2;
         }
-        let mut name = tokens[start..=index]
+        tokens[start..=index]
             .iter()
             .map(|t| t.0.to_string())
-            .collect::<String>();
+            .collect()
+    }
+
+    fn named(&self, index: usize) -> Option<&Declaration> {
+        let file = &self.files[&self.file];
+        let tokens = &file.lexed.tokens;
+        let mut name = self.path_prefix(index);
         if tokens
             .get(index + 1)
             .is_some_and(|t| t.0.to_string() == "!")
@@ -549,9 +595,54 @@ impl Snapshot {
             .get(&format!("{}::{name}", file.module))
             .or_else(|| self.declarations.get(&name))
     }
+    fn module_definition(&self, index: usize) -> Option<&File> {
+        let tokens = &self.files[&self.file].lexed.tokens;
+        let token = &tokens[index];
+        let separator = TokenPack::Operator(lexer::token::Token::ColonColon);
+        if tokens
+            .get(index + 1)
+            .is_some_and(|next| next.0 == separator)
+        {
+            let mut path = self.path_prefix(index);
+            let mut end = index;
+            loop {
+                if let Some(target) = self
+                    .module_paths
+                    .get(&path)
+                    .and_then(|id| self.files.get(id))
+                    && target.path.is_file()
+                {
+                    return Some(target);
+                }
+                match tokens.get(end + 1..end + 3) {
+                    Some([(operator, _), (TokenPack::Ident(segment), _)])
+                        if *operator == separator =>
+                    {
+                        path.push_str("::");
+                        path.push_str(segment);
+                        end += 2;
+                    }
+                    _ => break,
+                }
+            }
+        }
+        self.import_paths
+            .iter()
+            .find(|(span, _)| span.start <= token.1.start && token.1.end <= span.end)
+            .and_then(|(_, id)| self.files.get(id))
+            .filter(|target| target.path.is_file())
+    }
+
     fn definition(&self, index: usize, o: Option<&Occurrence>) -> Option<Value> {
         let file = &self.files[&self.file];
         let token = &file.lexed.tokens[index];
+        if let TokenPack::Ident(_) = token.0
+            && let Some(target) = self.module_definition(index)
+        {
+            return Some(
+                json!({"uri":positions::uri(&target.path),"range":positions::range(&target.text,0,0)}),
+            );
+        }
         if let Some(d) = self.named(index).or_else(|| {
             o.and_then(|o| o.symbol.as_ref())
                 .and_then(|name| self.declarations.get(name))
@@ -704,7 +795,26 @@ impl Snapshot {
                     })
                     .or_else(|| self.named(index).map(|d| d.ty.clone()))
             });
-        ty.map(|ty|json!({"contents":{"kind":"plaintext","value":ty},"range":positions::range(&file.text,token.1.start,token.1.end)})).unwrap_or(Value::Null)
+        let Some(ty) = ty else {
+            return Value::Null;
+        };
+        let doc = if let Some((id, span)) = occurrence.and_then(|o| o.definition) {
+            self.documentation.get(&(id.index(), span.start))
+        } else if let Some(symbol) = occurrence.and_then(|o| o.symbol.as_ref()) {
+            self.declarations
+                .get(symbol)
+                .and_then(|d| self.documentation.get(&(d.file, d.span.start)))
+        } else if occurrence.is_some_and(|o| matches!(o.kind, "variable" | "parameter")) {
+            None
+        } else {
+            self.named(index)
+                .and_then(|d| self.documentation.get(&(d.file, d.span.start)))
+        };
+        let contents = match doc {
+            Some(doc) => json!({"kind":"markdown","value":format!("```mlc\n{ty}\n```\n\n{doc}")}),
+            None => json!({"kind":"plaintext","value":ty}),
+        };
+        json!({"contents":contents,"range":positions::range(&file.text,token.1.start,token.1.end)})
     }
     fn alias_kind(&self, name: &str) -> Option<&'static str> {
         let mut name = name.to_owned();
@@ -950,12 +1060,59 @@ fn source_signature(symbol: &TempFuncSymbol, text: &str) -> String {
             .join(", ")
     )
 }
+fn documented_name(item: &TempGlobalStmt) -> Option<Span> {
+    Some(match item {
+        TempGlobalStmt::Func(f) => f.symbol.name_span,
+        TempGlobalStmt::Interface(f) => f.symbol.name_span,
+        TempGlobalStmt::MacroBinding(f) => f.symbol.name_span,
+        TempGlobalStmt::MacroFunc(f) => f.name_span,
+        TempGlobalStmt::Unit(u) => u.name_span,
+        TempGlobalStmt::Enum(e) => e.name_span,
+        TempGlobalStmt::Generic(g) => g.name_span,
+        _ => return None,
+    })
+}
+
+fn render_documentation(block: &DocBlock, text: &str) -> String {
+    block
+        .entries
+        .iter()
+        .filter_map(|entry| {
+            let body = mlc_syntax::string_literal::decode(text.get(entry.text.into_range())?)?;
+            let label = match entry.key {
+                DocKey::Summary => return Some(body),
+                DocKey::Param => "Parameter",
+                DocKey::Generics => "Generic parameter",
+                DocKey::Returns => "Returns",
+                DocKey::Variant => "Variant",
+                DocKey::Member => "Member",
+            };
+            Some(match entry.index {
+                Some(index) => format!("**{label} @{index}** — {body}"),
+                None => format!("**{label}** — {body}"),
+            })
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
 pub fn diagnostic_report(report: &Report, path: &Path, text: &str) -> Value {
+    let canonical = path.canonicalize().ok();
+    let document_uri = positions::uri(path);
     let mut items = vec![];
     for d in &report.diagnostics {
         let message = mlc_diagnostic::display_paths(&d.message);
         let (range, related) = if let Some(source) = &d.source {
-            if positions::uri(Path::new(&source.file)) == positions::uri(path) {
+            let source_path = Path::new(&source.file);
+            let source_uri = positions::uri(source_path);
+            if source_uri == document_uri
+                || canonical.as_deref().is_some_and(|path| {
+                    path == source_path
+                        || source_path
+                            .canonicalize()
+                            .is_ok_and(|source| source == path)
+                })
+            {
                 (
                     positions::range(&source.text, source.span.start, source.span.end),
                     None,
@@ -964,7 +1121,7 @@ pub fn diagnostic_report(report: &Report, path: &Path, text: &str) -> Value {
                 (
                     positions::range(text, 0, 0),
                     Some(
-                        json!([{"location":{"uri":positions::uri(Path::new(&source.file)),"range":positions::range(&source.text,source.span.start,source.span.end)},"message":message}]),
+                        json!([{"location":{"uri":source_uri,"range":positions::range(&source.text,source.span.start,source.span.end)},"message":message}]),
                     ),
                 )
             }

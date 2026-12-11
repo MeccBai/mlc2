@@ -35,6 +35,7 @@ impl FunctionGenerator<'_> {
                     Some(binding.ty.align(self.package)),
                 );
                 self.store_range(*initializer, &storage, true);
+                self.debug_variable(binding, &storage, None);
                 self.bind(binding.name.clone(), binding.ty, storage);
             }
             Stmt::Assign {

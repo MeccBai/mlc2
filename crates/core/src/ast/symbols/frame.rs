@@ -250,6 +250,14 @@ impl StatementContext {
         }
     }
 
+    pub(crate) fn is_parameter(&self, name: &str) -> bool {
+        if name == "self" {
+            self.receiver.is_some()
+        } else {
+            self.parameters.contains_key(name)
+        }
+    }
+
     pub fn generic_parameter(&self, name: &str) -> Option<GenericIndex> {
         self.generic_parameters.get(name).copied()
     }

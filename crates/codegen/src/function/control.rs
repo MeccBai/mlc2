@@ -49,6 +49,7 @@ impl FunctionGenerator<'_> {
         statements: &[Stmt],
     ) {
         let outer = self.variables.position();
+        let debug_scope = self.begin_debug_scope(Some(self.expressions.span(predicate)));
         if let Some(init) = init {
             self.statements(std::slice::from_ref(init));
         }
@@ -92,6 +93,7 @@ impl FunctionGenerator<'_> {
             self.bindings.remove(&name);
         }
         self.variables.restore(outer);
+        self.end_debug_scope(debug_scope);
         self.block(end);
     }
 

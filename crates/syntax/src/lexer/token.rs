@@ -12,6 +12,8 @@ pub enum Token {
     Static,
     #[token("pre")]
     Pre,
+    #[token("check")]
+    Check,
     #[token("union")]
     Union,
     #[regex(r"//[^\r\n]*", allow_greedy = true)]

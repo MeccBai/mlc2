@@ -134,7 +134,7 @@ fn composed_constraints_keep_export_visibility_and_cross_file_signature_identity
     let mut caller = ast(
         2,
         "caller",
-        "generic Same{pub func read(self)->i32;}generic Both=owner::Reader && Same;generic Number=owner::Integer;unit P{};pub P::func read(self)->i32{return 42;}func<T:Both> check(value:T){}func<T:Number> number(value:T){}func main(){check(P{});number(42);}",
+        "generic Same{pub func read(self)->i32;}generic Both=owner::Reader && Same;generic Number=owner::Integer;unit P{};pub P::func read(self)->i32{return 42;}func<T:Both> verify(value:T){}func<T:Number> number(value:T){}func main(){verify(P{});number(42);}",
     );
     publish(&mut package, &mut caller);
     analyze(&mut package, &mut caller);

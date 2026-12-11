@@ -111,11 +111,24 @@ pub enum Cast {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DebugEvent {
+    Scope(Option<mlc_core::parser::out::Span>),
+    FunctionExit,
+    Variable {
+        binding: mlc_core::ast::linear::VariableId,
+        value: TypedValue,
+        address: bool,
+        argument: Option<usize>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Instruction {
     Location {
         span: mlc_core::parser::out::Span,
         step_into: bool,
     },
+    Debug(DebugEvent),
     Switch {
         value: TypedValue,
         default: String,
@@ -247,7 +260,10 @@ impl InstructionBuffer {
     /// Append without allocating a separate string per instruction.
     pub fn write_to(&self, output: &mut impl Write) -> fmt::Result {
         for instruction in &self.instructions {
-            if matches!(instruction, Instruction::Location { .. }) {
+            if matches!(
+                instruction,
+                Instruction::Location { .. } | Instruction::Debug(_)
+            ) {
                 continue;
             }
             writeln!(output, "{instruction}")?;
@@ -259,12 +275,17 @@ impl InstructionBuffer {
         &self,
         output: &mut String,
         locations: &mut Vec<(usize, mlc_core::parser::out::Span, bool)>,
+        debug_events: &mut Vec<(usize, DebugEvent)>,
     ) {
         let mut current = None;
         let mut line = output.lines().count();
         for instruction in &self.instructions {
             if let Instruction::Location { span, step_into } = instruction {
                 current = Some((*span, *step_into));
+                continue;
+            }
+            if let Instruction::Debug(event) = instruction {
+                debug_events.push((line, event.clone()));
                 continue;
             }
             if let Some((span, step_into)) = current {

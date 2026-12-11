@@ -43,11 +43,15 @@ pub struct TempInterface {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempInterfaceSymbol {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub macro_generated: bool,
     pub visibility: TempVisibility,
     pub owner: Option<Spanned<TempPath>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owner_args: Vec<Spanned<TempType>>,
     pub has_self: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver_span: Option<Span>,
     pub mutable: bool,
     pub name: String,
     pub name_span: Span,

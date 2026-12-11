@@ -230,6 +230,7 @@ impl Expander<'_> {
                 symbol.name
             ));
         }
+        symbol.macro_generated = true;
         if self.signatures_only {
             return Ok(TempInterface { symbol, body: None });
         }

@@ -9,7 +9,7 @@ impl Expander<'_> {
         returns: Option<TypeIndex>,
         values: &[LlvmValue],
         indirect: Option<(LlvmValue, IrValue)>,
-        pipeline: bool,
+        step_into: bool,
         destination: Option<Destination<'_>>,
     ) -> Lowered {
         let (next, mut value) = func.call_values_into(self.next, values, self.symbols, destination);
@@ -40,7 +40,6 @@ impl Expander<'_> {
             code.append(&mut value.code);
             value.code = code;
         }
-        let step_into = !pipeline && !func.name().contains("__mlc_macro_");
         let source_span = self.current_span;
         if let Some(index) = value.code.iter().rposition(|instruction| {
             matches!(

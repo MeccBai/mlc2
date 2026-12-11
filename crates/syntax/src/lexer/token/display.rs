@@ -8,6 +8,7 @@ impl std::fmt::Display for Token {
             Self::Macro => "macro",
             Self::Static => "static",
             Self::Pre => "pre",
+            Self::Check => "check",
             Self::Union => "union",
             Self::AttributeStart => "#[",
             Self::AttributeEnd => "]#",

@@ -136,9 +136,9 @@ fn folding_and_numeric_normalization_keep_use_site_ranges() {
 #[test]
 fn functions_and_generic_instances_use_definition_ranges() {
     let generic = "func<T> identity(x:T)->T{return x;}";
-    let method = "pub Point::func get(self)->i32{return self->x;}";
+    let method = "pub Point::func get(mut self, offset:i32)->i32{return self->x+offset;}";
     let source = format!(
-        "unit Point{{pub x:i32;}}; {generic} {method} func main(){{var a=identity(1);var b=identity(1.5);var p=Point{{1}};var x=p.get();}}"
+        "unit Point{{pub x:i32;}}; {generic} {method} func main(){{var a=identity(1);var b=identity(1.5);var p=Point{{1}};var x=p.get(2);}}"
     );
     let ast = valid(&source);
     let instances: Vec<_> = ast
@@ -161,6 +161,11 @@ fn functions_and_generic_instances_use_definition_ranges() {
     assert_eq!(instances.len(), 2);
     for instance in instances {
         assert_eq!(&source[instance.span.into_range()], generic);
+        let [parameter] = instance.eir.as_ref().unwrap().parameters() else {
+            panic!("expected one generic instance parameter");
+        };
+        assert_eq!(parameter.name, "x");
+        assert_eq!(&source[parameter.declaration.into_range()], "x");
         assert_eq!(
             ast.symbols.functions.get(instance.symbol).span,
             instance.span
@@ -177,6 +182,13 @@ fn functions_and_generic_instances_use_definition_ranges() {
         assert!(function.span().start < function.span().end);
         if let Function::Interface(function) = function {
             assert_eq!(&source[function.span.into_range()], method);
+            let [receiver, offset] = function.eir.as_ref().unwrap().parameters() else {
+                panic!("expected the receiver and explicit parameter");
+            };
+            assert_eq!(receiver.name, "self");
+            assert_eq!(&source[receiver.declaration.into_range()], "self");
+            assert_eq!(offset.name, "offset");
+            assert_eq!(&source[offset.declaration.into_range()], "offset");
             assert_eq!(
                 ast.symbols.interfaces.get(function.symbol).span,
                 function.span

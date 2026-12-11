@@ -268,14 +268,17 @@ impl Expander<'_> {
                 result_type,
             } => {
                 let mut indirect = None;
+                let mut step_into = !pipeline;
                 let func = match callee {
                     Callee::Builtin(_) => unreachable!("builtin is handled before ABI lowering"),
                     Callee::Function(index) => {
                         let symbol = self.symbols.get_function(*index, false);
+                        step_into &= !symbol.name.contains("__mlc_macro_");
                         symbol.llvm_func(self.symbols)
                     }
                     Callee::Interface(index) => {
                         let symbol = self.symbols.get_interface(*index, false);
+                        step_into &= !symbol.macro_generated;
                         symbol.llvm_func(self.symbols)
                     }
                     Callee::Indirect { pointer, signature } => {
@@ -297,7 +300,7 @@ impl Expander<'_> {
                     *result_type,
                     &values,
                     indirect,
-                    *pipeline,
+                    step_into,
                     destination_for(*dst).filter(|target| target.fresh),
                 );
                 self.current_span = previous;

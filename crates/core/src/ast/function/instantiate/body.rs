@@ -7,6 +7,7 @@ use crate::ast::{
     arena::{FuncIndex, InterfaceIndex},
     config::Config,
     function::{FuncBody, Interface, bindings},
+    linear::VariableId,
     statement::Statement,
     symbols::{EnumBool, SymbolTable},
 };
@@ -16,10 +17,9 @@ fn build_body(
     config: &mut Config,
     scope: Option<Scope>,
     belong: EnumBool<InterfaceIndex, FuncIndex>,
-    parameters: &[(TypeIndex, String)],
+    parameters: &[VariableId],
     generic_map: &HashMap<String, GenericIndex>,
     generics: &HashMap<GenericIndex, TypeIndex>,
-    receiver: Option<TypeIndex>,
     symbols: &mut dyn Resolution,
     actives: &InstantiationActives,
     span: Span,
@@ -31,15 +31,7 @@ fn build_body(
         .iter()
         .filter_map(|(name, index)| generics.get(index).map(|ty| (name.clone(), *ty)))
         .collect();
-    let mut context = bindings::context(
-        config,
-        belong,
-        parameters,
-        generic_map,
-        &types,
-        receiver,
-        span,
-    );
+    let mut context = bindings::context(config, belong, parameters, generic_map, &types, span);
     for (name, (ty, value)) in config.const_arguments.clone() {
         context.insert_parameter(
             config,
@@ -71,7 +63,9 @@ impl FuncBody {
         actives: &InstantiationActives,
         span: Span,
     ) -> Self {
-        let parameters = symbols.get_function_regular(symbol).params.clone();
+        let concrete = symbols.get_function_regular(symbol);
+        let parameters =
+            bindings::source_parameters(&concrete.params, &concrete.parameter_spans, None);
         let generic_map = symbols.get_function(template, true).generic_map.clone();
         let scope = symbols.function_template(template);
         let (body, tail) = build_body(
@@ -81,12 +75,11 @@ impl FuncBody {
             &parameters,
             &generic_map,
             generics,
-            None,
             symbols,
             actives,
             span,
         );
-        Self::checked(symbol, body, tail, symbols, config)
+        Self::checked(symbol, body, tail, parameters, symbols, config)
     }
 }
 
@@ -103,19 +96,22 @@ impl Interface {
         let concrete = symbols.get_interface_regular(symbol).clone();
         let generic_map = symbols.get_interface(template, true).generic_map.clone();
         let scope = symbols.interface_template(template);
-        let receiver = concrete.receiver_type;
+        let receiver = concrete
+            .receiver_type
+            .map(|ty| (ty, concrete.receiver_span.unwrap_or(concrete.span)));
+        let parameters =
+            bindings::source_parameters(&concrete.params, &concrete.parameter_spans, receiver);
         let (body, tail) = build_body(
             config,
             scope,
             EnumBool::True(symbol),
-            &concrete.params,
+            &parameters,
             &generic_map,
             generics,
-            receiver,
             symbols,
             actives,
             span,
         );
-        Self::checked(symbol, body, tail, symbols, config)
+        Self::checked(symbol, body, tail, parameters, symbols, config)
     }
 }

@@ -24,6 +24,8 @@ pub(crate) mod constant;
 pub(crate) mod instantiate;
 pub use instantiate::InstantiationActives;
 
+use super::linear::VariableId;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FuncBody {
     pub span: Span,
@@ -45,6 +47,7 @@ pub struct FuncSymbol {
     pub span: Span,
     pub name: String,
     pub params: Vec<(TypeIndex, String)>,
+    pub parameter_spans: Vec<Span>,
     pub ret_type: Option<TypeIndex>,
     pub generics: Vec<String>,
     pub generic_map: HashMap<String, GenericIndex>,
@@ -63,6 +66,7 @@ pub struct Interface {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InterfaceSymbol {
+    pub macro_generated: bool,
     pub span: Span,
     pub public: bool,
     pub has_self: bool,
@@ -71,11 +75,13 @@ pub struct InterfaceSymbol {
     pub owner: TypeIndex,
     /// Implicit, non-owning first parameter. The owner remains the lookup key.
     pub receiver_type: Option<TypeIndex>,
+    pub receiver_span: Option<Span>,
     pub attributes: HashSet<FuncAttribute>,
     pub generics: Vec<String>,
     pub generic_map: HashMap<String, GenericIndex>,
     pub name: String,
     pub params: Vec<(TypeIndex, String)>,
+    pub parameter_spans: Vec<Span>,
     pub ret_type: Option<TypeIndex>,
 }
 
@@ -119,6 +125,11 @@ impl FuncSymbol {
         let (type_params, const_generics) = super::const_generic::split(config, prototype.generics);
         let (generics, generic_map, types) =
             bindings::generics(config, "func", &name, type_params, symbols);
+        let parameter_spans = prototype
+            .params
+            .iter()
+            .map(|param| param.name_span)
+            .collect();
         let mut const_signature = None;
         let (params, ret_type) = if const_generics.is_empty() {
             bindings::signature(
@@ -142,6 +153,7 @@ impl FuncSymbol {
                 span: name_span,
                 name,
                 params,
+                parameter_spans,
                 ret_type,
                 generics,
                 generic_map,
@@ -161,16 +173,16 @@ impl FuncBody {
         prototype: Option<Scope>,
         symbols: &mut dyn Resolution,
     ) -> Self {
+        let symbol = symbols.get_function_regular(index).clone();
+        let parameters = bindings::source_parameters(&symbol.params, &symbol.parameter_spans, None);
         let (body, tail) = if let Some(prototype) = prototype {
-            let symbol = symbols.get_function_regular(index).clone();
             let mut context = bindings::context(
                 config,
                 EnumBool::False(index),
-                &symbol.params,
+                &parameters,
                 &symbol.generic_map,
                 &HashMap::new(),
-                None,
-                (0..0).into(),
+                symbol.span,
             );
             Statement::parse_scope_with_tail(config, prototype, symbols, &mut context)
         } else {
@@ -178,13 +190,14 @@ impl FuncBody {
         };
 
         Statement::warn_unused(&body, config);
-        Self::checked(index, body, tail, symbols, config)
+        Self::checked(index, body, tail, parameters, symbols, config)
     }
 
     fn checked(
         index: FuncIndex,
         body: Vec<Statement>,
         tail: Option<Span>,
+        parameters: Vec<VariableId>,
         symbols: &dyn Resolution,
         config: &mut Config,
     ) -> Self {
@@ -192,14 +205,21 @@ impl FuncBody {
         let span = symbol.span;
         #[cfg(test)]
         let syntax_body = body.clone();
-        let eir = plan_checked_body(config, symbols, body, symbol.ret_type, tail.unwrap_or(span))
-            .and_then(|eir| {
-                Self::check_constants(index, &eir, symbols, config);
-                if config.is_poisoned() {
-                    return Err(super::linear::EirError { span });
-                }
-                Ok(eir)
-            });
+        let eir = plan_checked_body(
+            config,
+            symbols,
+            body,
+            parameters,
+            symbol.ret_type,
+            tail.unwrap_or(span),
+        )
+        .and_then(|eir| {
+            Self::check_constants(index, &eir, symbols, config);
+            if config.is_poisoned() {
+                return Err(super::linear::EirError { span });
+            }
+            Ok(eir)
+        });
         Self {
             span,
             symbol: index,
@@ -253,6 +273,11 @@ impl InterfaceSymbol {
         let name = SymbolName::callable(owner_name.as_deref(), &prototype.name);
         let (generics, generic_map, types) =
             bindings::generics(config, "interface", &name, prototype.generics, symbols);
+        let parameter_spans = prototype
+            .params
+            .iter()
+            .map(|param| param.name_span)
+            .collect();
         let (params, ret_type) = bindings::signature(
             config,
             prototype.params,
@@ -335,16 +360,19 @@ impl InterfaceSymbol {
                 span: name_span,
                 name,
                 params,
+                parameter_spans,
                 ret_type,
                 generics: generics,
                 generic_map: generic_map,
                 attributes,
                 public,
                 exported,
+                macro_generated: prototype.macro_generated,
                 mutable: prototype.mutable,
                 has_self: prototype.has_self,
                 owner: owner,
                 receiver_type,
+                receiver_span: prototype.receiver_span,
             },
             name_span,
         )
@@ -358,17 +386,20 @@ impl Interface {
         prototype: Option<Scope>,
         symbols: &mut dyn Resolution,
     ) -> Self {
+        let symbol = symbols.get_interface_regular(index).clone();
+        let receiver = symbol
+            .receiver_type
+            .map(|ty| (ty, symbol.receiver_span.unwrap_or(symbol.span)));
+        let parameters =
+            bindings::source_parameters(&symbol.params, &symbol.parameter_spans, receiver);
         let (body, tail) = if let Some(prototype) = prototype {
-            let symbol = symbols.get_interface_regular(index).clone();
-            let receiver = symbol.receiver_type;
             let mut context = bindings::context(
                 config,
                 EnumBool::True(index),
-                &symbol.params,
+                &parameters,
                 &symbol.generic_map,
                 &HashMap::new(),
-                receiver,
-                (0..0).into(),
+                symbol.span,
             );
             Statement::parse_scope_with_tail(config, prototype, symbols, &mut context)
         } else {
@@ -376,13 +407,14 @@ impl Interface {
         };
 
         Statement::warn_unused(&body, config);
-        Self::checked(index, body, tail, symbols, config)
+        Self::checked(index, body, tail, parameters, symbols, config)
     }
 
     fn checked(
         index: InterfaceIndex,
         body: Vec<Statement>,
         tail: Option<Span>,
+        parameters: Vec<VariableId>,
         symbols: &dyn Resolution,
         config: &mut Config,
     ) -> Self {
@@ -390,7 +422,14 @@ impl Interface {
         let span = symbol.span;
         #[cfg(test)]
         let syntax_body = body.clone();
-        let eir = plan_checked_body(config, symbols, body, symbol.ret_type, tail.unwrap_or(span));
+        let eir = plan_checked_body(
+            config,
+            symbols,
+            body,
+            parameters,
+            symbol.ret_type,
+            tail.unwrap_or(span),
+        );
         Self {
             span,
             symbol: index,
@@ -405,13 +444,15 @@ fn plan_checked_body(
     config: &mut Config,
     symbols: &dyn Resolution,
     body: Vec<Statement>,
+    parameters: Vec<VariableId>,
     return_type: Option<TypeIndex>,
     span: Span,
 ) -> Result<Rc<super::linear::LinearBody>, super::linear::EirError> {
     if config.is_poisoned() {
         return Err(super::linear::EirError { span });
     }
-    let eir = super::linear::LinearBody::from_statements(body)?;
+    let mut eir = super::linear::LinearBody::from_statements(body)?;
+    eir.parameters = parameters;
     if return_type.is_some() && !super::linear::tail_return::check(&eir, symbols) {
         use crate::diagnostic::error::IllegalUseError;
         config.submit_error(

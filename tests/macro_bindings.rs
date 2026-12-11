@@ -11,7 +11,7 @@ import std::meta;
 import std::reflect;
 unit Sample { value:$i32; };
 Sample::func new(value:$i32)->Sample { return Sample{value}; }
-macro<T> func check!(self) -> std::String {
+macro<T> func verify!(self) -> std::String {
     static for member in std::meta::members_of<T>() {
         static if std::meta::require_check(member.type, std::fmt::Display) {
             std::meta::panic!("strict checking accepted a reference");
@@ -21,13 +21,13 @@ macro<T> func check!(self) -> std::String {
         } else { std::meta::panic!("one-level reference rejected"); }
     }
 }
-pub Sample::func check(self) -> std::String = check!<Sample>();
+pub Sample::func verify(self) -> std::String = verify!<Sample>();
 pub Sample::func format(self) -> std::String = std::reflect::format!<Sample>();
 func main() {
     var n = 42;
     var r = @n;
     var sample = Sample::new(r);
-    var text = sample.check();
+    var text = sample.verify();
     std::println!("{} {} {}", n, r, text.view());
 }
 "#;
@@ -103,7 +103,7 @@ unit Sample { r:$i32; };
 enum Color { Red, Blue };
 union Choice [i32, bool];
 using Number = i32;
-macro<T> func check!(self) {
+macro<T> func verify!(self) {
     static if std::meta::is_unit<T>() {
         static for member in std::meta::members_of<T>() {
             std::meta::assert(std::meta::is_ref(member.type));
@@ -116,7 +116,7 @@ macro<T> func check!(self) {
     std::meta::assert(std::meta::is_func<func(i32) -> i32>());
     static if std::meta::is_unit<Choice>() { std::meta::panic!("unexpected unit"); }
 }
-pub Sample::func check(self) = check!<Sample>();
+pub Sample::func verify(self) = verify!<Sample>();
 func main() {}
 "#,
     );
@@ -332,15 +332,15 @@ import std::meta;
 generic Number { std::generic::is_integer; };
 unit Point { x:i32; };
 Point::func new(x:i32)->Point { return Point{x}; }
-macro<T> func check!(self) {
+macro<T> func verify!(self) {
     static for member in std::meta::members_of<T>() {
         const generic_value = Number;
         static if std::meta::require_check(member.type, generic_value) {} else { std::meta::panic!("unexpected {}", std::meta::str(member.name)); }
         static match (member.type) { Number => {} _ => { std::meta::panic!(); } }
     }
 }
-pub Point::func check(self) = check!<Point>();
-func main(){var value=Point::new(1);value.check();}
+pub Point::func verify(self) = verify!<Point>();
+func main(){var value=Point::new(1);value.verify();}
 "#;
     let (_, result) = compile(source);
     assert!(result.status.success(), "{result:?}");
@@ -367,7 +367,7 @@ import std::meta;
 generic Number { std::generic::is_integer; };
 unit Point<T:Number> { x:T; };
 Point<i32>::func new(x:i32)->Point<i32> { return Point<i32>{x}; }
-macro<T> func check!(self) {
+macro<T> func verify!(self) {
     static for member in std::meta::members_of<T>() {
         const requirement = member.require;
         std::meta::assert(std::meta::require_check(member.type, requirement));
@@ -376,8 +376,8 @@ macro<T> func check!(self) {
         }
     }
 }
-pub Point<i32>::func check(self) = check!<Point<i32>>();
-func main() {var p=Point<i32>::new(1);p.check();}
+pub Point<i32>::func verify(self) = verify!<Point<i32>>();
+func main() {var p=Point<i32>::new(1);p.verify();}
 "#,
     );
     assert!(result.status.success(), "{result:?}");
@@ -452,8 +452,8 @@ fn macro_sequences_reject_indexing_even_at_zero() {
 import std::meta;
 enum Color {{ Red, Blue }};
 union Choice [i32, bool];
-macro func check!(args:std::meta::Args) {{ const element = {sequence}[0]; }}
-func main() {{ check!(1); }}
+macro func verify!(args:std::meta::Args) {{ const element = {sequence}[0]; }}
+func main() {{ verify!(1); }}
 "#
         ));
         let error = String::from_utf8_lossy(&output.stderr);

@@ -64,11 +64,11 @@ impl<'a> Hints<'a> {
                         }) {
                             this.lines.push(pre);
                         }
-                        if let Some(check) = this.find(
-                            binding.initializer.1.end,
-                            check.1.start,
-                            |token| matches!(token, TokenPack::Ident(name) if name == "check"),
-                        ) {
+                        if let Some(check) =
+                            this.find(binding.initializer.1.end, check.1.start, |token| {
+                                *token == TokenPack::KeyWord(Token::Check)
+                            })
+                        {
                             this.lines.push(check);
                         }
                         this.variable(binding);

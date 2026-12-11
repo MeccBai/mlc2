@@ -336,8 +336,9 @@ fn println_uses_source_macro_parameter_names_and_signature() {
     let uri = uri(&path);
     let mut client = Client::new();
     let hover = hover_value(&mut client, &uri, text, "println!(");
+    assert!(hover.contains("Compile-time format pattern."), "{hover}");
     assert!(
-        hover.starts_with("macro func println!(pattern: str"),
+        hover.contains("macro func println!(pattern: str"),
         "{hover}"
     );
     let hints=client.request("textDocument/inlayHint",json!({"textDocument":{"uri":uri},"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":text.len()}}}));
@@ -564,5 +565,104 @@ fn bom_files_open_with_bom_free_editor_coordinates() {
         definition["range"]["start"],
         position(text, "answer="),
         "{definition}"
+    );
+}
+
+#[test]
+fn hover_shows_documentation_for_imported_declarations() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let library = root.path().join("helpers.mml");
+    let source = r#"doc { summary: "Doubles a number.", param @1: "Input value.", returns: "Twice the input." }
+export func twice(x:i32)->i32{return x+x;}
+"#;
+    fs::write(&library, source).unwrap();
+    let text = "import helpers;\nfunc main()->i32{return helpers::twice(21);}";
+    fs::write(&path, text).unwrap();
+    let mut client = Client::new();
+    for (path, text, needle) in [(&library, source, "twice(x"), (&path, text, "twice(21")] {
+        let hover = client.request(
+            "textDocument/hover",
+            json!({"textDocument":{"uri":uri(path)},"position":position(text,needle)}),
+        );
+        assert_eq!(hover["contents"]["kind"], "markdown", "{hover}");
+        let value = hover["contents"]["value"].as_str().unwrap();
+        for expected in [
+            "func twice",
+            "Doubles a number.",
+            "Input value.",
+            "Twice the input.",
+        ] {
+            assert!(value.contains(expected), "{hover}");
+        }
+    }
+}
+
+#[test]
+fn syntax_diagnostic_points_at_the_unexpected_token() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let text = "func main()->i32 {\r\n    var x = 1;\r\n    return );\r\n}\r\n";
+    fs::write(&path, text).unwrap();
+    let nested = root.path().join("nested");
+    fs::create_dir(&nested).unwrap();
+    let alternate = nested.join("..").join("main.mml");
+    let mut client = Client::new();
+    for path in [&path, &alternate] {
+        let report = client.request(
+            "textDocument/diagnostic",
+            json!({"textDocument":{"uri":uri(path)}}),
+        );
+        let items = report["items"].as_array().unwrap();
+        assert!(
+            items.iter().any(|d| {
+                d["severity"] == 1
+                    && d["range"]["start"] == json!({"line":2,"character":11})
+                    && d["range"]["end"] == json!({"line":2,"character":12})
+            }),
+            "{report}"
+        );
+    }
+}
+
+#[test]
+fn module_paths_jump_to_the_resolved_file() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let directory = root.path().join("tools");
+    fs::create_dir(&directory).unwrap();
+    fs::write(
+        directory.join("math.mml"),
+        "export func twice(x:i32)->i32{return x+x;}",
+    )
+    .unwrap();
+    let text = "import tools::math;\nfunc main()->i32{return tools::math::twice(21);}";
+    fs::write(&path, text).unwrap();
+    let uri = uri(&path);
+    let mut client = Client::new();
+    for needle in ["tools::math;", "math;", "tools::math::twice", "math::twice"] {
+        let definition = client.request(
+            "textDocument/definition",
+            json!({"textDocument":{"uri":uri},"position":position(text,needle)}),
+        );
+        assert!(
+            definition["uri"]
+                .as_str()
+                .is_some_and(|uri| uri.ends_with("/tools/math.mml")),
+            "{needle}: {definition}"
+        );
+        assert_eq!(
+            definition["range"]["start"],
+            json!({"line":0,"character":0})
+        );
+    }
+    let symbol = client.request(
+        "textDocument/definition",
+        json!({"textDocument":{"uri":uri},"position":position(text,"twice(21")}),
+    );
+    assert_eq!(
+        symbol["range"]["start"],
+        json!({"line":0,"character":12}),
+        "{symbol}"
     );
 }

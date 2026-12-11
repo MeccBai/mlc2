@@ -210,7 +210,7 @@ pub(in crate::ast) fn resolve(
                 return Err(EirError { span });
             }
             let declaration = variable.declaration_span;
-            let kind = if declaration.end == 0 {
+            let kind = if context.is_some_and(|context| context.is_parameter(&variable.name)) {
                 "parameter"
             } else {
                 "variable"

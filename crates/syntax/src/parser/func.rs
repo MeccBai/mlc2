@@ -11,7 +11,7 @@ use super::{
 
 #[derive(Clone)]
 enum ParsedParam {
-    Receiver { mutable: bool },
+    Receiver { mutable: bool, span: Span },
     Typed(Param),
     Variadic(Span),
 }
@@ -21,11 +21,18 @@ fn parameter_parser<'tokens, I>()
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
-    let immutable_self =
-        just(TokenPack::Ident("self".to_owned())).to(ParsedParam::Receiver { mutable: false });
-    let mutable_self = keyword(Token::Mut)
-        .ignore_then(just(TokenPack::Ident("self".to_owned())))
-        .to(ParsedParam::Receiver { mutable: true });
+    let self_token = just(TokenPack::Ident("self".to_owned())).map_with(|_, extra| extra.span());
+    let immutable_self = self_token.clone().map(|span| ParsedParam::Receiver {
+        mutable: false,
+        span,
+    });
+    let mutable_self =
+        keyword(Token::Mut)
+            .ignore_then(self_token)
+            .map(|span| ParsedParam::Receiver {
+                mutable: true,
+                span,
+            });
 
     let typed_param = spanned_ident()
         .then_ignore(operator(Token::Colon))
@@ -183,11 +190,12 @@ where
         .try_map(
             |(owner, (generics, (name, name_span), mut params, return_type)), span| {
                 let receiver = match params.first() {
-                    Some(ParsedParam::Receiver { mutable }) => Some(*mutable),
+                    Some(ParsedParam::Receiver { mutable, span }) => Some((*mutable, *span)),
                     _ => None,
                 };
                 let has_self = receiver.is_some();
-                let mutable = receiver.unwrap_or(false);
+                let mutable = receiver.is_some_and(|(mutable, _)| mutable);
+                let receiver_span = receiver.map(|(_, span)| span);
                 if has_self {
                     params.remove(0);
                 }
@@ -209,10 +217,12 @@ where
                     .map(|(owner, args)| (Some(owner), args))
                     .unwrap_or_default();
                 Ok(TempInterfaceSymbol {
+                    macro_generated: false,
                     visibility: Default::default(),
                     owner_args,
                     owner,
                     has_self,
+                    receiver_span,
                     mutable,
                     name,
                     name_span,

@@ -79,6 +79,7 @@ impl FunctionGenerator<'_> {
         for ((_, variable, body), label) in branches.iter().zip(labels) {
             self.block(label);
             let mark = self.variables.position();
+            let debug_scope = self.begin_debug_scope(Some(variable.declaration));
             let storage = self.storage(LlvmType::Ptr);
             self.code.push(Instruction::Store {
                 pointer: IrValue::Reg(storage.reg.unwrap()),
@@ -88,10 +89,12 @@ impl FunctionGenerator<'_> {
                 },
                 align: None,
             });
+            self.debug_variable(variable, &storage, None);
             self.bind(variable.name.clone(), variable.ty, storage);
             falls |= self.scope(body, end.clone());
             self.bindings.remove(&variable.name);
             self.variables.restore(mark);
+            self.end_debug_scope(debug_scope);
         }
         self.block(invalid);
         if let Some(body) = default {

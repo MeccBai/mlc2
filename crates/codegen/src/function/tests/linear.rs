@@ -64,7 +64,7 @@ fn assignment_keeps_separate_contiguous_ranges() {
 #[test]
 fn short_circuit_uses_forward_offsets_in_the_same_range() {
     let (ast, _package) =
-        parse("func check(a:bool, b:bool, c:bool) -> bool { return (a || b) && c; }");
+        parse("func verify(a:bool, b:bool, c:bool) -> bool { return (a || b) && c; }");
     let body = ast.body[0].eir().unwrap();
     let [Stmt::Return(Some(expr))] = body.statements() else {
         panic!("return expected")

@@ -13,6 +13,7 @@ impl FunctionGenerator<'_> {
             fail("Function ABI mapping does not match source parameters");
         }
         let mut parameter = 0;
+        let mut source_parameter = 0;
         if let Some(hidden) = self.abi.result().hidden.first() {
             self.return_slot = Some(LlvmValue {
                 code: vec![],
@@ -46,14 +47,17 @@ impl FunctionGenerator<'_> {
                 },
                 align: None,
             });
+            self.debug_parameter("self", &storage, source_parameter);
             self.bind("self".into(), ty, storage);
+            source_parameter += 1;
             parameter += 1;
         }
         let mappings = self.abi.params().to_vec();
-        for ((ty, name), mapping) in params
+        for (ordinal, ((ty, name), mapping)) in params
             .iter()
             .filter(|(_, name)| name != "...")
             .zip(mappings)
+            .enumerate()
         {
             if mapping.lowered.len() > 1 {
                 let parts: Vec<_> = mapping
@@ -74,6 +78,7 @@ impl FunctionGenerator<'_> {
                     LlvmFunc::merge_parameter(self.next_reg, *ty, &parts, self.package);
                 self.next_reg = next;
                 self.entry.append(&mut value.code);
+                self.debug_parameter(name, &value, source_parameter + ordinal);
                 self.bind(name.clone(), *ty, value);
                 parameter += parts.len();
                 continue;
@@ -101,6 +106,7 @@ impl FunctionGenerator<'_> {
                     in_reg: false,
                 }
             };
+            self.debug_parameter(name, &value, source_parameter + ordinal);
             self.bind(name.clone(), *ty, value);
             parameter += 1;
         }

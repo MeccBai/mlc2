@@ -12,6 +12,7 @@ use crate::ast::{
     GenericIndex, TypeIndex,
     config::Config,
     generic::GenericRequire,
+    linear::VariableId,
     statement::Binding,
     symbol_name::SymbolName,
     symbols::{StatementContext, SymbolTable},
@@ -151,29 +152,47 @@ pub(super) fn signature(
     (params, ret)
 }
 
+pub(super) fn source_parameters(
+    parameters: &[(TypeIndex, String)],
+    spans: &[Span],
+    receiver: Option<(TypeIndex, Span)>,
+) -> Vec<VariableId> {
+    receiver
+        .into_iter()
+        .map(|(ty, declaration)| VariableId {
+            name: "self".into(),
+            ty,
+            declaration,
+            constant: false,
+        })
+        .chain(
+            parameters
+                .iter()
+                .enumerate()
+                .filter_map(|(index, (ty, name))| {
+                    if name == "..." {
+                        return None;
+                    }
+                    Some(VariableId {
+                        name: name.clone(),
+                        ty: *ty,
+                        declaration: spans.get(index).copied().unwrap_or_else(|| (0..0).into()),
+                        constant: false,
+                    })
+                }),
+        )
+        .collect()
+}
+
 pub(super) fn context(
     config: &mut Config,
     belong: symbols::EnumBool<arena::InterfaceIndex, arena::FuncIndex>,
-    parameters: &[(TypeIndex, String)],
+    parameters: &[VariableId],
     generic_map: &HashMap<String, GenericIndex>,
     types: &HashMap<String, TypeIndex>,
-    receiver: Option<TypeIndex>,
     span: Span,
 ) -> StatementContext {
     let mut context = StatementContext::new(belong);
-    if let Some(ty) = receiver {
-        context.insert_self(
-            config,
-            Rc::new(Binding {
-                constant: Default::default(),
-                read_count: Default::default(),
-                declaration_span: (0..0).into(),
-                name: "self".into(),
-                var_type: ty,
-            }),
-            span,
-        );
-    }
     for (name, index) in generic_map {
         if context.insert_generic_parameter(config, name.clone(), *index, span) {
             if let Some(ty) = types.get(name) {
@@ -181,21 +200,19 @@ pub(super) fn context(
             }
         }
     }
-    for (ty, name) in parameters {
-        if name == "..." {
-            continue;
+    for parameter in parameters {
+        let binding = Rc::new(Binding {
+            constant: Default::default(),
+            read_count: Default::default(),
+            declaration_span: parameter.declaration,
+            name: parameter.name.clone(),
+            var_type: parameter.ty,
+        });
+        if parameter.name == "self" {
+            context.insert_self(config, binding, parameter.declaration);
+        } else {
+            context.insert_parameter(config, binding, parameter.declaration);
         }
-        context.insert_parameter(
-            config,
-            Rc::new(Binding {
-                constant: Default::default(),
-                read_count: Default::default(),
-                declaration_span: (0..0).into(),
-                name: name.clone(),
-                var_type: *ty,
-            }),
-            span,
-        );
     }
     context
 }

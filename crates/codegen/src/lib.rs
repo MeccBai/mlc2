@@ -56,6 +56,7 @@ impl IrGenerator {
     }
 
     pub fn with_config(tiplet: String, config: CodegenConfig) -> IrGenerator {
+        let coff = tiplet.contains("windows");
         let mut header = format!("target triple =  \"{}\"\n", tiplet);
 
         let mut bodys = String::new();
@@ -66,9 +67,10 @@ impl IrGenerator {
             debug: config.debug_info.then(|| {
                 let mut debug = debug::DebugInfoBuilder::default();
                 debug.optimized = config.optimized;
+                debug.codeview = coff;
                 debug
             }),
-            coff: tiplet.contains("windows"),
+            coff,
             strings: memory::StringPool::default(),
             used_symbols: HashSet::new(),
             symbol_order: Vec::new(),
@@ -212,12 +214,14 @@ impl IrGenerator {
             if !generator.remember_symbol(format!("definition::{}", abi.name())) {
                 return;
             }
+            let source_debug =
+                generator.debug.is_some() && debug::has_source_body(&func, abi.name(), package);
             let generated = function::FunctionGenerator::generate_for_debug(
                 &func,
                 func.eir()
                     .unwrap_or_else(|error| crate::error::fail(&error.to_string())),
                 package,
-                generator.debug.is_some(),
+                source_debug,
                 &generator.strings,
             );
             generator.add_resources(&generated.resources, &generated.intrinsics, package);
@@ -241,14 +245,15 @@ impl IrGenerator {
                 generator.add_declaration(call);
             }
             let ir = match &mut generator.debug {
-                Some(debug) => debug.function(
+                Some(debug) if source_debug => debug.function(
                     &func,
                     abi.name(),
                     &generated.ir,
                     &generated.locations,
+                    &generated.debug_events,
                     package,
                 ),
-                None => generated.ir.clone(),
+                _ => generated.ir,
             };
             generator.bodys.push_str(&ir);
             generator.bodys.push_str(&generated.debug_helpers);

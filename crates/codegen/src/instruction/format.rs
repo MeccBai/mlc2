@@ -119,7 +119,7 @@ impl fmt::Display for Instruction {
         }
         f.write_str("  ")?;
         match self {
-            Self::Location { .. } => Ok(()),
+            Self::Location { .. } | Self::Debug(_) => Ok(()),
             Self::StringConstant { name, bytes } => {
                 write!(
                     f,

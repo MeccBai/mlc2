@@ -4,7 +4,10 @@ mod scan;
 use crate::artifacts::Manifest;
 use mlc_syntax::parser::out::TempModule;
 pub use paths::ImportResolver;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TargetIndex(pub usize);
@@ -28,6 +31,7 @@ pub struct Target {
     pub file: PathBuf,
     pub module_name: String,
     pub input: TargetInput,
+    pub imports: HashMap<Vec<String>, TargetIndex>,
     pub requires: Vec<TargetIndex>,
     pub reexports: Vec<TargetIndex>,
     pub supers: Vec<TargetIndex>,

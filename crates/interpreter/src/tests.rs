@@ -152,7 +152,7 @@ fn string_operations_preserve_byte_offsets_and_reject_bad_views() {
         0,
         "test",
         r#"
-        func check(text:str)->i32 {
+        func verify(text:str)->i32 {
             var tail = str::view(text,1,3);
             if(str::eq(tail,"中")){return cast<i32>(str::at(tail,0));}
             return 0;
@@ -163,7 +163,7 @@ fn string_operations_preserve_byte_offsets_and_reject_bad_views() {
     let interpreter = Interpreter::new(&module, &package);
     assert_eq!(
         interpreter.execute(
-            function(&module, &package, "check"),
+            function(&module, &package, "verify"),
             &[ConstantData::String("a中".into())],
         ),
         Ok(Some(scalar(&package, "228")))

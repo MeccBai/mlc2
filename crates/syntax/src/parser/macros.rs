@@ -32,7 +32,7 @@ where
         .ignore_then(spanned_ident())
         .then_ignore(operator(Token::Assign))
         .then(super::expr::expression_parser())
-        .then_ignore(ident("check"))
+        .then_ignore(keyword(Token::Check))
         .then(super::expr::iterator_expression_parser())
         .map(|(((name, name_span), initializer), condition)| {
             (

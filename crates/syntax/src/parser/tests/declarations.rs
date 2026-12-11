@@ -234,7 +234,7 @@ fn generic_interface_requirement_has_only_a_symbol() {
 
 #[test]
 fn preserves_generic_requirement_and_constraint_spans() {
-    let source = "generic G { std::generic::max_bits<16>; func check(self); }; unit U<T:G> {};";
+    let source = "generic G { std::generic::max_bits<16>; func verify(self); }; unit U<T:G> {};";
     let module = parse_ok(source);
     let TempGlobalStmt::Generic(generic) = &module[0].0 else {
         panic!("expected a generic declaration");
@@ -245,7 +245,7 @@ fn preserves_generic_requirement_and_constraint_spans() {
     );
     assert_eq!(
         &source[generic.requirements[1].1.into_range()],
-        "func check(self);"
+        "func verify(self);"
     );
 
     let TempGlobalStmt::Unit(unit) = &module[1].0 else {
@@ -261,7 +261,7 @@ fn preserves_generic_requirement_and_constraint_spans() {
 fn preserves_declaration_and_nested_name_spans() {
     let source = "unit Point<T> { x:i32; }; func run(value:i32,...) {} \
                   Point::func get(self, index:i32) {} \
-                  generic Numeric { func check(self); }; \
+                  generic Numeric { func verify(self); }; \
                   enum State { Ready }; using Alias = i32; global var count:i32 = 0;";
     let module = parse_ok(source);
     let at = |span: out::Span| &source[span.into_range()];
@@ -293,7 +293,7 @@ fn preserves_declaration_and_nested_name_spans() {
     let out::TempConstraints::Interface(requirement) = &generic.requirements[0].0 else {
         panic!("expected interface requirement");
     };
-    assert_eq!(at(requirement.name_span), "check");
+    assert_eq!(at(requirement.name_span), "verify");
 
     let TempGlobalStmt::Enum(enumeration) = &module[4].0 else {
         panic!("expected enum");
@@ -509,4 +509,15 @@ fn generic_composition_rejects_operators_other_than_and() {
         let (_, errors) = parse(&lexed.tokens, source.len());
         assert!(!errors.is_empty(), "accepted {source}");
     }
+}
+
+#[test]
+fn check_is_reserved() {
+    let text = "func check() {}";
+    let tokens = crate::lexer::tokenize(text).unwrap();
+    assert_eq!(
+        tokens.tokens[1].0,
+        crate::lexer::TokenPack::KeyWord(crate::lexer::token::Token::Check)
+    );
+    assert!(!super::super::parse(&tokens.tokens, text.len()).1.is_empty());
 }

@@ -1,10 +1,12 @@
-//! Line tables only. Generic instances share a template declaration and source positions.
+//! Source debug metadata. Generic instances share a template declaration and source positions.
+mod types;
+
 use crate::ast::{
-    Function,
+    Function, TypeIndex,
     config::{Config, FileId},
     symbols::PackageSymbolTable,
 };
-use crate::parser::out::Span;
+use crate::{instruction::DebugEvent, parser::out::Span};
 use std::{collections::HashMap, path::Path};
 
 // LLVM filters native NeverStepInto line numbers. The COFF writer restores
@@ -20,7 +22,9 @@ pub struct CodegenConfig {
 #[derive(Default)]
 pub(super) struct DebugInfoBuilder {
     pub(super) optimized: bool,
+    pub(super) codeview: bool,
     nodes: Vec<String>,
+    types: HashMap<TypeIndex, usize>,
     files: HashMap<FileId, (usize, usize)>,
     units: Vec<usize>,
     templates: HashMap<(FileId, usize, usize), usize>,
@@ -36,6 +40,16 @@ fn quoted(text: &str) -> String {
         }
     }
     result
+}
+pub(super) fn has_source_body(
+    function: &Function,
+    name: &str,
+    package: &PackageSymbolTable,
+) -> bool {
+    match function {
+        Function::Func(_) => !name.contains("__mlc_macro_"),
+        Function::Interface(body) => !package.get_interface(body.symbol, false).macro_generated,
+    }
 }
 impl DebugInfoBuilder {
     fn node(&mut self, text: String) -> usize {
@@ -57,7 +71,7 @@ impl DebugInfoBuilder {
             quoted(&path.file_name().unwrap_or_default().to_string_lossy()),
             quoted(&path.parent().unwrap_or(Path::new("")).to_string_lossy())
         ));
-        let unit = self.node(format!("distinct !DICompileUnit(language: DW_LANG_C, file: !{file}, producer: \"mlc\", isOptimized: {}, runtimeVersion: 0, emissionKind: LineTablesOnly)", self.optimized));
+        let unit = self.node(format!("distinct !DICompileUnit(language: DW_LANG_C, file: !{file}, producer: \"mlc\", isOptimized: {}, runtimeVersion: 0, emissionKind: FullDebug)", self.optimized));
         self.units.push(unit);
         self.files.insert(config.file_id(), (file, unit));
         (file, unit)
@@ -68,11 +82,19 @@ impl DebugInfoBuilder {
             .map(|p| (p.line, p.column))
             .unwrap_or((1, 1))
     }
+    fn lexical_block(&mut self, scope: usize, file: usize, config: &Config, span: Span) -> usize {
+        let (line, column) = Self::position(config, span);
+        self.node(format!(
+            "distinct !DILexicalBlock(scope: !{scope}, file: !{file}, line: {line}, column: {column})"
+        ))
+    }
     fn location(&mut self, scope: usize, config: &Config, span: Span, step_into: bool) -> usize {
         let (line, column) = if step_into {
             Self::position(config, span)
-        } else {
+        } else if self.codeview {
             (NEVER_STEP_INTO, 0)
+        } else {
+            (0, 0)
         };
         let key = (scope, line, column);
         if let Some(id) = self.locations.get(&key) {
@@ -90,6 +112,7 @@ impl DebugInfoBuilder {
         name: &str,
         ir: &str,
         locations: &[(usize, Span, bool)],
+        events: &[(usize, DebugEvent)],
         package: &PackageSymbolTable,
     ) -> String {
         let (file_id, instance) = match function {
@@ -110,20 +133,19 @@ impl DebugInfoBuilder {
                     .contains_key(&body.symbol),
             ),
         };
-        if name.contains("__mlc_macro_") {
-            return ir.to_owned();
-        }
+
         let Some(config) = package.config(file_id) else {
             return ir.to_owned();
         };
         let (file, unit) = self.file(config);
         let (line, _) = Self::position(config, function.span());
-        let types = self.node("!{null}".into());
-        let signature = self.node(format!("!DISubroutineType(types: !{types})"));
+        let signature = self.function_signature(function, package);
         if instance {
             let key = (file_id, function.span().start, function.span().end);
             if !self.templates.contains_key(&key) {
                 let name = quoted(name.split('<').next().unwrap_or(name));
+                let types = self.node("!{null}".into());
+                let signature = self.node(format!("!DISubroutineType(types: !{types})"));
                 let id = self.node(format!("!DISubprogram(name: \"{name}\", scope: !{file}, file: !{file}, line: {line}, type: !{signature}, spFlags: 0)"));
                 self.templates.insert(key, id);
             }
@@ -146,16 +168,61 @@ impl DebugInfoBuilder {
             .map(|(line, span, step)| (*line, (*span, *step)))
             .collect();
         let mut result = String::new();
+        let mut active_scope = scope;
+        let mut parent_scopes = Vec::new();
+        let mut epilogue = false;
+        let mut events = events.iter().peekable();
         for (index, text) in ir.lines().enumerate() {
+            while events.peek().is_some_and(|(line, _)| *line == index) {
+                let (_, event) = events.next().unwrap();
+                match event {
+                    DebugEvent::Scope(Some(span)) => {
+                        parent_scopes.push(active_scope);
+                        active_scope = self.lexical_block(active_scope, file, config, *span);
+                    }
+                    DebugEvent::Scope(None) => {
+                        active_scope = parent_scopes.pop().expect("balanced debug scopes");
+                    }
+                    DebugEvent::FunctionExit => epilogue = true,
+                    DebugEvent::Variable {
+                        binding,
+                        value,
+                        address,
+                        argument,
+                    } => {
+                        let Some(ty) = self.debug_type(binding.ty, package) else {
+                            continue;
+                        };
+                        if argument.is_none() {
+                            // CodeView assigns a stack slot to the whole lexical scope.
+                            // Start the binding's scope after its initializer was emitted.
+                            active_scope =
+                                self.lexical_block(active_scope, file, config, binding.declaration);
+                        }
+                        let scope = active_scope;
+                        let line = Self::position(config, binding.declaration).0;
+                        let name = quoted(&binding.name);
+                        let argument = argument.map_or_else(String::new, |n| format!(", arg: {n}"));
+                        let variable = self.node(format!(
+                            "!DILocalVariable(name: \"{name}\"{argument}, scope: !{scope}, file: !{file}, line: {line}, type: !{ty})"
+                        ));
+                        let location = self.location(scope, config, binding.declaration, true);
+                        let kind = if *address { "declare" } else { "value" };
+                        result.push_str(&format!(
+                            "    #dbg_{kind}({value}, !{variable}, !DIExpression(), !{location})\n"
+                        ));
+                    }
+                }
+            }
             if text.starts_with("define ") {
                 result.push_str(text.strip_suffix(" {").unwrap());
                 result.push_str(&format!(" !dbg !{scope} {{\n"));
-            } else if text.starts_with("  ") && !text.trim_start().starts_with(';') {
+            } else if !epilogue && text.starts_with("  ") && !text.trim_start().starts_with(';') {
                 let (span, step) = positions
                     .get(&index)
                     .copied()
                     .unwrap_or((function.span(), true));
-                let location = self.location(scope, config, span, step);
+                let location = self.location(active_scope, config, span, step);
                 result.push_str(text);
                 result.push_str(&format!(", !dbg !{location}\n"));
             } else {
@@ -169,10 +236,14 @@ impl DebugInfoBuilder {
         if self.units.is_empty() {
             return String::new();
         }
-        let codeview = self.node("!{i32 2, !\"CodeView\", i32 1}".into());
+        let format = self.node(if self.codeview {
+            "!{i32 2, !\"CodeView\", i32 1}".into()
+        } else {
+            "!{i32 2, !\"Dwarf Version\", i32 4}".into()
+        });
         let version = self.node("!{i32 2, !\"Debug Info Version\", i32 3}".into());
         let mut result = format!(
-            "!llvm.module.flags = !{{!{codeview}, !{version}}}\n!llvm.dbg.cu = !{{{}}}\n",
+            "!llvm.module.flags = !{{!{format}, !{version}}}\n!llvm.dbg.cu = !{{{}}}\n",
             self.units
                 .iter()
                 .map(|id| format!("!{id}"))

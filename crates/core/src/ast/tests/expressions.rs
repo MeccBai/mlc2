@@ -224,7 +224,7 @@ semantic_case!(
 
 #[test]
 fn mixed_precedence_comparison_infers_boolean_result() {
-    valid("func check(n:i32) -> bool { var result = n + 2 == 3; return result; }");
+    valid("func verify(n:i32) -> bool { var result = n + 2 == 3; return result; }");
 }
 
 valid_case!(

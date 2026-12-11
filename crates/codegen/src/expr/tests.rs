@@ -335,6 +335,7 @@ fn array_index_and_call_pass_llvm_verification() {
         .types
         .insert("array".into(), CompileType::List(ListType::new(ty, 2)));
     let symbol = FuncSymbol {
+        parameter_spans: Vec::new(),
         const_generics: vec![],
         const_instance: None,
         const_signature: None,

@@ -200,6 +200,7 @@ fn setup() -> (PackageSymbolTable, TypeIndex, TypeIndex, TypeIndex) {
 
 fn symbol(params: Vec<TypeIndex>, ret: Option<TypeIndex>) -> FuncSymbol {
     FuncSymbol {
+        parameter_spans: Vec::new(),
         const_generics: vec![],
         const_instance: None,
         const_signature: None,
@@ -306,6 +307,9 @@ fn large_return_then_receiver_then_explicit_parameters() {
     let (mut package, small, large, _) = setup();
     let receiver_type = large.make_ref(package.file_mut(large.file_id()).unwrap(), true);
     let func = InterfaceSymbol {
+        macro_generated: false,
+        parameter_spans: Vec::new(),
+        receiver_span: None,
         span: (0..0).into(),
         name: "Owner::method".into(),
         public: true,

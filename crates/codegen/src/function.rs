@@ -4,12 +4,15 @@ use super::{
     error::{fail, unsupported},
     expr::{Destination, ExpressionBindings},
     func::LlvmFunc,
-    instruction::{Instruction, InstructionBuffer, IrValue, LlvmType, TypedValue},
+    instruction::{DebugEvent, Instruction, InstructionBuffer, IrValue, LlvmType, TypedValue},
     variable_stack::{ExitKind, ScopeExit, StackPosition, VariableStack},
 };
 use crate::ast::{Function, arena::TypeIndex, symbols::PackageSymbolTable};
 use crate::func::SymbolIr;
-use mlc_core::ast::linear::{Expr, Stmt};
+use mlc_core::{
+    ast::linear::{Expr, Stmt, VariableId},
+    parser::out::Span,
+};
 use std::fmt::Write;
 
 mod control;
@@ -23,7 +26,8 @@ mod variant;
 
 pub struct GeneratedFunction {
     pub debug_helpers: String,
-    pub locations: Vec<(usize, mlc_core::parser::out::Span, bool)>,
+    pub locations: Vec<(usize, Span, bool)>,
+    pub(super) debug_events: Vec<(usize, DebugEvent)>,
     pub name: String,
     pub ir: String,
     pub variables: VariableStack,
@@ -54,6 +58,7 @@ pub struct FunctionGenerator<'a> {
     exits: Vec<ScopeExit>,
     loops: Vec<LoopTarget>,
     terminated: bool,
+    debug: bool,
     return_slot: Option<LlvmValue>,
     resources: Vec<Instruction>,
 }
@@ -126,6 +131,7 @@ impl<'a> FunctionGenerator<'a> {
     ) -> GeneratedFunction {
         let mut generator = Self::new(abi, package, eir);
         generator.strings = strings.clone();
+        generator.debug = debug;
         generator.parameters(params);
         generator.statements(eir.statements());
         if !generator.terminated {
@@ -163,6 +169,7 @@ impl<'a> FunctionGenerator<'a> {
             exits: vec![],
             loops: vec![],
             terminated: false,
+            debug: false,
             return_slot: None,
             resources: vec![],
         }
@@ -224,6 +231,7 @@ impl<'a> FunctionGenerator<'a> {
 
     fn scope(&mut self, statements: &[Stmt], target: String) -> bool {
         let mark = self.variables.position();
+        let debug_scope = self.begin_debug_scope(Self::scope_span(statements));
         self.statements(statements);
         let falls_through = !self.terminated;
         if falls_through {
@@ -239,7 +247,76 @@ impl<'a> FunctionGenerator<'a> {
             self.bindings.remove(&name);
         }
         self.variables.restore(mark);
+        self.end_debug_scope(debug_scope);
         falls_through
+    }
+
+    fn scope_span(statements: &[Stmt]) -> Option<Span> {
+        statements.iter().find_map(|statement| match statement {
+            Stmt::SourcePosition(span) => Some(*span),
+            Stmt::Declare { binding, .. } => Some(binding.declaration),
+            _ => None,
+        })
+    }
+
+    fn begin_debug_scope(&mut self, span: Option<Span>) -> bool {
+        let Some(span) = span.filter(|span| self.debug && span.start < span.end) else {
+            return false;
+        };
+        self.code
+            .push(Instruction::Debug(DebugEvent::Scope(Some(span))));
+        true
+    }
+
+    fn end_debug_scope(&mut self, active: bool) {
+        if active {
+            self.code.push(Instruction::Debug(DebugEvent::Scope(None)));
+        }
+    }
+
+    fn debug_variable(
+        &mut self,
+        binding: &VariableId,
+        storage: &LlvmValue,
+        argument: Option<usize>,
+    ) {
+        if !self.debug
+            || binding.name.starts_with('$')
+            || binding.declaration.start >= binding.declaration.end
+        {
+            return;
+        }
+        let Some(reg) = storage.reg else {
+            return;
+        };
+        let address = !storage.in_reg;
+        let record = Instruction::Debug(DebugEvent::Variable {
+            binding: binding.clone(),
+            value: TypedValue {
+                ty: if address {
+                    LlvmType::Ptr
+                } else {
+                    storage.ty.clone()
+                },
+                value: IrValue::Reg(reg),
+            },
+            address,
+            argument,
+        });
+        if argument.is_some() {
+            self.entry.push(record);
+        } else {
+            self.code.push(record);
+        }
+    }
+
+    fn debug_parameter(&mut self, name: &str, storage: &LlvmValue, index: usize) {
+        if self.debug
+            && let Some(binding) = self.expressions.parameters().get(index)
+            && binding.name == name
+        {
+            self.debug_variable(binding, storage, Some(index + 1));
+        }
     }
 
     fn expression(&mut self, expr: Expr) -> LlvmValue {
@@ -334,6 +411,9 @@ impl<'a> FunctionGenerator<'a> {
 
     fn finish(mut self, debug: bool) -> GeneratedFunction {
         self.block("function.return".into());
+        if self.debug {
+            self.code.push(Instruction::Debug(DebugEvent::FunctionExit));
+        }
         let result = if self.abi.result().ty == LlvmType::Void {
             None
         } else {
@@ -406,18 +486,20 @@ impl<'a> FunctionGenerator<'a> {
             String::new()
         };
         let mut locations = Vec::new();
+        let mut debug_events = Vec::new();
         InstructionBuffer {
             instructions: self.entry,
         }
-        .write_with_locations(&mut ir, &mut locations);
+        .write_with_locations(&mut ir, &mut locations, &mut debug_events);
         InstructionBuffer {
             instructions: self.code,
         }
-        .write_with_locations(&mut ir, &mut locations);
+        .write_with_locations(&mut ir, &mut locations, &mut debug_events);
         ir.push_str("}\n");
         GeneratedFunction {
             debug_helpers,
             locations,
+            debug_events,
             name: self.abi.name().into(),
             ir,
             variables: self.variables,

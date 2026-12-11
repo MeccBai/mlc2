@@ -96,6 +96,7 @@ impl Scanner<'_> {
             file: PathBuf::from("<builtin>").join(module.name().replace("::", "/")),
             module_name: module.name().into(),
             input: TargetInput::Builtin(module),
+            imports: HashMap::new(),
             requires: vec![],
             reexports: vec![],
             supers: vec![],
@@ -205,6 +206,7 @@ impl Scanner<'_> {
             file: file.clone(),
             module_name,
             input,
+            imports: HashMap::new(),
             requires: vec![],
             reexports: vec![],
             supers: vec![],
@@ -267,6 +269,9 @@ impl Scanner<'_> {
                 (ImportSearch::Missing(_), Some(module)) => self.visit_builtin(module),
                 (search, _) => self.visit(search.require(&file, &import)?, builtin)?,
             };
+            self.targets[id.0]
+                .imports
+                .insert(import.path().to_vec(), dependency);
             if import.exported() && !self.targets[id.0].reexports.contains(&dependency) {
                 self.targets[id.0].reexports.push(dependency);
             }

@@ -141,6 +141,7 @@ fn ordinary_call_never_falls_back_to_the_same_named_generic() {
         let span = (0..8).into();
         let ty = symbols.get_base(DataType::Integer, 32, true);
         let symbol = FuncSymbol {
+            parameter_spans: Vec::new(),
             const_generics: vec![],
             const_instance: None,
             const_signature: None,
@@ -275,7 +276,7 @@ fn private_members_are_accessible_through_self_only() {
             for receiver in ["self", "other"] {
                 for (operator, indirect) in [(".", false), ("->", true)] {
                     let source = format!(
-                        "unit Owner{{{public}field:i32;}};{public}Owner::func method(self)->i32{{return 1;}} pub Owner::func check(self,other:Owner)->i32{{return {receiver}{operator}{member};}}func main(){{}}",
+                        "unit Owner{{{public}field:i32;}};{public}Owner::func method(self)->i32{{return 1;}} pub Owner::func verify(self,other:Owner)->i32{{return {receiver}{operator}{member};}}func main(){{}}",
                     );
                     let accepted = if receiver == "self" {
                         indirect

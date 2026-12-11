@@ -429,6 +429,7 @@ pub struct LinearBody {
     statements: Vec<Stmt>,
     temp_count: usize,
     expressions: Vec<ExpressionInfo>,
+    pub(super) parameters: Vec<VariableId>,
 }
 
 impl LinearBody {
@@ -479,6 +480,11 @@ impl LinearBody {
         let mut body = Self::default();
         body.statements = body.scope(statements)?;
         Ok(body)
+    }
+
+    /// Source parameters in declaration order, including the receiver first when present.
+    pub fn parameters(&self) -> &[VariableId] {
+        &self.parameters
     }
 
     pub fn statements(&self) -> &[Stmt] {
