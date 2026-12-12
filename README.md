@@ -2,6 +2,8 @@
 
 **中文** | [English](README.en.md)
 
+[第一次用 MLC？从 setup 到 Hello World](docs/language/getting-started.md)
+
 MLC 是一门面向原生和嵌入式开发的静态类型语言。编译器生成 LLVM IR，再为目标平台生成对象文件。项目工具负责依赖解析、增量构建和链接。
 
 ## 设计原则

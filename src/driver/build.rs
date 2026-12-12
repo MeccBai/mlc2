@@ -132,7 +132,7 @@ pub(super) fn build(
             |name| output_root.join("ctfe/.targets").join(name),
         )),
         paths.ctfe_max_time,
-        paths.safe,
+        paths.safe(),
         cli.ctfe_out,
         None,
     )?;

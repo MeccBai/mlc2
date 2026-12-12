@@ -469,6 +469,7 @@ impl<'a> FunctionGenerator<'a> {
                     func: IrValue::Global(name),
                     ..
                 } if name == "__mlc_write_stderr"
+                    || name.contains(".with.overflow.i")
                     || super::memory::string_ops::definition(name).is_some()
                     || name == super::memory::TRAP
                     || name == super::memory::MEMSET

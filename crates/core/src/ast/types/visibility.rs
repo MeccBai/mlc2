@@ -5,33 +5,42 @@ use crate::parser::out::Span;
 
 /// The first private named type exposed by a type expression.
 /// Generic parameters receive their concrete types at instantiation.
-pub(crate) fn private_type(ty: TypeIndex, types: &dyn Resolution) -> Option<String> {
+pub(crate) fn private_type(
+    ty: TypeIndex,
+    types: &dyn Resolution,
+    viewer: Option<crate::ast::config::FileId>,
+) -> Option<String> {
     if ty.is_empty() {
         return None; // A variadic signature marker does not denote a type.
     }
+    let local = |name: &str| {
+        viewer.is_some_and(|file| types.declaration_file(name).unwrap_or(ty.file_id()) == file)
+    };
     match types.get_type(ty).unqualified() {
         CompileType::Unit(unit) => {
             if let Some(application) = &unit.application {
                 let declaration = types.get_generic_unit(application.template);
-                if !declaration.exported {
+                if !declaration.exported && viewer != Some(application.template.file_id()) {
                     return Some(declaration.name.clone());
                 }
                 return application
                     .arguments
                     .iter()
-                    .find_map(|ty| private_type(*ty, types));
+                    .find_map(|ty| private_type(*ty, types, viewer));
             }
-            (!unit.exported).then(|| unit.name.clone())
+            (!unit.exported && !local(&unit.name)).then(|| unit.name.clone())
         }
-        CompileType::Enum(enumeration) if !enumeration.exported => Some(enumeration.name.clone()),
-        CompileType::Ref(reference) => private_type(reference.base, types),
-        CompileType::List(list) => private_type(list.element_type(), types),
+        CompileType::Enum(enumeration) if !enumeration.exported && !local(&enumeration.name) => {
+            Some(enumeration.name.clone())
+        }
+        CompileType::Ref(reference) => private_type(reference.base, types, viewer),
+        CompileType::List(list) => private_type(list.element_type(), types, viewer),
         CompileType::Function(function) => function
             .params
             .iter()
             .copied()
             .chain(function.returns)
-            .find_map(|ty| private_type(ty, types)),
+            .find_map(|ty| private_type(ty, types, viewer)),
         _ => None,
     }
 }
@@ -42,7 +51,10 @@ pub(crate) fn check_exported_types(
     exposed: impl IntoIterator<Item = TypeIndex>,
     span: Span,
 ) {
-    if let Some(name) = exposed.into_iter().find_map(|ty| private_type(ty, types)) {
+    if let Some(name) = exposed
+        .into_iter()
+        .find_map(|ty| private_type(ty, types, None))
+    {
         config.submit_error(
             CompileError::IllegalUse(IllegalUseError::PrivateTypeInExport { name }),
             span,

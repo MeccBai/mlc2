@@ -71,10 +71,9 @@ impl Statement {
             .or_else(|| symbols.declaration_file(&unit.name))
             .unwrap_or_else(|| owner.file_id());
         if declaring_file != config.file_id()
-            && let Some(name) = variant
-                .candidates
-                .iter()
-                .find_map(|candidate| types::visibility::private_type(*candidate, symbols))
+            && let Some(name) = variant.candidates.iter().find_map(|candidate| {
+                types::visibility::private_type(*candidate, symbols, Some(config.file_id()))
+            })
         {
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::InvalidUnion {

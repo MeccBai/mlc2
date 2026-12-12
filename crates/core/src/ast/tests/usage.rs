@@ -2,6 +2,20 @@ use super::build;
 use crate::diagnostic::warning::Warning;
 
 #[test]
+fn unused_union_binding_is_reported_once_across_arms() {
+    let ast = super::valid(
+        "union U [i32,bool]; func main(){val x=U{1}; match (p=@x) { i32=>{}, bool=>{} }}",
+    );
+    let warnings = &ast.config.warning_handle().warnings;
+    assert_eq!(warnings.len(), 1);
+    assert!(
+        warnings
+            .iter()
+            .any(|info| matches!(&info.warning, Warning::UnusedVariable { name } if name == "p"))
+    );
+}
+
+#[test]
 fn unused_local_points_to_its_name() {
     let source = "func main() -> i32 { var unused = 10; return 0; }";
     let ast = build(source);

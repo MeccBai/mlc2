@@ -71,8 +71,50 @@ pub struct ProjectFile {
     #[serde(default, rename = "CTFE")]
     pub ctfe: CtfeConfig,
     #[serde(default)]
-    pub safe: SafeConfig,
+    pub safe: SafeProfiles,
     pub project: Project,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase", deny_unknown_fields)]
+pub struct SafeProfiles {
+    #[serde(flatten)]
+    common: SafeConfig,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    debug: Option<SafeOverrides>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    release: Option<SafeOverrides>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", deny_unknown_fields)]
+struct SafeOverrides {
+    integer_overflow: Option<bool>,
+    division_by_zero: Option<bool>,
+    array_bounds: Option<bool>,
+    move_check: Option<bool>,
+    escape_analysis: Option<bool>,
+}
+
+impl SafeProfiles {
+    pub fn for_mode(self, mode: BuildMode) -> SafeConfig {
+        let overrides = if mode.optimized() {
+            self.release
+        } else {
+            self.debug
+        };
+        let Some(profile) = overrides else {
+            return self.common;
+        };
+        let base = self.common;
+        SafeConfig {
+            integer_overflow: profile.integer_overflow.unwrap_or(base.integer_overflow),
+            division_by_zero: profile.division_by_zero.unwrap_or(base.division_by_zero),
+            array_bounds: profile.array_bounds.unwrap_or(base.array_bounds),
+            move_check: profile.move_check.unwrap_or(base.move_check),
+            escape_analysis: profile.escape_analysis.unwrap_or(base.escape_analysis),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -10,15 +10,21 @@ impl Statement {
         for statement in body {
             match statement {
                 Self::VariantMatch(block) => {
-                    for (_, binding, body) in &block.branches {
-                        if binding.read_count.get() == 0 {
-                            config.submit_warning(
-                                Warning::UnusedVariable {
-                                    name: binding.name.clone(),
-                                },
-                                binding.declaration_span,
-                            );
-                        }
+                    // Each arm has its own payload type but shares one source binding.
+                    if let Some((_, binding, _)) = block.branches.first()
+                        && block
+                            .branches
+                            .iter()
+                            .all(|(_, arm, _)| arm.read_count.get() == 0)
+                    {
+                        config.submit_warning(
+                            Warning::UnusedVariable {
+                                name: binding.name.clone(),
+                            },
+                            binding.declaration_span,
+                        );
+                    }
+                    for (_, _, body) in &block.branches {
                         Self::warn_unused(body, config);
                     }
                     if let Some(body) = &block.default {

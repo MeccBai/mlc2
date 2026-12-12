@@ -18,7 +18,11 @@ pub fn from_binary<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
         return Err("Invalid binary artifact header".into());
     }
     if bytes[8..12] != super::FORMAT_VERSION.to_le_bytes() {
-        return Err("Unsupported artifact build number".into());
+        let found = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+        return Err(format!(
+            "Unsupported artifact build number {found} (expected {}). Run `mlc setup` for standard packages, regenerate external .sym files, and rebuild the project with `mlc clean` and `mlc build`.",
+            super::FORMAT_VERSION
+        ));
     }
     let mut decoder = rmp_serde::Deserializer::new(std::io::Cursor::new(&bytes[12..]));
     let value = T::deserialize(&mut decoder).map_err(|error| error.to_string())?;

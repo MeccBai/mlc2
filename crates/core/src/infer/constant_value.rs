@@ -65,12 +65,21 @@ impl ConstantValue {
         config: &mut Config,
         symbols: &dyn Resolution,
     ) -> Option<ConstantData> {
+        self.evaluate(config, symbols, None)
+    }
+
+    pub(crate) fn evaluate(
+        self,
+        config: &mut Config,
+        symbols: &dyn Resolution,
+        required: Option<Span>,
+    ) -> Option<ConstantData> {
         match self {
             Self::Immediate(value) => Some(value),
             Self::Deferred => None,
             Self::BuiltinUnary { kind, value, ty } => {
                 use crate::ast::builtins::Builtin;
-                let value = match (kind, value.materialize(config, symbols)?) {
+                let value = match (kind, value.evaluate(config, symbols, required)?) {
                     (Builtin::ConstCStr | Builtin::StrAsPtr, ConstantData::String(text)) => {
                         return Some(ConstantData::StringPointer(text));
                     }
@@ -94,7 +103,7 @@ impl ConstantValue {
                 use crate::ast::builtins::Builtin;
                 let values = values
                     .into_iter()
-                    .map(|value| value.materialize(config, symbols))
+                    .map(|value| value.evaluate(config, symbols, required))
                     .collect::<Option<Vec<_>>>()?;
                 let index = |value: &ConstValue| value.value.parse::<usize>().ok();
                 match (kind, values.as_slice()) {
@@ -143,7 +152,7 @@ impl ConstantValue {
                 })
             }
             Self::BitPattern(value, ty) => {
-                let input = value.scalar(config, symbols)?;
+                let input = value.evaluate_scalar(config, symbols, required)?;
                 let CompileType::Base(base) = symbols.get_type(input.ty).unqualified() else {
                     return None;
                 };
@@ -161,7 +170,7 @@ impl ConstantValue {
                 Some(ConstantData::Scalar(ConstValue { ty, value }))
             }
             Self::BitNot(value) => {
-                let ConstValue { ty, value } = value.scalar(config, symbols)?;
+                let ConstValue { ty, value } = value.evaluate_scalar(config, symbols, required)?;
                 let CompileType::Base(base) = symbols.get_type(ty).unqualified() else {
                     return None;
                 };
@@ -203,7 +212,7 @@ impl ConstantValue {
                 }
                 let mut values = Vec::with_capacity(arguments.len());
                 for (at, argument) in arguments {
-                    let Some(value) = argument.materialize(config, symbols) else {
+                    let Some(value) = argument.evaluate(config, symbols, Some(at)) else {
                         if !config.is_poisoned() {
                             config.submit_error(
                                 CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
@@ -230,7 +239,7 @@ impl ConstantValue {
                     Err(reason) => {
                         config.submit_error(
                             CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
-                                reason,
+                                reason: format!("`{}` failed: {reason}", symbol.name),
                             }),
                             span,
                         );
@@ -239,12 +248,12 @@ impl ConstantValue {
                 }
             }
             Self::ConvertScalar(value, target) => {
-                let literal = value.scalar(config, symbols)?;
+                let literal = value.evaluate_scalar(config, symbols, required)?;
                 super::numeric::normalize_scalar(&literal, target, symbols)
                     .map(ConstantData::Scalar)
             }
             Self::Negated(value) => {
-                let mut scalar = value.scalar(config, symbols)?;
+                let mut scalar = value.evaluate_scalar(config, symbols, required)?;
                 if scalar.ty.is_empty() {
                     return None;
                 }
@@ -271,14 +280,35 @@ impl ConstantValue {
                 let mut values = Vec::new();
                 for step in infix_steps(&operators) {
                     match step {
-                        InfixStep::Operand(_) => {
-                            values.push(operands.next()?.scalar(config, symbols)?)
-                        }
+                        InfixStep::Operand(_) => values.push(
+                            operands
+                                .next()?
+                                .evaluate_scalar(config, symbols, required)?,
+                        ),
                         InfixStep::BeforeRight(_) => {}
                         InfixStep::Apply(op) => {
                             let right = values.pop()?;
                             let left = values.pop()?;
-                            values.push(super::arithmetic::arithmetic(&left, op, &right, symbols)?);
+                            values.push(super::arithmetic::arithmetic(
+                                &left,
+                                op,
+                                &right,
+                                symbols,
+                                |reason| {
+                                    if let Some(span) = required {
+                                        config.submit_error(
+                                            CompileError::IllegalUse(
+                                                IllegalUseError::ConstantEvaluation {
+                                                    reason: format!(
+                                                        "{reason} in constant expression"
+                                                    ),
+                                                },
+                                            ),
+                                            span,
+                                        );
+                                    }
+                                },
+                            )?);
                         }
                     }
                 }
@@ -287,7 +317,7 @@ impl ConstantValue {
             Self::Aggregate(ty, structure, children) => {
                 let values = children
                     .into_iter()
-                    .map(|child| child.materialize(config, symbols))
+                    .map(|child| child.evaluate(config, symbols, required))
                     .collect::<Option<Vec<_>>>()?;
                 Some(if structure {
                     ConstantData::Unit { ty, values }
@@ -296,14 +326,21 @@ impl ConstantValue {
                 })
             }
             Self::Field(base, field) => {
-                let ConstantData::Unit { values, .. } = base.materialize(config, symbols)? else {
+                let ConstantData::Unit { values, .. } = base.evaluate(config, symbols, required)?
+                else {
                     return None;
                 };
                 values.into_iter().nth(field)
             }
             Self::Index(base, index, span) => {
-                let index = index.scalar(config, symbols)?.value.parse::<i128>().ok()?;
-                let ConstantData::Array { ty, values } = base.materialize(config, symbols)? else {
+                let index = index
+                    .evaluate_scalar(config, symbols, required)?
+                    .value
+                    .parse::<i128>()
+                    .ok()?;
+                let ConstantData::Array { ty, values } =
+                    base.evaluate(config, symbols, required)?
+                else {
                     return None;
                 };
                 let CompileType::List(array) = symbols.get_type(ty).unqualified() else {
@@ -329,7 +366,16 @@ impl ConstantValue {
         config: &mut Config,
         symbols: &dyn Resolution,
     ) -> Option<ConstValue> {
-        match self.materialize(config, symbols)? {
+        self.evaluate_scalar(config, symbols, None)
+    }
+
+    fn evaluate_scalar(
+        self,
+        config: &mut Config,
+        symbols: &dyn Resolution,
+        required: Option<Span>,
+    ) -> Option<ConstValue> {
+        match self.evaluate(config, symbols, required)? {
             ConstantData::Scalar(value) => Some(value),
             _ => None,
         }

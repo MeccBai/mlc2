@@ -276,7 +276,7 @@ fn standard_library_hides_writer_and_validates_macros() {
         ),
         (
             "import std::fmt;using hidden=std::fmt::FormatWriter;func main(){var x:hidden=0;}",
-            "Unknown type",
+            "Unknown using target `std::fmt::FormatWriter`",
         ),
     ] {
         let (_, result) = compile(source, false);
@@ -680,6 +680,116 @@ func main()->i32 {
 }
 
 #[test]
+fn scientific_notation_uses_minimal_exponents() {
+    let (_, result) = compile(
+        r#"import std;
+func main()->i32 { std::println!("{} {}", 1.0e-7, 1.0e300); return 0; }"#,
+        true,
+    );
+    success(&result);
+    assert!(
+        String::from_utf8_lossy(&result.stdout)
+            .lines()
+            .any(|line| line == "1e-7 1e300")
+    );
+}
+
+#[test]
+fn runtime_safety_reports_the_source_and_failure() {
+    for (body, reason) in [
+        ("var n:i32=2147483647; n+=1;", "integer overflow"),
+        ("var n:u32=0; n-=1;", "integer overflow"),
+        ("var n:i8=100; n*=2;", "integer overflow"),
+        ("var n:i32=-2147483648; n=-n;", "integer overflow"),
+        ("var n:i32=-2147483648; n=n/-1;", "integer overflow"),
+        ("var n:i32=0; n=1/n;", "division by zero"),
+        ("var a=[1,2]; var i=2; a[i]=1;", "array index out of bounds"),
+    ] {
+        let (_, result) = compile(&format!("func main()->i32 {{\n{body}\nreturn 0;}}"), true);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && stderr.contains(reason) && stderr.contains("main.mml:2:"),
+            "{body}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn result_alias_resolves_through_std() {
+    let (_, result) = compile(
+        r#"
+import std;
+unit Err { pub code:i32; };
+func main()->i32 {
+    val value = std::Result<i32,Err>{std::Success<i32>{42}};
+    match (payload = @value) {
+        std::Success<i32> => { return payload->value - 42; },
+        std::Failure<Err> => { return payload->error.code; }
+    }
+    return 1;
+}
+"#,
+        true,
+    );
+    success(&result);
+}
+
+#[test]
+fn vectors_keep_forward_and_recursive_element_types() {
+    let (_, result) = compile(
+        r#"
+import std;
+unit A { pub items:std::Vec<B>; };
+unit B { pub n:i32; };
+unit Node { pub kids:std::Vec<Node>; };
+union JsonValue [i32, std::Vec<JsonValue>];
+func main()->i32 {
+    var children = std::Vec<JsonValue>::new();
+    children.push(JsonValue{42});
+    val tree = JsonValue{children};
+    match (items = @tree) {
+        std::Vec<JsonValue> => { if (items->len() != 1) {return 2;} },
+        _ => {return 3;}
+    }
+    var a = A{std::Vec<B>::new()};
+    a.items.push(B{1});
+    var root = Node{std::Vec<Node>::new()};
+    root.kids.push(Node{std::Vec<Node>::new()});
+    if (root.kids.len() != a.items.len()) {return 1;}
+    return 0;
+}
+"#,
+        true,
+    );
+    success(&result);
+}
+
+#[test]
+fn match_payload_used_in_format_is_not_unused() {
+    let (_, result) = compile(
+        r#"
+import std;
+union Instruction [i32, bool];
+func main()->i32 {
+    val instr = Instruction{42};
+    match (payload = @instr) {
+        i32 => { val text = std::format!("{}", $payload); std::println!("{}", text); },
+        bool => { return 1; }
+    }
+    return 0;
+}
+"#,
+        true,
+    );
+    success(&result);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        !stderr.contains("Variable `payload` is never used"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn string_and_vec_operators_preserve_their_inputs() {
     let (_, result) = compile(
         r#"
@@ -826,4 +936,27 @@ fn macro_array_length_is_resolved_in_result_and_local_types() {
         func main()->i32 { var result=slots!(1,2); return cast<i32>(result[1])-7; }
     "#;
     success(&compile(source, true).1);
+}
+
+#[test]
+fn signed_decimal_handles_minimum_without_wraparound() {
+    let (_, output) = compile(
+        r#"import std;
+func main()->i32 {
+    var low:i64 = i64::min();
+    std::println!("{} {} {}", -1, low, i64::max());
+    return 0;
+}"#,
+        true,
+    );
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        text.contains("-1 -9223372036854775808 9223372036854775807"),
+        "{text}"
+    );
 }

@@ -15,6 +15,7 @@ impl fmt::Display for ResolveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         use ResolveError::*;
         f.write_str(match self {
+            UnknownUsingTarget { name } => return write!(f, "Unknown using target `{name}`"),
             UnknownEnum { name } => return write!(f, "Enum `{name}` is not in scope"),
             NotAnEnum { name } => return write!(f, "`{name}` is not an enum"),
             UnknownEnumVariant { owner, variant } => {

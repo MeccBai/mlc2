@@ -157,11 +157,12 @@ func decimal(value: u64, negative: bool) -> String {
 
 func signed(value: i64) -> String {
     val negative = value < 0;
-    var magnitude = cast<u64>(value);
     if (negative) {
-        magnitude = cast<u64>(0) - magnitude;
+        // Shift toward zero before negating so i64::MIN fits in i64.
+        val magnitude = cast<u64>(-(value + 1)) + 1;
+        return decimal(magnitude, true);
     }
-    return decimal(magnitude, negative);
+    return decimal(cast<u64>(value), false);
 }
 
 
@@ -344,16 +345,16 @@ func floating(value: f64, single: bool) -> String {
         if (power < 0) {
             bytes[length] = cast<i8>("-".first_byte());
             magnitude = 0 - power;
-        } else {
-            bytes[length] = cast<i8>("+".first_byte());
+            length = length + 1;
         }
-        length = length + 1;
         if (magnitude >= 100) {
             bytes[length] = cast<i8>(magnitude / 100) + cast<i8>("0".first_byte());
             length = length + 1;
         }
-        bytes[length] = cast<i8>((magnitude / 10) % 10) + cast<i8>("0".first_byte());
-        length = length + 1;
+        if (magnitude >= 10) {
+            bytes[length] = cast<i8>((magnitude / 10) % 10) + cast<i8>("0".first_byte());
+            length = length + 1;
+        }
         bytes[length] = cast<i8>(magnitude % 10) + cast<i8>("0".first_byte());
         length = length + 1;
     } else {

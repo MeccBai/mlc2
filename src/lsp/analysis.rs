@@ -26,6 +26,7 @@ use std::{
 };
 #[derive(Clone)]
 struct Declaration {
+    builtin_doc: Option<Rc<str>>,
     file: usize,
     span: Span,
     kind: &'static str,
@@ -63,6 +64,7 @@ fn declaration(
     map.insert(
         format!("{module}::{name}"),
         Declaration {
+            builtin_doc: None,
             file,
             span,
             kind,
@@ -219,6 +221,10 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
                         declarations.get_mut(&format!("{}::{}", target.module_name, f.symbol.name))
                     {
                         d.ty = source_signature(&f.symbol, &text);
+                        if let TargetInput::Builtin(module) = &target.input {
+                            // Synthetic declarations share a zero span, so key docs by symbol.
+                            d.builtin_doc = module.documentation(&f.symbol.name).map(Rc::from);
+                        }
                     }
                     params.extend(f.symbol.params.iter().cloned().map(|p| (*span, p)));
                 }
@@ -425,14 +431,14 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
         }
         let path = &files[id].path;
         if let Err(report) =
-            mlc_builder::eir::check_globals(&package, FileId::new(*id), paths.safe, path)
+            mlc_builder::eir::check_globals(&package, FileId::new(*id), paths.safe(), path)
         {
             diagnostics.extend(report.diagnostics);
         }
         for function in &ast.body {
             if function.eir().is_ok()
                 && let Err(report) =
-                    mlc_builder::eir::check_function(function, &package, paths.safe, path)
+                    mlc_builder::eir::check_function(function, &package, paths.safe(), path)
             {
                 diagnostics.extend(report.diagnostics);
             }
@@ -811,6 +817,13 @@ impl Snapshot {
             self.named(index)
                 .and_then(|d| self.documentation.get(&(d.file, d.span.start)))
         };
+        let doc = doc.or_else(|| {
+            occurrence
+                .and_then(|o| o.symbol.as_ref())
+                .and_then(|name| self.declarations.get(name))
+                .or_else(|| self.named(index))
+                .and_then(|d| d.builtin_doc.as_ref())
+        });
         let contents = match doc {
             Some(doc) => json!({"kind":"markdown","value":format!("```mlc\n{ty}\n```\n\n{doc}")}),
             None => json!({"kind":"plaintext","value":ty}),

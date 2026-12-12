@@ -25,6 +25,7 @@ pub enum CompileError {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ResolveError {
+    UnknownUsingTarget { name: String },
     UnknownEnum { name: String },
     NotAnEnum { name: String },
     UnknownEnumVariant { owner: String, variant: String },
@@ -194,17 +195,29 @@ impl ErrorInfo {
 pub struct ErrorHandle {
     pub file: String,
     pub errors: HashSet<ErrorInfo>,
+    ctfe_errors: HashSet<ErrorInfo>,
 }
 
 impl ErrorHandle {
     pub fn first_error(&self) -> Option<CompileError> {
-        self.errors.iter().next().map(|info| info.error.clone())
+        self.ordered_errors().first().map(|info| info.error.clone())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.errors.is_empty() && self.ctfe_errors.is_empty()
+    }
+
+    fn ordered_errors(&self) -> Vec<&ErrorInfo> {
+        let mut errors: Vec<_> = self.errors.iter().chain(&self.ctfe_errors).collect();
+        errors.sort_by_key(|info| (info.span.start, info.span.end, info.error.to_string()));
+        errors
     }
 
     pub fn new(file: String) -> Self {
         Self {
             file,
             errors: HashSet::new(),
+            ctfe_errors: HashSet::new(),
         }
     }
 
@@ -227,8 +240,7 @@ impl ErrorHandle {
     }
 
     pub fn render(&self, source: &str) -> String {
-        let mut errors: Vec<_> = self.errors.iter().collect();
-        errors.sort_by_key(|info| (info.span.start, info.span.end, info.error.to_string()));
+        let errors = self.ordered_errors();
         let diagnostics = errors
             .iter()
             .map(|info| self.render_error(source, info.span.into_range(), &info.error.to_string()))
@@ -262,7 +274,13 @@ impl ErrorHandle {
 
     pub fn submit_error(&mut self, error: CompileError, span: Span) {
         let error_info = ErrorInfo::new(error, span);
-        self.errors.insert(error_info);
+        match error_info.error {
+            CompileError::IllegalUse(IllegalUseError::ConstantEvaluation { .. }) => {
+                &mut self.ctfe_errors
+            }
+            _ => &mut self.errors,
+        }
+        .insert(error_info);
     }
 }
 
@@ -285,8 +303,7 @@ pub(super) fn render_warning(
 impl ErrorHandle {
     pub fn diagnostics(&self, source: impl Into<std::sync::Arc<str>>) -> Vec<super::Diagnostic> {
         let source = source.into();
-        let mut errors: Vec<_> = self.errors.iter().collect();
-        errors.sort_by_key(|info| (info.span.start, info.span.end, info.error.to_string()));
+        let errors = self.ordered_errors();
         errors
             .into_iter()
             .map(|info| {

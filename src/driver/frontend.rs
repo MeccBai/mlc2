@@ -115,13 +115,7 @@ pub fn generate_with_module_configs(
         };
         parsed_modules.insert(id.0, module);
     }
-    // Expansion can fail partway through a module. Keep the original
-    // declarations available for independent semantic diagnostics in that case.
-    let original_modules = parsed_modules.clone();
     let macro_error = mlc_macros::expand(&plan.macro_context(), &mut parsed_modules).err();
-    if macro_error.is_some() {
-        parsed_modules = original_modules;
-    }
     let _constant_executor =
         mlc_core::constant_eval::install(std::rc::Rc::new(mlc_ctfe::Executor::new(
             plan.clone(),

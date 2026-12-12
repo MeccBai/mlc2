@@ -332,7 +332,7 @@ fn four_modes_preserve_eir_arithmetic_and_report_debug_metadata() {
         )
         .unwrap();
         assert_eq!(ir.contains("!llvm.dbg.cu"), debug, "{flag}: {ir}");
-        assert!(ir.contains(" = add i32"), "{flag}: {ir}");
+        assert!(ir.contains("llvm.sadd.with.overflow.i32"), "{flag}: {ir}");
         if debug {
             assert!(
                 ir.contains(&format!("isOptimized: {optimized}")),
@@ -349,7 +349,10 @@ fn four_modes_preserve_eir_arithmetic_and_report_debug_metadata() {
         mlc_manifest::Target::default().triplet()
     )))
     .unwrap();
-    assert!(!ir.contains("!dbg") && ir.contains(" = add i32"), "{ir}");
+    assert!(
+        !ir.contains("!dbg") && ir.contains("llvm.sadd.with.overflow.i32"),
+        "{ir}"
+    );
 }
 
 #[test]

@@ -281,6 +281,20 @@ impl BuiltinModule {
         }
     }
 
+    pub fn documentation(self, name: &str) -> Option<String> {
+        if self != Self::Mem {
+            return None;
+        }
+        let summary = match module_builtin(self.name(), name)? {
+            Builtin::Alloc => "Allocate storage for count elements of T. Initialize each element before reading it.",
+            Builtin::ZeroAlloc => "Allocate zero-filled storage for count elements of T. Zero bytes may not represent a valid value of T.",
+            Builtin::Address => "Create a mutable reference from a raw address. Ensure the address is valid, aligned and writable for T.",
+            Builtin::Dealloc => "Release the allocation and consume its owner. All references into the allocation become invalid.",
+            _ => unreachable!("missing documentation for std::mem builtin"),
+        };
+        Some(format!("{summary}\n\n**Safety:** All `std::mem` operations are low-level. They provide no direct memory safety checks. The caller is responsible for valid access, bounds and lifetimes."))
+    }
+
     pub fn declarations(self) -> crate::parser::TempModule {
         use crate::parser::out::{
             Span, TempFunc, TempFuncSymbol, TempGenericParam, TempGlobalStmt, TempParam, TempPath,

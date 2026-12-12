@@ -142,6 +142,10 @@ impl IrGenerator {
                 continue;
             }
             if self.remember_symbol(format!("intrinsic::{name}")) {
+                if let Some((_, bits)) = name.split_once(".with.overflow.i") {
+                    writeln!(self.header, "declare {{ i{bits}, i1 }} @{name}(i{bits}, i{bits})").unwrap();
+                    continue;
+                }
                 let signature = match name.as_str() {
                     TRAP => "",
                     MEMSET => "ptr, i8, i64, i1 immarg",

@@ -158,11 +158,26 @@ pub fn expand_indexed(
         visible.extend(target.visible_imports.iter().copied());
         ex.visible.insert(target.id, visible);
     }
+    // Preserve resolved macro aliases even if a later expansion fails.
+    for (&id, module) in modules.iter_mut() {
+        for (item, _) in module {
+            if let TempGlobalStmt::Using(alias) = item
+                && let TempType::Path(path) = &alias.target.0
+                && let Ok(name) = ex.binding_name(path, id)
+                && let Some(definition) = ex.definitions.get(&name)
+            {
+                alias.macro_target = definition.owner == id
+                    || (definition.value.visibility == TempVisibility::Export
+                        && ex.visible[&id].contains(&definition.owner));
+            }
+        }
+    }
+    let mut expanded = modules.clone();
     for &id in &plan.order {
-        let mut module = modules.remove(&id).unwrap();
+        let module = expanded.get_mut(&id).unwrap();
         module.retain(|(item, _)| !matches!(item, TempGlobalStmt::MacroFunc(_)));
         let mut constants = HashMap::new();
-        for (item, _) in &module {
+        for (item, _) in module.iter() {
             if let TempGlobalStmt::Variable(variable) = item {
                 if let Some(value) = constant_string(&variable.initializer, &constants) {
                     if variable.ty.is_none() || ex.is_str_type(variable.ty.as_ref(), id) {
@@ -171,7 +186,7 @@ pub fn expand_indexed(
                 }
             }
         }
-        for (item, _) in &mut module {
+        for (item, _) in module {
             match item {
                 TempGlobalStmt::Func(function) => {
                     if let Some(scope) = &mut function.body {
@@ -189,12 +204,12 @@ pub fn expand_indexed(
                 _ => {}
             }
         }
-        modules.insert(id, module);
     }
-    ex.macro_interface_generate(modules)?;
+    ex.macro_interface_generate(&mut expanded)?;
     for (id, item) in ex.generated {
-        modules.get_mut(&id).unwrap().push((item, (0..0).into()));
+        expanded.get_mut(&id).unwrap().push((item, (0..0).into()));
     }
+    *modules = expanded;
     Ok(ex.calls)
 }
 impl Expander<'_> {

@@ -41,6 +41,7 @@ pub fn profile(triplet: &str) -> Result<&'static Profile, String> {
             "ucrt.lib",
             "kernel32.lib",
             "legacy_stdio_definitions.lib",
+            "legacy_stdio_wide_specifiers.lib",
             "oldnames.lib",
         ],
     };

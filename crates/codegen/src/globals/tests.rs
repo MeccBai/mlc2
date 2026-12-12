@@ -94,7 +94,7 @@ fn storage_and_init_are_internal_deduplicated_and_in_source_order() {
 #[test]
 fn function_initializer_calls_refs_and_aggregate_writes() {
     let (ir, _) = generate(
-        "unit Point { pub x:i32; }; global var count = 1; global var next = read(); global var point = Point{2}; global var array = [1,2]; global val reference = @mut count; func read() -> i32 { return count+3; } func main() { count = next; point.x = count; array[0] = point.x; $reference = array[0]; }",
+        "unit Point { pub x:i32; }; global var count = 1; global val next = read(); global var point = Point{2}; global var array = [1,2]; global val reference = @next; func read() -> i32 { return count+3; } func main() { count = $reference; point.x = count; array[0] = point.x; count = array[0]; }",
     );
     assert!(ir.contains("@\"test::reference\" = internal global ptr"));
     assert!(ir.contains("call i32"), "{ir}");

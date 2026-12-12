@@ -26,12 +26,28 @@ fn generate_eir(source: &str, safe: SafeConfig, optimized: bool) -> Result<Strin
 }
 
 #[test]
+fn integer_overflow_checks_are_independent_of_optimization() {
+    let source = "func add(a:i32,b:i32)->i32{return a+b;} func main()->i32{return add(1,2);}";
+    for optimized in [false, true] {
+        let checked = generate_eir(source, SafeConfig::default(), optimized).unwrap();
+        assert!(checked.contains("llvm.sadd.with.overflow.i32"));
+        let safe = toml::from_str("IntegerOverflow = false").unwrap();
+        let unchecked = generate_eir(source, safe, optimized).unwrap();
+        assert!(unchecked.contains(" = add i32"));
+        assert!(!unchecked.contains("with.overflow"));
+    }
+}
+
+#[test]
 fn division_guards_cover_float_and_integer_and_survive_optimization() {
     let source = "func divide(x:f64,y:f64)->f64{return x/y;} \
         func test(x:i32,y:i32)->bool{return y!=0 && x%y!=0;} \
         func discarded(x:i32,y:i32){val unused = x/y;} \
         func main()->i32{return 0;}";
-    let safe = SafeConfig::default();
+    let safe = SafeConfig {
+        integer_overflow: false,
+        ..SafeConfig::default()
+    };
     let ir = generate_eir(source, safe, true).unwrap();
     assert!(ir.contains("fcmp oeq double"), "{ir}");
     assert!(ir.contains("srem i32"), "{ir}");
@@ -43,9 +59,9 @@ fn division_guards_cover_float_and_integer_and_survive_optimization() {
         .unwrap();
 
     let project: mlc_builder::project::ProjectFile = toml::from_str(
-        "[Safe]\nDivisionByZero = false\n[Project]\nName = \"checks\"\nVersion = \"1.0.0\"\nOutputDir = \"build\"\nTargets = []",
+        "[Safe]\nDivisionByZero = false\nIntegerOverflow = false\n[Project]\nName = \"checks\"\nVersion = \"1.0.0\"\nOutputDir = \"build\"\nTargets = []",
     ).unwrap();
-    let disabled = project.safe;
+    let disabled = project.safe.for_mode(Default::default());
     assert_eq!(
         disabled,
         SafeConfig {

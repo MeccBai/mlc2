@@ -2,6 +2,7 @@ export import std::builtin;
 export import std::base;
 export import std::fmt;
 export import std::collection;
+export import std::utils;
 export using RangeIter = std::collection::iter::RangeIter;
 export using range = std::collection::iter::range;
 export using range_step = std::collection::iter::range_step;

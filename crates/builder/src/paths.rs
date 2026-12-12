@@ -22,7 +22,7 @@ pub struct PathResolver {
     pub toolchain_packages: Vec<packages::Resolved>,
     pub package_identity: Option<(PathBuf, String)>,
     pub ctfe_max_time: std::time::Duration,
-    pub safe: SafeConfig,
+    safe: crate::project::SafeProfiles,
     pub mode: BuildMode,
     pub std_type: Option<StdType>,
     pub build_root: PathBuf,
@@ -149,6 +149,10 @@ impl PathResolver {
         };
         paths.configure_output(output, mode);
         Ok(paths)
+    }
+
+    pub fn safe(&self) -> SafeConfig {
+        self.safe.for_mode(self.mode)
     }
 
     pub fn std_mode(&self) -> crate::project::BuildMode {

@@ -158,6 +158,8 @@ impl TempUnit {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempUsing {
+    #[serde(skip)]
+    pub macro_target: bool,
     pub visibility: TempVisibility,
     pub name: String,
     pub name_span: Span,

@@ -290,6 +290,7 @@ where
                     name: (name, name_span),
                     ty,
                 } => TempGlobalStmt::Using(TempUsing {
+                    macro_target: false,
                     visibility,
                     name,
                     name_span,

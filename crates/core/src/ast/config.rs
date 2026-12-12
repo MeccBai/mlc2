@@ -88,7 +88,7 @@ impl Config {
         err_h: ErrorHandle,
         warning_h: WarningHandle,
     ) -> Self {
-        let poisoned = !err_h.errors.is_empty();
+        let poisoned = !err_h.is_empty();
         Self {
             const_arguments: Default::default(),
             semantic: None,

@@ -15,6 +15,7 @@ mod access;
 mod builtins;
 mod calls;
 mod composite;
+mod safety;
 mod init;
 mod linear;
 mod variant;
@@ -30,6 +31,8 @@ struct Lowered {
 }
 
 struct Expander<'a> {
+    check_integer_overflow: bool,
+    source: Option<&'a crate::ast::config::Config>,
     strings: &'a super::memory::StringPool,
     current_span: mlc_core::parser::out::Span,
     next: usize,
@@ -66,6 +69,8 @@ impl IrGenerator {
         destination: Option<Destination<'_>>,
     ) -> (usize, LlvmValue, bool) {
         let mut expander = Expander {
+            check_integer_overflow: body.check_integer_overflow,
+            source: body.source_file.and_then(|file| symbols.config(file)),
             current_span: body.span(range),
             next: start,
             symbols,

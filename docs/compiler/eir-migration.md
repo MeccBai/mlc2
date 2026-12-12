@@ -15,11 +15,20 @@ securer 在优化前检查资源 move 和引用返回，在优化后为除法和
 
 ~~~toml
 [Safe]
+IntegerOverflow = true
 DivisionByZero = true
 ArrayBounds = true
 MoveCheck = true
 EscapeAnalysis = true
+
+[Safe.Debug]
+IntegerOverflow = true
+
+[Safe.Release]
+IntegerOverflow = false
 ~~~
+
+各项按字段覆盖，未指定的字段继承 `[Safe]`，统一配置中未指定的字段默认开启。`default` 和 `debug` 使用 `[Safe.Debug]`，`release` 和 `rel-with-info` 使用 `[Safe.Release]`。以命令行和目标配置选出的最终构建模式为准，单独切换优化开关不改变安全配置。上例只在发布构建中关闭整数溢出检查。
 
 启用优化时，optimizer 在静态检查之后删除不可达语句、无副作用的未使用局部值和死指令。常量传播尚未接入。
 

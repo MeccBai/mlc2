@@ -213,6 +213,9 @@ impl Executor {
                 WarningHandle::new(file),
             );
             config.set_target_layout(host_layout);
+            if let mlc_builder::plan::TargetInput::Source { lines, .. } = &target.input {
+                config.set_source_lines(lines.clone());
+            }
             config.ctfe_worker = true;
             config.release_build = self.release_build;
             if target.module_name == "std::builtin" {
@@ -367,13 +370,17 @@ impl Executor {
                 .stderr(stderr)
                 .spawn()
                 .map_err(|e| format!("Cannot launch {}: {e}", worker.display()))?;
-            loop {
-                if child.try_wait().map_err(|e| e.to_string())?.is_some() {
-                    break;
+            let status = loop {
+                if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+                    break status;
                 }
                 if started.elapsed() >= self.max_time {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    child.kill().map_err(|e| e.to_string())?;
+                    child.wait().map_err(|e| e.to_string())?;
+                    let reason = worker::failure_message(&error_transcript)?;
+                    if !reason.is_empty() {
+                        return Err(reason);
+                    }
                     return Err(format!(
                         "CTFE execution exceeded MaxTime ({:.3}s)",
                         self.max_time.as_secs_f64()
@@ -383,23 +390,14 @@ impl Executor {
                     std::time::Duration::from_millis(5)
                         .min(self.max_time.saturating_sub(started.elapsed())),
                 );
-            }
-            let status = child.wait().map_err(|e| e.to_string())?;
+            };
             if !status.success() {
-                let reason = std::fs::read(&error_transcript)
-                    .ok()
-                    .map(|bytes| {
-                        String::from_utf8_lossy(&bytes[..bytes.len().min(64 * 1024)]).into_owned()
-                    })
-                    .unwrap_or_default();
-                return Err(format!(
-                    "Constant worker failed ({status}){}",
-                    if reason.is_empty() {
-                        String::new()
-                    } else {
-                        format!(":\n{reason}")
-                    }
-                ));
+                let reason = worker::failure_message(&error_transcript)?;
+                return Err(if reason.is_empty() {
+                    format!("Constant worker failed ({status})")
+                } else {
+                    reason
+                });
             }
             Ok(())
         })

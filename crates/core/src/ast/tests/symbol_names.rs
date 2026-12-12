@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn using_requires_a_visible_target_even_when_unused() {
+    for (source, name) in [
+        ("using A = Missing;", "Missing"),
+        ("using A = std::mem::alloc;", "std::mem::alloc"),
+        ("using A = B; using B = other::absent;", "other::absent"),
+        ("enum E { Good }; using Bad = E::Missing;", "E::Missing"),
+    ] {
+        assert_error(
+            source,
+            name,
+            CompileError::Resolve(crate::diagnostic::error::ResolveError::UnknownUsingTarget {
+                name: name.into(),
+            }),
+        );
+    }
+}
+
+#[test]
 fn using_tables_support_forward_names_chains_values_calls_and_types() {
     let ast = valid(
         "using Alias = Point; using Call = make; using Next = Call; using Int = i32; using Ready = State::Ready; unit Point { pub x:Int; }; enum State { Ready, }; func make() -> i32 { return 1; } func main() { var p = Alias{1}; var x = Next(); var s:State = State::Ready; }",

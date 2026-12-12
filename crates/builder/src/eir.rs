@@ -37,24 +37,30 @@ pub fn finalize_function(
     source_file: &Path,
 ) -> Result<(), Report> {
     check_function(function, package, safe, source_file)?;
-    if !optimized && !safe.division_by_zero && !safe.array_bounds {
+    if !optimized && !safe.division_by_zero && !safe.array_bounds && !safe.integer_overflow {
         return Ok(());
     }
-    let body = match function {
-        Function::Func(function) => &mut function.eir,
-        Function::Interface(function) => &mut function.eir,
+    let (body, file) = match function {
+        Function::Func(function) => (&mut function.eir, function.symbol.file_id()),
+        Function::Interface(function) => (&mut function.eir, function.symbol.file_id()),
     };
     let body = Rc::make_mut(body.as_mut().map_err(|error| error.to_string())?);
     if optimized {
         mlc_optimizer::eliminate_dead_code(body, package);
     }
+    apply_guards(body, file, safe);
+    Ok(())
+}
+
+fn apply_guards(body: &mut mlc_core::ast::linear::LinearBody, file: FileId, safe: SafeConfig) {
+    body.source_file = Some(file);
+    body.check_integer_overflow = safe.integer_overflow;
     if safe.division_by_zero {
         mlc_securer::inject_division_checks(body);
     }
     if safe.array_bounds {
         mlc_securer::inject_array_checks(body);
     }
-    Ok(())
 }
 
 pub fn check_globals(
@@ -82,12 +88,7 @@ pub fn finalize_globals(
     if let Some(symbols) = package.file_mut(file)
         && let Ok(initializers) = &mut symbols.global_initializers
     {
-        if safe.division_by_zero {
-            mlc_securer::inject_division_checks(&mut initializers.body);
-        }
-        if safe.array_bounds {
-            mlc_securer::inject_array_checks(&mut initializers.body);
-        }
+        apply_guards(&mut initializers.body, file, safe);
     }
     Ok(())
 }

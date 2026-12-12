@@ -24,7 +24,7 @@ pub(super) fn parse(
             Some((name_span.start, *span))
         })
         .collect();
-    let (enums, mut units, funcs, temp_generics, imports, globals, _usings, interfaces) =
+    let (enums, mut units, funcs, temp_generics, imports, globals, usings, interfaces) =
         super::deferred::split(temp_ast);
 
     imports.into_iter().for_each(|_import| {});
@@ -42,12 +42,43 @@ pub(super) fn parse(
             .insert(ident, CompileType::Enum(enum_type));
     });
 
+    for alias in usings {
+        let parser::out::TempType::Path(path) = &alias.target.0 else {
+            unreachable!("collect_names validated using targets")
+        };
+        let name = path.segments.join("::");
+        if alias.macro_target
+            || symbols.local().names.contains(&config.symbol_name(&name))
+            || symbols.local().names.contains(&name)
+            || symbols.named_export(config, &name).is_some()
+            || symbols.named_type(config, &name).is_some()
+            || (path.segments.len() > 1 && symbols.enum_value(config, path).is_ok())
+            || ((path.segments.len() == 1 || path.segments[0] == "str")
+                && crate::ast::builtins::lookup(&name).is_some())
+        {
+            continue;
+        }
+        config.submit_error(
+            CompileError::Resolve(crate::diagnostic::error::ResolveError::UnknownUsingTarget {
+                name,
+            }),
+            alias.target.1,
+        );
+        return PendingBodies {
+            globals,
+            functions: Vec::new(),
+            interfaces: Vec::new(),
+        };
+    }
+
     let unit_indexs = units
         .iter_mut()
         .map(|temp_unit| {
             temp_unit.name = config.symbol_name(&temp_unit.name);
             let ident = get_ident(&temp_unit.name);
-            let temp = UnitType::empty();
+            // Generic instance names can reference this type before its fields are resolved.
+            let mut temp = UnitType::empty();
+            temp.name = temp_unit.name.clone();
             if temp_unit.generics.is_empty() {
                 EnumBool::True(
                     symbols

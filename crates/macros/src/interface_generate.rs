@@ -288,7 +288,7 @@ impl Expander<'_> {
         }
     }
 
-    fn binding_name(&self, path: &TempPath, owner: usize) -> Result<String, String> {
+    pub(super) fn binding_name(&self, path: &TempPath, owner: usize) -> Result<String, String> {
         let mut name = self.qualified(path, owner);
         let mut seen = HashSet::new();
         while let Some((target, exported)) = self.aliases.get(&name) {

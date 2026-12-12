@@ -48,7 +48,7 @@ impl Expander<'_> {
             )
         };
         left.value.code.extend(right.value.code);
-        left.value.code.push(instruction);
+        self.emit_arithmetic(&mut left.value.code, instruction, left.signed);
         Lowered {
             signed: left.signed && result_ty != LlvmType::Int(1),
             value: LlvmValue {
@@ -136,7 +136,7 @@ impl Expander<'_> {
                 unsupported("unary operator");
             }
         };
-        operand.value.code.push(instruction);
+        self.emit_arithmetic(&mut operand.value.code, instruction, operand.signed);
         operand.value.reg = Some(target);
         operand.value.in_reg = true;
         operand

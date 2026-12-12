@@ -194,7 +194,7 @@ impl Binding {
                 (config.ctfe_worker && ctxt.is_some())
                     || (config.semantic.is_some() && !recipe.is_inline())
             });
-            let data = recipe.and_then(|recipe| recipe.materialize(config, symbols));
+            let data = recipe.and_then(|recipe| recipe.evaluate(config, symbols, Some(var_span)));
             if config.is_poisoned() {
                 return None;
             }

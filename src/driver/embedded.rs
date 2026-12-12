@@ -134,7 +134,7 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &ProjectFile) -> Result<i32, 
             &HashMap::new(),
             Some(staging.path().join("ctfe")),
             ctfe.max_time,
-            safe,
+            safe.for_mode(mode),
             cli.ctfe_out,
             Some(&compiler),
         )?;

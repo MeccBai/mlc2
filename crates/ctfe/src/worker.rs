@@ -1,5 +1,14 @@
 use super::*;
 
+pub(super) fn failure_message(path: &Path) -> Result<String, String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(64 * 1024).read_to_end(&mut bytes))
+        .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+    Ok(String::from_utf8_lossy(&bytes).trim().to_owned())
+}
+
 pub(super) fn read_worker_result(
     result: &std::path::Path,
     mut run: impl FnMut() -> Result<(), String>,

@@ -154,14 +154,7 @@ impl Expander<'_> {
                         else_label: else_label.clone(),
                     });
                     code.push(Instruction::BasicBlock { label: then_label });
-                    code.push(Instruction::Call {
-                        target: None,
-                        func: IrValue::Global(crate::memory::TRAP.into()),
-                        return_type: LlvmType::Void,
-                        args: vec![],
-                        variadic_params: None,
-                    });
-                    code.push(Instruction::Unreachable);
+                    self.runtime_failure(&mut code, "division by zero");
                     code.push(Instruction::BasicBlock { label: else_label });
                     continue;
                 }

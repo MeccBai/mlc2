@@ -144,7 +144,7 @@ fn constant_functions_reject_runtime_globals() {
 fn ctfe_walks_ordinary_helpers_and_replays_opt_in_output() {
     let source = r#"
 import std::ctfe;
-func helper(x:i32)->i32 { std::ctfe::print!("CTFE-"); std::ctfe::println!("hello"); return x+1; }
+func helper(x:i32)->i32 { std::ctfe::print!("CTFE-"); std::ctfe::print!("hello"); return x+1; }
 const func value()->i32 { return helper(41); }
 func main()->i32 { const result=value(); return result; }
 "#;
@@ -156,7 +156,11 @@ func main()->i32 { const result=value(); return result; }
         &["ll", "main.mml", "--triplet", HOST, "--ctfe-out"],
     );
     success(&visible);
-    assert!(String::from_utf8_lossy(&visible.stdout).contains("CTFE-hello"));
+    assert!(
+        String::from_utf8_lossy(&visible.stdout)
+            .lines()
+            .any(|line| line == "CTFE-hello")
+    );
 }
 
 #[test]
@@ -689,4 +693,36 @@ fn const_function_accepts_generic_constants_in_worker() {
         ir.contains("store i64 8,") || ir.contains("store i32 8,"),
         "{ir}"
     );
+}
+
+#[test]
+fn reports_each_ctfe_arithmetic_failure() {
+    let (_, output) = compile(
+        r#"const func add(a:i32,b:i32)->i32{return a+b;}
+const func divide(a:i32,b:i32)->i32{return a/b;}
+func main()->i32{
+    const x=add(2147483647,1);
+    const y=divide(1,0);
+    return 0;
+}"#,
+        HOST,
+    );
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    for message in ["integer overflow", "division by zero", "2 errors generated"] {
+        assert_eq!(errors.matches(message).count(), 1, "{errors}");
+    }
+    assert!(!errors.contains("MaxTime"), "{errors}");
+}
+
+#[test]
+fn immediate_const_overflow_is_not_a_nonconstant_initializer() {
+    let (_, output) = compile("func main()->i32{const value=2147483647+1;return 0;}", HOST);
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        errors.contains("integer overflow in constant expression"),
+        "{errors}"
+    );
+    assert!(errors.contains("1 error generated"), "{errors}");
 }

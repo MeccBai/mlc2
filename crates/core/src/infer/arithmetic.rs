@@ -10,6 +10,7 @@ pub(super) fn arithmetic(
     op: &Operator,
     b: &ConstValue,
     symbols: &dyn Resolution,
+    mut report: impl FnMut(&'static str),
 ) -> Option<ConstValue> {
     use Operator::*;
     if a.ty.is_empty() || b.ty.is_empty() {
@@ -25,6 +26,10 @@ pub(super) fn arithmetic(
         DataType::Integer => {
             let a: i128 = a.value.parse().ok()?;
             let b: i128 = b.value.parse().ok()?;
+            if b == 0 && matches!(op, Divide | Remainder) {
+                report("division by zero");
+                return None;
+            }
             let result = match op {
                 Add => a.checked_add(b),
                 Subtract => a.checked_sub(b),
@@ -38,8 +43,12 @@ pub(super) fn arithmetic(
                     Some((a << b) & ((1i128 << ty.bits()) - 1))
                 }
                 ShiftRight if b >= 0 && b < ty.bits() as i128 => Some(a >> b),
-                _ => None,
-            }?;
+                _ => return None,
+            }
+            .or_else(|| {
+                report("integer overflow");
+                None
+            })?;
             let bits = ty.bits();
             let (min, max) = if ty.signed() {
                 let bound = 1i128.checked_shl(bits.checked_sub(1)? as u32)?;
@@ -48,6 +57,7 @@ pub(super) fn arithmetic(
                 (0, 1i128.checked_shl(bits as u32)? - 1)
             };
             if ![a, b, result].iter().all(|v| (min..=max).contains(v)) {
+                report("integer overflow");
                 return None;
             }
             result.to_string()

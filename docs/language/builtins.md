@@ -4,6 +4,10 @@
 Memory operations require `import std::mem;` or an import that re-exports it; the old bare `alloc`/`dealloc`
 interfaces are not provided.
 
+> **Safety:** All `std::mem` operations are low-level. They provide no direct memory
+> safety checks. The caller is responsible for address validity, alignment, access
+> bounds and lifetimes. Allocation failure checks alone cannot guarantee safe access.
+
 ```rust
 import std::mem;
 func main() -> i32 {
@@ -22,6 +26,8 @@ func main() -> i32 {
   Constant negative counts are errors. Runtime negative counts, size multiplication
   overflow, and null allocation results terminate the program through `abort`.
   A zero-size allocation still follows the allocator's result and the null check.
+- `std::mem::zero_alloc<T>(count)` allocates zero-filled storage for `count` elements.
+  Zero bytes may not represent a valid value of `T`.
 - `std::mem::dealloc<T>(ptr)` consumes an owning resource whose base matches `T`,
   releases its allocation and invalidates the owner. Ordinary non-owning Ref values
   cannot be passed instead. Scope exit automatically cleans up resources not already

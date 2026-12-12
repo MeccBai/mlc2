@@ -239,3 +239,72 @@ fn all_four_project_modes_have_independent_optimization_and_debug_settings() {
         assert_eq!(parsed.debug_info(), debug);
     }
 }
+
+#[test]
+fn safe_profiles_follow_final_mode_and_inherit_individual_flags() {
+    use crate::project::{BuildMode, SafeConfig, SafeProfiles};
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("Project.toml"),
+        r#"
+[Safe]
+IntegerOverflow = false
+ArrayBounds = false
+[Safe.Debug]
+IntegerOverflow = true
+[Safe.Release]
+MoveCheck = false
+EscapeAnalysis = false
+DivisionByZero = false
+[Project]
+Name = "demo"
+Version = "1"
+OutputDir = "out"
+Targets = []
+Mode = "release"
+"#,
+    )
+    .unwrap();
+    let mut paths = PathResolver::new(
+        &root.path().join("mlc.exe"),
+        root.path(),
+        None,
+        &GlobalConfig::default(),
+    )
+    .unwrap();
+    let release = SafeConfig {
+        integer_overflow: false,
+        array_bounds: false,
+        move_check: false,
+        escape_analysis: false,
+        division_by_zero: false,
+    };
+    assert_eq!(paths.safe(), release);
+    for mode in [
+        BuildMode::Default,
+        BuildMode::Debug,
+        BuildMode::RelWithInfo,
+        BuildMode::Release,
+    ] {
+        paths.configure_output(root.path().join("out"), mode);
+        let expected = if mode.optimized() {
+            release
+        } else {
+            SafeConfig {
+                array_bounds: false,
+                ..Default::default()
+            }
+        };
+        assert_eq!(paths.safe(), expected);
+    }
+    for invalid in [
+        "Typo = true",
+        "[Debug]\nTypo = true",
+        "[Other]\nMoveCheck = false",
+    ] {
+        assert!(
+            toml::from_str::<SafeProfiles>(invalid).is_err(),
+            "{invalid}"
+        );
+    }
+}

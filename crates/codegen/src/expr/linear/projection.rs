@@ -175,14 +175,7 @@ impl Expander<'_> {
             else_label: failure.clone(),
         });
         code.push(Instruction::BasicBlock { label: failure });
-        code.push(Instruction::Call {
-            target: None,
-            func: IrValue::Global(crate::memory::TRAP.into()),
-            return_type: LlvmType::Void,
-            args: vec![],
-            variadic_params: None,
-        });
-        code.push(Instruction::Unreachable);
+        self.runtime_failure(code, "array index out of bounds");
         code.push(Instruction::BasicBlock { label: success });
     }
 }

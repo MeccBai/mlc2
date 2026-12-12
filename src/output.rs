@@ -76,7 +76,11 @@ pub fn ctfe_output(bytes: &[u8]) {
     } else {
         use std::io::Write;
         let mut stdout = std::io::stdout().lock();
-        let _ = stdout.write_all(bytes).and_then(|()| stdout.flush());
+        stdout.write_all(bytes).expect("write CTFE output");
+        if !bytes.ends_with(b"\n") {
+            writeln!(stdout).expect("terminate CTFE output");
+        }
+        stdout.flush().expect("flush CTFE output");
     }
 }
 

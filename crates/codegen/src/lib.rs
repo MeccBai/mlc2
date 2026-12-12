@@ -30,7 +30,6 @@ pub mod globals;
 pub mod instruction;
 pub mod lowering;
 mod memory;
-mod safer;
 mod union;
 pub mod variable_stack;
 
