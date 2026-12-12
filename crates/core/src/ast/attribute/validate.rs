@@ -35,7 +35,12 @@ pub(crate) fn operator_owner(
     }
     Some(match &unit.application {
         Some(application) => (application.template.file_id(), &application.template_name),
-        None => (owner.file_id(), &unit.name),
+        None => (
+            symbols
+                .declaration_file(&unit.name)
+                .unwrap_or(owner.file_id()),
+            &unit.name,
+        ),
     })
 }
 
@@ -60,14 +65,29 @@ pub(crate) fn operator(
     };
     let reason = if file != config.file_id() {
         Some("declare the method in the Unit's defining module")
-    } else if !public || !has_self || mutable {
-        Some("the method must be public and take read-only self")
+    } else if !public || !has_self {
+        Some("the method must be public and take self")
+    } else if !mutable && matches!(operator, mlc_syntax::operators::Operator::IndexMut) {
+        Some("IndexMut requires mut self")
+    } else if mutable && !matches!(operator, mlc_syntax::operators::Operator::IndexMut) {
+        Some("the method must take read-only self")
     } else if unit
         .application
         .as_ref()
         .is_some_and(|application| application.concrete)
     {
         Some("overloads apply to the whole generic Unit")
+    } else if matches!(
+        operator,
+        mlc_syntax::operators::Operator::Index | mlc_syntax::operators::Operator::IndexMut
+    ) {
+        if !matches!(params, [(ty, _)] if !ty.is_empty() && ty.is_integer(symbols)) {
+            Some("Index requires one integer index followed by optional env parameters")
+        } else if returns.is_none() {
+            Some("Index must return a value")
+        } else {
+            None
+        }
     } else if !matches!(params, [(ty, _)] if !ty.is_empty() && rhs_base(*ty, symbols).is_some_and(|base| owner.type_check(false, &base, symbols)))
     {
         Some("expected one other operand of the same Unit type")

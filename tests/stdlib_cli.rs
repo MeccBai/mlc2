@@ -680,6 +680,36 @@ func main()->i32 {
 }
 
 #[test]
+fn string_and_vec_operators_preserve_their_inputs() {
+    let (_, result) = compile(
+        r#"
+import std;
+func main()->i32 {
+    val a=std::String::from("a");
+    var b=std::String::from("b");
+    var c=a+b;
+    if (!(c==std::String::from("ab"))) { return 1; }
+    $c[0]=$b[0];
+    if ($c[0]==$a[0]) {return 2;}
+    var x=std::Vec<i32>::new();
+    x.push(5);
+    val y=x+x;
+    if ($y[1]!=5 || x==y) {return 3;}
+    $x[0]=7;
+    if ($y[0]!=5 || !(x==x)) {return 4;}
+    var s=std::Vec<std::String>::new();
+    s.push(std::String::from("x"));
+    var t=s+s;
+    if (!(s==s) || !($t[1]==$s[0])) {return 5;}
+    return 0;
+}
+"#,
+        true,
+    );
+    success(&result);
+}
+
+#[test]
 fn vec_grows_and_supports_explicit_indexed_access() {
     let source = r#"
 import std;

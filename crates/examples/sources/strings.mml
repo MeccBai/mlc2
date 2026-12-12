@@ -1,6 +1,6 @@
 // strings: Owned UTF-8 storage, literal views, growth, and independent clones.
 // Run: mlc run strings.mml
-// Expected output (/ separates lines): Hello, world! / bytes=13 empty=false / copy=Hello, world! original=Hello, world!?
+// Expected output (/ separates lines): Hello, world! / bytes=13 empty=false / copy=Hello, world! original=Hello, world!? / hello, world! equal=true
 import std;
 
 using println = std::println;
@@ -22,5 +22,12 @@ func main() -> i32 {
         copy.view(),
         text.view()
     );
+    // String subscripts borrow individual bytes. Replace the ASCII H with h.
+    val lower = std::String::from("hello");
+    $copy[0] = $lower[0];
+    val suffix = std::String::from(", world!");
+    val expected = lower + suffix;
+    val equal = copy == expected;
+    println!("{} equal={}", copy.view(), equal);
     return 0;
 }

@@ -214,3 +214,127 @@ doc {
 api String::func clone(self) -> String {
     return String::from(self -> view());
 }
+
+doc {
+    summary: "Compare the bytes of two strings."
+}
+#[operator(Eq)]#
+api String::func equals(self, other:$String) -> bool {
+    return str::eq(self->view(), other->view());
+}
+
+doc {
+    summary: "Concatenate two strings into independent storage."
+}
+#[operator(Add)]#
+api String::func add(self, other:$String) -> String {
+    var result = self->clone();
+    result.append(other->view());
+    return result;
+}
+
+doc {
+    summary: "Borrow a byte, excluding the trailing NUL."
+}
+#[operator(Index)]#
+api String::func at(self, index:u64) -> $i8 {
+    if (index >= self->length) {
+        std::builtin::abort();
+    }
+    return @self->data[index];
+}
+
+doc {
+    summary: "Mutably borrow a byte, excluding the trailing NUL."
+}
+#[operator(IndexMut)]#
+api String::func at_mut(mut self, index:u64) -> $mut i8 {
+    if (index >= self->length) {
+        std::builtin::abort();
+    }
+    return @mut self->data[index];
+}
+
+doc {
+    summary: "Copy the i8 value."
+}
+api i8::func clone(self) -> i8 {
+    return $self;
+}
+
+doc {
+    summary: "Copy the i16 value."
+}
+api i16::func clone(self) -> i16 {
+    return $self;
+}
+
+doc {
+    summary: "Copy the i32 value."
+}
+api i32::func clone(self) -> i32 {
+    return $self;
+}
+
+doc {
+    summary: "Copy the i64 value."
+}
+api i64::func clone(self) -> i64 {
+    return $self;
+}
+
+doc {
+    summary: "Copy the u8 value."
+}
+api u8::func clone(self) -> u8 {
+    return $self;
+}
+
+doc {
+    summary: "Copy the u16 value."
+}
+api u16::func clone(self) -> u16 {
+    return $self;
+}
+
+doc {
+    summary: "Copy the u32 value."
+}
+api u32::func clone(self) -> u32 {
+    return $self;
+}
+
+doc {
+    summary: "Copy the u64 value."
+}
+api u64::func clone(self) -> u64 {
+    return $self;
+}
+
+doc {
+    summary: "Copy the f32 value."
+}
+api f32::func clone(self) -> f32 {
+    return $self;
+}
+
+doc {
+    summary: "Copy the f64 value."
+}
+api f64::func clone(self) -> f64 {
+    return $self;
+}
+
+doc {
+    summary: "Copy the bool value."
+}
+api bool::func clone(self) -> bool {
+    return $self;
+}
+
+doc {
+    summary: "Copy the string view."
+}
+api str::func clone(self) -> str {
+    return $self;
+}

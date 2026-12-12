@@ -1,0 +1,31 @@
+// index-operators: Define read-only and mutable subscripts on a Unit.
+// Run: mlc run index_operators.mml
+// Expected output: first=10 second=42
+import std;
+
+unit Pair {
+    pub values: [i32:2];
+};
+
+#[operator(Index)]#
+pub Pair::func at(self, index:u64) -> $i32 {
+    return @self->values[index];
+}
+
+#[operator(IndexMut)]#
+pub Pair::func at_mut(mut self, index:u64) -> $mut i32 {
+    return @mut self->values[index];
+}
+
+func main() -> i32 {
+    var pair = Pair{[10, 20]};
+    // A writable receiver selects IndexMut. Write through the returned reference.
+    $pair[1] = 42;
+    // Call at explicitly to borrow a writable receiver read-only.
+    val first = pair.at(0);
+    // An immutable receiver selects Index.
+    val snapshot = pair;
+    val second = snapshot[1];
+    std::println!("first={} second={}", $first, $second);
+    return 0;
+}

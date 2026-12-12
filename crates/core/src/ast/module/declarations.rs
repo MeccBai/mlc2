@@ -178,6 +178,11 @@ pub(super) fn parse(
                     Some((owner.to_owned(), operator.clone()))
                 });
                 if let Some((owner, operator)) = &key
+                    && !matches!(
+                        operator,
+                        mlc_syntax::operators::Operator::Index
+                            | mlc_syntax::operators::Operator::IndexMut
+                    )
                     && symbols
                         .local()
                         .operator_interfaces
@@ -230,7 +235,12 @@ pub(super) fn parse(
                     EnumBool::True(index) => (index, false),
                     EnumBool::False(index) => (index, true),
                 };
-                symbols.local_mut().operator_interfaces.insert(key, entry);
+                symbols
+                    .local_mut()
+                    .operator_interfaces
+                    .entry(key)
+                    .or_default()
+                    .push(entry);
             }
             Some((index, body))
         })

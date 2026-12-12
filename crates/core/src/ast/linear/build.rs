@@ -343,6 +343,17 @@ pub(in crate::ast) fn resolve(
             let base = operands.pop().expect("indexed expression");
             let base_span = base.1;
             let mut base = resolve(config, base, symbols, context)?;
+            if overload::unit(base.ty, symbols) {
+                return overload::resolve(
+                    config,
+                    (base, base_span),
+                    &Operator::Index,
+                    (index, index_span),
+                    span,
+                    symbols,
+                    context,
+                );
+            }
             let projection =
                 index_projection(base.ty, index.ty, base.is_writable(symbols), symbols)
                     .ok_or_else(|| illegal(config, IllegalUseError::InvalidIndexAccess, span))?;

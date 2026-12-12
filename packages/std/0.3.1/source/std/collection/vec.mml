@@ -1,4 +1,5 @@
 import std::builtin;
+import std::base;
 import std::mem;
 import std::utils;
 
@@ -61,6 +62,61 @@ func check_index(index: u64, length: u64) {
     if (index >= length) {
         std::builtin::abort();
     }
+}
+
+doc {
+    summary: "Borrow an element, aborting on an invalid index."
+}
+#[operator(Index)]#
+api Vec<T>::func at(self, index:u64) -> $T {
+    check_index(index, self->length);
+    return @self->data[index];
+}
+
+doc {
+    summary: "Mutably borrow an element, aborting on an invalid index."
+}
+#[operator(IndexMut)]#
+api Vec<T>::func at_mut(mut self, index:u64) -> $mut T {
+    check_index(index, self->length);
+    return @mut self->data[index];
+}
+
+doc {
+    summary: "Compare lengths and corresponding elements."
+}
+#[operator(Eq)]#
+api Vec<T>::func equals(self, other:$Vec<T>) -> bool {
+    if (self->length != other->len()) {
+        return false;
+    }
+    var i:u64 = 0;
+    while (i < self->length) {
+        if (!(self->data[i] == $other->at(i))) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+doc {
+    summary: "Concatenate vectors by cloning each element."
+}
+#[operator(Add)]#
+api Vec<T>::func add(self, other:$Vec<T>) -> Vec<T> {
+    var result = Vec<T>::new();
+    var i:u64 = 0;
+    while (i < self->length) {
+        result.push(self->data[i].clone());
+        i += 1;
+    }
+    i = 0;
+    while (i < other->len()) {
+        result.push(other->at(i)->clone());
+        i += 1;
+    }
+    return result;
 }
 
 

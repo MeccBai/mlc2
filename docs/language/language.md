@@ -246,9 +246,20 @@ func main() -> i32 {
 
 ### 运算符重载与 ENV
 
-`#[operator(Add)]#` 将普通 interface 绑定到运算符。每个 Unit 对同一种运算符只能声明一个重载，声明须和 Unit 位于同一模块，使用 `pub` 和只读 `self`，导出随 Unit。左右操作数必须是同一个具体 Unit 类型。右参可以按值或以只读引用接收。算术重载返回该 Unit，比较重载返回 `bool`。
+`#[operator(Add)]#` 将普通 interface 绑定到运算符。重载须和 Unit 位于同一模块，使用 `pub`，导出随 Unit。除 `IndexMut` 外均要求只读 `self`。每种算术或比较运算符只允许一个重载。算术和比较重载的左右操作数必须是同一个具体 Unit 类型。右参可以按值或以只读引用接收。算术重载返回该 Unit，比较重载返回 `bool`。
 
-支持 `Add`、`Sub`、`Mul`、`Div`、`Mod`、`Eq`、`NotEq`、`Great`、`Less`、`GreatEq` 和 `LessEq`。各运算独立绑定。复合赋值通过对应的算术运算求值再写回，左侧位置只求值一次。
+支持 `Add`、`Sub`、`Mul`、`Div`、`Mod`、`Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`、`Index` 和 `IndexMut`。各运算独立绑定。复合赋值通过对应的算术运算求值再写回，左侧位置只求值一次。
+
+`Index` 接收 `self`，`IndexMut` 接收 `mut self`。两者都要求一个整数下标，之后可声明任意个 `env` 参数。可写接收者优先使用 `IndexMut`，缺少该重载时使用 `Index`。只读接收者只使用 `Index`。选中的标签有多个候选时必须显式调用方法。方法必须返回值，类型自定。下面的 `t[2]` 等价于 `t.at(2)`，结果遵循普通方法调用的赋值规则。`Vec<T>` 和 `String` 的下标返回引用，读写元素需要显式解引用，例如 `$v[0] = 42;`。两者支持 `==` 和 `+`，向量比较要求元素支持 `==`，拼接要求元素提供 `clone(self)`。
+
+```rust
+unit Table { pub x:i32; };
+
+#[operator(Index)]#
+pub Table::func at(self, i:i32) -> i32 {
+    return self->x + i;
+}
+```
 
 `env` 参数连续放在签名末尾。直接调用可按位置显式传入全部 ENV 实参，也可完全省略，由编译器按名字从当前词法环境查找，再检查类型。部分传入会报错。ENV 参数和块内绑定均不能含有拥有型资源。ENV 块不可嵌套。环境只在当前函数体内生效，函数收到的 ENV 参数可以在自己的函数体内继续作为 ENV 使用。
 

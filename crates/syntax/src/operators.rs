@@ -35,6 +35,8 @@ pub enum Operator {
     LogicalAnd,
     LogicalOr,
     LogicalNot,
+    /// Mutable Unit subscript overload, selected during resolution.
+    IndexMut,
 }
 
 impl Operator {

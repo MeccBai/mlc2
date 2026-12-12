@@ -69,6 +69,8 @@ impl Attribute for FuncAttribute {
             .and_then(|s| s.strip_suffix(')'))
         {
             return match operator {
+                "Index" => Self::Operator(Operator::Index),
+                "IndexMut" => Self::Operator(Operator::IndexMut),
                 "Add" => Self::Operator(Operator::Add),
                 "Sub" => Self::Operator(Operator::Subtract),
                 "Mul" => Self::Operator(Operator::Multiply),

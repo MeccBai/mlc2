@@ -135,6 +135,13 @@ pub const EXAMPLES: &[Example] = &[
         "value=42\n"
     ),
     example!(
+        "index-operators",
+        "Define Index and IndexMut and dereference their results",
+        "index_operators",
+        "Types and resources",
+        "first=10 second=42\n"
+    ),
+    example!(
         "methods",
         "self, mut self, private fields and reference calls",
         "methods",
@@ -192,10 +199,17 @@ pub const EXAMPLES: &[Example] = &[
     ),
     example!(
         "strings",
-        "Owned String, byte-length views, append and clone",
+        "String concatenation, equality, byte indexing, views and clone",
         "strings",
         "Standard library",
-        "Hello, world!\nbytes=13 empty=false\ncopy=Hello, world! original=Hello, world!?\n"
+        "Hello, world!\nbytes=13 empty=false\ncopy=Hello, world! original=Hello, world!?\nhello, world! equal=true\n"
+    ),
+    example!(
+        "vectors",
+        "Concatenate vectors, compare elements and update through IndexMut",
+        "vectors",
+        "Standard library",
+        "equal=true\nfirst=10 last=42 equal=false\n"
     ),
     example!(
         "formatting",

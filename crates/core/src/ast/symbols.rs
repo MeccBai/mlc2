@@ -33,7 +33,7 @@ pub struct SymbolTable {
     pub functions: FuncArena,
     pub interfaces: InterfaceArena,
     pub(crate) operator_interfaces:
-        HashMap<(String, mlc_syntax::operators::Operator), (InterfaceIndex, bool)>,
+        HashMap<(String, mlc_syntax::operators::Operator), Vec<(InterfaceIndex, bool)>>,
     pub generics: GenericTable,
     pub globals: HashMap<String, (usize, Rc<Binding>)>,
     pub(super) global_vars: HashSet<String>,

@@ -24,13 +24,23 @@ pub(super) fn resolve(
             "expected both operands to have the same Unit type",
         );
     };
-    let index = symbols
-        .table(file)
-        .operator_interfaces
-        .get(&(owner.to_owned(), op.clone()))
-        .copied();
-    let Some((index, generic)) = index else {
-        return reject(config, span, format!("{owner} has no overload for {op:?}"));
+    let operators = &symbols.table(file).operator_interfaces;
+    let candidates = if *op == Operator::Index && left.is_writable(symbols) {
+        operators.get(&(owner.to_owned(), Operator::IndexMut))
+    } else {
+        None
+    }
+    .or_else(|| operators.get(&(owner.to_owned(), op.clone())));
+    let (index, generic) = match candidates.map(Vec::as_slice) {
+        Some(&[candidate]) => candidate,
+        None => return reject(config, span, format!("{owner} has no overload for {op:?}")),
+        _ => {
+            return reject(
+                config,
+                span,
+                "ambiguous index overload; call the desired method explicitly",
+            );
+        }
     };
     if !interface_accessible(config, symbols, index, generic, false) {
         return Err(illegal(
@@ -39,7 +49,9 @@ pub(super) fn resolve(
             span,
         ));
     }
-    if right.ty.is_empty() || !left.ty.type_check(false, &right.ty, symbols) {
+    if *op != Operator::Index
+        && (right.ty.is_empty() || !left.ty.type_check(false, &right.ty, symbols))
+    {
         return reject(
             config,
             span,

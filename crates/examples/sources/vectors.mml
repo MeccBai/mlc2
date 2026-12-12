@@ -1,0 +1,23 @@
+// vectors: Concatenation clones each element into independent storage.
+// Run: mlc run vectors.mml
+// Expected output (/ separates lines): equal=true / first=10 last=42 equal=false
+import std;
+
+func main() -> i32 {
+    var left = std::Vec<i32>::new();
+    left.push(10);
+    var right = std::Vec<i32>::new();
+    right.push(20);
+
+    var joined = left + right;
+    val original = left + right;
+    val same = joined == original;
+    std::println!("equal={}", same);
+
+    $joined[1] = 42;
+    val first = $original[0];
+    val last = $joined[1];
+    val equal = joined == original;
+    std::println!("first={} last={} equal={}", first, last, equal);
+    return 0;
+}

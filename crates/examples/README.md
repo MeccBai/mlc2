@@ -7,6 +7,12 @@ Each source explains its topic, run command, and expected output in English.
 mlc example list
 mlc example hello-world > hello.mml
 mlc run hello.mml
+mlc example index-operators > index_operators.mml
+mlc run index_operators.mml
+mlc example vectors > vectors.mml
+mlc run vectors.mml
+mlc example strings > strings.mml
+mlc run strings.mml
 mlc example formatting > formatting.mml
 mlc run formatting.mml
 mlc example const-functions > const_functions.mml
@@ -20,8 +26,12 @@ mlc run type_bound_macros.mml
 ```
 
 Listing and printing source need no project, configuration, or LLVM initialization.
-For repository development, use `mlc run hello.mml --lib-dir lib`. Installed mlc
-uses its sibling `lib` directory by default.
+
+`index-operators` defines `Index` and `IndexMut` on a pair. Writable receivers
+prefer `IndexMut`. Use `pair.at(i)` to select the read-only method explicitly.
+`vectors` and `strings` show how to concatenate with `+`, compare with `==`,
+and write through a returned reference with `$value[i] = replacement;`.
+String indices count bytes.
 
 Ordinary examples use `std::println!` and `std::print!`. The standard-library
 examples cover owned String storage, non-owning byte-length views, `format!`,
