@@ -82,6 +82,7 @@ impl fmt::Display for IllegalUseError {
             NonExhaustiveEnumMatch { missing } => {
                 return write!(f, "Enum match is not exhaustive; missing: {missing}");
             }
+            BooleanMatch => "Cannot match a bool. Use if/else instead",
             MissingDefaultBranch => "Match requires a default branch: _ => { ... }",
             ResourceRequiresOwner => "A temporary resource requires an explicit res owner",
             ResourceInferenceRequiresInitializer => "Bare res is only allowed in a variable declaration with a resource initializer",

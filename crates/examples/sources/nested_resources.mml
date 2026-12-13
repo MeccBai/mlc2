@@ -1,0 +1,39 @@
+// nested-resources: Replace a resource field in a null-initialized allocation.
+// Run: mlc run nested_resources.mml
+// Expected output: released=2
+import std;
+import std::mem;
+
+global var released: i32 = 0;
+
+resource Handle: i32 {
+    null = -1;
+    deconstruct = close(self);
+}
+
+func close(handle: i32) {
+    released += 1;
+}
+
+
+unit Slot {
+    pub handle: res<Handle>;
+};
+
+#[unsafe]#
+func exercise() {
+    // All three slots start with the policy's null handle, -1.
+    var slots: res = std::mem::null_alloc<Slot>(3);
+    var first: res<Handle> = 0;
+    slots[1] = Slot{first};
+    var next: res<Handle> = 7;
+    // Replacement releases 0. Leaving the function releases 7.
+    slots[1] = Slot{next};
+}
+
+
+func main() -> i32 {
+    exercise();
+    std::println!("released={}", released);
+    return 0;
+}

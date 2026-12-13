@@ -40,14 +40,11 @@ impl SymbolTable {
                 | TempGlobalStmt::MacroBinding(_)
                 | TempGlobalStmt::MacroUnit(_) => continue,
             };
-            if ast::builtins::lookup(name.rsplit("::").next().unwrap_or(&name)).is_some() {
-                config.submit_error(
-                    CompileError::IllegalUse(IllegalUseError::DuplicateSymbol { name }),
-                    span,
-                );
-                return;
-            }
-            if !self.names.insert(name.clone()) {
+            let has_owner =
+                matches!(statement, TempGlobalStmt::Interface(v) if v.symbol.owner.is_some());
+            let reserved =
+                !has_owner && ast::builtins::lookup(name.rsplit("::").next().unwrap()).is_some();
+            if reserved || !self.names.insert(name.clone()) {
                 config.submit_error(
                     CompileError::IllegalUse(IllegalUseError::DuplicateSymbol { name }),
                     span,

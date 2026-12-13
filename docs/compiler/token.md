@@ -18,8 +18,7 @@
 | `->`  | Arrow       | `.`   | Dot        | `,`    | Comma          |
 | `:`   | Colon       | `::`  | ColonColon | `+`    | Plus           |
 | `-`   | Minus       | `*`   | Multi      | `/`    | Div            |
-| `%`   | Mod         | `&`   | BitAnd     | `\|`   | BitOr          |
-| `^`   | BitXor      | `~`   | BitNot     | `==`   | Equal          |
+| `%`   | Mod         | `==`  | Equal      |        |                |
 | `!=`  | NotEqual    |       |            |        |                |
 | `>`   | RAngle      | `<`   | LAngle     | `>=`   | GreaterOrEqual |
 | `<=`  | LessOrEqual | `&&`  | LogicalAnd | `\|\|` | LogicalOr      |

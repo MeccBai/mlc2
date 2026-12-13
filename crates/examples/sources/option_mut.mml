@@ -1,0 +1,21 @@
+// option-mut: Update elements through get_mut and scoped match bindings.
+// Run: mlc run option_mut.mml
+// Expected output: first=11 second=21
+import std;
+
+func main() -> i32 {
+    var values = std::vec!(10, 20);
+    for index in std::range(0, 3) {
+        val item = values.get_mut(index);
+        match (p = @item) {
+            // The slot is read-only, but the stored reference allows writes.
+            $mut i32 => { $$p += 1; },
+            _ => { break; }
+        }
+    }
+    // Both indices are known to exist.
+    val first = $values.get(0).unwrap();
+    val second = $values.get(1).unwrap();
+    std::println!("first={} second={}", first, second);
+    return 0;
+}

@@ -1,0 +1,26 @@
+// documented-api: Attach structured documentation to a generic function.
+// Run: mlc run documented_api.mml
+// Expected output: minimum=12
+import std;
+
+// Parameter numbers start at one and follow the declaration order.
+doc {
+    summary: "Select the smaller of two integers.",
+    generics @1: "The integer type shared by both arguments.",
+    param @1: "Left operand.",
+    param @2: "Right operand.",
+    returns: "The smaller argument.",
+}
+func<T:std::Integer> minimum(a: T, b: T) -> T {
+    if (a > b) {
+        return b;
+    }
+    return a;
+}
+
+
+func main() -> i32 {
+    val answer = minimum(12, 30);
+    std::println!("minimum={}", answer);
+    return 0;
+}

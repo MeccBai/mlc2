@@ -1,0 +1,26 @@
+// result: Return a typed failure and match it at the call site.
+// Run: mlc run result.mml
+// Expected output: quotient=7 error=1
+import std;
+
+func divide(n: i32, d: i32) -> std::Result<i32, i32> {
+    if (d == 0) {
+        return std::Result<i32, i32>{std::Failure<i32>{1}};
+    }
+    return std::Result<i32, i32>{std::Success<i32>{n / d}};
+}
+
+
+func main() -> i32 {
+    // Only unwrap when success is known.
+    val answer = divide(42, 6);
+    val quotient = answer.unwrap();
+    val attempt = divide(42, 0);
+    match (p = @attempt) {
+        std::Success<i32> => { return 1; },
+        std::Failure<i32> => {
+            std::println!("quotient={} error={}", quotient, p->error);
+        }
+    }
+    return 0;
+}

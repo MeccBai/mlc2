@@ -65,6 +65,13 @@ pub const EXAMPLES: &[Example] = &[
         "value=42\n"
     ),
     example!(
+        "compound-assignment",
+        "Update a computed array slot exactly once",
+        "compound_assignment",
+        "Basics",
+        "calls=1 score=42\n"
+    ),
+    example!(
         "functions",
         "Function parameters, return values and recursion",
         "functions",
@@ -119,6 +126,27 @@ pub const EXAMPLES: &[Example] = &[
         "constraints",
         "Functions and generics",
         "answer=42\n"
+    ),
+    example!(
+        "environment",
+        "Supply named env arguments or override the complete set",
+        "environment",
+        "Functions and generics",
+        "ambient=23 explicit=41\n"
+    ),
+    example!(
+        "operator-env",
+        "Bind Add to a method with an environment parameter",
+        "operator_env",
+        "Functions and generics",
+        "adjusted=33 explicit=55\n"
+    ),
+    example!(
+        "documented-api",
+        "Attach structured documentation to a generic function",
+        "documented_api",
+        "Functions and generics",
+        "minimum=12\n"
     ),
     example!(
         "units",
@@ -184,6 +212,41 @@ pub const EXAMPLES: &[Example] = &[
         "observed=21 result=42\n"
     ),
     example!(
+        "resource",
+        "Define a handle policy and observe cleanup after a move",
+        "resource",
+        "Types and resources",
+        "closed=0\n"
+    ),
+    example!(
+        "generic-resource",
+        "Use a generic resource policy for a typed registration",
+        "generic_resource",
+        "Types and resources",
+        "released=1\n"
+    ),
+    example!(
+        "nested-resources",
+        "Replace a resource field in a null-initialized allocation",
+        "nested_resources",
+        "Types and resources",
+        "released=2\n"
+    ),
+    example!(
+        "iterator-lifetime",
+        "Grow a vector after the last use of an iterator",
+        "iterator_lifetime",
+        "Types and resources",
+        "first=20 length=2\n"
+    ),
+    example!(
+        "two-phase-borrow",
+        "Read the receiver while evaluating a mutable call",
+        "two_phase_borrow",
+        "Types and resources",
+        "second=1 third=7\n"
+    ),
+    example!(
         "macros",
         "Define and call a macro with an argument pack",
         "macros",
@@ -196,6 +259,27 @@ pub const EXAMPLES: &[Example] = &[
         "type_bound_macros",
         "Macros",
         "Point\nx=3\ny=4\nBox<i32>\nvalue=42\n"
+    ),
+    example!(
+        "operator-pack",
+        "Combine a custom Add overload with a constrained Pack<T>",
+        "operator_pack",
+        "Macros",
+        "count=12\n"
+    ),
+    example!(
+        "meta-options",
+        "Inspect union alternatives and insert enum literals at compile time",
+        "meta_options",
+        "Macros",
+        "last=9\n"
+    ),
+    example!(
+        "meta-auto-call",
+        "Select a Display implementation through one reference",
+        "meta_auto_call",
+        "Macros",
+        "reading=42\n"
     ),
     example!(
         "strings",
@@ -259,6 +343,34 @@ pub const EXAMPLES: &[Example] = &[
         "bit_operations",
         "Standard library",
         "flags=9 low=1 max=255\n"
+    ),
+    example!(
+        "option",
+        "Handle both a present and a missing vector element",
+        "option",
+        "Standard library",
+        "present=42 missing=-1\n"
+    ),
+    example!(
+        "option-mut",
+        "Update elements through get_mut and scoped match bindings",
+        "option_mut",
+        "Standard library",
+        "first=11 second=21\n"
+    ),
+    example!(
+        "result",
+        "Return a typed failure and match it at the call site",
+        "result",
+        "Standard library",
+        "quotient=7 error=1\n"
+    ),
+    example!(
+        "standard-packs",
+        "Construct a vector and sum homogeneous arguments",
+        "standard_packs",
+        "Standard library",
+        "sum=15 length=3\n"
     ),
     example!(
         "c-interop",

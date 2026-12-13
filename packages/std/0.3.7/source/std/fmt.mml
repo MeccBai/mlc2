@@ -209,8 +209,8 @@ func floating(value: f64, single: bool) -> String {
     const fraction_mask = std::bit::shl(cast<u64>(1), fraction_bits) - 1;
     const exponent_mask = std::bit::shl(cast<u64>(1), exponent_bits) - 1;
     val negative = std::bit::shr(bits, fraction_bits + exponent_bits) != 0;
-    val fraction = bits & fraction_mask;
-    val exponent = std::bit::shr(bits, fraction_bits) & exponent_mask;
+    val fraction = std::bit::and(bits, fraction_mask);
+    val exponent = std::bit::and(std::bit::shr(bits, fraction_bits), exponent_mask);
     if (exponent == exponent_mask) {
         if (fraction != 0) {
             if (negative) {
@@ -223,7 +223,7 @@ func floating(value: f64, single: bool) -> String {
         }
         return String::from("inf");
     }
-    if ((bits & magnitude_mask) == 0) {
+    if (std::bit::and(bits, magnitude_mask) == 0) {
         if (negative) {
             return String::from("-0");
         }

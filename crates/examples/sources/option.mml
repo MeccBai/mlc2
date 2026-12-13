@@ -1,0 +1,21 @@
+// option: Handle both a present and a missing vector element.
+// Run: mlc run option.mml
+// Expected output: present=42 missing=-1
+import std;
+
+func read_or(item: std::Option<$i32>, fallback: i32) -> i32 {
+    match (p = @item) {
+        // p points to the stored reference. Dereference twice to read the integer.
+        $i32 => { return $$p; },
+        std::None => { return fallback; }
+    }
+}
+
+
+func main() -> i32 {
+    val values = std::vec!(42);
+    val present = read_or(values.get(0), -1);
+    val missing = read_or(values.get(1), -1);
+    std::println!("present={} missing={}", present, missing);
+    return 0;
+}

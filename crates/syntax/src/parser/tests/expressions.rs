@@ -165,7 +165,7 @@ fn initializer_rejects_an_expression_as_target() {
 fn comparisons_form_type_changing_binary_boundaries() {
     use crate::operators::Operator;
 
-    let module = parse_ok("func main() { var x = a + b * c < d + e; var y = a & b == c; }");
+    let module = parse_ok("func main() { var x = a + b * c < d + e; var y = a && b == c; }");
     let TempGlobalStmt::Func(function) = &module[0].0 else {
         panic!("expected a function");
     };
@@ -186,7 +186,7 @@ fn comparisons_form_type_changing_binary_boundaries() {
         TempStmt::Variable(out::TempVar {
             initializer: (TempExpr::Binary { operands, operators }, _),
             ..
-        }) if operators == &[Operator::BitAnd]
+        }) if operators == &[Operator::LogicalAnd]
             && matches!(&operands[1].0, TempExpr::Binary { operators, .. }
                 if operators == &[Operator::Equal])
     ));
@@ -289,4 +289,28 @@ fn address_of_defaults_to_immutable_and_mut_requires_keyword() {
             ..
         })
     ));
+}
+
+#[test]
+fn bitwise_symbols_are_rejected_even_in_match_patterns() {
+    for expression in ["1 & 2", "1 | 2", "1 ^ 2", "~1"] {
+        assert!(tokenize(expression).is_err());
+        assert!(tokenize(&format!("match(x) {{ {expression} => {{}} }}")).is_err());
+    }
+}
+
+#[test]
+fn comparisons_require_explicit_grouping() {
+    for expression in ["1 < 2 < 3", "a == b != c", "a <= b > c"] {
+        let source = format!("func main() {{ val r = {expression}; }}");
+        let lexed = tokenize(&source).unwrap();
+        let (_, errors) = parse(&lexed.tokens, source.len());
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.to_string().contains("Chained comparisons")),
+            "{errors:?}"
+        );
+    }
+    parse_ok("func main(){val x=(1 < 2) == true; val y=1 < 2 && 2 < 3;}");
 }

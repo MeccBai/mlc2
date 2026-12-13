@@ -1,0 +1,28 @@
+// generic-resource: Use a generic resource policy for a typed registration.
+// Run: mlc run generic_resource.mml
+// Expected output: released=1
+import std;
+
+global var released: i32 = 0;
+
+resource<T> Registration: $T {
+    null = null;
+    deconstruct = unregister<T>(self);
+}
+
+func<T> unregister(data: $T) {
+    // This registration owns the callback, not the pointed-to storage.
+    released += 1;
+}
+
+
+func main() -> i32 {
+    var sample = 42;
+    anonymous {
+        var token: res<Registration, $i32> = @sample;
+        var moved = token;
+        var empty: res<Registration, $i32> = null;
+    }
+    std::println!("released={}", released);
+    return 0;
+}

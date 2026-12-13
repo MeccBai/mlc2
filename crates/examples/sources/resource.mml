@@ -1,0 +1,26 @@
+// resource: Define a handle policy and observe cleanup after a move.
+// Run: mlc run resource.mml
+// Expected output: closed=0
+import std;
+
+// Zero is a valid handle. Only -1 means there is nothing to release.
+resource Handle: i32 {
+    null = -1;
+    deconstruct = close(self);
+}
+
+func close(handle: i32) {
+    // Simulate releasing an external handle without depending on an OS API.
+    std::println!("closed={}", handle);
+}
+
+
+func main() -> i32 {
+    anonymous {
+        var original: res<Handle> = 0;
+        var owner: res<Handle> = original;
+        var empty: res<Handle> = -1;
+        // Only owner still holds a live handle when this block ends.
+    }
+    return 0;
+}

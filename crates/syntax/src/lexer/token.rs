@@ -113,15 +113,6 @@ pub enum Token {
     #[token("%")]
     Mod,
 
-    #[token("&")]
-    BitAnd,
-    #[token("|")]
-    BitOr,
-    #[token("^")]
-    BitXor,
-    #[token("~")]
-    BitNot,
-
     #[token("func")]
     Function,
     #[token("var")]
@@ -216,10 +207,6 @@ impl Token {
                 | Token::Multi
                 | Token::Div
                 | Token::Mod
-                | Token::BitAnd
-                | Token::BitOr
-                | Token::BitXor
-                | Token::BitNot
                 | Token::Equal
                 | Token::NotEqual
                 | Token::RAngle

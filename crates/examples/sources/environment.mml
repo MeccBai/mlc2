@@ -1,0 +1,19 @@
+// environment: Supply named env arguments or override the complete set.
+// Run: mlc run environment.mml
+// Expected output: ambient=23 explicit=41
+import std;
+
+func convert(x: i32, env scale: i32, env offset: i32) -> i32 {
+    return x * scale + offset;
+}
+
+
+func main() -> i32 {
+    anonymous env(scale = 2, offset = 3) {
+        val ambient = convert(10);
+        // An explicit call supplies both environment arguments.
+        val direct = convert(10, 4, 1);
+        std::println!("ambient={} explicit={}", ambient, direct);
+    }
+    return 0;
+}

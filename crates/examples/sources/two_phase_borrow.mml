@@ -1,0 +1,16 @@
+// two-phase-borrow: Read the receiver while evaluating a mutable call.
+// Run: mlc run two_phase_borrow.mml
+// Expected output: second=1 third=7
+import std;
+
+func main() -> i32 {
+    var values = std::vec!(7);
+    // The mutable receiver becomes exclusive after the arguments are ready.
+    values.push(cast<i32>(values.len()));
+    // Copy the integer before push can relocate the storage.
+    values.push($values.get(0).unwrap());
+    val second = $values[1];
+    val third = $values[2];
+    std::println!("second={} third={}", second, third);
+    return 0;
+}

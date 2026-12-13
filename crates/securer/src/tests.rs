@@ -392,3 +392,31 @@ fn lifetime_and_borrow_checks_are_independent() {
         }
     }
 }
+
+#[test]
+fn call_reservations_allow_reads_but_not_aliasing_or_nested_writes() {
+    let run = |body: &str| {
+        analyze(
+            &format!(
+                r#"
+            func store(dst:$mut i32, value:i32) {{ $dst=value; }}
+            func modify(dst:$mut i32)->i32 {{ $dst=3; return 4; }}
+            func also_read(dst:$mut i32, src:$i32) {{ $dst=$src; }}
+            func main()->i32 {{var a=1; {body} return a;}}
+        "#
+            ),
+            SafeConfig::default(),
+        )
+        .map(drop)
+        .map_err(|e| e.kind)
+    };
+    assert_eq!(run("store(@mut a,a+1);"), Ok(()));
+    for body in [
+        "store(@mut a,modify(@mut a));",
+        "also_read(@mut a,@a);",
+        "val p=@mut a; store(p,a);",
+        "val p=@a; store(@mut a,2); val copy=$p;",
+    ] {
+        assert_eq!(run(body), Err(SafetyErrorKind::BorrowConflict), "{body}");
+    }
+}

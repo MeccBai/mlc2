@@ -42,17 +42,38 @@ C ABI declarations, `printf`, and NUL-terminated strings.
 heterogeneous pack. `type-bound-macros` uses `macro<T>` and field reflection to
 generate methods with a standalone binding and a `macro unit` group.
 
-Resource examples distinguish explicit deallocation from automatic cleanup after
-ownership transfer. Floating-point narrowing uses an explicit `cast<f32>`.
+## Examples to try next
 
-Tests parse every source, verify CLI source output, and build and run every
-example with exact expected stdout comparisons.
+| Topic | Example | What to observe |
+| --- | --- | --- |
+| Resource handles | `resource` | Moving handle 0 closes it exactly once. The -1 sentinel is skipped. |
+| Typed registration | `generic-resource` | A generic cleanup callback runs when the owner leaves the block. |
+| Nested cleanup | `nested-resources` | A replacement and scope exit each release one occupied slot. |
+| Borrow lifetime | `iterator-lifetime` | Move the push before the final iterator read to see a borrow conflict. |
+| Two-phase borrow | `two-phase-borrow` | Read a vector while preparing arguments to its own push method. |
+| Checked lookup | `option`, `option-mut` | Match a missing value and update a present one through a mutable reference. |
+| Errors | `result` | Handle a typed failure and unwrap a known success. |
+| Operators | `compound-assignment`, `operator-env` | Evaluate a target once and supply an operator with a scoped fee. |
+| Function signatures | `environment`, `documented-api` | Override environment parameters and document a generic signature. |
+| Homogeneous packs | `standard-packs`, `operator-pack` | Infer vector elements, create an empty vector and sum custom values. |
+| Reflection | `meta-options`, `meta-auto-call` | Inspect union alternatives, expand enum literals and format a referenced field. |
 
-The `const-functions` example evaluates loops, recursion and nested calls in
-`const` initializers. It also shows an immutable `val` binding initialized by a
-runtime function call. Const functions can call const functions and compiler
-intrinsics. Const functions can pass references to other const functions. Calls
-from ordinary functions or global initializers cannot pass pointer parameters,
-including pointers nested in arrays, units or unions. Non-const calls, C function calls and access to global
-var or val bindings are errors. Global const bindings and local pointer operations
-are allowed.
+For example, save and run the handle policy with:
+
+```powershell
+mlc example resource > resource.mml
+mlc run resource.mml
+```
+
+The `const-functions` example combines loops, recursion, local references and
+a call to an ordinary helper during constant evaluation. The compiler checks
+the reachable call chain for forbidden operations such as C FFI or access to
+runtime globals.
+
+## Verification
+
+`cargo test -p mlc_examples` checks parsing and the catalogue.
+`cargo test --test examples_cli` compares the printed source with every bundled file.
+On Windows with the bundled linker and UCRT, run the end-to-end check with
+`cargo test --test msvc_cli all_examples_link_and_run_with_msvc_ucrt -- --ignored`.
+It builds each example, runs the executable and compares its standard output.

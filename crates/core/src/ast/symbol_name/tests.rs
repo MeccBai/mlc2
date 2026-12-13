@@ -16,6 +16,7 @@ fn symbol_forms_are_consistent() {
     );
     assert_eq!(SymbolName::reference("i32", 2, false), "$$i32");
     assert_eq!(SymbolName::reference("i32", 2, true), "$$mut i32");
+    assert_eq!(SymbolName::reference("$mut i32", 1, false), "$($mut i32)");
     assert_eq!(SymbolName::array("i32", 4), "[i32,4]");
     assert_eq!(SymbolName::base_type(DataType::Integer, true, 32), "i32");
 }

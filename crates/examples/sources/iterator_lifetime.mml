@@ -1,0 +1,14 @@
+// iterator-lifetime: Grow a vector after the last use of an iterator.
+// Run: mlc run iterator_lifetime.mml
+// Expected output: first=20 length=2
+import std;
+
+func main() -> i32 {
+    var values = std::vec!(20);
+    val cursor = values.iter();
+    // Growing the vector before this read would invalidate the iterator.
+    val first = cursor.get_clone();
+    values.push(22);
+    std::println!("first={} length={}", first, values.len());
+    return 0;
+}

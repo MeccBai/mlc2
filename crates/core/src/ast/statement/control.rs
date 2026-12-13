@@ -143,6 +143,12 @@ impl Statement {
             );
             return Self::Poison;
         }
+        if matches!(symbols.get_type(ty).unqualified(), CompileType::Base(base)
+            if base.data_type() == types::base_type::DataType::Boolean)
+        {
+            config.submit_error(CompileError::IllegalUse(IllegalUseError::BooleanMatch), span);
+            return Self::Poison;
+        }
         let mut default_seen = false;
         if matches!(symbols.get_type(ty).unqualified(), types::CompileType::Unit(unit) if unit.variant.is_some())
         {

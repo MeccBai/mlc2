@@ -1070,3 +1070,44 @@ func main()->i32 {
     );
     success(&output);
 }
+
+#[test]
+fn string_match_compares_contents() {
+    let (_, result) = compile(
+        r#"
+func classify(text:str)->i32 {
+    match(text) {
+        "a" => {return 1;},
+        "" => {return 2;},
+        "中" => {return 3;},
+        _ => {return 0;}
+    }
+}
+func main()->i32 {
+    val text:str="a";
+    if(classify(text)!=1 || classify("")!=2 || classify("中")!=3 || classify("b")!=0){return 1;}
+    return 0;
+}
+"#,
+        true,
+    );
+    success(&result);
+}
+
+#[test]
+fn size_is_available_as_field_and_method() {
+    let (_, result) = compile(
+        r#"
+unit Packet {pub size:i32;};
+unit Container {pub count:i32;};
+pub Container::func size(self)->i32{return self->count;}
+func main()->i32 {
+    val p=Packet{7};
+    val c=Container{7};
+    return c.size()-p.size;
+}
+"#,
+        true,
+    );
+    success(&result);
+}

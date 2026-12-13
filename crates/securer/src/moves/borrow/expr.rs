@@ -4,6 +4,7 @@ use super::*;
 pub(super) struct Value {
     pub(super) paths: Vec<Path>,
     pub(super) ids: Origins,
+    reservation: bool,
 }
 struct Eval<'a> {
     state: &'a State,
@@ -17,7 +18,11 @@ impl Eval<'_> {
             .iter()
             .flat_map(|p| self.state.load(&p.place))
             .collect();
-        Value { paths, ids }
+        Value {
+            paths,
+            ids,
+            reservation: false,
+        }
     }
     fn value(&self, r: &ExprResult) -> Value {
         match r {
@@ -37,13 +42,24 @@ impl Eval<'_> {
         if ids.is_empty() {
             return Ok(());
         }
-        if !ids.is_disjoint(&self.state.expired) {
+        // A receiver can itself store references. Keep those loans live up to
+        // this use without confusing them with the receiver's storage address.
+        let mut needed = ids.clone();
+        let mut pending: Vec<_> = ids.iter().copied().collect();
+        while let Some(id) = pending.pop() {
+            for child in self.state.load(&self.trace.loans[id].place) {
+                if needed.insert(child) {
+                    pending.push(child);
+                }
+            }
+        }
+        if !needed.is_disjoint(&self.state.expired) {
             return Err(SafetyError {
                 kind: SafetyErrorKind::ExpiredBorrow,
                 span,
             });
         }
-        self.node.effects.push(Effect::Use(ids.clone()));
+        self.node.effects.push(Effect::Use(needed));
         Ok(())
     }
     fn consume(&mut self, r: &ExprResult, write: bool, span: Span) -> Result<Value, SafetyError> {
@@ -54,6 +70,37 @@ impl Eval<'_> {
         }
         self.demand(&v.ids, span)?;
         Ok(v)
+    }
+    fn call_arguments(&mut self, args: &[ExprResult], span: Span) -> Result<Value, SafetyError> {
+        // Arguments are already evaluated. Activate fresh mutable borrows together
+        // before the call accesses them. Stored references remain exclusive.
+        let start = self.node.effects.len();
+        let mut activate = Origins::new();
+        let mut result = Value::default();
+        for arg in args {
+            let value = self.consume(arg, false, span)?;
+            if value.reservation {
+                activate.extend(&value.ids);
+            }
+            for &id in &value.ids {
+                let loan = &self.trace.loans[id];
+                self.node.effects.push(Effect::Access(
+                    Path {
+                        place: loan.place.clone(),
+                        via: Some(id),
+                    },
+                    loan.mutable,
+                    operand_span(arg).unwrap_or(span),
+                ));
+            }
+            result.ids.extend(value.ids);
+        }
+        if !activate.is_empty() {
+            self.node
+                .effects
+                .insert(start, Effect::Activate(activate, span));
+        }
+        Ok(result)
     }
     fn through(&mut self, v: Value, index: Element, span: Span) -> Result<Value, SafetyError> {
         for path in &v.paths {
@@ -101,6 +148,9 @@ impl Eval<'_> {
         self.locations(v.paths)
     }
     fn borrow(&mut self, site: TempId, v: Value, mutable: bool, span: Span) -> Value {
+        if v.paths.is_empty() {
+            return v;
+        }
         let mut ids = Origins::new();
         for mut path in v.paths {
             let loans = &mut self.trace.loans;
@@ -139,7 +189,11 @@ impl Eval<'_> {
             ids.insert(id);
         }
         self.node.effects.push(Effect::Borrow(ids.clone(), span));
-        Value { ids, paths: vec![] }
+        Value {
+            ids,
+            paths: vec![],
+            reservation: mutable,
+        }
     }
 }
 
@@ -150,7 +204,10 @@ fn carries(ty: TypeIndex, s: &dyn TypeLookup) -> bool {
     match s.get_type(ty).unqualified() {
         CompileType::Ref(_) => !ty.is_resource(s),
         CompileType::Str => true,
-        CompileType::Unit(u) => u.members.iter().any(|m| carries(m.member_type, s)),
+        CompileType::Unit(u) => u.variant.as_ref().map_or_else(
+            || u.members.iter().any(|m| carries(m.member_type, s)),
+            |union| union.candidates.iter().any(|ty| carries(*ty, s)),
+        ),
         CompileType::List(l) => carries(l.element_type, s),
         _ => false,
     }
@@ -310,22 +367,7 @@ impl Analysis<'_> {
                     {
                         ev.consume(pointer, false, *span)?;
                     }
-                    let mut v = Value::default();
-                    for arg in args {
-                        let value = ev.consume(arg, false, *span)?;
-                        for &id in &value.ids {
-                            let loan = &ev.trace.loans[id];
-                            ev.node.effects.push(Effect::Access(
-                                Path {
-                                    place: loan.place.clone(),
-                                    via: Some(id),
-                                },
-                                loan.mutable,
-                                operand_span(arg).unwrap_or(*span),
-                            ));
-                        }
-                        v.ids.extend(value.ids);
-                    }
+                    let mut v = ev.call_arguments(args, *span)?;
                     if matches!(
                         inst,
                         Intrinsic {

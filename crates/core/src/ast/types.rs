@@ -504,7 +504,7 @@ impl TypeIndex {
         let base = self.with_immutability(false, arena);
         let ty = arena.get_type(base).unqualified();
         match ty {
-            Ref(ref_type) if !ref_type.ownership => {
+            Ref(ref_type) if !ref_type.ownership && ref_type.mut_base == mut_base => {
                 let new_ref = RefType::new(ref_type.base, ref_type.level + 1, mut_base);
                 let type_str = new_ref.format(arena);
                 let ident = get_ident(&type_str);

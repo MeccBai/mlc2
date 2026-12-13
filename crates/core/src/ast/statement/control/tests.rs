@@ -1,7 +1,6 @@
 #[test]
-fn match_requires_default_even_for_complete_boolean_cases() {
+fn integer_match_requires_default() {
     for source in [
-        "func main() { match (true) { true => {}, false => {} } }",
         "func main() { match (1) {} }",
         "func main() { match (1) { 1 => {} } }",
     ] {

@@ -320,7 +320,6 @@ where
         let prefix = choice((
             operator(Token::Minus).to(Operator::Negate),
             operator(Token::LogicalNot).to(Operator::LogicalNot),
-            operator(Token::BitNot).to(Operator::BitNot),
             operator(Token::AddressOf)
                 .then(keyword(Token::Mut).or_not())
                 .map(|(_, mutable)| {
@@ -371,11 +370,31 @@ where
             binary(Token::RAngle, Operator::Greater),
             binary(Token::GreaterOrEqual, Operator::GreaterOrEqual),
         ));
-        let compare = fold_binary(sum, compare_op);
-        let bit_and = fold_binary(compare, binary(Token::BitAnd, Operator::BitAnd));
-        let bit_xor = fold_binary(bit_and, binary(Token::BitXor, Operator::BitXor));
-        let bit_or = fold_binary(bit_xor, binary(Token::BitOr, Operator::BitOr));
-        let logical_and = fold_binary(bit_or, binary(Token::LogicalAnd, Operator::LogicalAnd));
+        // A comparison has exactly two operands. Parentheses start a new expression.
+        let compare = sum
+            .clone()
+            .then(compare_op.clone().then(sum).or_not())
+            .then(compare_op.map_with(|_, extra| extra.span()).or_not())
+            .try_map(|((lhs, comparison), extra_op), span| {
+                if let Some(at) = extra_op {
+                    return Err(Rich::custom(
+                        at,
+                        "Chained comparisons are not allowed. Combine separate comparisons with &&",
+                    ));
+                }
+                Ok(match comparison {
+                    None => lhs,
+                    Some((op, rhs)) => (
+                        Expr::Binary {
+                            operands: vec![lhs, rhs],
+                            operators: vec![op],
+                        },
+                        span,
+                    ),
+                })
+            })
+            .boxed();
+        let logical_and = fold_binary(compare, binary(Token::LogicalAnd, Operator::LogicalAnd));
         let logical_or = fold_binary(logical_and, binary(Token::LogicalOr, Operator::LogicalOr));
 
         let pipe_target = path()

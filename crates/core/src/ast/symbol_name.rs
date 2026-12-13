@@ -71,7 +71,13 @@ impl SymbolName {
 
     pub fn reference(base: &str, level: usize, mut_base: bool) -> String {
         let mutability = if mut_base { "mut " } else { "" };
-        format!("{}{}{base}", "$".repeat(level), mutability)
+        // A shared slot holding a mutable reference must not alias $$mut T.
+        let prefix = "$".repeat(level);
+        if base.starts_with('$') {
+            format!("{prefix}{mutability}({base})")
+        } else {
+            format!("{prefix}{mutability}{base}")
+        }
     }
 
     pub fn resource(reference: &str) -> String {

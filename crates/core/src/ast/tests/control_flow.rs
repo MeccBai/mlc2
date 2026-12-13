@@ -37,10 +37,13 @@ valid_case!(
     match_integer_and_default,
     "func main() { var a = 1; match (a) { 1 => {}, 2 => {}, _ => {} } }"
 );
-valid_case!(
-    match_boolean_patterns,
-    "func main() { match (true) { true => {}, false => {}, _ => {} } }"
-);
+#[test]
+fn boolean_match_is_rejected_before_checking_exhaustiveness() {
+    for cases in ["true => {}, false => {}", "true => {}, _ => {}"] {
+        assert_error(&format!("func main() {{ match (true) {{ {cases} }} }}"), "true",
+            CompileError::IllegalUse(crate::diagnostic::error::IllegalUseError::BooleanMatch));
+    }
+}
 valid_case!(
     match_float_patterns,
     "func main() { match (1.5) { 1.5 => {}, _ => {} } }"

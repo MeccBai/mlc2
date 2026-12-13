@@ -1,0 +1,26 @@
+// operator-env: Bind Add to a method with an environment parameter.
+// Run: mlc run operator_env.mml
+// Expected output: adjusted=33 explicit=55
+import std;
+
+unit Price {
+    pub cents: i32;
+};
+
+#[operator(Add)]#
+pub Price::func add(self, other: $Price, env fee: i32) -> Price {
+    return Price{self->cents + other->cents + fee};
+}
+
+
+func main() -> i32 {
+    var price = Price{10};
+    val extra = Price{20};
+    anonymous env(fee = 3) {
+        price += extra;
+    }
+    // Outside the block the method accepts an explicit fee.
+    val total = price.add(@extra, 2);
+    std::println!("adjusted={} explicit={}", price.cents, total.cents);
+    return 0;
+}

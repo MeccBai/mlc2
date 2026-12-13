@@ -48,6 +48,7 @@ pub enum IllegalUseError {
     ConstantEvaluation {
         reason: String,
     },
+    BooleanMatch,
     NonConstantMatchCase,
     MissingDefaultBranch,
     NonExhaustiveEnumMatch {

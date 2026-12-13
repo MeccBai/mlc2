@@ -1,0 +1,32 @@
+// meta-auto-call: Select a Display implementation through one reference.
+// Run: mlc run meta_auto_call.mml
+// Expected output: reading=42
+import std;
+import std::meta;
+import std::fmt;
+
+unit Reading {
+    pub value: $i32;
+};
+
+macro<T> func text!(self) -> std::String {
+    static for field in std::meta::members_of<T>() {
+        // Check the value or its pointee before generating the call.
+        static if std::meta::require_ref_check(field.type, std::fmt::Display) {
+            return std::meta::auto_call(field, format);
+        } else {
+            std::meta::panic!("Expected a printable field");
+        }
+    }
+}
+
+
+pub Reading::func text(self) -> std::String = text!<Reading>();
+
+func main() -> i32 {
+    var sample = 42;
+    val reading = Reading{@sample};
+    val text = reading.text();
+    std::println!("reading={}", text.view());
+    return 0;
+}

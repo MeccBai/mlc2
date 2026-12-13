@@ -1,0 +1,16 @@
+// standard-packs: Construct a vector and sum homogeneous arguments.
+// Run: mlc run standard_packs.mml
+// Expected output: sum=15 length=3
+import std;
+
+func main() -> i32 {
+    val data = std::vec!(3, 5, 7);
+    // An empty pack has no first element from which to infer its type.
+    var copy = std::vec!<i32>();
+    for value in data.iter() {
+        copy.push(value);
+    }
+    val total = std::sum!($data[0], $data[1], $data[2]);
+    std::println!("sum={} length={}", total, copy.len());
+    return 0;
+}

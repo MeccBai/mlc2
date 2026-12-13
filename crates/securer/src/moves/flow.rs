@@ -57,6 +57,7 @@ pub(super) trait Forward: Copy {
         self.read(expr, state).map(drop)
     }
     fn variant(&self, expr: Expr, binding: &VariableId, state: &mut Self::State);
+    fn leave_variant(&self, _binding: &VariableId, _state: &mut Self::State) {}
     fn iteration(&self, _condition: Expr, _body: &[Stmt], _step: Option<&Stmt>) -> (Self, bool) {
         (*self, false)
     }
@@ -167,7 +168,14 @@ pub(super) trait Forward: Copy {
                 for (_, binding, statements) in branches {
                     let mut matched = moved.clone();
                     self.variant(*value, binding, &mut matched);
-                    flow.merge(self.block(statements, matched)?);
+                    let mut branch = self.block(statements, matched)?;
+                    for state in [&mut branch.next, &mut branch.breaks, &mut branch.continues]
+                        .into_iter()
+                        .flatten()
+                    {
+                        self.leave_variant(binding, state);
+                    }
+                    flow.merge(branch);
                 }
                 if let Some(default) = default {
                     flow.merge(self.block(default, moved)?);

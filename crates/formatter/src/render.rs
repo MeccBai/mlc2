@@ -76,7 +76,6 @@ pub(super) fn space_before(previous: Option<&Token>, current: &Token) -> bool {
             | Dot
             | AddressOf
             | Dereference
-            | BitNot
             | LogicalNot
     ) {
         return false;

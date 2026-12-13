@@ -17,18 +17,34 @@ impl Trace {
             }
             let node = &self.nodes[&e];
             let mut live = pending.remove(&e).unwrap_or_default();
+            // Reservations never cross an EIR expression boundary.
+            let mut reserved = Origins::new();
             for effect in node.effects.iter().rev() {
                 match effect {
                     Effect::Use(ids) => live.extend(ids),
                     Effect::Access(path, write, span) => {
-                        self.access(&live, &path.place, path.via, *write, *span)?;
+                        self.access(&live, &reserved, &path.place, path.via, *write, *span)?;
                         live.extend(path.via);
+                    }
+                    Effect::Activate(ids, span) => {
+                        for &id in ids {
+                            self.access(
+                                &live,
+                                &reserved,
+                                &self.loans[id].place,
+                                Some(id),
+                                true,
+                                *span,
+                            )?;
+                        }
+                        reserved.extend(ids);
                     }
                     Effect::Borrow(ids, span) => {
                         live.retain(|id| !ids.contains(id));
                         for &id in ids {
                             let loan = &self.loans[id];
-                            self.access(&live, &loan.place, Some(id), loan.mutable, *span)?;
+                            let exclusive = loan.mutable && !reserved.remove(&id);
+                            self.access(&live, &reserved, &loan.place, Some(id), exclusive, *span)?;
                             live.extend(&loan.parents);
                         }
                     }
@@ -53,6 +69,7 @@ impl Trace {
     fn access(
         &self,
         live: &Origins,
+        reserved: &Origins,
         p: &Place,
         via: Option<usize>,
         write: bool,
@@ -60,7 +77,7 @@ impl Trace {
     ) -> Result<(), SafetyError> {
         for &id in live {
             let loan = &self.loans[id];
-            if (!write && (!loan.mutable || !p.overlaps(&loan.place)))
+            if (!write && (!loan.mutable || reserved.contains(&id) || !p.overlaps(&loan.place)))
                 || via.is_some_and(|v| v == id || self.loans[v].parents.contains(&id))
             {
                 continue;

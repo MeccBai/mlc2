@@ -1,5 +1,6 @@
 use super::*;
 use crate::instruction::{Condition, FloatCondition};
+use mlc_core::ast::linear::{ConstantData, ExprResult};
 
 impl FunctionGenerator<'_> {
     pub(super) fn if_statement(
@@ -112,6 +113,13 @@ impl FunctionGenerator<'_> {
             };
             let yes = self.label("match.arm");
             let no = self.label("match.next");
+            let string_case = matches!(
+                self.expressions.result(*pattern),
+                ExprResult::ConstantData {
+                    value: ConstantData::String(_),
+                    ..
+                }
+            );
             let pattern = self.expression(*pattern);
             let rhs = self.load(&pattern);
             let target = self.allocate();
@@ -124,6 +132,19 @@ impl FunctionGenerator<'_> {
                     ty,
                     lhs,
                     rhs,
+                },
+                _ if string_case => Instruction::Call {
+                    target: Some(target),
+                    func: IrValue::Global(crate::memory::string_ops::STR_EQ.into()),
+                    return_type: LlvmType::Int(1),
+                    args: vec![
+                        TypedValue {
+                            ty: ty.clone(),
+                            value: lhs,
+                        },
+                        TypedValue { ty, value: rhs },
+                    ],
+                    variadic_params: None,
                 },
                 _ => Instruction::Compare {
                     target,

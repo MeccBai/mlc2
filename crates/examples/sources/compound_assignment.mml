@@ -1,0 +1,20 @@
+// compound-assignment: Update a computed array slot exactly once.
+// Run: mlc run compound_assignment.mml
+// Expected output: calls=1 score=42
+import std;
+
+func next_slot(calls: $mut i32) -> i32 {
+    $calls += 1;
+    return 0;
+}
+
+
+func main() -> i32 {
+    var scores = [10, 20];
+    var calls = 0;
+    // The left side is evaluated once, even when it calls a function.
+    scores[next_slot(@mut calls)] += 11;
+    scores[0] *= 2;
+    std::println!("calls={} score={}", calls, scores[0]);
+    return 0;
+}

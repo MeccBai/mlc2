@@ -26,6 +26,7 @@ enum Effect {
     Use(Origins),
     Access(Path, bool, Span),
     Borrow(Origins, Span),
+    Activate(Origins, Span),
 }
 #[derive(Default)]
 struct Node {
@@ -167,6 +168,20 @@ pub(crate) fn check(
     Ok(())
 }
 impl Analysis<'_> {
+    fn leave_places(&self, s: &mut State, local: impl Fn(&Place) -> bool) {
+        s.slots.retain(|(p, _)| !local(p));
+        if !self.lifetime_check {
+            return;
+        }
+        let trace = self.trace.borrow();
+        for (_, ids) in &s.slots {
+            s.expired.extend(
+                ids.iter()
+                    .copied()
+                    .filter(|&i| local(&trace.loans[i].place)),
+            );
+        }
+    }
     fn external(&self, p: &Place) -> bool {
         p.global
             || (matches!(p.projections.first(), Some(Projection::Indirect(_)))
@@ -236,23 +251,15 @@ impl Forward for Analysis<'_> {
     fn variant(&self, e: Expr, b: &VariableId, s: &mut State) {
         s.store(Place::local(b), &self.trace.borrow().nodes[&e].result, true)
     }
+    fn leave_variant(&self, binding: &VariableId, s: &mut State) {
+        self.leave_places(s, |place| place.root == *binding);
+    }
     fn leave(&self, s: &mut State, stmts: &[Stmt]) {
         let local = |p: &Place| {
             stmts
                 .iter()
                 .any(|stmt| matches!(stmt,Stmt::Declare{binding,..} if *binding==p.root))
         };
-        s.slots.retain(|(p, _)| !local(p));
-        if !self.lifetime_check {
-            return;
-        }
-        let trace = self.trace.borrow();
-        for (_, ids) in &s.slots {
-            s.expired.extend(
-                ids.iter()
-                    .copied()
-                    .filter(|&i| local(&trace.loans[i].place)),
-            );
-        }
+        self.leave_places(s, local);
     }
 }

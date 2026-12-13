@@ -240,7 +240,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "ffi_parser"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "mlc_manifest",
  "mlc_syntax",
@@ -392,7 +392,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "mlc"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "clap",
  "colored",
@@ -417,7 +417,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_builder"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "blake3",
  "ffi_parser",
@@ -438,7 +438,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_codegen"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "mlc_builder",
  "mlc_core",
@@ -449,7 +449,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_core"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "blake3",
  "mlc_diagnostic",
@@ -460,7 +460,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_ctfe"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "mlc_builder",
  "mlc_codegen",
@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_diagnostic"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "colored",
  "mlc_syntax",
@@ -484,7 +484,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_examples"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "mlc_manifest",
  "mlc_syntax",
@@ -492,7 +492,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_formatter"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "mlc_manifest",
  "mlc_syntax",
@@ -500,7 +500,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_interpreter"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "mlc_core",
  "mlc_diagnostic",
@@ -509,7 +509,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_macros"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "mlc_core",
  "mlc_syntax",
@@ -518,11 +518,11 @@ dependencies = [
 
 [[package]]
 name = "mlc_manifest"
-version = "0.3.6"
+version = "0.3.7"
 
 [[package]]
 name = "mlc_optimizer"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "mlc_core",
  "mlc_syntax",
@@ -530,7 +530,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_securer"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "mlc_core",
  "mlc_diagnostic",
@@ -540,7 +540,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_syntax"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "chumsky",
  "logos",

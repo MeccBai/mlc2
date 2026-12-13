@@ -6,7 +6,8 @@ import std;
 using println = std::println;
 
 // Const functions can read global const bindings, but cannot access global var or val.
-const func square(value: i32) -> i32 {
+// An ordinary helper can run during CTFE when its call chain is allowed.
+func square(value: i32) -> i32 {
     return value * value;
 }
 

@@ -1,0 +1,34 @@
+// operator-pack: Combine a custom Add overload with a constrained Pack<T>.
+// Run: mlc run operator_pack.mml
+// Expected output: count=12
+import std;
+import std::meta;
+
+unit Count {
+    pub n: i32;
+};
+
+#[operator(Add)]#
+pub Count::func plus(self, other: $Count) -> Count {
+    return Count{self->n + other->n};
+}
+
+
+generic Addable {
+    std::generic::operator<Add>;
+};
+
+macro func<T:Addable> total!(first: T, rest: std::meta::Pack<T>) -> T {
+    var result = first;
+    static for item in rest {
+        result += item;
+    }
+    return result;
+}
+
+
+func main() -> i32 {
+    val count = total!(Count{3}, Count{4}, Count{5});
+    std::println!("count={}", count.n);
+    return 0;
+}

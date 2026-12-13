@@ -75,7 +75,12 @@ pub fn tokenize(source: &str) -> Result<Lexed, TokenError> {
         let token = token.map_err(|_| TokenError {
             span: range.clone(),
             context: source[range.clone()].to_owned(),
-            reason: None,
+            reason: match &source[range.clone()] {
+                "&" | "|" | "^" | "~" => Some(
+                    "Bitwise operator syntax is not supported. Use std::bit functions for bit operations and separate match arms for alternatives",
+                ),
+                _ => None,
+            },
         })?;
 
         if token.is_comment() {
