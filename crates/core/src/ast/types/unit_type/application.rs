@@ -44,6 +44,7 @@ impl UnitType {
             return index;
         }
         let mut unit = UnitType::empty();
+        unit.resource = source.resource.clone();
         unit.name = name.clone();
         unit.attributes = source.attributes.clone();
         unit.exported = source.exported;

@@ -22,9 +22,76 @@ func main() {
 ```
 
 - 定义模块需显式导入 `std::meta`。只调用已导入的宏时，无需额外导入它。
-- 宏名在定义和调用时都带 `!`。宏可以声明固定参数和返回类型，最后一个参数必须是 `std::meta::Args<约束名>`。包内每个实参分别检查该约束。
+- 宏名在定义和调用时都带 `!`。宏可以声明固定参数和返回类型，参数包可省略，若有则必须放在末尾。`Args` 接受异构实参，`Args<约束名>` 逐个检查约束，`Pack<T>` 则要求所有元素共用类型 `T`。
 - `static for value in values` 按实参顺序展开循环体，空包展开零次。宏在编译期展开，生成的代码按普通函数参数规则求值和传递实参。
 - 跨模块使用时，在定义上写 `export macro func`，调用方导入模块后用路径调用。也可以用 `using println = std::println;` 建立别名，再写 `println!(...)`。
+
+## 标准库的同构参数包
+
+`import std;` 后可以直接使用 `std::sum!` 和 `std::vec!`。前者从第一个实参开始依次相加，至少需要一个值。后者按元素个数预分配容量，按顺序追加元素。空向量需要显式指定元素类型。
+
+```text
+import std;
+
+func main() -> i32 {
+    val total = std::sum!(1, 2, 3);
+    var values = std::vec!(1, 2, 3);
+    var empty = std::vec!<i32>();
+    empty.push(total);
+    return $empty[0] - 6;
+}
+```
+
+也可以单独导入 `std::utils` 或 `std::collection::vec`，分别调用 `std::utils::sum!` 和 `std::collection::vec::vec!`。`std::utils` 提供 `Integer`、`Float`、`Addable`、`Arithmetic`、`Equatable`、`Comparable`，均可通过 `std` 使用。自定义类型传给 `std::sum!` 时，需要导出类型并提供公开导出的 `Add` 重载。
+
+## 泛型宏和同构参数包
+
+`macro func<T>` 声明调用时确定的泛型。可以从固定参数和包内实参推断，也可以在 `!` 后显式给出类型。约束写在类型参数上。包的 `.count` 是编译期元素数，使用 `static for` 按顺序展开。
+
+```text
+import std::meta;
+
+generic Integer { std::generic::is_integer; };
+
+macro func<T:Integer> sum!(values:std::meta::Pack<T>) -> T {
+    var total:T = 0;
+    static for value in values {
+        total += value;
+    }
+    return total;
+}
+
+func main() -> i32 {
+    val six = sum!(1, 2, 3);
+    val zero = sum!<i32>();
+    return six + zero - 6;
+}
+```
+
+`sum!()` 无法推断 `T`，`sum!(1, true)` 的类型不一致。如果固定参数已经确定了 `T`，也可以省略空包的显式类型。对带有 `Args` 的泛型宏，只需显式传入声明中的泛型参数，异构元素各自推断。
+
+### 同时使用宿主和方法泛型
+
+`macro<T> func<U>` 中的 `T` 由绑定目标确定，`U` 由生成的方法在调用时推断。绑定左侧要重复方法泛型及其约束。绑定时根据左侧签名展开参数包，生成的方法有固定参数个数。
+
+```text
+import std::meta;
+
+unit Counter { pub n:i32; };
+
+macro<T> func<U> first!(self, args:std::meta::Pack<U>) -> U {
+    static for arg in args {
+        return arg;
+    }
+}
+
+pub Counter::func<U> first(self, a:U, b:U) -> U = first!<Counter>();
+
+func main() -> i32 {
+    var c = Counter{1};
+    return c.first(1, 2) - 1;
+}
+```
 
 ## 格式化与编译期输出
 

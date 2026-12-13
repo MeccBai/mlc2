@@ -27,6 +27,8 @@ impl ExprInst {
             | ExprInst::IndexBase { source, .. }
             | ExprInst::IndexAddress { index: source, .. }
             | ExprInst::RefOf { place: source, .. }
+            | ExprInst::MutRefOf { place: source, .. }
+            | ExprInst::SubRef { place: source, .. }
             | ExprInst::MemberAddress { base: source, .. }
             | ExprInst::CheckNonZero {
                 divisor: source, ..

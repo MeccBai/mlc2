@@ -93,7 +93,8 @@ struct SafeOverrides {
     division_by_zero: Option<bool>,
     array_bounds: Option<bool>,
     move_check: Option<bool>,
-    escape_analysis: Option<bool>,
+    lifetime_check: Option<bool>,
+    borrow_check: Option<bool>,
 }
 
 impl SafeProfiles {
@@ -112,7 +113,8 @@ impl SafeProfiles {
             division_by_zero: profile.division_by_zero.unwrap_or(base.division_by_zero),
             array_bounds: profile.array_bounds.unwrap_or(base.array_bounds),
             move_check: profile.move_check.unwrap_or(base.move_check),
-            escape_analysis: profile.escape_analysis.unwrap_or(base.escape_analysis),
+            lifetime_check: profile.lifetime_check.unwrap_or(base.lifetime_check),
+            borrow_check: profile.borrow_check.unwrap_or(base.borrow_check),
         }
     }
 }

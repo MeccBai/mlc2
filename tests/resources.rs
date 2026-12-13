@@ -14,7 +14,7 @@ fn resource_errors_are_reported_before_generation() {
     ] {
         fs::write(
             root.path().join("main.mml"),
-            format!("import std::mem; func main() {{ {body} }}"),
+            format!("import std::mem; #[unsafe]# func main() {{ {body} }}"),
         )
         .unwrap();
         let compile = Command::new(env!("CARGO_BIN_EXE_mlc"))
@@ -41,6 +41,7 @@ unit ArrayOwner { pub items:[Inner:2]; };
 func consume_outer(value:Outer) {}
 func wrap(p:res $mut i32) -> Outer { return Outer{Inner{p},7}; }
 func consume_box(value:Box<res $mut i32>) {}
+#[unsafe]#
 func make() -> res $mut i32 {
     var p:res = std::mem::alloc<i32>(3);
     p[0] = 10;
@@ -49,6 +50,7 @@ func make() -> res $mut i32 {
 }
 
 func consume(p:res $mut i32) -> i32 { return p[0]+p[1]; }
+#[unsafe]#
 func main() -> i32 {
     var array_a:res = std::mem::alloc<i32>(1);
     var array_b:res = std::mem::alloc<i32>(1);
@@ -82,7 +84,7 @@ func main() -> i32 {
     }
     var replaced:res $mut i32 = std::mem::alloc<i32>(1);
     replaced = std::mem::alloc<i32>(2);
-    var nested:res = std::mem::zero_alloc<res $mut i32>(3);
+    var nested:res = std::mem::null_alloc<res $mut i32>(3);
     var element:res = std::mem::alloc<i32>(1);
     element[0] = 42;
     nested[0] = element;
@@ -150,4 +152,122 @@ func main() -> i32 {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+fn policy_program(source: &str) -> std::process::Output {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("main.mml"), source).unwrap();
+    Command::new(env!("CARGO_BIN_EXE_mlc"))
+        .current_dir(root.path())
+        .args(["run", "main.mml"])
+        .env("MLC", support::library())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn resource_policy_preserves_zero_handle_and_resets_nested_moves() {
+    let out = policy_program(
+        r#"
+import std::mem;
+global var calls:i32 = 0;
+resource File: i32 {
+    null = -1;
+    deconstruct = close(self);
+}
+func close(fd:i32) -> i32 { calls += fd + 1; return 0; }
+unit Holder { pub file:res<File>; };
+#[unsafe]#
+func exercise() {
+    var files:res = std::mem::null_alloc<Holder>(3);
+    var zero:res<File> = 0;
+    var h = Holder{zero};
+    files[1] = h;
+    var next:res<File> = 4;
+    files[1] = Holder{next};
+    var empty:res<File> = -1;
+}
+func main()->i32 {
+    exercise();
+    return calls - 6;
+}
+"#,
+    );
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
+fn resource_policy_generic_pointer_release() {
+    let out = policy_program(
+        r#"
+global var calls:i32 = 0;
+resource<T> Handle: $T {
+    null = null;
+    deconstruct = release<T>(self);
+}
+func<T> release(p:$T) { calls += 1; }
+func exercise() {
+    var x=42;
+    var p:res<Handle,$i32> = @x;
+    var empty:res<Handle,$i32> = null;
+    var q = p;
+}
+func main()->i32 { exercise(); return calls - 1; }
+"#,
+    );
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
+fn resource_policy_rejects_invalid_contracts_and_reuse() {
+    for (source, diagnostic) in [
+        (
+            "resource Bad:i32 {null=-1;deconstruct=missing(self);}",
+            "unknown release function",
+        ),
+        (
+            "resource Bad:i32 {null=-1;deconstruct=close(self);} func close(a:i64) {}",
+            "release must accept",
+        ),
+        (
+            "resource Bad:u32 {null=-1;deconstruct=close(self);} func close(a:u32) {}",
+            "out of range",
+        ),
+        (
+            "resource File:i32 {null=-1;deconstruct=close(self);} func close(a:i32) {} func test(){var a:res<File> = 0; var b = a; var c = a;}",
+            "Use of a moved value",
+        ),
+        (
+            "unit File {}; func test(){var a:res<File> = 1;}",
+            "expected a resource policy",
+        ),
+    ] {
+        let out = policy_program(&format!("{source} func main()->i32 {{return 0;}}"));
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(diagnostic),
+            "{out:?}"
+        );
+    }
+}
+
+#[test]
+fn resource_policy_initializes_heap_and_partial_arrays() {
+    let out = policy_program(
+        r#"
+import std::mem;
+resource File:i32{null=-1;deconstruct=close(self);}
+global var calls:i32 = 0;
+func close(fd:i32){ calls+=1; }
+#[unsafe]#
+func exercise(){
+    var a:res<Mem,$mut res<File>> = std::mem::null_alloc<res<File>>(5);
+    var b:res<File> = 0;
+    a[2]=b;
+    var z:res<File> = 2;
+    var d:[res<File>:2] = [z];
+}
+func main()->i32 {exercise();return calls - 2;}
+"#,
+    );
+    assert!(out.status.success(), "{out:?}");
 }

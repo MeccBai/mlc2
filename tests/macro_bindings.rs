@@ -464,3 +464,78 @@ func main() {{ verify!(1); }}
         );
     }
 }
+
+#[test]
+fn homogeneous_pack_inference_and_explicit_specialization() {
+    let source = r#"
+import std::meta;
+generic Number {std::generic::is_integer;};
+macro func<T:Number> sum!(args:std::meta::Pack<T>)->T {
+    var result:T=0;
+    static for arg in args {result+=arg;}
+    return result;
+}
+macro func<T> same!(value:T)->T {return value;}
+macro func<T> extra!(x:T,args:std::meta::Args)->T{return x;}
+func main()->i32{return extra!<i32>(same!(sum!(1,2,3)),true,3)+sum!<i32>();}
+"#;
+    let (_, out) = compile(source);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    for call in [
+        "sum!()",
+        "sum!(1,true)",
+        "sum!(1,2.0)",
+        "sum!(1.0)",
+        "sum!<i32>(true)",
+    ] {
+        let (_, out) = compile(&source.replace("sum!(1,2,3)", call));
+        assert!(!out.status.success(), "{call}");
+        assert!(
+            !String::from_utf8_lossy(&out.stderr).contains("panicked"),
+            "{out:?}"
+        );
+    }
+}
+
+#[test]
+fn derived_generic_method_binds_its_own_pack() {
+    let source = r#"
+import std::meta;
+unit Counter { pub n:i32; };
+macro<T> func<U> first!(self,args:std::meta::Pack<U>)->U {
+    static for arg in args {return arg;}
+}
+pub Counter::func<U> first(self,a:U,b:U)->U=first!<Counter>();
+func main()->i32{var c=Counter{1};return c.first(1,2);}
+"#;
+    let (_, out) = compile(source);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn pack_declarations_and_bindings_reject_invalid_shapes() {
+    for decl in [
+        "macro func<T> bad!(xs:std::meta::Pack<T>,x:T){}",
+        "macro func<T> bad!(xs:std::meta::Pack<T,T>){}",
+        "macro func bad!(xs:std::meta::Pack){}",
+        "macro<T> func<T> bad!(self){}",
+        "macro<T> func<U> bad!(self,args:std::meta::Pack<U>){} pub A::func<U> bad(self,x:U,y:bool)=bad!<A>();",
+    ] {
+        let (_, out) = compile(&format!(
+            "import std::meta; unit A {{}}; {decl} func main(){{}}"
+        ));
+        assert!(!out.status.success(), "{decl}");
+        assert!(
+            !String::from_utf8_lossy(&out.stderr).contains("panicked"),
+            "{out:?}"
+        );
+    }
+}

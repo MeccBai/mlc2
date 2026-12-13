@@ -43,11 +43,23 @@ fn resource_types_parse_in_parameters_returns_and_variables() {
     };
     assert_eq!(
         function.symbol.params[0].ty.as_ref().unwrap().0.dump(),
-        "res $mut i32"
+        "res<$mut i32>"
     );
     assert_eq!(
         function.symbol.return_type.as_ref().unwrap().0.dump(),
-        "res $i32"
+        "res<$i32>"
+    );
+    let module = parse_ok("func open(p:res<Handle, $i32>) -> res<File> { }");
+    let TempGlobalStmt::Func(function) = &module[0].0 else {
+        panic!("function expected");
+    };
+    assert_eq!(
+        function.symbol.params[0].ty.as_ref().unwrap().0.dump(),
+        "res<Handle, $i32>"
+    );
+    assert_eq!(
+        function.symbol.return_type.as_ref().unwrap().0.dump(),
+        "res<File>"
     );
     for source in ["func f(p:res i32) {}", "func f(p:res res $i32) {}"] {
         let lexed = tokenize(source).unwrap();

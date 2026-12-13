@@ -217,3 +217,41 @@ fn prefix_operators_stay_attached_and_comments_are_standalone() {
         Err(super::FormatError::Lexical(_))
     ));
 }
+
+#[test]
+fn generic_macro_packs() {
+    let text = stable(
+        "macro<T> func<U> first!(self,args:std::meta::Pack<U>)->U{static for arg in args{return arg;}}macro func<T> same!(v:T)->T{return v;}func main(){same!<i32>(1);}",
+    );
+    assert!(
+        text.contains("macro<T> func<U> first!")
+            && text.contains("macro func<T> same!")
+            && text.contains("same!<i32>(1)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn documented_generic_method_owner_is_tight() {
+    let output = stable(
+        r#"doc {
+    summary: "Get the current element count.",
+    returns: "The number of elements.",
+}
+api Vec < T >::func len(self) -> u64 {
+    return self -> length;
+}"#,
+    );
+    assert!(output.contains("api Vec<T>::func len(self)"), "{output}");
+}
+
+#[test]
+fn operator_constraint_tags_stay_tight() {
+    let output = stable(
+        "generic Addable { std::generic::operator < Add > ; std::generic::min_bits < 8 > ; }",
+    );
+    assert!(
+        output.contains("operator<Add>;") && output.contains("min_bits<8>;"),
+        "{output}"
+    );
+}

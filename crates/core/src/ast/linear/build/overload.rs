@@ -1,8 +1,9 @@
 use super::*;
 use crate::ast::{
-    attribute::{invalid_operator, validate::operator_owner},
+    attribute::{invalid_operator, validate::unit_origin},
+    generic::{Constraints, GenericTypeRequire},
     operand::{InfixStep, infix_steps},
-    symbols::expression_lookup::interface_accessible,
+    symbols::expression_lookup::{bound_accessible, interface_accessible},
     types::CompileType,
 };
 
@@ -17,7 +18,7 @@ pub(super) fn resolve(
 ) -> Result<ResolvedOperand, EirError> {
     let (left, left_span) = left;
     let (mut right, right_span) = right;
-    let Some((file, owner)) = operator_owner(left.ty, symbols) else {
+    let Some((file, owner)) = unit_origin(left.ty, symbols) else {
         return reject(
             config,
             span,
@@ -25,12 +26,14 @@ pub(super) fn resolve(
         );
     };
     let operators = &symbols.table(file).operator_interfaces;
-    let candidates = if *op == Operator::Index && left.is_writable(symbols) {
-        operators.get(&(owner.to_owned(), Operator::IndexMut))
+    let (selected, candidates) = if *op == Operator::Index
+        && left.is_writable(symbols)
+        && let Some(methods) = operators.get(&(owner.to_owned(), Operator::IndexMut))
+    {
+        (&Operator::IndexMut, Some(methods))
     } else {
-        None
-    }
-    .or_else(|| operators.get(&(owner.to_owned(), op.clone())));
+        (op, operators.get(&(owner.to_owned(), op.clone())))
+    };
     let (index, generic) = match candidates.map(Vec::as_slice) {
         Some(&[candidate]) => candidate,
         None => return reject(config, span, format!("{owner} has no overload for {op:?}")),
@@ -42,7 +45,16 @@ pub(super) fn resolve(
             );
         }
     };
-    if !interface_accessible(config, symbols, index, generic, false) {
+    if !interface_accessible(config, symbols, index, generic, false)
+        && !bound_accessible(
+            context,
+            symbols,
+            left.ty,
+            index,
+            generic,
+            |requirement| matches!(requirement, Constraints::Type(GenericTypeRequire::Operator(tag)) if tag == selected),
+        )
+    {
         return Err(illegal(
             config,
             IllegalUseError::MemberAccessViolation,

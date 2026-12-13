@@ -18,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 mod application;
 mod deconstruct;
+pub mod resource;
 pub use application::UnitApplication;
 pub(crate) use deconstruct::prepare_deconstructs;
 pub use deconstruct::{Deconstruct, DropMember};
@@ -31,6 +32,7 @@ pub struct UnitMember {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitType {
+    pub resource: Option<resource::Policy>,
     pub const_generics: Vec<crate::ast::const_generic::ConstParam>,
     const_members: Vec<crate::parser::out::TempUnitMember>,
     pub variant: Option<super::UnionType>,
@@ -60,6 +62,7 @@ impl UnitType {
     ) -> (Self, Span) {
         let name_span = prototype.name_span;
         let mut this = UnitType {
+            resource: prototype.resource.map(Into::into),
             const_generics: vec![],
             const_members: vec![],
             variant: prototype.is_union.then(|| super::UnionType {
@@ -74,6 +77,13 @@ impl UnitType {
             generic_map: HashMap::new(),
             exported: prototype.visibility.normal_export(config, &name_span),
         };
+        if prototype
+            .macro_units
+            .iter()
+            .any(|(path, _)| path.segments == crate::ast::builtins::UNSAFE_MARKER)
+        {
+            this.attributes.insert(UnitAttribute::Unsafe);
+        }
         if this.attributes.contains(&UnitAttribute::Cabi) && !prototype.generics.is_empty() {
             crate::ast::attribute::validate::reject(config, CAbiError::GenericUnit, name_span);
             return (this, name_span);
@@ -134,6 +144,7 @@ impl UnitType {
 
     pub fn empty() -> Self {
         Self {
+            resource: None,
             const_generics: vec![],
             const_members: vec![],
             variant: None,
@@ -452,6 +463,7 @@ impl UnitType {
                     .insert(self.name.clone(), self.clone())
             });
         let mut instance = UnitType {
+            resource: self.resource.as_ref().map(|p|p.declaration.clone().into()),
             const_generics: vec![],
             const_members: vec![],
             variant: self.variant.as_ref().map(|_| super::UnionType {
@@ -494,6 +506,12 @@ impl UnitType {
             super::visibility::check_unit(config, symbols, &instance, span);
         }
         symbols.local_mut().types.set(&holder_index, Unit(instance));
+        if self.resource.is_some() && symbols.local().functions_declared {
+            resource::bind(config, symbols, holder_index);
+            if config.is_poisoned() {
+                return None;
+            }
+        }
         if !self.const_generics.is_empty() {
             Self::check_layout(holder_index, config, symbols, span);
             if config.is_poisoned() {

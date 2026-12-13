@@ -121,7 +121,7 @@ impl Binding {
         config.set_suppress_pointer_warning(previous_pointer_warning);
         let value = value.ok()?;
         let inferred = value.ty;
-        if ctxt.is_none()
+        if (ctxt.is_none() || constant)
             && (inferred.has_res(symbols) || declared.is_some_and(|ty| ty.has_res(symbols)))
         {
             config.submit_error(

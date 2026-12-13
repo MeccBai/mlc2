@@ -78,6 +78,7 @@ pub(super) fn parse(
             let ident = get_ident(&temp_unit.name);
             // Generic instance names can reference this type before its fields are resolved.
             let mut temp = UnitType::empty();
+            temp.resource = temp_unit.resource.clone().map(Into::into);
             temp.name = temp_unit.name.clone();
             if temp_unit.generics.is_empty() {
                 EnumBool::True(
@@ -198,14 +199,14 @@ pub(super) fn parse(
                 return None;
             } else {
                 use crate::ast::attribute::{
-                    FuncAttribute, invalid_operator, validate::operator_owner,
+                    FuncAttribute, invalid_operator, validate::unit_origin,
                 };
                 let key = symbol.attributes.iter().find_map(|attribute| {
                     let FuncAttribute::Operator(operator) = attribute else {
                         return None;
                     };
                     let (_, owner) =
-                        operator_owner(symbol.owner, symbols).expect("validated operator owner");
+                        unit_origin(symbol.owner, symbols).expect("validated operator owner");
                     Some((owner.to_owned(), operator.clone()))
                 });
                 if let Some((owner, operator)) = &key
@@ -371,6 +372,10 @@ pub(super) fn parse(
                 .types
                 .set(&index, CompileType::Enum(enumeration.clone()));
         }
+    }
+    if !config.is_poisoned() {
+        symbols.local_mut().functions_declared = true;
+        crate::ast::types::unit_type::resource::bind_declarations(config, symbols);
     }
     PendingBodies {
         globals,

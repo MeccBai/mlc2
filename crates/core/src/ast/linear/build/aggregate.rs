@@ -337,6 +337,22 @@ pub(in crate::ast) fn prepare_binding(
     span: Span,
     symbols: &dyn Resolution,
 ) -> Result<(OperandInput, Option<ConstantValue>), EirError> {
+    if let CompileType::Unit(unit) = symbols.get_type(target).unqualified()
+        && unit.resource.is_some()
+        && !value.ty.has_res(symbols)
+        && (!value.ty.is_empty() || matches!(&value.source,
+            Some(OperandSource::Result { value: ExprResult::Const { .. }, .. })))
+    {
+        value = aggregate(
+            config,
+            target,
+            true,
+            vec![unit.members[0].member_type],
+            vec![(span, value)],
+            span,
+            symbols,
+        )?;
+    }
     if numeric(value.ty, symbols)
         && numeric(target, symbols)
         && symbols.get_type(value.ty).unqualified() != symbols.get_type(target).unqualified()
@@ -434,12 +450,11 @@ pub(in crate::ast) fn prepare(
             value: ExprResult::Const { literal, .. },
             ..
         } if literal.ty.is_empty()
-            && matches!(symbols.get_type(target).unqualified(), CompileType::Ref(_)) =>
+            && matches!(symbols.get_type(target).unqualified(), CompileType::Ref(r) if !r.ownership) =>
         {
-            constant = Some(ConstantValue::Immediate(ConstantData::Scalar(ConstValue {
-                ty: target,
-                value: "0".into(),
-            })));
+            literal.ty = target;
+            literal.value = "0".into();
+            constant = Some(ConstantValue::Immediate(ConstantData::Scalar(literal.clone())));
         }
 
         OperandSource::Result {

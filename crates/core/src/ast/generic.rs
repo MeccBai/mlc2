@@ -87,6 +87,7 @@ impl InterfaceRequire {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GenericTypeRequire {
+    Operator(mlc_syntax::operators::Operator),
     Integer,
     Float,
     Signed,
@@ -104,6 +105,33 @@ static TYPE_REQUIRE_MAP: LazyLock<HashMap<&'static str, GenericTypeRequire>> =
         m.insert("min_bits", GenericTypeRequire::MinBits(0));
         m
     });
+
+fn supports_operator(
+    ty: TypeIndex,
+    op: &mlc_syntax::operators::Operator,
+    symbols: &dyn Resolution,
+) -> bool {
+    use mlc_syntax::operators::Operator::*;
+    if let Some((file, name)) = crate::ast::attribute::validate::unit_origin(ty, symbols) {
+        return matches!(
+            symbols
+                .table(file)
+                .operator_interfaces
+                .get(&(name.to_owned(), op.clone()))
+                .map(Vec::as_slice),
+            Some([_])
+        );
+    }
+    match symbols.get_type(ty).unqualified() {
+        CompileType::List(_) => matches!(op, Index | IndexMut),
+        CompileType::Ref(r) => matches!(op, Index) || (*op == IndexMut && r.mut_base),
+        Base(_) if ty.is_integer(symbols) || ty.is_float(symbols) => {
+            !matches!(op, Index | IndexMut)
+        }
+        Base(_) | Enum(_) => matches!(op, Equal | NotEqual),
+        _ => false,
+    }
+}
 
 impl GenericTypeRequire {
     pub fn convert(ident: &str) -> Option<Self> {
@@ -127,6 +155,23 @@ impl GenericTypeRequire {
             return None;
         }
 
+        if seg[2] == "operator" {
+            let tag = arg
+                .as_deref()
+                .ok_or(ConstraintError::NoArgument)
+                .and_then(|name| {
+                    crate::ast::attribute::operator_tag(name)
+                        .ok_or(ConstraintError::InvalidArgument)
+                });
+            return match tag {
+                Ok(op) => Some(Self::Operator(op)),
+                Err(error) => {
+                    config
+                        .submit_error(CompileError::Resolve(ResolveError::Constraint(error)), span);
+                    None
+                }
+            };
+        }
         let Some(require) = Self::convert(&seg[2]) else {
             config.submit_error(
                 CompileError::Resolve(ResolveError::Constraint(ConstraintError::NoRequirements)),
@@ -176,6 +221,7 @@ impl GenericTypeRequire {
 
     pub fn check(&self, param: TypeIndex, symbols: &dyn Resolution) -> bool {
         match self {
+            Self::Operator(op) => supports_operator(param, op, symbols),
             GenericTypeRequire::Integer => param.is_integer(symbols),
             GenericTypeRequire::Float => param.is_float(symbols),
             GenericTypeRequire::Signed => param.is_signed(symbols),

@@ -7,6 +7,7 @@ import std::mem;
 
 using println = std::println;
 
+#[unsafe]#
 func main() -> i32 {
     // Raw, uninitialized storage owned by a resource with automatic RAII cleanup.
     var pointer: res $mut i32 = std::mem::alloc<i32>(1);

@@ -14,7 +14,7 @@ pub enum Builtin {
     HostOs,
     IsDebug,
     Alloc,
-    ZeroAlloc,
+    NullAlloc,
     Address,
     Cast,
     Dealloc,
@@ -202,8 +202,8 @@ pub const FUNCTIONS: &[BuiltinDefinition] = &[
         arguments: 1,
     },
     BuiltinDefinition {
-        name: "std::mem::zero_alloc",
-        kind: Builtin::ZeroAlloc,
+        name: "std::mem::null_alloc",
+        kind: Builtin::NullAlloc,
         type_arguments: 1,
         arguments: 1,
     },
@@ -256,6 +256,8 @@ pub enum BuiltinModule {
     Mem,
 }
 
+pub const UNSAFE_MARKER: [&str; 3] = ["std", "meta", "Unsafe"];
+
 impl BuiltinModule {
     pub fn for_import(path: &[String]) -> Option<Self> {
         let [namespace, module] = path else {
@@ -287,12 +289,12 @@ impl BuiltinModule {
         }
         let summary = match module_builtin(self.name(), name)? {
             Builtin::Alloc => "Allocate storage for count elements of T. Initialize each element before reading it.",
-            Builtin::ZeroAlloc => "Allocate zero-filled storage for count elements of T. Zero bytes may not represent a valid value of T.",
+            Builtin::NullAlloc => "Allocate storage for count elements of T. Initialize each owner to its null sentinel and zero-fill ordinary fields.",
             Builtin::Address => "Create a mutable reference from a raw address. Ensure the address is valid, aligned and writable for T.",
             Builtin::Dealloc => "Release the allocation and consume its owner. All references into the allocation become invalid.",
             _ => unreachable!("missing documentation for std::mem builtin"),
         };
-        Some(format!("{summary}\n\n**Safety:** All `std::mem` operations are low-level. They provide no direct memory safety checks. The caller is responsible for valid access, bounds and lifetimes."))
+        Some(format!("{summary}\n\n**Safety:** All `std::mem` operations are low-level. They provide no direct memory safety checks. Use `#[unsafe]#` on the function or derive `std::meta::Unsafe` on its local Unit. The caller is responsible for valid access, bounds and lifetimes."))
     }
 
     pub fn declarations(self) -> crate::parser::TempModule {
@@ -356,7 +358,7 @@ impl BuiltinModule {
                 Builtin::SourceLocation => (vec![], Some(ty("str"))),
                 Builtin::HostOs => (vec![], Some(ty("System"))),
                 Builtin::IsDebug => (vec![], Some(ty("bool"))),
-                Builtin::Alloc | Builtin::ZeroAlloc => {
+                Builtin::Alloc | Builtin::NullAlloc => {
                     (vec![("count", ty("u64"))], Some(resource()))
                 }
                 Builtin::Dealloc => (vec![("pointer", resource())], None),

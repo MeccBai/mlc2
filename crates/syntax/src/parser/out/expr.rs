@@ -18,6 +18,11 @@ pub enum TempCallee {
         owner: Spanned<TempType>,
         name: String,
     },
+    /// Generated macro helper. The trailing heterogeneous argument types are inferred.
+    PartialPath {
+        path: TempPath,
+        args: Vec<Spanned<TempType>>,
+    },
     GenericPath {
         path: TempPath,
         args: Vec<Spanned<TempType>>,
@@ -29,7 +34,7 @@ impl TempCallee {
         match self {
             Self::Expr(expr) => expr.0.dump(),
             Self::Associated { owner, name } => format!("{}::{name}", owner.0.dump()),
-            Self::GenericPath { path, args } => format!(
+            Self::PartialPath { path, args } | Self::GenericPath { path, args } => format!(
                 "{}<{}>",
                 path.segments.join("::"),
                 args.iter()
@@ -64,6 +69,7 @@ pub enum TempExpr {
         right: TempPath,
     },
     MacroCall {
+        generics: Vec<Spanned<TempType>>,
         path: TempPath,
         args: Vec<Spanned<TempExpr>>,
     },
@@ -138,7 +144,19 @@ impl TempExpr {
                 left.segments.join("::"),
                 right.segments.join("::")
             ),
-            Self::MacroCall { path, .. } => format!("{}!(...)", path.segments.join("::")),
+            Self::MacroCall { path, generics, .. } => {
+                let name = path.segments.join("::");
+                if generics.is_empty() {
+                    format!("{name}!(...)")
+                } else {
+                    let types = generics
+                        .iter()
+                        .map(|(ty, _)| ty.dump())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("{name}!<{types}>(...)")
+                }
+            }
             Self::Literal { text, .. } => text.clone(),
             Self::Path(path) => path.segments.join("::"),
             Self::Group(inner) => format!("({})", inner.0.dump()),

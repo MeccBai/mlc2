@@ -1,13 +1,14 @@
 import std::builtin;
 import std::base;
 import std::mem;
+import std::meta;
 import std::utils;
 
 doc {
     summary: "An owning growable sequence of elements.",
     generics @1: "Element type.",
 }
-export unit<T> Vec {
+export unit<T> Vec : std::meta::Unsafe {
     data: res $mut T;
     length: u64;
     capacity: u64;
@@ -17,10 +18,38 @@ doc {
     summary: "Create an empty vector.",
     returns: "A fresh vector.",
 }
-export Vec < T >::func new() -> Vec<T> {
-    const initial_capacity: u64 = 1;
-    var data: res = std::mem::zero_alloc<T>(initial_capacity);
+export Vec<T>::func new() -> Vec<T> {
+    return Vec<T>::new_with_cap(cast<u64>(1));
+}
+
+
+doc {
+    summary: "Create an empty vector with room for at least the requested element count.",
+    param @1: "Minimum capacity in elements.",
+    returns: "An empty vector with at least one slot.",
+}
+export Vec<T>::func new_with_cap(capacity: u64) -> Vec<T> {
+    var initial_capacity = capacity;
+    if (initial_capacity == 0) {
+        initial_capacity = 1;
+    }
+    var data: res = std::mem::null_alloc<T>(initial_capacity);
     return Vec<T> {data, 0, initial_capacity};
+}
+
+
+doc {
+    summary: "Create a vector from values of the same type in argument order.",
+    generics @1: "Element type. Specify it explicitly for an empty vector.",
+    param @1: "Values to append.",
+    returns: "A vector containing the supplied elements.",
+}
+export macro func<T> vec!(elements: std::meta::Pack<T>) -> Vec<T> {
+    var result = Vec<T>::new_with_cap(elements.count);
+    static for element in elements {
+        result.push(element);
+    }
+    return result;
 }
 
 
@@ -28,7 +57,7 @@ doc {
     summary: "Get the current element count.",
     returns: "The number of elements.",
 }
-api Vec < T >::func len(self) -> u64 {
+api Vec<T>::func len(self) -> u64 {
     return self -> length;
 }
 
@@ -37,14 +66,14 @@ doc {
     summary: "Append a value, growing the vector when needed.",
     param @1: "Value to store as the new last element.",
 }
-api Vec < T >::func push(mut self, value: T) {
+api Vec<T>::func push(mut self, value: T) {
     if (self -> length == self -> capacity) {
         const two: u64 = 2;
         if (self -> capacity > u64::max() / two) {
             std::builtin::abort();
         }
         val capacity = self -> capacity * two;
-        var data: res = std::mem::zero_alloc<T>(capacity);
+        var data: res = std::mem::null_alloc<T>(capacity);
         var i: u64 = 0;
         while (i < self -> length) {
             data[i] = self -> data[i];
@@ -125,7 +154,7 @@ doc {
     param @1: "Zero-based index.",
     returns: "A read-only reference, or None if the index is out of range.",
 }
-api Vec < T >::func get(self, index: u64) -> std::utils::Option<$T> {
+api Vec<T>::func get(self, index: u64) -> std::utils::Option<$T> {
     if (index < self->length) {
         return std::utils::Option<$T>{
             @self->data[index]

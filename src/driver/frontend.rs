@@ -10,12 +10,10 @@ use mlc_codegen::{
     func::SymbolIr,
     instruction::{IrValue, LlvmType},
 };
-use mlc_core::{
-    ast::{
-        AbstractSyntaxTree, Function,
-        config::{Config, FileId},
-        symbols::PackageSymbolTable,
-    },
+use mlc_core::ast::{
+    AbstractSyntaxTree, Function,
+    config::{Config, FileId},
+    symbols::PackageSymbolTable,
 };
 use mlc_diagnostic::{error::ErrorHandle, warning::WarningHandle};
 use std::collections::HashMap;
@@ -227,6 +225,35 @@ pub fn generate_with_module_configs(
         })
         .collect();
     let mut entry = None;
+    // An instance that can refer to internal globals must share their LLVM module.
+    let mut instances = vec![];
+    let mut local_instances = HashMap::new();
+    for (_, file) in package.arenas().iter() {
+        let id = file.types.file_id();
+        let mut bodies = file
+            .function_instances
+            .values()
+            .cloned()
+            .map(Function::Func)
+            .chain(
+                file.interface_instances
+                    .values()
+                    .cloned()
+                    .map(Function::Interface),
+            )
+            .collect::<Vec<_>>();
+        if !file.globals.is_empty()
+            && matches!(plan.targets[id.index()].input, TargetInput::Source { .. })
+        {
+            bodies.sort_by_key(|function| match function {
+                Function::Func(body) => package.get_function(body.symbol, false).name.clone(),
+                Function::Interface(body) => package.get_interface(body.symbol, false).name.clone(),
+            });
+            local_instances.insert(id, bodies);
+        } else {
+            instances.extend(bodies);
+        }
+    }
     for (id, ast) in asts {
         if !matches!(plan.targets[id.0].input, TargetInput::Source { .. }) {
             continue;
@@ -235,9 +262,8 @@ pub fn generate_with_module_configs(
         let mut generator = IrGenerator::with_config(triplet.into(), codegen);
         generator.generate_globals(ast.config.file_id(), &package);
         let file_initializers = generator.global_initializers().to_vec();
-        for mut function in ast.body {
-            // AST bodies include local instances for standalone generation. In a
-            // package build, their definitions belong exclusively to the supplement.
+        let regular = ast.body.into_iter().filter(|function| {
+            // The arena includes later instantiations from dependent modules too.
             let is_instance = match &function {
                 Function::Func(body) => package
                     .file(body.symbol.file_id())
@@ -250,9 +276,14 @@ pub fn generate_with_module_configs(
                     .interface_instances
                     .contains_key(&body.symbol),
             };
-            if is_instance {
-                continue;
-            }
+            !is_instance
+        });
+        for mut function in regular.chain(
+            local_instances
+                .remove(&ast.config.file_id())
+                .into_iter()
+                .flatten(),
+        ) {
             if id == plan.entry {
                 if let Function::Func(body) = &function {
                     let symbol = package.get_function(body.symbol, false);
@@ -321,26 +352,11 @@ pub fn generate_with_module_configs(
         modules.push((id.0, ir));
     }
     let mut supplement = IrGenerator::with_config(triplet.into(), codegen);
-    let mut instances = vec![];
-    for (_, file) in package.arenas().iter() {
-        instances.extend(
-            file.function_instances
-                .values()
-                .cloned()
-                .map(Function::Func),
-        );
-        instances.extend(
-            file.interface_instances
-                .values()
-                .cloned()
-                .map(Function::Interface),
-        );
-    }
     instances.sort_by_key(|function| match function {
         Function::Func(body) => package.get_function(body.symbol, false).name.clone(),
         Function::Interface(body) => package.get_interface(body.symbol, false).name.clone(),
     });
-    // A single supplementary object owns all newly instantiated bodies.
+    // The remaining instances share one supplementary object.
     let has_instances = !instances.is_empty();
     for mut function in instances {
         let file = match &function {

@@ -15,7 +15,7 @@ pub(super) fn target(
     symbols: &dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Option<Target> {
-    if let TempCallee::GenericPath { path, .. } = callee {
+    if let TempCallee::GenericPath { path, .. } | TempCallee::PartialPath { path, .. } = callee {
         let PathSymbol::Function {
             index,
             generic: true,
@@ -24,7 +24,13 @@ pub(super) fn target(
             return None;
         };
         let symbol = symbols.get_function(index, true);
-        return (symbol.builtin().is_none()).then_some(Target::Explicit(index));
+        return symbol.builtin().is_none().then_some(
+            if matches!(callee, TempCallee::PartialPath { .. }) {
+                Target::Inferred(index)
+            } else {
+                Target::Explicit(index)
+            },
+        );
     }
     let TempCallee::Expr(callee) = callee else {
         return None;
@@ -55,7 +61,12 @@ pub(super) fn resolve_call(
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
     let pipeline = matches!(&callee, TempCallee::Expr(callee) if callee.1.start > span.start);
+    let mut prefix = vec![];
     let index = match (target, callee) {
+        (Target::Inferred(index), TempCallee::PartialPath { args, .. }) => {
+            prefix = args;
+            index
+        }
         (Target::Direct(index) | Target::Inferred(index), _) => index,
         (Target::Explicit(index), TempCallee::GenericPath { args, .. }) => {
             instantiate_explicit(config, index, args, span, symbols, context)?
@@ -84,7 +95,7 @@ pub(super) fn resolve_call(
         )?;
     }
     let index = if matches!(target, Target::Inferred(_)) {
-        instantiate_inferred(config, index, &arguments, span, symbols, context)?
+        instantiate_inferred(config, index, prefix, &arguments, span, symbols, context)?
     } else {
         index
     };
@@ -356,6 +367,7 @@ pub(super) fn instantiate_explicit(
 fn instantiate_inferred(
     config: &mut Config,
     index: FuncIndex,
+    prefix: Vec<Spanned<crate::parser::out::TempType>>,
     arguments: &[(Span, ResolvedOperand)],
     span: Span,
     symbols: &mut dyn Resolution,
@@ -375,6 +387,17 @@ fn instantiate_inferred(
         ));
     }
     let mut bindings = std::collections::HashMap::new();
+    for (name, arg) in symbol.generics.iter().zip(prefix) {
+        let span = arg.1;
+        let ty = crate::ast::types::resolve_type(
+            config,
+            arg,
+            symbols,
+            context.map(|ctx| ctx as &dyn crate::ast::types::TypeContext),
+        )
+        .ok_or(EirError { span })?;
+        bindings.insert(symbol.generic_map[name], ty);
+    }
     for ((expected, _), (_, argument)) in symbol.params[..fixed].iter().zip(arguments) {
         if argument.ty.is_empty() {
             config.submit_error(

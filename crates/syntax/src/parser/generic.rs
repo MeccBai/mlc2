@@ -22,13 +22,14 @@ where
             GenericRequirement::Interface(symbol)
         });
 
-    let integer_argument = select! {
+    let argument = select! {
+        TokenPack::Ident(name) => name,
         TokenPack::Data { kind: Token::IntLiteral, text } => text,
     }
     .delimited_by(operator(Token::LAngle), operator(Token::RAngle));
 
     let type_requirement = path()
-        .then(integer_argument.or_not())
+        .then(argument.or_not())
         .then_ignore(keyword(Token::Semicolon))
         .map(|(path, argument)| GenericRequirement::Type { path, argument });
 

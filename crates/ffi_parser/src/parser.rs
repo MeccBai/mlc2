@@ -82,6 +82,7 @@ impl Parser {
         }
         Ok(TempUnit {
             macro_units: vec![],
+            resource: None,
             is_union: false,
             visibility: TempVisibility::Export,
             name,

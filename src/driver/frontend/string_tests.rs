@@ -27,12 +27,12 @@ fn memory_intrinsics_require_import_and_have_no_bare_alias() {
         assert!(result.is_err(), "{statement}");
     }
     let (_, result) = generate_source(
-        "import std::mem; using allocate = std::mem::alloc; func main() -> i32 { var p:res $mut i32 = allocate<i32>(1); std::mem::dealloc<i32>(p); return 0; }",
+        "import std::mem; using allocate = std::mem::alloc; #[unsafe]# func main() -> i32 { var p:res $mut i32 = allocate<i32>(1); std::mem::dealloc<i32>(p); return 0; }",
     );
     assert!(result.is_ok(), "{:?}", result.err());
 
     let (_, result) = generate_source(
-        "import std::mem; func main() -> i32 { var p = std::mem::address<i32>(1073741824); return $p; }",
+        "import std::mem; #[unsafe]# func main() -> i32 { var p = std::mem::address<i32>(1073741824); return $p; }",
     );
     let generated = result.unwrap();
     assert!(
@@ -150,5 +150,74 @@ fn const_c_str_static_utf8_empty_and_deduplicated_strings_print() {
                 .replace("\r\n", "\n"),
             "Hello World!\nHello World!\n中文\n"
         );
+    }
+}
+
+#[test]
+fn unsafe_memory_requires_local_authority() {
+    for source in [
+        "import std::mem; using raw = std::mem::address; func main()->i32 { return $raw<i32>(8); }",
+        "import std::mem; #[unsafe]# func helper() {} func main()->i32 { helper(); var p:res=std::mem::alloc<i32>(1); return 0; }",
+        "import std::mem; func main()->i32 { var p:res=std::mem::null_alloc<i32>(1); return 0; }",
+        "import std::mem; func drop(p:res $mut i32){std::mem::dealloc<i32>(p);} func main()->i32{return 0;}",
+    ] {
+        let (_, result) = generate_source(source);
+        assert!(
+            matches!(result, Err(ref e) if e.contains("requires #[unsafe]#")),
+            "{source}: {:?}",
+            result.err()
+        );
+    }
+    let (_, result) = generate_source("unit A: std::meta::Unsafe {}; func main()->i32{return 0;}");
+    assert!(
+        matches!(result, Err(ref e) if e.contains("import std::meta")),
+        "{:?}",
+        result.err()
+    );
+}
+
+#[test]
+fn unsafe_memory_marker_is_local_to_the_defining_module() {
+    let root = tempfile::tempdir().unwrap();
+    let entry = root.path().join("main.mml");
+    std::fs::write(
+        root.path().join("bridge.mml"),
+        r#"
+import std::meta;
+import std::mem;
+export unit Buffer : std::meta::Unsafe {};
+api Buffer::func create()->Buffer { var p:res=std::mem::alloc<i32>(1); return Buffer{}; }
+api Buffer::func test(self) { var p:res=std::mem::null_alloc<i32>(1); }
+"#,
+    )
+    .unwrap();
+    for attribute in ["", "#[unsafe]#"] {
+        std::fs::write(
+            &entry,
+            format!(
+                r#"
+import bridge;
+import std::mem;
+{attribute} bridge::Buffer::func extra(self) {{ var p:res=std::mem::alloc<i32>(1); }}
+func main()->i32 {{ var b=bridge::Buffer::create(); b.test(); return 0; }}
+"#
+            ),
+        )
+        .unwrap();
+        let plan = super::test_support::plan(&entry);
+        let result = generate(
+            &plan,
+            mlc_manifest::Target::default().triplet(),
+            TargetKind::Bin,
+        );
+        if attribute.is_empty() {
+            assert!(
+                matches!(result, Err(ref e) if e.contains("requires #[unsafe]#")),
+                "{:?}",
+                result.err()
+            );
+        } else {
+            assert!(result.is_ok(), "{:?}", result.err());
+        }
     }
 }

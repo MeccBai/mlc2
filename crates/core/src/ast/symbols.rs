@@ -28,6 +28,7 @@ use crate::parser::{TempGlobalStmt, TempModule};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SymbolTable {
+    pub(crate) functions_declared: bool,
     pub types: TypeArena,
     pub base_type_view: HashMap<usize, TypeIndex>,
     pub functions: FuncArena,
@@ -59,6 +60,7 @@ impl SymbolTable {
         Self {
             types,
             functions: FuncArena::for_file(file_id),
+            functions_declared: false,
             interfaces: InterfaceArena::for_file(file_id),
             operator_interfaces: HashMap::new(),
             generics: GenericTable::for_file(file_id),

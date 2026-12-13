@@ -102,6 +102,7 @@ impl TempUnitMember {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempUnit {
+    pub resource: Option<TempResource>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub macro_units: Vec<Spanned<TempPath>>,
     #[serde(default)]
@@ -112,6 +113,13 @@ pub struct TempUnit {
     pub generics: Vec<TempGenericParam>,
     pub members: Vec<TempUnitMember>,
     pub attributes: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TempResource {
+    pub null: Spanned<Option<i128>>,
+    pub release: Spanned<TempPath>,
+    pub arguments: Vec<Spanned<TempType>>,
 }
 
 impl TempUnit {
@@ -130,7 +138,7 @@ impl TempUnit {
     fn dump_impl(&self, with_span: bool) -> String {
         let mut output = format!(
             "{}: {}\n    Visibility: {:?}\n    Attributes: {:?}\n    Generics: [{}]",
-            if self.is_union { "Union" } else { "Unit" },
+            if self.resource.is_some() { "Resource" } else if self.is_union { "Union" } else { "Unit" },
             self.name,
             self.visibility,
             self.attributes,

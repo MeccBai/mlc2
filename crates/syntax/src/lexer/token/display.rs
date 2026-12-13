@@ -58,6 +58,7 @@ impl std::fmt::Display for Token {
             Self::Constant => "const",
             Self::Mut => "mut",
             Self::Resource => "res",
+            Self::ResourcePolicy => "resource",
             Self::Unit => "unit",
             Self::Using => "using",
             Self::Generic => "generic",

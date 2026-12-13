@@ -38,7 +38,7 @@ impl UnitType {
                 ty: member.member_type,
             })
             .collect::<Vec<_>>();
-        if !members.is_empty() {
+        if self.resource.is_some() || !members.is_empty() {
             self.deconstruct = Some(Deconstruct {
                 name: crate::ast::symbol_name::SymbolName::deconstruct(&self.name),
                 members,

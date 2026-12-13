@@ -121,8 +121,8 @@ impl Expander<'_> {
                 *statement = TempStmt::MacroAssert(condition);
                 return Ok(true);
             }
-            TempStmt::Expression((TempExpr::MacroCall { path, args }, _))
-                if path.segments == ["std", "meta", "panic"] =>
+            TempStmt::Expression((TempExpr::MacroCall { path, generics, args }, _))
+                if generics.is_empty() && path.segments == ["std", "meta", "panic"] =>
             {
                 let message = if let Some((pattern, args)) = args.split_first() {
                     let evaluator = self.macro_evaluator(constants, owner);

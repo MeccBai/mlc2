@@ -9,6 +9,7 @@ use crate::ast::{
 };
 #[path = "deconstruct/resource.rs"]
 mod resource;
+mod policy;
 
 impl IrGenerator {
     pub(super) fn append_drop(
@@ -131,7 +132,9 @@ impl IrGenerator {
         }
         let mut code = Vec::new();
         let mut next = 1;
-        if unit.variant.is_some() {
+        if let Some(policy) = &unit.resource {
+            self.drop_handle(unit, policy, &mut code, package);
+        } else if unit.variant.is_some() {
             Self::variant_deconstruct(unit, &mut next, &mut code, package);
         } else {
             for member in &body.members {

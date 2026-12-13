@@ -134,6 +134,8 @@ pub enum Token {
     Mut,
     #[token("res")]
     Resource,
+    #[token("resource")]
+    ResourcePolicy,
     #[token("unit")]
     Unit,
     #[token("using")]

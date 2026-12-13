@@ -1,4 +1,4 @@
-// macros: Expand a heterogeneous argument pack at compile time.
+// macros: Expand heterogeneous Args and homogeneous Pack<T> at compile time.
 // Run: mlc run macros.mml
 // Expected output (one value per line): item=42, item=true, item=hello
 import std;
@@ -14,9 +14,20 @@ macro func show_each!(label:str, values:std::meta::Args<std::fmt::Display>) {
 }
 
 
+generic Integer { std::generic::is_integer; };
+
+macro func<T:Integer> sum!(values:std::meta::Pack<T>) -> T {
+    var total:T = 0;
+    static for value in values {
+        total += value;
+    }
+    return total;
+}
+
+
 func main() -> i32 {
     show_each!("item", 42, true, "hello");
     // An empty pack emits no lines.
     show_each!("unused");
-    return 0;
+    return sum!(1, 2, 3) + sum!<i32>() - 6;
 }

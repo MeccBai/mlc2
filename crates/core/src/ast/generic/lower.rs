@@ -183,6 +183,7 @@ fn validate_types(requires: &[Constraints]) -> Result<(), String> {
             continue;
         };
         match rule {
+            GenericTypeRequire::Operator(_) => {}
             GenericTypeRequire::Integer => integer = true,
             GenericTypeRequire::Float => float = true,
             GenericTypeRequire::Signed => signed = true,

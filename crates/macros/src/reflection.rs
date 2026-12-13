@@ -31,18 +31,12 @@ impl Expander<'_> {
                 if let Some((
                     _,
                     MacroArgs::Variadic {
-                        first,
-                        caller,
-                        arguments,
-                        ..
+                        caller, arguments, ..
                     },
                 )) = &self.pack
                     && let TempExpr::Path(path) = &argument.0
                     && let [name] = path.segments.as_slice()
-                    && let Some(index) = name
-                        .strip_prefix("__macro_arg_")
-                        .and_then(|i| i.parse::<usize>().ok())
-                    && (*first..*first + arguments.len()).contains(&index)
+                    && arguments.contains(name)
                 {
                     return Ok((argument.clone(), Some(*caller)));
                 }
@@ -174,7 +168,24 @@ impl Expander<'_> {
                     .map_err(|error| {
                         format!("{error}\n  at {}", self.location(owner, sequence.1))
                     })?;
+                if depth >= 64 {
+                    return Err("Macro expansion exceeded 64 nested loops".into());
+                }
                 let elements: Vec<_> = match value {
+                    MacroValue::Args(MacroArgs::Variadic { arguments, .. }) => {
+                        let mut statements = Vec::with_capacity(arguments.len());
+                        for name in arguments.iter() {
+                            let mut body = scope.clone();
+                            substitute_scope(
+                                &mut body,
+                                &HashMap::from([(binding.0.clone(), name.clone())]),
+                            );
+                            self.scope(&mut body, owner, constants, depth + 1)?;
+                            statements.push((TempStmt::Anonymous(body), span));
+                        }
+                        *statement = TempStmt::Anonymous(TempScope { statements });
+                        return Ok(true);
+                    }
                     MacroValue::Args(MacroArgs::Reflected(fields)) => {
                         fields.into_iter().map(MacroValue::Arg).collect()
                     }
@@ -204,9 +215,6 @@ impl Expander<'_> {
                         return Err(value.expected("a compile-time sequence", "static for"));
                     }
                 };
-                if depth >= 64 {
-                    return Err("Macro expansion exceeded 64 nested loops".into());
-                }
                 let mut statements = Vec::with_capacity(elements.len());
                 for element in elements {
                     let previous = self.loop_values.insert(binding.0.clone(), element);
@@ -441,6 +449,13 @@ impl Expander<'_> {
                         }
                         TempCallee::Associated { owner, .. } => reflection.substitute_type(owner),
                         _ => {}
+                    }
+                }
+            }
+            TempExpr::MacroCall { generics, .. } => {
+                if let Some(reflection) = &self.reflection {
+                    for ty in generics {
+                        reflection.substitute_type(ty);
                     }
                 }
             }

@@ -77,6 +77,7 @@ where
     keyword(Token::Macro)
         .ignore_then(typed.or_not())
         .then_ignore(keyword(Token::Function))
+        .then(super::split::generic_params())
         .then(spanned_ident())
         .then_ignore(operator(Token::LogicalNot))
         .then(
@@ -91,7 +92,13 @@ where
         .then(scope_parser())
         .try_map(
             |(
-                ((((type_parameter, (name, name_span)), (mutable, params)), return_type), pre),
+                (
+                    (
+                        (((type_parameter, generics), (name, name_span)), (mutable, params)),
+                        return_type,
+                    ),
+                    pre,
+                ),
                 body,
             ),
              span| {
@@ -108,7 +115,18 @@ where
                         ));
                     }
                 };
+                if generics.iter().any(|g| {
+                    receiver
+                        .as_ref()
+                        .is_some_and(|r| r.type_parameter == g.name)
+                }) {
+                    return Err(Rich::custom(
+                        span,
+                        "a macro function generic cannot shadow its receiver type",
+                    ));
+                }
                 Ok(TempMacroFunc {
+                    generics,
                     receiver,
                     visibility: Default::default(),
                     name,

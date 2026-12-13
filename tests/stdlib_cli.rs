@@ -76,6 +76,7 @@ fn vec_accepts_resource_elements_and_compiles_growth() {
 import std;
 import std::mem;
 unit Boxed { pub p:res $mut i32; };
+#[unsafe]#
 func main() -> i32 {
     var items = std::Vec<Boxed>::new();
     items.push(Boxed{std::mem::alloc<i32>(1)});
@@ -959,4 +960,113 @@ func main()->i32 {
         text.contains("-1 -9223372036854775808 9223372036854775807"),
         "{text}"
     );
+}
+
+#[test]
+fn homogeneous_pack_runs_in_order_and_accepts_typed_empty_pack() {
+    let (_, output) = compile(
+        r#"
+import std::meta;
+generic Integer { std::generic::is_integer; };
+macro func<T:Integer> digits!(args:std::meta::Pack<T>)->T {
+    var n:T=0;
+    static for d in args { n=n*10+d; }
+    return n;
+}
+macro func<T> count!(args:std::meta::Pack<T>)->u64 {return args.count;}
+func main()->i32 {
+    if(digits!(1,2,3)!=123 || digits!<i32>()!=0){return 1;}
+    if(count!(true,false)!=2 || count!<bool>()!=0){return 2;}
+    return 0;
+}
+"#,
+        true,
+    );
+    success(&output);
+}
+
+#[test]
+fn standard_pack_macros() {
+    let (_, output) = compile(
+        r#"
+import std;
+export unit Amount { pub n:i32; };
+#[operator(Add)]#
+api Amount::func plus(self, other:$Amount)->Amount {return Amount{self->n+other->n};}
+func<T:std::Arithmetic> double(x:T)->T {return x+x;}
+func main()->i32 {
+    var a = std::vec!(3, 5, 7);
+    var b = std::vec!<i32>();
+    b.push(9);
+    if (a.len()!=3 || $a[1]!=5 || b.len()!=1 || $b[0]!=9) {return 1;}
+    if (std::sum!(3, 5, 7)!=15 || std::sum!(42)!=42) {return 2;}
+    if (std::sum!(1.5, 2.5)!=4.0) {return 3;}
+    val total = std::sum!(Amount{2},Amount{3});
+    if (double(total.n)!=10) {return 4;}
+    var items = std::vec!(Amount{1},Amount{2});
+    if (items.len()!=2) {return 5;}
+    return 0;
+}
+"#,
+        true,
+    );
+    success(&output);
+}
+
+#[test]
+fn module_pack_macros_and_constraints() {
+    let (_, result) = compile(
+        r#"
+import std::utils;
+import std::collection::vec;
+func<T:std::utils::Integer> id(x:T)->T{return x;}
+func main()->i32 {
+    var a = std::collection::vec::vec!(1, 2);
+    return std::utils::sum!(id($a[0]), $a[1])-3;
+}
+"#,
+        true,
+    );
+    success(&result);
+}
+
+#[test]
+fn standard_pack_macros_reject_invalid_arguments() {
+    for call in [
+        "std::sum!()",
+        "std::sum!(true,false)",
+        "std::vec!(1,true)",
+        "std::vec!()",
+    ] {
+        let (_, result) = compile(&format!("import std; func main() {{var x={call};}}"), false);
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && error.contains("error:") && !error.contains("panicked"),
+            "{call}: {error}"
+        );
+    }
+}
+
+#[test]
+fn operator_constraint_dispatches_in_homogeneous_pack() {
+    let (_, output) = compile(
+        r#"
+import std::meta;
+generic Addable { std::generic::operator<Add>; };
+unit Amount { pub n:i32; };
+#[operator(Add)]#
+pub Amount::func plus(self, other:$Amount)->Amount {return Amount{self->n+other->n};}
+macro func<T:Addable> sum!(initial:T, values:std::meta::Pack<T>)->T {
+    var total=initial;
+    static for value in values {total=total+value;}
+    return total;
+}
+func main()->i32 {
+    val result=sum!(Amount{1},Amount{2},Amount{3});
+    return result.n-sum!(1,2,3);
+}
+"#,
+        true,
+    );
+    success(&output);
 }

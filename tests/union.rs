@@ -15,6 +15,7 @@ unit Inner { pub p:res $mut i32; };
 union Value[i32,Inner];
 union<T> Result[T,i32];
 union Pointer[res $mut i32,i32];
+#[unsafe]#
 func make()->Value {
     var p:res = std::mem::alloc<i32>(1);
     p[0]=42;
@@ -26,6 +27,7 @@ func read(x:$mut Value)->i32 {
         Inner=>{return y->p[0];}
     }
 }
+#[unsafe]#
 func main()->i32 {
     var x=make();
     if(read(@mut x)!=42){return 1;}

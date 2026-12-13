@@ -18,6 +18,7 @@ use super::{
     },
 };
 
+mod resource;
 enum RawItem {
     Import(TempPath),
     Function(TempFunc),
@@ -26,6 +27,7 @@ enum RawItem {
     MacroUnit(super::out::TempMacroUnit),
     Interface(TempInterface),
     Unit {
+        resource: Option<super::out::TempResource>,
         name: Spanned<String>,
         generics: Vec<TempGenericParam>,
         members: Vec<TempUnitMember>,
@@ -105,6 +107,7 @@ where
         )
         .then_ignore(keyword(Token::Semicolon).or_not())
         .map(|(((name, generics), macro_units), members)| RawItem::Unit {
+            resource: None,
             name,
             generics,
             members,
@@ -124,6 +127,7 @@ where
         )
         .then_ignore(keyword(Token::Semicolon))
         .map(|((name, generics), candidates)| RawItem::Unit {
+            resource: None,
             macro_units: vec![],
             name,
             generics,
@@ -219,6 +223,7 @@ where
             super::macros::unit().map(RawItem::MacroUnit),
             super::macros::binding(true).map(RawItem::MacroBinding),
             import,
+            resource::parser(),
             union,
             unit,
             using,
@@ -271,12 +276,14 @@ where
                     TempGlobalStmt::Interface(interface)
                 }
                 RawItem::Unit {
+                    resource,
                     name: (name, name_span),
                     generics,
                     members,
                     macro_units,
                     is_union,
                 } => TempGlobalStmt::Unit(TempUnit {
+                    resource,
                     macro_units,
                     is_union,
                     visibility,

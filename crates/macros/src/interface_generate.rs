@@ -1,8 +1,17 @@
-//! Generate concrete interfaces from type-bound macros.
+//! Generate interfaces from type-bound macros.
 use super::reflection::Reflection;
 use super::*;
 
 impl Expander<'_> {
+    pub(super) fn imports_meta(&self, owner: usize) -> bool {
+        self.plan.targets[owner].requires.iter().any(|id| {
+            matches!(
+                self.plan.targets[*id].input,
+                TargetInput::Builtin(mlc_core::ast::builtins::BuiltinModule::Meta)
+            )
+        })
+    }
+
     pub(super) fn macro_interface_generate(
         &mut self,
         modules: &mut HashMap<usize, TempModule>,
@@ -48,15 +57,32 @@ impl Expander<'_> {
                     TempGlobalStmt::MacroBinding(binding) => vec![(binding, span, *id)],
                     TempGlobalStmt::MacroUnit(_) => continue,
                     TempGlobalStmt::Unit(unit) if !unit.macro_units.is_empty() => {
-                        if !unit.generics.is_empty() {
-                            return Err(format!(
-                                "Macro unit applications require a concrete Unit\n  at {}",
-                                self.location(*id, unit.name_span)
-                            ));
-                        }
+                        let mut unsafe_marker = false;
                         let mut methods = HashSet::new();
                         let mut bindings = Vec::new();
                         for (path, location) in &unit.macro_units {
+                            if path.segments == mlc_core::ast::builtins::UNSAFE_MARKER {
+                                if unsafe_marker {
+                                    return Err(format!(
+                                        "Duplicate std::meta::Unsafe marker\n  at {}",
+                                        self.location(*id, *location)
+                                    ));
+                                }
+                                if !self.imports_meta(*id) {
+                                    return Err(format!(
+                                        "std::meta::Unsafe requires `import std::meta;`\n  at {}",
+                                        self.location(*id, *location)
+                                    ));
+                                }
+                                unsafe_marker = true;
+                                continue;
+                            }
+                            if !unit.generics.is_empty() {
+                                return Err(format!(
+                                    "Macro unit applications require a concrete Unit\n  at {}",
+                                    self.location(*id, unit.name_span)
+                                ));
+                            }
                             let name = self.binding_name(path, *id)?;
                             let Some((owner, group)) =
                                 groups.get(&name).filter(|(owner, group)| {
@@ -146,12 +172,7 @@ impl Expander<'_> {
         {
             return Err(format!("Macro {name}! is not imported or exported"));
         }
-        if !self.plan.targets[def.owner].requires.iter().any(|id| {
-            matches!(
-                self.plan.targets[*id].input,
-                TargetInput::Builtin(mlc_core::ast::builtins::BuiltinModule::Meta)
-            )
-        }) {
+        if !self.imports_meta(def.owner) {
             return Err(format!(
                 "Macro {name}! requires `import std::meta;` in its defining module"
             ));
@@ -161,9 +182,16 @@ impl Expander<'_> {
             .receiver
             .as_ref()
             .ok_or_else(|| format!("Macro {name}! is not a type-bound macro"))?;
-        if !symbol.has_self || symbol.mutable != receiver.mutable || !symbol.generics.is_empty() {
+        if !symbol.has_self
+            || symbol.mutable != receiver.mutable
+            || !symbol.generics.iter().map(TempGenericParam::dump).eq(def
+                .value
+                .generics
+                .iter()
+                .map(TempGenericParam::dump))
+        {
             return Err(format!(
-                "Interface {} must use the receiver of {name}! and have a concrete signature",
+                "Interface {} must match the receiver and function generics of {name}!",
                 symbol.name
             ));
         }
@@ -218,6 +246,39 @@ impl Expander<'_> {
         {
             reflection.substitute_type(ty);
         }
+        let mut pack = def.pack;
+        if let Some(pack::Pack::Homogeneous(ty)) = &mut pack {
+            reflection.substitute_type(ty);
+        }
+        let mut expansion = None;
+        if let Some(pack) = pack {
+            let parameter = macro_params.pop().unwrap();
+            let first = macro_params.len();
+            let mut arguments = Vec::new();
+            for (i, actual) in symbol.params.iter().enumerate().skip(first) {
+                let mut expanded = parameter.clone();
+                expanded.name = format!("__macro_arg_{i}");
+                expanded.ty =
+                    match &pack {
+                        pack::Pack::Homogeneous(element) => Some(element.clone()),
+                        pack::Pack::Args(None) => actual.ty.clone(),
+                        pack::Pack::Args(Some(_)) => return Err(
+                            "A derived method must declare its constraints on the method generics"
+                                .into(),
+                        ),
+                    };
+                macro_params.push(expanded);
+                arguments.push(actual.name.clone());
+            }
+            expansion = Some((
+                parameter.name,
+                reflection::MacroArgs::Variadic {
+                    caller: owner,
+                    arguments: arguments.into(),
+                    ty: pack.ty(),
+                },
+            ));
+        }
         if macro_params.len() != symbol.params.len()
             || macro_params
                 .iter()
@@ -264,8 +325,10 @@ impl Expander<'_> {
             parameters: vec![],
             definition: (def.owner, def.value.name_span),
         });
+        self.pack = expansion;
         self.reflection = Some(reflection);
         let result = self.scope(&mut body, def.owner, &HashMap::new(), 0);
+        self.pack = None;
         self.reflection = None;
         result.map_err(|error| {
             format!(

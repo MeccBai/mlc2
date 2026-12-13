@@ -10,7 +10,12 @@ impl Expander<'_> {
         depth: usize,
     ) -> Result<(), String> {
         let span = node.1;
-        let TempExpr::MacroCall { path: call, args } = &mut node.0 else {
+        let TempExpr::MacroCall {
+            path: call,
+            generics: explicit,
+            args,
+        } = &mut node.0
+        else {
             unreachable!("macro call expansion requires a macro call");
         };
         for arg in args.iter_mut() {
@@ -18,7 +23,7 @@ impl Expander<'_> {
         }
         let mut name = call.segments.join("::");
         if matches!(name.as_str(), "std::ctfe::print" | "std::ctfe::println") {
-            if args.len() != 1 {
+            if !explicit.is_empty() || args.len() != 1 {
                 return Err(format!("{name}! expects one str argument"));
             }
             let native = if name.ends_with("println") {
@@ -70,36 +75,23 @@ impl Expander<'_> {
         {
             return Err(format!("Macro {name}! is not imported or exported"));
         }
-        if def.value.params.is_empty() {
-            return Err(format!("Macro {name}! requires an Args parameter"));
+        if !explicit.is_empty() && explicit.len() != def.value.generics.len() {
+            return Err(format!(
+                "Macro {name}! expects {} generic arguments",
+                def.value.generics.len()
+            ));
         }
-        let pack = def.value.params.last().unwrap();
-        let requirement = match pack.ty.as_ref().map(|ty| &ty.0) {
-            Some(TempType::Path(path)) if path.segments == ["std", "meta", "Args"] => None,
-            Some(TempType::Generic { base, args }) if base.segments == ["std", "meta", "Args"] => {
-                let [(TempType::Path(requirement), _)] = args.as_slice() else {
-                    return Err("Args expects one named generic requirement".into());
-                };
-                Some(requirement.clone())
-            }
-            _ => {
-                return Err(
-                    "Macro pack must have type std::meta::Args or std::meta::Args<Requirement>"
-                        .into(),
-                );
-            }
-        };
-        if !self.plan.targets[def.owner].requires.iter().any(|id| {
-            matches!(
-                self.plan.targets[*id].input,
-                TargetInput::Builtin(mlc_core::ast::builtins::BuiltinModule::Meta)
-            )
-        }) {
+        let pack = def.pack;
+        let fixed = def.value.params.len() - usize::from(pack.is_some());
+        if pack.is_none() && args.len() != fixed {
+            return Err(format!("Macro {name}! expects {fixed} arguments"));
+        }
+        if !self.imports_meta(def.owner) {
             return Err(format!(
                 "Macro {name}! requires `import std::meta;` in its defining module"
             ));
         }
-        let fixed = def.value.params.len() - 1;
+
         let type_text = |ty: &Option<Spanned<TempType>>| {
             ty.as_ref()
                 .map(|(_, span)| match &self.plan.targets[def.owner].input {
@@ -111,7 +103,20 @@ impl Expander<'_> {
                 .unwrap_or_else(|| "?".into())
         };
         let signature = format!(
-            "macro func {}!({}){}",
+            "macro func{} {}!({}){}",
+            if def.value.generics.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "<{}>",
+                    def.value
+                        .generics
+                        .iter()
+                        .map(TempGenericParam::dump)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            },
             &def.value.name,
             def.value
                 .params
@@ -155,7 +160,7 @@ impl Expander<'_> {
         let helper = format!("__mlc_macro_{}", self.serial);
         let mut substitutions = HashMap::new();
         let mut parameters = vec![];
-        let mut generics = vec![];
+        let mut generics = def.value.generics.clone();
         for (i, parameter) in def.value.params.iter().take(fixed).enumerate() {
             let ident = format!("__macro_arg_{i}");
             substitutions.insert(parameter.name.clone(), ident.clone());
@@ -166,23 +171,15 @@ impl Expander<'_> {
                 ty: parameter.ty.clone(),
             });
         }
-        let expanded_args = args.clone();
+
         for i in fixed..args.len() {
             let ident = format!("__macro_arg_{i}");
-            let generic = format!("__MacroType{i}");
-            generics.push(TempGenericParam {
-                const_type: None,
-                name: generic.clone(),
-                name_span: span,
-                constraint: requirement.clone().map(|path| (path, span)),
-                allow_reference: true,
-                constraint_args: vec![],
-            });
+            let element = pack.as_ref().unwrap().parameter(i, span, &mut generics);
             parameters.push(TempParam {
                 environment: false,
                 name: ident,
                 name_span: span,
-                ty: Some(ty(&generic, span)),
+                ty: Some(element),
             });
         }
         let mut body = def.value.body.clone();
@@ -206,7 +203,6 @@ impl Expander<'_> {
             );
         }
         substitute_scope(&mut body, &substitutions);
-        unroll(&mut body, &pack.name, fixed, args.len(), span)?;
         let mut helper_constants: HashMap<_, _> = def
             .value
             .params
@@ -226,15 +222,17 @@ impl Expander<'_> {
             helper_constants.insert(param.name.clone(), precheck_argument(&args[i], constants));
         }
         let reflection = self.reflection.take();
-        let previous_pack = self.pack.replace((
-            pack.name.clone(),
-            reflection::MacroArgs::Variadic {
-                first: fixed,
-                caller: owner,
-                arguments: args[fixed..].to_vec().into(),
-                requirement: requirement.as_ref().map(|path| path.segments.join("::")),
-            },
-        ));
+        let previous_pack = self.pack.take();
+        self.pack = pack.as_ref().map(|pack| {
+            (
+                def.value.params[fixed].name.clone(),
+                reflection::MacroArgs::Variadic {
+                    caller: owner,
+                    arguments: parameters[fixed..].iter().map(|p| p.name.clone()).collect(),
+                    ty: pack.ty(),
+                },
+            )
+        });
         let mut return_type = def.value.return_type.clone();
         let result = (|| {
             for parameter in &mut parameters {
@@ -274,10 +272,16 @@ impl Expander<'_> {
                 .collect();
             let call = (
                 TempExpr::Call {
-                    callee: TempCallee::Expr(Box::new(expr(
+                    callee: pack::callee(
                         &format!("{}::{helper}", self.plan.targets[def.owner].module_name),
                         span,
-                    ))),
+                        forwarding
+                            .symbol
+                            .generics
+                            .iter()
+                            .map(|g| ty(&g.name, span))
+                            .collect(),
+                    ),
                     args: arguments,
                 },
                 span,
@@ -297,83 +301,24 @@ impl Expander<'_> {
         self.generated
             .push((def.owner, TempGlobalStmt::Func(function)));
         node.0 = TempExpr::Call {
-            callee: TempCallee::Expr(Box::new(expr(
-                &format!("{}::{helper}", self.plan.targets[call_owner].module_name),
-                span,
-            ))),
-            args: expanded_args,
+            callee: {
+                let name = format!("{}::{helper}", self.plan.targets[call_owner].module_name);
+                if !explicit.is_empty()
+                    && matches!(pack, Some(pack::Pack::Args(_)))
+                    && args.len() > fixed
+                {
+                    TempCallee::PartialPath {
+                        path: path(&name),
+                        args: std::mem::take(explicit),
+                    }
+                } else {
+                    pack::callee(&name, span, std::mem::take(explicit))
+                }
+            },
+            args: std::mem::take(args),
         };
         Ok(())
     }
-}
-
-fn unroll(
-    scope: &mut TempScope,
-    pack: &str,
-    start: usize,
-    end: usize,
-    span: Span,
-) -> Result<(), String> {
-    let mut out = vec![];
-    for (statement, location) in std::mem::take(&mut scope.statements) {
-        match statement {
-            TempStmt::MacroFor {
-                binding,
-                sequence,
-                scope: body,
-            } => {
-                let mut source = &sequence.0;
-                while let TempExpr::Group(inner) = source {
-                    source = &inner.0;
-                }
-                if !matches!(source, TempExpr::Path(path) if path.segments.len() == 1 && path.segments[0] == pack)
-                {
-                    let mut body = body;
-                    unroll(&mut body, pack, start, end, span)?;
-                    out.push((
-                        TempStmt::MacroFor {
-                            binding,
-                            sequence,
-                            scope: body,
-                        },
-                        location,
-                    ));
-                    continue;
-                }
-                for i in start..end {
-                    let mut expanded = body.clone();
-                    substitute_scope(
-                        &mut expanded,
-                        &HashMap::from([(binding.0.clone(), format!("__macro_arg_{i}"))]),
-                    );
-                    unroll(&mut expanded, pack, start, end, span)?;
-                    out.push((TempStmt::Anonymous(expanded), location));
-                }
-            }
-            mut statement => {
-                match &mut statement {
-                    TempStmt::Anonymous(scope)
-                    | TempStmt::Environment { scope, .. }
-                    | TempStmt::While { scope, .. }
-                    | TempStmt::For { scope, .. } => unroll(scope, pack, start, end, span)?,
-                    TempStmt::If {
-                        then_scope,
-                        else_scope,
-                        ..
-                    } => {
-                        unroll(then_scope, pack, start, end, span)?;
-                        if let Some(scope) = else_scope {
-                            unroll(scope, pack, start, end, span)?
-                        }
-                    }
-                    _ => {}
-                }
-                out.push((statement, location));
-            }
-        }
-    }
-    scope.statements = out;
-    Ok(())
 }
 
 fn substitute_precheck(

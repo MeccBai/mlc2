@@ -1,11 +1,12 @@
 import std::mem;
+import std::meta;
 import std::builtin;
 
 
 doc {
     summary: "An owning, growable string with a trailing NUL and automatic buffer cleanup.",
 }
-export unit String {
+export unit String : std::meta::Unsafe {
     data: res $mut i8;
     length: u64;
     capacity: u64;

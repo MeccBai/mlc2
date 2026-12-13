@@ -10,7 +10,7 @@ fn allocation_failure_aborts_without_resource_cleanup() {
     let root = tempfile::tempdir().unwrap();
     fs::write(
         root.path().join("main.mml"),
-        "import std::mem; func main() -> i32 { \
+        "import std::mem; #[unsafe]# func main() -> i32 { \
          var first:res = std::mem::alloc<i32>(1); \
          var second:res = std::mem::alloc<i32>(1); return 0; }",
     )

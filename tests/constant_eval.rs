@@ -330,7 +330,7 @@ fn constant_evaluation_rejects_direct_c_abi_calls() {
 fn target_pointer_config_controls_malloc_size_t_width() {
     let target = "i686-pc-windows-msvc";
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("main.mml"),"import std::mem;func main()->i32{var p:res=std::mem::alloc<i32>(1);std::mem::dealloc<i32>(p);return 0;}").unwrap();
+    fs::write(root.path().join("main.mml"),"import std::mem;#[unsafe]# func main()->i32{var p:res=std::mem::alloc<i32>(1);std::mem::dealloc<i32>(p);return 0;}").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
         .args(["ll", "main.mml", "--triplet", target])

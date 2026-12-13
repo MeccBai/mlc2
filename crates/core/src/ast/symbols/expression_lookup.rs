@@ -37,17 +37,35 @@ pub(in crate::ast) fn bound_method_accessible(
     index: InterfaceIndex,
     generic: bool,
 ) -> bool {
+    bound_accessible(
+        context,
+        symbols,
+        owner,
+        index,
+        generic,
+        |requirement| matches!(requirement, crate::ast::generic::Constraints::Interface(interface) if interface.name == name),
+    )
+}
+
+pub(in crate::ast) fn bound_accessible(
+    context: Option<&symbols::StatementContext>,
+    symbols: &dyn Resolution,
+    owner: crate::ast::TypeIndex,
+    index: InterfaceIndex,
+    generic: bool,
+    satisfies: impl Fn(&crate::ast::generic::Constraints) -> bool,
+) -> bool {
     let method = symbols.get_interface(index, generic);
-    method.public && method.exported && context.is_some_and(|context| {
-        context.type_bindings().iter().any(|(parameter, ty)| {
-            owner.type_check(false, ty, symbols)
-                && context.generic_parameter(parameter).is_some_and(|index| {
-                    symbols.get_generic(index).requires.iter().any(|requirement| {
-                        matches!(requirement, crate::ast::generic::Constraints::Interface(interface) if interface.name == name)
+    method.public
+        && method.exported
+        && context.is_some_and(|context| {
+            context.type_bindings().iter().any(|(parameter, ty)| {
+                owner.type_check(false, ty, symbols)
+                    && context.generic_parameter(parameter).is_some_and(|index| {
+                        symbols.get_generic(index).requires.iter().any(&satisfies)
                     })
-                })
+            })
         })
-    })
 }
 
 pub(in crate::ast) fn associated_candidate(

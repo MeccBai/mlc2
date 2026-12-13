@@ -106,14 +106,14 @@ fn static_zero_divisors_are_rejected_independently_of_runtime_guards() {
 }
 
 #[test]
-fn escape_check_uses_signature_and_can_be_disabled() {
+fn lifetime_check_uses_signature_and_can_be_disabled() {
     let source = "func bad()->$i32{var x=1;return @x;} func main()->i32{return 0;}";
     let error = generate_eir(source, SafeConfig::default(), false)
         .unwrap_err()
         .to_string();
     assert!(error.contains("Returning a reference"), "{error}");
     let safe = SafeConfig {
-        escape_analysis: false,
+        lifetime_check: false,
         ..SafeConfig::default()
     };
     generate_eir(source, safe, false).unwrap();

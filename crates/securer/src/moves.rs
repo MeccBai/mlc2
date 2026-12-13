@@ -7,7 +7,10 @@ use mlc_core::ast::linear::{
 use mlc_core::ast::types::TypeLookup;
 use mlc_syntax::parser::out::Span;
 
+pub(super) mod borrow;
+mod flow;
 mod induction;
+use flow::{Domain, Forward, join};
 use induction::Counter;
 
 use crate::{SafetyError, SafetyErrorKind};
@@ -18,7 +21,7 @@ pub(super) fn check(body: &LinearBody, symbols: &dyn TypeLookup) -> Result<(), S
         symbols: Some(symbols),
         counter: None,
     }
-    .block(body.statements(), Moved::default())?;
+    .run(Moved::default())?;
     Ok(())
 }
 
@@ -79,6 +82,13 @@ impl Projection {
 }
 
 impl Place {
+    fn local(binding: &VariableId) -> Self {
+        Self {
+            root: binding.clone(),
+            global: false,
+            projections: vec![],
+        }
+    }
     fn project(mut self, projection: Projection) -> Self {
         self.projections.push(projection);
         self
@@ -156,37 +166,6 @@ impl Moved {
     }
 }
 
-fn join(destination: &mut Option<Moved>, incoming: Option<Moved>) {
-    if let Some(incoming) = incoming {
-        match destination {
-            Some(destination) => destination.merge(incoming),
-            None => *destination = Some(incoming),
-        }
-    }
-}
-
-#[derive(Default)]
-struct Flow {
-    next: Option<Moved>,
-    breaks: Option<Moved>,
-    continues: Option<Moved>,
-}
-
-impl Flow {
-    fn next(next: Option<Moved>) -> Self {
-        Self {
-            next,
-            ..Self::default()
-        }
-    }
-
-    fn merge(&mut self, other: Self) {
-        join(&mut self.next, other.next);
-        join(&mut self.breaks, other.breaks);
-        join(&mut self.continues, other.continues);
-    }
-}
-
 #[derive(Clone, Copy)]
 struct Checker<'a> {
     body: &'a LinearBody,
@@ -194,198 +173,49 @@ struct Checker<'a> {
     counter: Option<Counter<'a>>,
 }
 
-impl Checker<'_> {
-    fn block(&self, statements: &[Stmt], moved: Moved) -> Result<Flow, SafetyError> {
-        let mut flow = Flow::next(Some(moved));
-        for statement in statements {
-            let Some(moved) = flow.next.take() else { break };
-            flow.merge(self.statement(statement, moved)?);
-        }
-        Ok(flow)
+impl Domain for Moved {
+    fn merge(&mut self, other: Self) {
+        Moved::merge(self, other)
     }
-
-    fn statement(&self, statement: &Stmt, moved: Moved) -> Result<Flow, SafetyError> {
-        let flow = match statement {
-            Stmt::SourcePosition(_) => Flow::next(Some(moved)),
-            Stmt::Declare {
-                binding,
-                initializer,
-            } => {
-                let mut next = self.read(*initializer, moved)?;
-                if let Some(next) = &mut next {
-                    next.write(&Place {
-                        root: binding.clone(),
-                        global: false,
-                        projections: vec![],
-                    });
-                }
-                Flow::next(next)
-            }
-            Stmt::Assign { left, right, .. } => Flow::next(self.assign(*left, *right, moved)?),
-            Stmt::Evaluate(expr) => Flow::next(self.read(*expr, moved)?),
-            Stmt::Return(expr) => {
-                if let Some(expr) = expr {
-                    self.read(*expr, moved)?;
-                }
-                Flow::default()
-            }
-            Stmt::If {
-                condition,
-                then_branch,
-                else_branch,
-            } => {
-                let Some(moved) = self.read(*condition, moved)? else {
-                    return Ok(Flow::default());
-                };
-                let known = boolean(self.body.result(*condition));
-                let mut flow = Flow::default();
-                if known != Some(false) {
-                    flow.merge(self.block(then_branch, moved.clone())?);
-                }
-                if known != Some(true) {
-                    flow.merge(self.block(else_branch.as_deref().unwrap_or_default(), moved)?);
-                }
-                flow
-            }
-            Stmt::While { condition, body } => self.loop_body(*condition, body, None, moved)?,
-            Stmt::For {
-                init,
-                condition,
-                execution,
-                body,
-            } => {
-                let mut init = match init {
-                    Some(init) => self.statement(init, moved)?,
-                    None => Flow::next(Some(moved)),
-                };
-                if let Some(moved) = init.next.take() {
-                    init.merge(self.loop_body(*condition, body, execution.as_deref(), moved)?);
-                }
-                init
-            }
-            Stmt::Match { value, branches } => {
-                let mut unmatched = self.read(*value, moved)?;
-                let mut flow = Flow::default();
-                for (pattern, statements) in branches {
-                    let Some(moved) = unmatched.take() else { break };
-                    let matched = match pattern {
-                        Some(pattern) => self.read(*pattern, moved)?,
-                        None => Some(moved),
-                    };
-                    if let Some(matched) = matched {
-                        flow.merge(self.block(statements, matched.clone())?);
-                        if pattern.is_some() {
-                            unmatched = Some(matched);
-                        }
-                    }
-                }
-                join(&mut flow.next, unmatched);
-                flow
-            }
-            Stmt::VariantMatch {
-                value,
-                branches,
-                default,
-                ..
-            } => {
-                let Some(moved) = self.read(*value, moved)? else {
-                    return Ok(Flow::default());
-                };
-                let mut flow = Flow::default();
-                for (_, binding, statements) in branches {
-                    let mut matched = moved.clone();
-                    matched.write(&Place {
-                        root: binding.clone(),
-                        global: false,
-                        projections: vec![],
-                    });
-                    flow.merge(self.block(statements, matched)?);
-                }
-                if let Some(default) = default {
-                    flow.merge(self.block(default, moved)?);
-                }
-                flow
-            }
-            Stmt::Block(statements) => self.block(statements, moved)?,
-            Stmt::Break => Flow {
-                breaks: Some(moved),
-                ..Flow::default()
-            },
-            Stmt::Continue => Flow {
-                continues: Some(moved),
-                ..Flow::default()
-            },
-        };
-        Ok(flow)
+    fn size(&self) -> usize {
+        self.0.len()
     }
-
-    fn loop_body(
+    fn change_indexes(&mut self, update: impl FnMut(Element) -> Element) {
+        Moved::change_indexes(self, update)
+    }
+}
+impl Forward for Checker<'_> {
+    type State = Moved;
+    fn body(&self) -> &LinearBody {
+        self.body
+    }
+    fn iteration(&self, condition: Expr, body: &[Stmt], step: Option<&Stmt>) -> (Self, bool) {
+        let counter = self
+            .symbols
+            .and_then(|s| induction::prove(self.body, s, condition, body, step));
+        (
+            Self {
+                counter: counter.or(self.counter),
+                ..*self
+            },
+            counter.is_some(),
+        )
+    }
+    fn variant(&self, _: Expr, binding: &VariableId, state: &mut Moved) {
+        state.write(&Place::local(binding));
+    }
+    fn declare(
         &self,
-        condition: Expr,
-        statements: &[Stmt],
-        execution: Option<&Stmt>,
-        entry: Moved,
-    ) -> Result<Flow, SafetyError> {
-        let counter = self.symbols.and_then(|symbols| {
-            induction::prove(self.body, symbols, condition, statements, execution)
-        });
-        let iteration = Self {
-            counter: counter.or(self.counter),
-            ..*self
-        };
-        let mut header = entry;
-        let mut exit = None;
-        let known = boolean(self.body.result(condition));
-        loop {
-            let Some(tested) = iteration.read(condition, header.clone())? else {
-                break;
-            };
-            if known != Some(true) {
-                join(&mut exit, Some(tested.clone()));
-            }
-            if known == Some(false) {
-                break;
-            }
-            let mut flow = iteration.block(statements, tested)?;
-            join(&mut exit, flow.breaks);
-            join(&mut flow.next, flow.continues);
-            if let Some(execution) = execution
-                && let Some(moved) = flow.next.take()
-            {
-                flow = iteration.statement(execution, moved)?;
-                join(&mut exit, flow.breaks);
-                join(&mut flow.next, flow.continues);
-            }
-            let Some(mut back) = flow.next else { break };
-            if counter.is_some() {
-                back.change_indexes(|element| match element {
-                    Element::Current(loop_condition) if loop_condition == condition => {
-                        Element::Earlier(condition)
-                    }
-                    _ => element,
-                });
-            }
-            let previous_len = header.0.len();
-            header.merge(back);
-            if previous_len == header.0.len() {
-                break;
-            }
+        binding: &VariableId,
+        expr: Expr,
+        state: Moved,
+    ) -> Result<Option<Moved>, SafetyError> {
+        let mut next = self.read(expr, state)?;
+        if let Some(state) = &mut next {
+            state.write(&Place::local(binding));
         }
-        if counter.is_some()
-            && let Some(exit) = &mut exit
-        {
-            exit.change_indexes(|element| match element {
-                Element::Current(loop_condition) | Element::Earlier(loop_condition)
-                    if loop_condition == condition =>
-                {
-                    Element::Unknown
-                }
-                _ => element,
-            });
-        }
-        Ok(Flow::next(exit))
+        Ok(next)
     }
-
     fn assign(&self, left: Expr, right: Expr, moved: Moved) -> Result<Option<Moved>, SafetyError> {
         let Some((moved, place)) = self.eval(left, moved, false)? else {
             return Ok(None);
@@ -400,7 +230,8 @@ impl Checker<'_> {
     fn read(&self, expression: Expr, moved: Moved) -> Result<Option<Moved>, SafetyError> {
         Ok(self.eval(expression, moved, true)?.map(|(moved, _)| moved))
     }
-
+}
+impl Checker<'_> {
     fn eval(
         &self,
         expression: Expr,
@@ -598,7 +429,9 @@ impl Facts<'_> {
             }
             ExprInst::Unary { input, span, .. } => self.read(input, moved, *span)?,
             ExprInst::EnumPayload { source, .. } => self.read(source, moved, fallback)?,
-            ExprInst::RefOf { place, span, .. } => self.read(place, moved, *span)?,
+            ExprInst::RefOf { place, span, .. }
+            | ExprInst::MutRefOf { place, span, .. }
+            | ExprInst::SubRef { place, span, .. } => self.read(place, moved, *span)?,
             ExprInst::RefCopy { source, span, .. } => self.read(source, moved, *span)?,
             ExprInst::Binary { left, right, .. } => {
                 self.read(left, moved, fallback)?;

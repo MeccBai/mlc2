@@ -250,11 +250,13 @@ fn safe_profiles_follow_final_mode_and_inherit_individual_flags() {
 [Safe]
 IntegerOverflow = false
 ArrayBounds = false
+BorrowCheck = false
 [Safe.Debug]
+BorrowCheck = true
 IntegerOverflow = true
 [Safe.Release]
 MoveCheck = false
-EscapeAnalysis = false
+LifetimeCheck = false
 DivisionByZero = false
 [Project]
 Name = "demo"
@@ -276,7 +278,8 @@ Mode = "release"
         integer_overflow: false,
         array_bounds: false,
         move_check: false,
-        escape_analysis: false,
+        lifetime_check: false,
+        borrow_check: false,
         division_by_zero: false,
     };
     assert_eq!(paths.safe(), release);
@@ -298,6 +301,7 @@ Mode = "release"
         assert_eq!(paths.safe(), expected);
     }
     for invalid in [
+        "EscapeAnalysis = true",
         "Typo = true",
         "[Debug]\nTypo = true",
         "[Other]\nMoveCheck = false",

@@ -94,6 +94,8 @@ pub enum IllegalUseError {
     InvalidSelfBinding,
     TypeUsedAsValue,
     UnsupportedSymbolValue,
+    InvalidResource { reason: String },
+    UnsafeRequired { operation: String },
     SymbolNotCallable,
     EnvironmentOwnsResource,
     GlobalVariableBorrow,

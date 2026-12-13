@@ -1,6 +1,76 @@
 import std::builtin;
 import std::mem;
 import std::fmt;
+import std::meta;
+
+
+doc {
+    summary: "An integer of any width or signedness.",
+}
+export generic Integer {
+    std::generic::is_integer;
+};
+
+doc {
+    summary: "A floating-point number.",
+}
+export generic Float {
+    std::generic::is_float;
+};
+
+doc {
+    summary: "A type supporting addition with another value of the same type.",
+}
+export generic Addable {
+    std::generic::operator<Add>;
+};
+
+doc {
+    summary: "A type supporting addition, subtraction, multiplication and division.",
+}
+export generic Arithmetic {
+    Addable;
+    std::generic::operator<Sub>;
+    std::generic::operator<Mul>;
+    std::generic::operator<Div>;
+};
+
+doc {
+    summary: "A type supporting equality comparison.",
+}
+export generic Equatable {
+    std::generic::operator<Eq>;
+};
+
+doc {
+    summary: "A type supporting equality and ordering comparisons.",
+}
+export generic Comparable {
+    Equatable;
+    std::generic::operator<Less>;
+    std::generic::operator<LessEq>;
+    std::generic::operator<Great>;
+    std::generic::operator<GreatEq>;
+};
+
+doc {
+    summary: "Add one or more values from left to right.",
+    generics @1: "The common type of all operands.",
+    param @1: "Starting value.",
+    param @2: "Remaining values in evaluation order.",
+    returns: "The sum, or the starting value when no other values are supplied.",
+}
+export macro func<T:Addable> sum!(
+    initial: T,
+    values: std::meta::Pack<T>
+) -> T {
+    var total = initial;
+    static for value in values {
+        total = total + value;
+    }
+    return total;
+}
+
 
 doc {
     summary: "Successful result payload.",

@@ -243,6 +243,8 @@ fn has_effect(instruction: &ExprInst) -> bool {
             | ExprInst::Read { .. }
             | ExprInst::Copy { .. }
             | ExprInst::RefOf { .. }
+            | ExprInst::MutRefOf { .. }
+            | ExprInst::SubRef { .. }
             | ExprInst::RefCopy { .. }
             | ExprInst::EnumPayload { .. }
             | ExprInst::FunctionAddress { .. }
@@ -304,6 +306,8 @@ fn destination(instruction: &ExprInst) -> Option<TempId> {
         | ExprInst::Unary { dst, .. }
         | ExprInst::EnumPayload { dst, .. }
         | ExprInst::RefOf { dst, .. }
+        | ExprInst::MutRefOf { dst, .. }
+        | ExprInst::SubRef { dst, .. }
         | ExprInst::RefCopy { dst, .. }
         | ExprInst::Move { dst, .. } => dst.id,
         ExprInst::ShortCircuit { .. } | ExprInst::CheckNonZero { .. } => return None,
@@ -337,6 +341,8 @@ fn visit_operands<'a>(instruction: &'a ExprInst, visit: &mut impl FnMut(&'a Expr
         | ExprInst::MemberAddress { base: source, .. }
         | ExprInst::Unary { input: source, .. }
         | ExprInst::RefOf { place: source, .. }
+        | ExprInst::MutRefOf { place: source, .. }
+        | ExprInst::SubRef { place: source, .. }
         | ExprInst::InitializeUnion {
             payload: source, ..
         }

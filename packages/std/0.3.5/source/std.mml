@@ -13,6 +13,14 @@ export using println = std::fmt::println;
 export using eprint = std::fmt::eprint;
 export using eprintln = std::fmt::eprintln;
 export using Vec = std::collection::Vec;
+export using vec = std::collection::vec::vec;
+export using sum = std::utils::sum;
+export using Addable = std::utils::Addable;
+export using Integer = std::utils::Integer;
+export using Float = std::utils::Float;
+export using Arithmetic = std::utils::Arithmetic;
+export using Equatable = std::utils::Equatable;
+export using Comparable = std::utils::Comparable;
 
 export using Success = std::utils::Success;
 export using Failure = std::utils::Failure;

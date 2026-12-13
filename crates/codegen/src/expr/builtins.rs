@@ -17,8 +17,8 @@ impl Expander<'_> {
         match op {
             Intrinsic::Alloc {
                 element_type,
-                zeroed,
-            } => self.emit_alloc(element_type, zeroed, first),
+                null_init,
+            } => self.emit_alloc(element_type, null_init, first),
             Intrinsic::Dealloc { resource_type } => self.emit_dealloc(resource_type, first.value),
             Intrinsic::Cast { target } => self.emit_numeric_cast(target, first),
             Intrinsic::Address { .. } => self.emit_address(first),

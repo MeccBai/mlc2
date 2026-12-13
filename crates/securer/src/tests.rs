@@ -139,7 +139,7 @@ fn moving_a_field_preserves_its_siblings_and_reassignment_restores_it() {
 }
 
 #[test]
-fn escape_check_uses_reference_parameters_or_allocation() {
+fn lifetime_check_rejects_local_storage_including_owned_allocations() {
     let source = "func main() -> $i32 { var local = 0; return @local; }";
     assert_eq!(
         analyze(source, SafeConfig::default()).unwrap_err().kind,
@@ -149,7 +149,7 @@ fn escape_check_uses_reference_parameters_or_allocation() {
         analyze(
             source,
             SafeConfig {
-                escape_analysis: false,
+                lifetime_check: false,
                 ..SafeConfig::default()
             }
         )
@@ -157,11 +157,14 @@ fn escape_check_uses_reference_parameters_or_allocation() {
     );
     let source = "func main(p:$i32) -> $i32 { return p; }";
     assert!(analyze(source, SafeConfig::default()).is_ok());
-    let source = "import std::mem; func main() -> $i32 {
+    let source = "import std::mem; #[unsafe]# func main() -> $i32 {
         var p:res = std::mem::alloc<i32>(1);
         return @p[0];
     }";
-    assert!(analyze(source, SafeConfig::default()).is_ok());
+    assert_eq!(
+        analyze(source, SafeConfig::default()).unwrap_err().kind,
+        SafetyErrorKind::ReferenceReturnWithoutSource
+    );
 }
 
 #[test]
@@ -250,4 +253,142 @@ fn resource_growth_can_move_through_a_reference_field() {
         buffer -> data = next;
     }";
     assert!(analyze(source, SafeConfig::default()).is_ok());
+}
+
+#[test]
+fn borrow_liveness() {
+    use SafetyErrorKind::*;
+    let run = |body: &str| {
+        analyze(
+            &format!("func main(flag:bool) -> i32 {{ var a=1; var b=2; {body} }}"),
+            SafeConfig::default(),
+        )
+        .map(drop)
+        .map_err(|e| e.kind)
+    };
+    assert_eq!(run("val p=@a; a=2; return $p;"), Err(BorrowConflict));
+    assert_eq!(run("val p=@a; val x=$p; a=2; return x;"), Ok(()));
+    assert_eq!(
+        run("val p=@mut a; val q=@$p; $p=2; return $q;"),
+        Err(BorrowConflict)
+    );
+    assert_eq!(
+        run("val p=@mut a; val q=@$p; val x=$q; $p=2; return x;"),
+        Ok(())
+    );
+    assert_eq!(run("var p=@a; if(flag){p=@b; a=3;} return $p;"), Ok(()));
+    assert_eq!(
+        run("var p=@a; if(flag){p=@b;} a=3; return $p;"),
+        Err(BorrowConflict)
+    );
+    assert_eq!(
+        run("val p=@a; while(flag){b=$p; a=2; continue;} return b;"),
+        Err(BorrowConflict)
+    );
+    assert_eq!(
+        run("val p=@a; while(flag){b=$p; a=2; break;} return b;"),
+        Ok(())
+    );
+    assert_eq!(
+        run("var p=@a; if(flag){var c=3; p=@c;} return $p;"),
+        Err(ExpiredBorrow)
+    );
+}
+
+#[test]
+fn projected_loans_and_parameter_aliases() {
+    use SafetyErrorKind::*;
+    let run = |src: &str| {
+        analyze(src, SafeConfig::default())
+            .map(drop)
+            .map_err(|e| e.kind)
+    };
+    let pair = "unit Pair {pub a:i32; pub b:i32;};
+ func main()->i32 {var t=Pair{1,2}; val p=@t.a; t.b=5; return $p;}";
+    assert_eq!(run(pair), Ok(()));
+    assert_eq!(run(&pair.replace("t.b=5", "t.a=5")), Err(BorrowConflict));
+    assert_eq!(
+        run("func main(p:$mut i32)->i32 {val q=p; val x=@$q; $p=2; return $x;}"),
+        Err(BorrowConflict)
+    );
+    assert_eq!(
+        run("func main(p:$i32)->$i32 {var x=1; return @x;}"),
+        Err(ReferenceReturnWithoutSource)
+    );
+    assert_eq!(
+        run("func main(p:$i32)->$i32 {val q=p; return @$q;}"),
+        Ok(())
+    );
+    assert_eq!(
+        run(
+            "func take(p:res $mut i32){} func main(p:res $mut i32)->i32 {val q=@p[0]; take(p); return $q;}"
+        ),
+        Err(BorrowConflict)
+    );
+    let array = "func main(i:i32)->i32 {var a:[i32:2]=[1,2]; val p=@a[0]; a[1]=3; return $p;}";
+    assert_eq!(run(array), Ok(()));
+    assert_eq!(run(&array.replace("a[1]", "a[i]")), Err(BorrowConflict));
+}
+
+#[test]
+fn references_across_calls() {
+    use SafetyErrorKind::*;
+    let run = |src: &str| {
+        analyze(src, SafeConfig::default())
+            .map(drop)
+            .map_err(|e| e.kind)
+    };
+    assert_eq!(
+        run(
+            "func identity(p:$i32)->$i32{return p;} func main()->i32{var a=1;val p=identity(@a);a=3;return $p;}"
+        ),
+        Err(BorrowConflict)
+    );
+    assert_eq!(
+        run(
+            "func update(p:$mut i32){$p=1;} func main(p:$mut i32)->i32{val q=@$p;update(p);return $q;}"
+        ),
+        Err(BorrowConflict)
+    );
+    assert_eq!(
+        run("unit Out {pub value:$i32;}; func main(out:$mut Out){var a=1;out->value=@a;}"),
+        Err(EscapingStore)
+    );
+}
+
+#[test]
+fn borrowing_pointer_storage_excludes_direct_use_until_last_deref() {
+    let source = "func main()->i32 {
+        var a=10; var p=@mut a; var q=@mut p; var r=@mut q;
+        $$q=20; return $$$r;
+    }";
+    assert_eq!(
+        analyze(source, SafeConfig::default()).unwrap_err().kind,
+        SafetyErrorKind::BorrowConflict
+    );
+}
+
+#[test]
+fn lifetime_and_borrow_checks_are_independent() {
+    let expired =
+        "func main(flag:bool)->i32 {var a=0; var p=@a; if(flag){var b=1; p=@b;} return $p;}";
+    let conflict = "func main()->i32 {var a=0; val p=@a; a=1; return $p;}";
+    for lifetime_check in [false, true] {
+        for borrow_check in [false, true] {
+            let safe = SafeConfig {
+                lifetime_check,
+                borrow_check,
+                ..Default::default()
+            };
+            let error = |source| analyze(source, safe).err().map(|e| e.kind);
+            assert_eq!(
+                error(expired),
+                lifetime_check.then_some(SafetyErrorKind::ExpiredBorrow)
+            );
+            assert_eq!(
+                error(conflict),
+                borrow_check.then_some(SafetyErrorKind::BorrowConflict)
+            );
+        }
+    }
 }

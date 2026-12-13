@@ -26,7 +26,7 @@ impl std::fmt::Display for Warning {
             Self::AttributeNotFound => write!(f, "Unknown attribute"),
             Self::ArrayInitializerZeroFilled { supplied, length } => write!(
                 f,
-                "Array initializer supplies {supplied} of {length} elements; remaining elements are zero-initialized"
+                "Array initializer supplies {supplied} of {length} elements. Remaining elements use zero for ordinary fields and the declared null value for resources"
             ),
         }
     }

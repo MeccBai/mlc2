@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 mod editor;
+mod pack;
 mod substitute;
 pub use editor::{reflection_bindings, reflection_signature};
 use substitute::substitute_scope;
@@ -38,6 +39,7 @@ pub enum TargetInput<'a> {
 #[derive(Clone)]
 struct Definition {
     owner: usize,
+    pack: Option<pack::Pack>,
     value: TempMacroFunc,
 }
 struct Expander<'a> {
@@ -110,11 +112,14 @@ pub fn expand_indexed(
             match item {
                 TempGlobalStmt::MacroFunc(value) => {
                     let name = format!("{}::{}", target.module_name, value.name);
+                    let pack =
+                        pack::Pack::parse(&value.params).map_err(|e| format!("{name}!: {e}"))?;
                     if ex
                         .definitions
                         .insert(
                             name.clone(),
                             Definition {
+                                pack,
                                 owner: target.id,
                                 value: value.clone(),
                             },

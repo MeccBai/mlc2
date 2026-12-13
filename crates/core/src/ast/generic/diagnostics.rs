@@ -46,6 +46,13 @@ impl GenericIndex {
             let (rule, reason) = match constraint {
                 Constraints::Type(rule) if !rule.check(param, symbols) => {
                     let (name, reason) = match rule {
+                        GenericTypeRequire::Operator(op) => (
+                            format!(
+                                "std::generic::operator<{}>",
+                                crate::ast::attribute::operator_name(op)
+                            ),
+                            "the type must support this operator unambiguously".into(),
+                        ),
                         GenericTypeRequire::Integer => (
                             "std::generic::is_integer".into(),
                             "an integer type is required".into(),

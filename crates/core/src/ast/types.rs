@@ -40,6 +40,7 @@ use crate::parser::out::{Spanned, TempType};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MacroType {
+    Pack(String),
     Args(Option<String>),
     Arg(Option<String>),
     Name,
@@ -60,6 +61,7 @@ impl MacroType {
             return None;
         }
         match name.as_str() {
+            "Pack" => requirement.map(Self::Pack),
             "Args" => Some(Self::Args(requirement)),
             "Arg" => Some(Self::Arg(requirement)),
             "Name" if requirement.is_none() => Some(Self::Name),
@@ -77,6 +79,7 @@ impl MacroType {
 impl std::fmt::Display for MacroType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let (name, requirement) = match self {
+            Self::Pack(element) => ("Pack", Some(element.as_str())),
             Self::Args(requirement) => ("Args", requirement.as_deref()),
             Self::Arg(requirement) => ("Arg", requirement.as_deref()),
             Self::Name => ("Name", None),

@@ -479,6 +479,23 @@ func main() -> i32 {
 | std::generic::is_signed;   | 有符号数值类型 |
 | std::generic::min_bits<N>; | 最小位宽       |
 | std::generic::max_bits<N>; | 最大位宽       |
+| std::generic::operator<Tag>; | 类型支持指定的运算符 |
+
+运算符标签与 `#[operator(Tag)]#` 共用，支持 `Add`、`Sub`、`Mul`、`Div`、`Mod`、`Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`、`Index` 和 `IndexMut`。算术和比较约束针对同类型操作数。整数和浮点数支持算术和比较，布尔和枚举支持相等、不等。数组支持两种下标操作，引用只有在指向可写数据时才满足 `IndexMut`。Unit 必须有唯一对应的重载，调用处仍检查可见性和 `env`。多个约束可以组合。
+
+```rust
+generic Addable {
+    std::generic::operator<Add>;
+}
+
+func<T:Addable> add(left:T, right:T) -> T {
+    return left + right;
+}
+
+func main() -> i32 {
+    return add(1, 2) - 3;
+}
+```
 
 这些约束名称由编译器识别，无需 import std::generic。
 一个 generic 内各要求同时满足；也可要求具体 Interface 签名。
@@ -654,6 +671,68 @@ func main() -> i32 { return classify(3); }
 
 ## 18. Res、move 与自动析构
 
+### 自定义资源策略
+
+用 `resource` 声明底层句柄类型、空值和释放函数。下面的计数器模拟关闭文件，句柄 0 有效，-1 表示无资源。
+
+```rust
+global var released: i32 = 0;
+
+resource File: i32 {
+    null = -1;
+    deconstruct = close(self);
+}
+
+func close(fd: i32) {
+    released += 1;
+}
+
+func example() {
+    var a: res<File> = 0;
+    var b: res<File> = a;
+}
+```
+
+显式声明的局部变量可从底层句柄接管所有权。调用者负责保证不会重复接管同一个外部句柄。移动把原槽位置为空值，析构跳过空值。释放函数接收底层值本体，可返回 void 或整数，返回的状态码会被丢弃。包含资源的 Unit、数组和 Union 继承移动语义，Union 只清理活跃分支。
+
+泛型策略接受一个类型参数，匹配模式为 `T`、`$T` 或 `$mut T`。实际句柄必须是整数或普通引用。使用 `res<策略, 句柄类型>` 指定具体类型。
+
+```rust
+resource<T> Handle: $T {
+    null = null;
+    deconstruct = release<T>(self);
+}
+
+func<T> release(ptr: $T) {
+    // 此处调用外部资源的释放接口
+}
+
+func example(ptr: $i32) {
+    var handle: res<Handle, $i32> = ptr;
+}
+```
+
+每个自定义资源管理一个句柄。内建的 `Mem` 管理动态数量的元素，`res<Mem, $mut i32>` 可简写为 `res<$mut i32>`。分配含资源的元素时使用 `std::mem::null_alloc<T>(count)`，按策略递归初始化空值。普通字段补零，Union 的空状态为 tag 0。空状态允许直接析构，读取普通引用前仍需写入有效地址。
+
+### 内存操作授权
+
+调用 `std::mem` 需要导入模块并获得授权。给普通函数或单个 Interface 添加 `#[unsafe]#` 即可授权函数体。也可以在导入 `std::meta` 后给 Unit 派生 `std::meta::Unsafe`，授权定义该 Unit 的模块内的所有实例方法和静态方法。泛型实例沿用定义处的授权，其他模块的扩展方法需要单独授权。
+
+```rust
+import std::meta;
+import std::mem;
+
+unit<T> Buffer : std::meta::Unsafe {
+    data: res $mut T;
+};
+
+pub Buffer<T>::func new(count: u64) -> Buffer<T> {
+    return Buffer<T>{std::mem::null_alloc<T>(count)};
+}
+```
+
+调用已授权的函数不要求调用方具有权限，也不会把权限传给调用方。宏展开后的内存操作由所在函数授权。该授权不关闭类型、移动或其他安全检查。
+
 ```rust
 import std::mem;
 
@@ -663,6 +742,7 @@ func consume(memory:res $mut i32) -> i32 {
     memory[0] = 42;
     return memory[0];
 }
+#[unsafe]#
 func main() -> i32 {
     var first:res = std::mem::alloc<i32>(4);
     first[0] = 1;
@@ -690,9 +770,8 @@ res $T / res $mut T 拥有分配；普通 Ref 不拥有。
 局部声明的 :res 从右侧推断完整资源类型，不允许用于函数签名或从普通 Ref 获得所有权。
 已有直接 Res 未显式声明 res 时创建普通只读 Ref；临时 Res 必须由明确所有者承接。
 函数的 Res 参数、返回值、资源聚合初始化和赋值按预期资源类型转移所有权。
-move 后清零源存储并禁止后续使用；分支中任一路径移动，汇合后全体失效。
-借用存活时禁止移动所有者；不能返回依赖局部资源的引用。
-循环内移动外层资源、部分资源成员 move、全局资源与 alloc 资源元素目前不支持。
+move 后将源槽位恢复为策略规定的空值。开启 MoveCheck 时，任一可达分支移动后未重新赋值，汇合后禁止继续使用。
+全局变量和编译期常量不能持有资源。分配包含资源的元素必须使用 `null_alloc`。
 
 退出作用域、return、break、continue 自动逆序清理。
 Unit 和固定数组递归析构资源成员；Union 只析构活跃候选。
@@ -721,6 +800,7 @@ alloc 是低层内存分配，不初始化元素；调用方须先写入再读�
 import std::mem;
 import std;
 
+#[unsafe]#
 func main() -> i32 {
     var memory:res = std::mem::alloc<i32>(1);
     memory[0] = 42;
@@ -815,7 +895,7 @@ C ABI 函数不允许泛型，参数中不能出现非 C ABI Unit（包含经 Re
 
 ## 22. 宏与编译期求值
 
-`macro func name!(..., args: std::meta::Args<Constraint>)` 声明宏函数，`static for` 按参数包展开。参数包宏的定义模块需显式导入 `std::meta`。示例、可见性和展开规则见 [宏函数](macros.md)。
+`macro func name!(..., args: std::meta::Args<Constraint>)` 声明异构参数包宏。`macro func<T> name!(args: std::meta::Pack<T>)` 接收同构参数包，可写 `name!<i32>()`。两者都用 `static for` 展开。参数包宏的定义模块需显式导入 `std::meta`。示例、可见性和展开规则见 [宏函数](macros.md)。
 
 `macro<T> func dump!(self)` 声明类型绑定宏。使用 `pub Point::func dump(self) = dump!<Point>();` 生成普通接口方法。也可以用 `macro unit` 定义可复用的方法集合，在 `unit A: B && C {}` 中应用，集合里的 `dump!()` 自动使用 `A` 作为类型实参。类型绑定宏可在展开时查询 Unit 字段并检查字段类型的约束。见 [类型绑定宏](macros.md#类型绑定宏)。
 
@@ -862,8 +942,8 @@ match (payload = object) {}
 terminate on an out-of-range index. Release callers must supply an index
 smaller than the vector length.
 
-Elements must be types supported by `std::mem::alloc<T>`. The vector owns
-its storage and expands it automatically when pushed past its capacity.
+The vector uses `std::mem::null_alloc<T>` to initialize its storage, including
+resource-owning elements. It expands automatically when pushed past capacity.
 
 `vec.iter()` visits elements in order by value or by read-only reference.
 `vec.iter_mut()` also lets you update elements in place with `for $mut`.

@@ -261,8 +261,25 @@ where
                 },
             });
 
+        let policy = path()
+            .then(operator(Token::Comma).ignore_then(ty.clone()).or_not())
+            .map(|(base, argument)| match argument {
+                Some(argument) => TypeExpr::Generic {
+                    base,
+                    args: vec![argument],
+                },
+                None => TypeExpr::Path(base),
+            });
         let resource = keyword(Token::Resource)
-            .ignore_then(reference.clone().map_with(|ty, extra| (ty, extra.span())))
+            .ignore_then(
+                reference
+                    .clone()
+                    .or(reference
+                        .clone()
+                        .or(policy)
+                        .delimited_by(operator(Token::LAngle), operator(Token::RAngle)))
+                    .map_with(|ty, extra| (ty, extra.span())),
+            )
             .map(|inner| TypeExpr::Resource {
                 inner: Box::new(inner),
             });

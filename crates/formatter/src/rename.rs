@@ -95,6 +95,7 @@ impl RenamePlan {
                     if let Some(receiver) = &m.receiver {
                         self.add(&receiver.type_parameter, Case::Pascal);
                     }
+                    self.generics(&m.generics);
                     self.params(&m.params);
                     if let Some((v, _)) = &m.pre {
                         self.variable(v);

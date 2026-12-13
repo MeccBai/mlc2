@@ -38,10 +38,9 @@ pub(crate) struct MetaLiteral {
 pub(crate) enum MacroArgs {
     Reflected(Vec<Rc<TempUnitMember>>),
     Variadic {
-        first: usize,
         caller: usize,
-        arguments: Rc<[Spanned<TempExpr>]>,
-        requirement: Option<String>,
+        arguments: Rc<[String]>,
+        ty: MacroType,
     },
 }
 
@@ -83,9 +82,7 @@ impl MacroValue {
 
     fn meta_type(&self) -> Option<MacroType> {
         Some(match self {
-            Self::Args(MacroArgs::Variadic { requirement, .. }) => {
-                MacroType::Args(requirement.clone())
-            }
+            Self::Args(MacroArgs::Variadic { ty, .. }) => ty.clone(),
             Self::Args(MacroArgs::Reflected(_)) => MacroType::Args(None),
             Self::Arg(_) => MacroType::Arg(None),
             Self::Type(_) | Self::ConcreteType(_) => MacroType::Type,
@@ -132,6 +129,12 @@ pub(crate) struct Evaluator<'a> {
 impl Evaluator<'_> {
     fn test_type(&self, operation: &str, ty: &TempType) -> Result<bool, String> {
         let kind = match ty {
+            TempType::Resource { inner }
+                if !matches!(inner.0, TempType::Reference { .. })
+                    && !matches!(&inner.0, TempType::Generic {base,..} if base.segments == ["Mem"]) =>
+            {
+                ""
+            }
             TempType::Reference { .. } | TempType::Resource { .. } => "is_ref",
             TempType::Function { .. } => "is_func",
             TempType::Path(path) | TempType::Generic { base: path, .. } => {

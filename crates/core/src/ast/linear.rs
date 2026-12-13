@@ -22,7 +22,7 @@ use crate::ast::{
 };
 use crate::parser::out::Span;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Expr(usize);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,7 +197,7 @@ pub enum ConstantData {
 pub enum Intrinsic {
     Alloc {
         element_type: TypeIndex,
-        zeroed: bool,
+        null_init: bool,
     },
     Dealloc {
         resource_type: TypeIndex,
@@ -320,6 +320,18 @@ pub enum ExprInst {
         source: ExprResult,
     },
     RefOf {
+        dst: ExprIdent,
+        place: ExprResult,
+        span: Span,
+    },
+    MutRefOf {
+        dst: ExprIdent,
+        place: ExprResult,
+        span: Span,
+    },
+    /// Borrow a projected place. Its defining address instruction records the
+    /// parent and projection, including the evaluated index for a subscript.
+    SubRef {
         dst: ExprIdent,
         place: ExprResult,
         mutable: bool,

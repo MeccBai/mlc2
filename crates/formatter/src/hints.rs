@@ -57,7 +57,7 @@ impl<'a> Hints<'a> {
                             Style::Vertical,
                         );
                     }
-                    this.signature(f.name_span, &[], &f.params, f.return_type.as_ref());
+                    this.signature(f.name_span, &f.generics, &f.params, f.return_type.as_ref());
                     if let Some((binding, check)) = &f.pre {
                         if let Some(pre) = this.find(span.start, binding.name_span.start, |token| {
                             *token == TokenPack::KeyWord(Token::Pre)
@@ -78,6 +78,14 @@ impl<'a> Hints<'a> {
                 }
                 TempGlobalStmt::Unit(unit) => {
                     this.generics(&unit.generics);
+                    if let Some(policy) = &unit.resource
+                        && let Some(first) = policy.arguments.first()
+                    {
+                        this.before(first.1.start, Token::LAngle, Style::Vertical);
+                        for ty in &policy.arguments {
+                            this.ty(ty);
+                        }
+                    }
                     if unit.is_union
                         && let Some(first) = unit.members.first()
                     {
@@ -91,9 +99,13 @@ impl<'a> Hints<'a> {
                 TempGlobalStmt::Variable(var) => this.variable(var),
                 TempGlobalStmt::Generic(generic) => {
                     this.generics(&generic.parameters);
-                    for (requirement, _) in &generic.requirements {
-                        if let TempConstraints::Interface(symbol) = requirement {
-                            this.interface(symbol);
+                    for (requirement, span) in &generic.requirements {
+                        match requirement {
+                            TempConstraints::Interface(symbol) => this.interface(symbol),
+                            TempConstraints::Type {
+                                argument: Some(_), ..
+                            } => this.within(span.start, span.end, Token::LAngle, Style::Vertical),
+                            _ => {}
                         }
                     }
                 }
@@ -336,7 +348,11 @@ impl<'a> Hints<'a> {
                     self.ty(ty);
                 }
             }
-            TempType::Reference { inner, .. } | TempType::Resource { inner } => self.ty(inner),
+            TempType::Reference { inner, .. } => self.ty(inner),
+            TempType::Resource { inner } => {
+                self.within(span.start, span.end, Token::LAngle, Style::Vertical);
+                self.ty(inner);
+            }
             TempType::Array { element, .. } | TempType::MetaArray { element, .. } => {
                 self.ty(element)
             }
@@ -390,7 +406,8 @@ impl<'a> Hints<'a> {
                         self.ty(owner);
                         self.within(owner.1.end, span.end, Token::LParen, Style::Vertical);
                     }
-                    TempCallee::GenericPath { args: types, .. } => {
+                    TempCallee::PartialPath { args: types, .. }
+                    | TempCallee::GenericPath { args: types, .. } => {
                         if let Some(first) = types.first() {
                             self.before(first.1.start, Token::LAngle, Style::Vertical);
                         }
@@ -406,8 +423,18 @@ impl<'a> Hints<'a> {
                     self.expr(arg);
                 }
             }
-            TempExpr::MacroCall { args, .. } => {
-                self.after(span.start, Token::LParen, Style::Vertical);
+            TempExpr::MacroCall { args, generics, .. } => {
+                if let Some(first) = generics.first() {
+                    self.before(first.1.start, Token::LAngle, Style::Vertical);
+                }
+                for ty in generics {
+                    self.ty(ty);
+                }
+                self.after(
+                    generics.last().map_or(span.start, |t| t.1.end),
+                    Token::LParen,
+                    Style::Vertical,
+                );
                 for arg in args {
                     self.expr(arg);
                 }

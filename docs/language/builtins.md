@@ -1,8 +1,10 @@
 # Built-in functions
 
 `cast`, `str::len`, `const_c_str`, `function_get` and `function_call` are compiler-owned names.
-Memory operations require `import std::mem;` or an import that re-exports it; the old bare `alloc`/`dealloc`
-interfaces are not provided.
+Import `std::mem` directly or through a re-export. Mark the enclosing function or method
+with `#[unsafe]#`, or import `std::meta` and derive `std::meta::Unsafe` on the Unit.
+The marker grants access only to methods defined in the Unit's own module.
+Calling an authorized function does not grant its caller access to memory operations.
 
 > **Safety:** All `std::mem` operations are low-level. They provide no direct memory
 > safety checks. The caller is responsible for address validity, alignment, access
@@ -10,11 +12,12 @@ interfaces are not provided.
 
 ```rust
 import std::mem;
+#[unsafe]#
 func main() -> i32 {
     var p:res = std::mem::alloc<i32>(10);
     p[0] = 42;
-    var small:i8 = cast<i8>(300); // 44: explicit narrowing keeps low bits
-    std::mem::dealloc<i32>(p); // consumes p; no subsequent use
+    // Consumes p. Do not use it after this call.
+    std::mem::dealloc<i32>(p);
     return 0;
 }
 ```
@@ -26,8 +29,10 @@ func main() -> i32 {
   Constant negative counts are errors. Runtime negative counts, size multiplication
   overflow, and null allocation results terminate the program through `abort`.
   A zero-size allocation still follows the allocator's result and the null check.
-- `std::mem::zero_alloc<T>(count)` allocates zero-filled storage for `count` elements.
-  Zero bytes may not represent a valid value of `T`.
+- `std::mem::null_alloc<T>(count)` initializes each resource to its declared null
+  value, including owners nested in units and arrays. Ordinary fields are zeroed.
+  Unions start with tag 0 and no active payload. This storage is safe to drop,
+  but ordinary fields such as references may still need initialization before use.
 - `std::mem::dealloc<T>(ptr)` consumes an owning resource whose base matches `T`,
   releases its allocation and invalidates the owner. Ordinary non-owning Ref values
   cannot be passed instead. Scope exit automatically cleans up resources not already

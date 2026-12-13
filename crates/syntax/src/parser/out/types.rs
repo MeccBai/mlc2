@@ -88,7 +88,10 @@ impl TempType {
                 format!("func({}){returns}", params.join(", "))
             }
             Self::InferredResource => "res".into(),
-            Self::Resource { inner } => format!("res {}", inner.0.dump()),
+            Self::Resource { inner } => match &inner.0 {
+                Self::Generic {base,args} => format!("res<{}, {}>",base.segments.join("::"),args[0].0.dump()),
+                ty => format!("res<{}>",ty.dump()),
+            },
             Self::Array { element, length } => format!("[{}:{length}]", element.0.dump()),
             Self::MetaArray { element, length } => {
                 format!("[{}:{}]", element.0.dump(), length.0.dump())

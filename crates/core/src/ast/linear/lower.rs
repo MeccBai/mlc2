@@ -70,10 +70,7 @@ impl LinearBody {
                 input,
                 ty,
                 span,
-            } => {
-                let (input, _) = self.lower_operand_source(*input);
-                (self.push_unary(op, input, ty, span), span)
-            }
+            } => (self.push_unary(op, *input, ty, span), span),
             OperandSource::IndirectCall {
                 result_type,
                 pointer,
@@ -389,10 +386,17 @@ impl LinearBody {
     fn push_unary(
         &mut self,
         op: Operator,
-        input: ExprResult,
+        source: OperandSource,
         ty: TypeIndex,
         span: Span,
     ) -> ExprResult {
+        let projected = matches!(
+            source,
+            OperandSource::Member { .. }
+                | OperandSource::Index { .. }
+                | OperandSource::Deref { .. }
+        );
+        let (input, _) = self.lower_operand_source(source);
         let dst = ExprIdent {
             id: self.temp(),
             ty,
@@ -400,10 +404,20 @@ impl LinearBody {
         };
 
         let instruction = match op {
-            Operator::AddressOf | Operator::MutOf => ExprInst::RefOf {
+            Operator::AddressOf | Operator::MutOf if projected => ExprInst::SubRef {
                 dst,
                 place: input,
                 mutable: op == Operator::MutOf,
+                span,
+            },
+            Operator::AddressOf => ExprInst::RefOf {
+                dst,
+                place: input,
+                span,
+            },
+            Operator::MutOf => ExprInst::MutRefOf {
+                dst,
+                place: input,
                 span,
             },
             Operator::EnumValue => ExprInst::EnumPayload { dst, source: input },

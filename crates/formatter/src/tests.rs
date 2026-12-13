@@ -2,6 +2,15 @@ use super::*;
 mod layout;
 mod separation;
 
+#[test]
+fn formats_resource_declaration_and_handle_type() {
+    let text = stable(
+        "resource<T> Handle:$T{null=null;deconstruct=release<T>(self);} func run(p:res<Handle,$i32>){}",
+    );
+    assert!(text.contains("release<T>(self)"), "{text}");
+    assert!(text.contains("res<Handle, $i32>"), "{text}");
+}
+
 fn stable(source: &str) -> String {
     let output = format(source).unwrap_or_else(|error| panic!("{error}\n{source}"));
     assert_eq!(

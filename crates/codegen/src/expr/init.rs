@@ -47,7 +47,16 @@ impl Expander<'_> {
             code.append(instructions);
         }
         let slot = self.initializer_slot(&mut code, &ty, owner.align(self.symbols), destination);
-        if !structure {
+        if !structure && let Some(value) = IrGenerator::nonzero_null(owner, self.symbols) {
+            code.push(Instruction::Store {
+                pointer: IrValue::Reg(slot),
+                value: TypedValue {
+                    ty: ty.clone(),
+                    value,
+                },
+                align: None,
+            });
+        } else if !structure {
             code.push(memory::zero(
                 IrValue::Reg(slot),
                 owner.size(self.symbols.arenas()),

@@ -19,7 +19,8 @@ pub struct SafeConfig {
     pub division_by_zero: bool,
     pub array_bounds: bool,
     pub move_check: bool,
-    pub escape_analysis: bool,
+    pub lifetime_check: bool,
+    pub borrow_check: bool,
 }
 
 impl Default for SafeConfig {
@@ -29,7 +30,8 @@ impl Default for SafeConfig {
             division_by_zero: true,
             array_bounds: true,
             move_check: true,
-            escape_analysis: true,
+            lifetime_check: true,
+            borrow_check: true,
         }
     }
 }
@@ -37,6 +39,9 @@ impl Default for SafeConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SafetyErrorKind {
     UseAfterMove,
+    BorrowConflict,
+    ExpiredBorrow,
+    EscapingStore,
     ArrayIndexOutOfBounds { index: i128, length: usize },
     ReferenceReturnWithoutSource,
 }
@@ -57,9 +62,14 @@ impl fmt::Display for SafetyError {
                 }
                 .fmt(f);
             }
+            SafetyErrorKind::BorrowConflict => "Access conflicts with a live borrow",
+            SafetyErrorKind::EscapingStore => {
+                "Cannot store a reference to local storage outside the function"
+            }
+            SafetyErrorKind::ExpiredBorrow => "The borrowed value has gone out of scope",
             SafetyErrorKind::UseAfterMove => "Use of a moved value",
             SafetyErrorKind::ReferenceReturnWithoutSource => {
-                "Returning a reference requires a reference parameter or an allocation"
+                "Returning a reference requires a source that outlives this function"
             }
         })
     }
@@ -79,8 +89,11 @@ pub fn check(
     if safe.move_check {
         moves::check(body, symbols)?;
     }
-    if safe.escape_analysis {
+    if safe.lifetime_check {
         check_reference_return(body, result, params, receiver, symbols)?;
+    }
+    if safe.lifetime_check || safe.borrow_check {
+        moves::borrow::check(body, symbols, safe)?;
     }
     Ok(())
 }
@@ -188,7 +201,7 @@ fn check_reference_return(
                 op: Intrinsic::Alloc { .. },
                 ..
             } | ExprInst::Call {
-                callee: Callee::Builtin(Builtin::Alloc | Builtin::ZeroAlloc),
+                callee: Callee::Builtin(Builtin::Alloc | Builtin::NullAlloc),
                 ..
             }
         )

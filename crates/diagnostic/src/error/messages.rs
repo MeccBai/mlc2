@@ -86,7 +86,7 @@ impl fmt::Display for IllegalUseError {
             ResourceRequiresOwner => "A temporary resource requires an explicit res owner",
             ResourceInferenceRequiresInitializer => "Bare res is only allowed in a variable declaration with a resource initializer",
             UnsupportedResourceOperation => "This operation is not supported for an owned resource",
-            ResourceAggregateUnsupported => "Allocating resource-containing elements is not supported yet",
+            ResourceAggregateUnsupported => "Use std::mem::null_alloc for elements that own resources",
             EnumValueRequiresPrefix => "Enum values require an explicit prefix; use Enum::Variant or module::Enum::Variant",
             TypeMismatched { expected, found } => {
                 return write!(f, "Type mismatch: expected {expected}, found {found}");
@@ -108,6 +108,8 @@ impl fmt::Display for IllegalUseError {
             InvalidSelfBinding => "Invalid self binding",
             TypeUsedAsValue => "A type cannot be used as a value",
             UnsupportedSymbolValue => "Using this symbol as a value is not supported",
+            InvalidResource { reason } => return write!(f, "Invalid resource: {reason}"),
+            UnsafeRequired { operation } => return write!(f, "`{operation}` requires #[unsafe]# on the function or std::meta::Unsafe on its locally defined Unit"),
             EnvironmentOwnsResource => "ENV cannot contain an owned resource",
             GlobalVariableBorrow => "Cannot take a reference to a global variable",
             NestedEnvironment => "ENV blocks cannot be nested",

@@ -83,15 +83,15 @@ impl IrGenerator {
 }
 
 impl Expander<'_> {
-    fn emit_move(&mut self, mut source: Lowered) -> Lowered {
+    fn emit_move(&mut self, mut source: Lowered, ty:TypeIndex) -> Lowered {
         let slot = self.address(&mut source.value);
         self.load(&mut source.value);
-        // Clear the entire source, including tags and nested owning fields.
+        // Reset every nested owner to its policy's empty state.
         source.value.code.push(Instruction::Store {
             pointer: slot,
             value: TypedValue {
                 ty: source.value.ty.clone(),
-                value: IrValue::ZeroInitializer,
+                value: IrGenerator::nonzero_null(ty,self.symbols).unwrap_or(IrValue::ZeroInitializer),
             },
             align: None,
         });

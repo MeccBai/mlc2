@@ -66,7 +66,7 @@ impl DocPool {
             MacroFunc(f) => (
                 parameter_count(&f.params),
                 f.receiver.is_some(),
-                usize::from(f.receiver.is_some()),
+                usize::from(f.receiver.is_some()) + f.generics.len(),
                 f.return_type.is_some(),
             ),
             Unit(unit) => (0, false, unit.generics.len(), false),

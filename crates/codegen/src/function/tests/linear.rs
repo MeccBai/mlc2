@@ -1,6 +1,6 @@
 use super::parse;
-use mlc_syntax::operators::Operator;
 use crate::ast::linear::{ExprInst, ExprResult, Stmt};
+use mlc_syntax::operators::Operator;
 
 #[test]
 fn mutable_reference_from_val_still_dereferences_to_a_place() {
@@ -18,7 +18,7 @@ fn mutable_reference_from_val_still_dereferences_to_a_place() {
     };
     assert!(matches!(
         (body.instructions(*initializer), body.result(*initializer)),
-        ([ExprInst::RefOf { mutable: true, dst, .. }], ExprResult::TypedValue(result)) if dst == result
+        ([ExprInst::MutRefOf { dst, .. }], ExprResult::TypedValue(result)) if dst == result
     ));
     assert!(matches!(
         (body.instructions(*left), body.result(*left)),
@@ -217,6 +217,41 @@ fn short_circuit_uses_fresh_boolean_binding_as_its_merge_slot() {
 }
 
 #[test]
+fn root_borrows_and_subrefs_keep_distinct_sources() {
+    let (ast, _) = parse("func main(){var a=[1,2]; val p=@mut a[1]; @p; @a[0]; @mut $p;}");
+    let body = ast.body[0].eir().unwrap();
+    let [
+        _,
+        Stmt::Declare { initializer, .. },
+        Stmt::Evaluate(root),
+        Stmt::Evaluate(index),
+        Stmt::Evaluate(reborrow),
+    ] = body.statements()
+    else {
+        panic!("unexpected statements: {:?}", body.statements());
+    };
+    assert!(matches!(body.instructions(*initializer),
+        [.., ExprInst::IndexAddress { dst, .. }, ExprInst::SubRef {
+            place: ExprResult::TypedPlace(place), mutable: true, ..
+        }] if place == dst));
+    assert!(matches!(
+        body.instructions(*root),
+        [ExprInst::RefOf {
+            place: ExprResult::Variable { .. },
+            ..
+        }]
+    ));
+    assert!(matches!(body.instructions(*index),
+        [.., ExprInst::IndexAddress { dst, .. }, ExprInst::SubRef {
+            place: ExprResult::TypedPlace(place), mutable: false, ..
+        }] if place == dst));
+    assert!(matches!(body.instructions(*reborrow),
+        [.., ExprInst::DerefAddress { dst, .. }, ExprInst::SubRef {
+            place: ExprResult::TypedPlace(place), mutable: true, ..
+        }] if place == dst));
+}
+
+#[test]
 fn grouped_index_and_member_form_one_mutable_place() {
     let source = "unit Point{pub x:i32;};func main(){var a=[Point{1}]; @mut (a[0].x);}";
     let (ast, _) = parse(source);
@@ -226,7 +261,7 @@ fn grouped_index_and_member_form_one_mutable_place() {
     };
     assert!(matches!(
         body.instructions(*expr),
-        [.., ExprInst::MemberAddress { dst, .. }, ExprInst::RefOf { place: ExprResult::TypedPlace(place), mutable: true, .. }]
+        [.., ExprInst::MemberAddress { dst, .. }, ExprInst::SubRef { place: ExprResult::TypedPlace(place), mutable: true, .. }]
             if dst == place && place.writable
     ));
     assert_eq!(&source[body.span(*expr).into_range()], "@mut (a[0].x)");

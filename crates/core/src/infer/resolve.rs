@@ -18,6 +18,24 @@ pub(crate) fn resolve_type(
         return None;
     }
     let (temp, span) = temp;
+    let (temp, policy) = match temp {
+        TempType::Resource { inner } => match *inner {
+            (TempType::Generic { base, mut args }, _) if base.segments == ["Mem"] => (
+                TempType::Resource {
+                    inner: Box::new(args.remove(0)),
+                },
+                false,
+            ),
+            (named @ (TempType::Generic { .. } | TempType::Path(_)), _) => (named, true),
+            inner => (
+                TempType::Resource {
+                    inner: Box::new(inner),
+                },
+                false,
+            ),
+        },
+        other => (other, false),
+    };
     if let TempType::Path(path) | TempType::Generic { base: path, .. } = &temp
         && let Some(ty) = crate::ast::types::MacroType::from_path(&path.segments, None)
     {
@@ -112,6 +130,19 @@ pub(crate) fn resolve_type(
         }
         TempType::Path(path) => {
             let path = SymbolName::path(&path.segments);
+            if policy {
+                if let Some(id) = symbols.named_type(config, &path)
+                    && matches!(symbols.get_type(id).unqualified(),CompileType::Unit(u) if u.resource.is_some())
+                {
+                    return Some(id);
+                }
+                crate::ast::types::unit_type::resource::reject(
+                    config,
+                    span,
+                    format!("expected a resource policy, found `{path}`"),
+                );
+                return None;
+            }
             if path == "str" {
                 let ty = symbols.local_type("str")?;
                 return Some(ty.with_immutability(true, symbols));
@@ -123,6 +154,15 @@ pub(crate) fn resolve_type(
                 Some(ty) if matches!(symbols.get_type(ty).unqualified(), CompileType::Str) => {
                     Some(ty.with_immutability(true, symbols))
                 }
+                Some(ty) if matches!(symbols.get_type(ty).unqualified(),CompileType::Unit(u) if u.resource.is_some()) =>
+                {
+                    crate::ast::types::unit_type::resource::reject(
+                        config,
+                        span,
+                        format!("use res<{path}> to own this resource"),
+                    );
+                    None
+                }
                 Some(ty) => Some(ty),
                 None => {
                     config.submit_error(CompileError::Resolve(ResolveError::UnknownType), span);
@@ -132,6 +172,24 @@ pub(crate) fn resolve_type(
         }
         TempType::Generic { base, mut args } => {
             let path = SymbolName::path(&base.segments);
+            if policy
+                && let Some(id) = symbols.named_type(config, &path)
+                && let CompileType::Unit(unit) = symbols.get_type(id).unqualified()
+                && unit.resource.is_some()
+                && !unit.members.is_empty()
+            {
+                let handle = unit.members[0].member_type;
+                let ty = resolve_type_with_bindings(config, args.remove(0), symbols, bindings)?;
+                if handle.type_check(false, &ty, symbols) {
+                    return Some(id);
+                }
+                crate::ast::types::unit_type::resource::reject(
+                    config,
+                    span,
+                    "handle does not match the resource policy",
+                );
+                return None;
+            }
             let name = config.symbol_name(&path);
             let index = match symbols
                 .local()
@@ -173,6 +231,22 @@ pub(crate) fn resolve_type(
             };
 
             let unit = symbols.get_generic_unit(index).clone();
+            if !policy && unit.resource.is_some() {
+                crate::ast::types::unit_type::resource::reject(
+                    config,
+                    span,
+                    format!("use res<{path}, HandleType> to own this resource"),
+                );
+                return None;
+            }
+            if policy && unit.resource.is_none() {
+                crate::ast::types::unit_type::resource::reject(
+                    config,
+                    span,
+                    "expected a resource policy",
+                );
+                return None;
+            }
             if args.len() != unit.generics.len() + unit.const_generics.len() {
                 config.submit_error(
                     CompileError::IllegalUse(
@@ -183,11 +257,33 @@ pub(crate) fn resolve_type(
                 return None;
             }
             let const_args = args.split_off(unit.generics.len());
-            let resolved = args
+            let mut resolved = args
                 .into_iter()
                 .map(|arg| resolve_type_with_bindings(config, arg, symbols, bindings))
                 .collect::<Option<Vec<_>>>()?;
 
+            if policy
+                && let CompileType::Ref(pattern) =
+                    symbols.get_type(unit.members[0].member_type).unqualified()
+            {
+                let CompileType::Ref(handle) = symbols.get_type(resolved[0]).unqualified() else {
+                    crate::ast::types::unit_type::resource::reject(
+                        config,
+                        span,
+                        "expected a reference handle",
+                    );
+                    return None;
+                };
+                if handle.ownership || handle.mut_base != pattern.mut_base {
+                    crate::ast::types::unit_type::resource::reject(
+                        config,
+                        span,
+                        "handle does not match the resource reference pattern",
+                    );
+                    return None;
+                }
+                resolved[0] = handle.clone().deref(symbols)?;
+            }
             let mut params = HashMap::new();
             for (name, ty) in unit.generics.iter().zip(resolved) {
                 let Some(&index) = unit.generic_map.get(name) else {

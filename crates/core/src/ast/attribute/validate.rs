@@ -20,7 +20,7 @@ pub(crate) fn callable(
     }
 }
 
-pub(crate) fn operator_owner(
+pub(crate) fn unit_origin(
     owner: TypeIndex,
     symbols: &dyn Resolution,
 ) -> Option<(crate::ast::config::FileId, &str)> {
@@ -56,7 +56,7 @@ pub(crate) fn operator(
     mutable: bool,
     span: Span,
 ) -> bool {
-    let Some((file, _)) = operator_owner(owner, symbols) else {
+    let Some((file, _)) = unit_origin(owner, symbols) else {
         super::invalid_operator(config, span, "expected a Unit receiver");
         return false;
     };

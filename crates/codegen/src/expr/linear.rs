@@ -360,15 +360,15 @@ impl Expander<'_> {
                 let right = self.linear_operand(right, temps);
                 (*dst, self.binary(left, op, right))
             }
-            ExprInst::RefOf {
-                dst,
-                place,
-                mutable,
-                ..
-            } => {
+            ExprInst::RefOf { dst, place, .. }
+            | ExprInst::MutRefOf { dst, place, .. }
+            | ExprInst::SubRef { dst, place, .. } => {
                 use mlc_syntax::operators::Operator;
                 let place = self.linear_operand(place, temps);
-                let op = if *mutable {
+                let op = if matches!(
+                    inst,
+                    ExprInst::MutRefOf { .. } | ExprInst::SubRef { mutable: true, .. }
+                ) {
                     Operator::MutOf
                 } else {
                     Operator::AddressOf
@@ -390,7 +390,7 @@ impl Expander<'_> {
             }
             ExprInst::Move { dst, source, .. } => {
                 let value = self.linear_operand(source, temps);
-                (dst.id, self.emit_move(value))
+                (dst.id, self.emit_move(value, dst.ty))
             }
             _ => unreachable!("expected a supported value-producing instruction"),
         }

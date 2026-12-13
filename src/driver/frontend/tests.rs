@@ -28,7 +28,7 @@ fn builtins_lower_without_external_language_symbols() {
     let entry = root.path().join("main.mml");
     std::fs::write(
         &entry,
-        "import std::mem; #[c_abi]# func main() -> i32 { var p:res $mut i32 = std::mem::alloc<i32>(2); $p = 42; \
+        "import std::mem; #[c_abi, unsafe]# func main() -> i32 { var p:res $mut i32 = std::mem::alloc<i32>(2); $p = 42; \
          var value = $p; var narrow:i8 = cast<i8>(300); \
          var wide = cast<i32>(narrow); std::mem::dealloc<i32>(p); return value + wide; }",
     )
@@ -84,7 +84,7 @@ fn builtin_arguments_are_validated_before_generation() {
         let entry = root.path().join("main.mml");
         std::fs::write(
             &entry,
-            format!("import std::mem; func main() -> i32 {{ {statement} return 0; }}"),
+            format!("import std::mem; #[unsafe]# func main() -> i32 {{ {statement} return 0; }}"),
         )
         .unwrap();
         let plan = super::test_support::plan(&entry);
@@ -106,8 +106,8 @@ fn builtin_casts_and_generic_allocations_pass_llvm_verification() {
     let entry = root.path().join("main.mml");
     std::fs::write(
         &entry,
-        "import std::mem; func<T> make(n:i32) -> res $mut T { return std::mem::alloc<T>(n); } \
-         func main() -> i32 { var p:res $mut i32 = make<i32>(1); $p = 10; std::mem::dealloc<i32>(p); \
+        "import std::mem; #[unsafe]# func<T> make(n:i32) -> res $mut T { return std::mem::alloc<T>(n); } \
+         #[unsafe]# func main() -> i32 { var p:res $mut i32 = make<i32>(1); $p = 10; std::mem::dealloc<i32>(p); \
          var v = 300; var narrow = cast<i8>(v); var f = cast<f64>(v); \
          var single = cast<f32>(f); var integer = cast<i32>(single); \
          var big = cast<i64>(4294967296); const folded:i8 = cast<i8>(300); \
@@ -147,7 +147,7 @@ fn multilevel_reference_reads_and_writes_generate_valid_ir() {
     std::fs::write(
         &entry,
         "func main() -> i32 { var a = 10; var p = @mut a; var q = @mut p; \
-         var r = @mut q; $$q = 20; $$$r = 30; var copy = $$q; return $$$r; }",
+         $$q = 20; var r = @mut q; $$$r = 30; var copy = $$$r; return $$q; }",
     )
     .unwrap();
     let plan = super::test_support::plan(&entry);

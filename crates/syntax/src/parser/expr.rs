@@ -174,10 +174,23 @@ where
         let macro_call = path()
             .then_ignore(operator(Token::LogicalNot))
             .then(
+                super::split::const_argument()
+                    .or(type_parser())
+                    .separated_by(operator(Token::Comma))
+                    .at_least(1)
+                    .collect::<Vec<_>>()
+                    .delimited_by(operator(Token::LAngle), operator(Token::RAngle))
+                    .or_not(),
+            )
+            .then(
                 list.clone()
                     .delimited_by(keyword(Token::LParen), keyword(Token::RParen)),
             )
-            .map(|(path, args)| Expr::MacroCall { path, args })
+            .map(|((path, generics), args)| Expr::MacroCall {
+                path,
+                generics: generics.unwrap_or_default(),
+                args,
+            })
             .map_with(|expr, extra| (expr, extra.span()));
 
         let generic_call = path()

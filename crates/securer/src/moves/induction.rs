@@ -61,7 +61,9 @@ pub(super) fn prove<'a>(
     }) || body
         .instruction_stream()
         .iter()
-        .any(|inst| matches!(inst, ExprInst::RefOf { place, .. } if is_binding(place, binding)))
+        .any(|inst| matches!(inst,
+            ExprInst::RefOf { place, .. } | ExprInst::MutRefOf { place, .. }
+            if is_binding(place, binding)))
     {
         return None;
     }

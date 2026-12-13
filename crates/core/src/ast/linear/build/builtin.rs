@@ -104,6 +104,18 @@ fn type_argument(
     .ok_or(EirError { span })
 }
 
+fn allows_memory(context: Option<&StatementContext>, symbols: &dyn Resolution) -> bool {
+    use crate::ast::attribute::FuncAttribute;
+    let attributes = match context.map(StatementContext::belong) {
+        Some(EnumBool::False(index)) if !index.is_empty() => {
+            &symbols.get_function_regular(*index).attributes
+        }
+        Some(EnumBool::True(index)) => &symbols.get_interface_regular(*index).attributes,
+        _ => return false,
+    };
+    attributes.contains(&FuncAttribute::Unsafe)
+}
+
 pub(super) fn resolve_builtin(
     config: &mut Config,
     index: Option<crate::ast::FuncIndex>,
@@ -115,6 +127,15 @@ pub(super) fn resolve_builtin(
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
     let kind = definition.kind;
+    if definition.name.starts_with("std::mem::") && !allows_memory(context, symbols) {
+        return Err(illegal(
+            config,
+            IllegalUseError::UnsafeRequired {
+                operation: definition.name.into(),
+            },
+            span,
+        ));
+    }
     if types.len() != definition.type_arguments {
         return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
     }
@@ -321,7 +342,7 @@ pub(super) fn resolve_builtin(
                 Some(target.with_immutability(false, symbols)),
             )
         }
-        Builtin::Alloc | Builtin::ZeroAlloc => {
+        Builtin::Alloc | Builtin::NullAlloc => {
             let target = target.expect("allocation element type");
             if !source.is_integer(symbols) {
                 return Err(invalid(config));
@@ -353,7 +374,7 @@ pub(super) fn resolve_builtin(
             (
                 Some(Intrinsic::Alloc {
                     element_type: target,
-                    zeroed: kind == Builtin::ZeroAlloc,
+                    null_init: kind == Builtin::NullAlloc,
                 }),
                 Some(result),
             )
@@ -420,7 +441,7 @@ pub(super) fn resolve_builtin(
             }
             let bits = match kind {
                 Builtin::Cast => Some(128),
-                Builtin::Alloc | Builtin::ZeroAlloc => Some(64),
+                Builtin::Alloc | Builtin::NullAlloc => Some(64),
                 _ => None,
             };
             if let Some(bits) = bits

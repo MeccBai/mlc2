@@ -27,7 +27,7 @@ impl Expander<'_> {
     pub(super) fn emit_alloc(
         &mut self,
         element: TypeIndex,
-        zeroed: bool,
+        null_init: bool,
         mut input: Lowered,
     ) -> Lowered {
         let operand = self.load(&mut input.value);
@@ -105,14 +105,14 @@ impl Expander<'_> {
             },
             Instruction::Call {
                 target: Some(result),
-                func: IrValue::Global(if zeroed { "calloc" } else { "malloc" }.into()),
+                func: IrValue::Global(if null_init { "calloc" } else { "malloc" }.into()),
                 return_type: LlvmType::Ptr,
                 args: [TypedValue {
                     ty: LlvmType::Int(bits),
                     value: IrValue::Reg(bytes),
                 }]
                 .into_iter()
-                .chain(zeroed.then_some(TypedValue {
+                .chain(null_init.then_some(TypedValue {
                     ty: LlvmType::Int(bits),
                     value: IrValue::Integer(1),
                 }))
@@ -144,6 +144,24 @@ impl Expander<'_> {
             Instruction::Unreachable,
             Instruction::BasicBlock { label: end },
         ]);
+        if null_init && let Some(value) = IrGenerator::nonzero_null(element, self.symbols) {
+            let ty = IrGenerator::type_lowering(element, self.symbols);
+            IrGenerator::for_elements(
+                element,
+                result,
+                count.clone(),
+                &mut self.next,
+                &mut input.value.code,
+                self.symbols,
+                |item, _, code| {
+                    code.push(Instruction::Store {
+                        pointer: IrValue::Reg(item),
+                        value: TypedValue { ty, value },
+                        align: None,
+                    });
+                },
+            );
+        }
         self.pack_resource(input.value.code, bits, result, count)
     }
 

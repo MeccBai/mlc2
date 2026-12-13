@@ -12,6 +12,7 @@ static FUNC_ATTRIBUTE_MAP: LazyLock<HashMap<&'static str, FuncAttribute>> = Lazy
     let mut m = HashMap::new();
     m.insert("c_abi", FuncAttribute::Cabi);
     m.insert("abort", FuncAttribute::Abort);
+    m.insert("unsafe", FuncAttribute::Unsafe);
     m
 });
 
@@ -23,6 +24,7 @@ static UNIT_ATTRIBUTE_MAP: LazyLock<HashMap<&'static str, UnitAttribute>> = Lazy
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub enum FuncAttribute {
+    Unsafe,
     Empty,
     Cabi,
     Abort,
@@ -32,6 +34,7 @@ pub enum FuncAttribute {
 }
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub enum UnitAttribute {
+    Unsafe,
     Empty,
     Cabi,
 }
@@ -58,6 +61,37 @@ fn attribute_parse<T: Attribute + PartialEq + Eq + std::hash::Hash>(
         .collect()
 }
 
+const OPERATOR_TAGS: &[(&str, Operator)] = &[
+    ("Index", Operator::Index),
+    ("IndexMut", Operator::IndexMut),
+    ("Add", Operator::Add),
+    ("Sub", Operator::Subtract),
+    ("Mul", Operator::Multiply),
+    ("Div", Operator::Divide),
+    ("Mod", Operator::Remainder),
+    ("Eq", Operator::Equal),
+    ("NotEq", Operator::NotEqual),
+    ("Great", Operator::Greater),
+    ("Less", Operator::Less),
+    ("GreatEq", Operator::GreaterOrEqual),
+    ("LessEq", Operator::LessOrEqual),
+];
+
+pub(crate) fn operator_tag(name: &str) -> Option<Operator> {
+    OPERATOR_TAGS
+        .iter()
+        .find(|(tag, _)| *tag == name)
+        .map(|(_, op)| op.clone())
+}
+
+pub(crate) fn operator_name(op: &Operator) -> &'static str {
+    OPERATOR_TAGS
+        .iter()
+        .find(|(_, candidate)| candidate == op)
+        .expect("declared overload tag")
+        .0
+}
+
 impl Attribute for FuncAttribute {
     fn new(config: &mut Config, name: &str, span: Span) -> Self {
         if name == "operator" {
@@ -68,21 +102,9 @@ impl Attribute for FuncAttribute {
             .strip_prefix("operator(")
             .and_then(|s| s.strip_suffix(')'))
         {
-            return match operator {
-                "Index" => Self::Operator(Operator::Index),
-                "IndexMut" => Self::Operator(Operator::IndexMut),
-                "Add" => Self::Operator(Operator::Add),
-                "Sub" => Self::Operator(Operator::Subtract),
-                "Mul" => Self::Operator(Operator::Multiply),
-                "Div" => Self::Operator(Operator::Divide),
-                "Mod" => Self::Operator(Operator::Remainder),
-                "Eq" => Self::Operator(Operator::Equal),
-                "NotEq" => Self::Operator(Operator::NotEqual),
-                "Great" => Self::Operator(Operator::Greater),
-                "Less" => Self::Operator(Operator::Less),
-                "GreatEq" => Self::Operator(Operator::GreaterOrEqual),
-                "LessEq" => Self::Operator(Operator::LessOrEqual),
-                _ => {
+            return match operator_tag(operator) {
+                Some(op) => Self::Operator(op),
+                None => {
                     invalid_operator(config, span, "unknown operator tag");
                     Self::Empty
                 }

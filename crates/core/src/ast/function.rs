@@ -267,7 +267,7 @@ impl InterfaceSymbol {
         symbols: &mut dyn Resolution,
     ) -> (Self, Span) {
         let name_span = prototype.name_span;
-        let attributes = FuncAttribute::parse(config, prototype.attributes, name_span);
+        let mut attributes = FuncAttribute::parse(config, prototype.attributes, name_span);
         attribute::validate::callable(
             config,
             &attributes,
@@ -392,14 +392,22 @@ impl InterfaceSymbol {
         };
 
         if !owner.is_empty()
-            && matches!(symbols.get_type(owner).unqualified(), types::CompileType::Unit(unit)
-            if unit.attributes.contains(&crate::ast::attribute::UnitAttribute::Cabi))
+            && let types::CompileType::Unit(unit) = symbols.get_type(owner).unqualified()
         {
-            attribute::validate::reject(
-                config,
-                crate::diagnostic::error::CAbiError::UnitHasInterface,
-                name_span,
-            );
+            use crate::ast::attribute::UnitAttribute;
+            if unit.attributes.contains(&UnitAttribute::Cabi) {
+                attribute::validate::reject(
+                    config,
+                    crate::diagnostic::error::CAbiError::UnitHasInterface,
+                    name_span,
+                );
+            }
+            if unit.attributes.contains(&UnitAttribute::Unsafe)
+                && attribute::validate::unit_origin(owner, symbols)
+                    .is_some_and(|(file, _)| file == config.file_id())
+            {
+                attributes.insert(FuncAttribute::Unsafe);
+            }
         }
         attribute::validate::parameters(config, &attributes, &params, symbols, name_span);
         super::linear::build::environment::validate(

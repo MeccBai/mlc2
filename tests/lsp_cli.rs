@@ -242,12 +242,12 @@ fn hover_value(client: &mut Client, uri: &str, text: &str, needle: &str) -> Stri
 fn memory_builtins_show_individual_safety_docs() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");
-    let text = "import std::mem;func main(){var a:res=std::mem::alloc<i32>(1);var b:res=std::mem::zero_alloc<i32>(1);val p=std::mem::address<i32>(8);std::mem::dealloc<i32>(a);}";
+    let text = "import std::mem;#[unsafe]# func main(){var a:res=std::mem::alloc<i32>(1);var b:res=std::mem::null_alloc<i32>(1);val p=std::mem::address<i32>(8);std::mem::dealloc<i32>(a);}";
     fs::write(&path, text).unwrap();
     let mut client = Client::new();
     for (name, summary) in [
         ("alloc<i32>", "Initialize each"),
-        ("zero_alloc<i32>", "zero-filled"),
+        ("null_alloc<i32>", "null sentinel"),
         ("address<i32>", "raw address"),
         ("dealloc<i32>", "consume its owner"),
     ] {
