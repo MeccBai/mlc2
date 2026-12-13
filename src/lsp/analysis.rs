@@ -395,6 +395,15 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
         );
         let mut ast = AbstractSyntaxTree::new(config, parsed_modules.remove(&id.0).unwrap());
         ast.export(&mut package);
+        if !ast.config.is_poisoned()
+            && let TargetInput::Declaration(m) = &target.input
+        {
+            mlc_builder::eir_sources::install(
+                &mut package,
+                FileId::new(id.0),
+                &m.symbols.return_sources,
+            );
+        }
         asts.push((id.0, ast));
     }
     // There is deliberately no constant executor, optimizer or IR generation here.
@@ -430,6 +439,12 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
             continue;
         }
         let path = &files[id].path;
+        if matches!(plan.targets[*id].input, TargetInput::Source { .. })
+            && let Err(report) = mlc_builder::eir_sources::infer(&mut package, &ast.body, path)
+        {
+            diagnostics.extend(report.diagnostics);
+            continue;
+        }
         if let Err(report) =
             mlc_builder::eir::check_globals(&package, FileId::new(*id), paths.safe(), path)
         {

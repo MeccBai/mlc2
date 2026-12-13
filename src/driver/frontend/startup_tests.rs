@@ -131,6 +131,7 @@ fn prebuilt_imports_keep_global_init_metadata_and_startup_calls() {
         },
         move |request| {
             Ok(CompileOutput {
+                return_sources: Default::default(),
                 ir: modules.get(&request.target.id.0).cloned(),
                 global_init: inits.get(&request.target.id.0).cloned(),
             })

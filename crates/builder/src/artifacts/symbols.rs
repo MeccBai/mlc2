@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct Symbols {
+    pub return_sources: super::ReturnSources,
     pub units: Vec<TempUnit>,
     pub enums: Vec<TempEnum>,
     pub functions: Vec<TempFuncSymbol>,

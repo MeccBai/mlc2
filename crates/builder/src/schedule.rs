@@ -43,6 +43,7 @@ pub struct CompileRequest<'a> {
 /// Compilation belongs to the caller: no Rc AST/package crosses worker boundaries.
 /// Returning no IR explicitly creates a declarations-only artifact.
 pub struct CompileOutput {
+    pub return_sources: crate::artifacts::ReturnSources,
     pub ir: Option<String>,
     pub global_init: Option<String>,
 }

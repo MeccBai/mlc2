@@ -1,5 +1,6 @@
 //! Forward provenance and backward demand share the move checker's structured traversal.
 mod expr;
+pub use expr::carries;
 mod live;
 use super::*;
 use mlc_core::ast::{TypeIndex, types::CompileType};
@@ -36,6 +37,8 @@ struct Node {
 }
 #[derive(Default)]
 struct Trace {
+    summarizing: bool,
+    returned: Origins,
     nodes: BTreeMap<Expr, Node>,
     loans: Vec<Loan>,
     sites: HashMap<usize, Vec<usize>>,
@@ -137,19 +140,47 @@ pub(crate) fn check(
     }) {
         return Ok(());
     }
-    let mut trace = Trace::default();
+    let trace = analyze(body, symbols, safe.lifetime_check, false)?;
+    if safe.borrow_check {
+        trace.backward()?;
+    }
+    Ok(())
+}
+
+pub fn return_sources(
+    body: &LinearBody,
+    symbols: &dyn TypeLookup,
+) -> Result<Vec<usize>, SafetyError> {
+    let trace = analyze(body, symbols, false, true)?;
+    Ok(trace.returned.into_iter().collect())
+}
+
+fn analyze(
+    body: &LinearBody,
+    symbols: &dyn TypeLookup,
+    lifetime_check: bool,
+    summarizing: bool,
+) -> Result<Trace, SafetyError> {
+    let mut trace = Trace {
+        summarizing,
+        ..Trace::default()
+    };
     let mut entry = State::default();
     for param in body.parameters() {
-        if !param.ty.is_empty()
-            && let CompileType::Ref(r) = symbols.get_type(param.ty).unqualified()
-            && !r.ownership
-        {
+        if param.ty.is_empty() {
+            continue;
+        }
+        let reference = match symbols.get_type(param.ty).unqualified() {
+            CompileType::Ref(r) if !r.ownership => Some(r),
+            _ => None,
+        };
+        if reference.is_some() || (summarizing && expr::carries(param.ty, symbols)) {
             let storage = Place::local(param);
             entry.store(storage.clone(), &Origins::from([trace.loans.len()]), true);
             trace.loans.push(Loan {
                 site: None,
                 place: storage.project(Projection::Indirect(Element::Fixed(0))),
-                mutable: r.mut_base,
+                mutable: reference.is_some_and(|r| r.mut_base),
                 parents: Origins::new(),
             });
         }
@@ -159,13 +190,10 @@ pub(crate) fn check(
         body,
         symbols,
         trace: &trace,
-        lifetime_check: safe.lifetime_check,
+        lifetime_check,
     }
     .run(entry)?;
-    if safe.borrow_check {
-        trace.into_inner().backward()?;
-    }
-    Ok(())
+    Ok(trace.into_inner())
 }
 impl Analysis<'_> {
     fn leave_places(&self, s: &mut State, local: impl Fn(&Place) -> bool) {
@@ -235,8 +263,20 @@ impl Forward for Analysis<'_> {
         Ok(Some(s))
     }
     fn returned(&self, e: Expr, mut s: State) -> Result<(), SafetyError> {
-        if let Some(v) = self.eval(e, &mut s, false)?
-            && self.lifetime_check
+        let Some(v) = self.eval(e, &mut s, false)? else {
+            return Ok(());
+        };
+        if self.trace.borrow().summarizing {
+            let mut trace = self.trace.borrow_mut();
+            for id in v.ids {
+                let root = &trace.loans[id].place.root;
+                if let Some(index) = self.body.parameters().iter().position(|p| p == root) {
+                    trace.returned.insert(index);
+                }
+            }
+            return Ok(());
+        }
+        if self.lifetime_check
             && v.ids
                 .iter()
                 .any(|&i| !self.external(&self.trace.borrow().loans[i].place))

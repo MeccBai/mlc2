@@ -14,6 +14,7 @@ use std::{
 
 #[derive(Default, Serialize, Deserialize)]
 struct Module {
+    return_sources: artifacts::ReturnSources,
     input: String,
     interface: DependencyHash,
     expanded: String,
@@ -35,6 +36,7 @@ pub(super) struct Session {
     path: Option<PathBuf>,
     state: Snapshot,
     dirty: Vec<bool>,
+    changed_sources: BTreeSet<usize>,
 }
 
 impl Session {
@@ -45,7 +47,11 @@ impl Session {
     ) -> Result<Self, String> {
         let mut session = Self {
             path: None,
-            state: Snapshot::default(),
+            state: Snapshot {
+                files: (0..plan.targets.len()).map(|_| Module::default()).collect(),
+                ..Default::default()
+            },
+            changed_sources: BTreeSet::new(),
             dirty: vec![true; plan.targets.len()],
         };
         let Some(root) = root else { return Ok(session) };
@@ -121,6 +127,44 @@ impl Session {
         Ok(session)
     }
 
+    pub fn sources(&self) -> Vec<artifacts::ReturnSources> {
+        self.state
+            .files
+            .iter()
+            .map(|f| f.return_sources.clone())
+            .collect()
+    }
+
+    pub fn restore_sources(
+        &self,
+        package: &mut mlc_core::ast::symbols::PackageSymbolTable,
+        id: usize,
+    ) {
+        mlc_builder::eir_sources::install(
+            package,
+            mlc_core::ast::config::FileId::new(id),
+            &self.state.files[id].return_sources,
+        )
+    }
+
+    pub fn record_sources(&mut self, id: usize, sources: artifacts::ReturnSources) {
+        if self.state.files[id].return_sources != sources {
+            self.state.files[id].return_sources = sources;
+            self.changed_sources.insert(id);
+        }
+    }
+
+    // Providers are visited before users. A body edit can change a borrow
+    // contract even if every parameter and the result type stayed identical.
+    pub fn refresh_imports(&mut self, plan: &BuildPlan, id: usize) {
+        if !self.dirty[id] && !self.changed_sources.is_empty() {
+            self.dirty[id] = plan
+                .visible_imports(plan.targets[id].id)
+                .iter()
+                .any(|dep| self.changed_sources.contains(&dep.0));
+        }
+    }
+
     pub fn complete(&mut self, plan: &BuildPlan) -> Option<Generated> {
         if self.dirty.iter().any(|&changed| changed) {
             return None;
@@ -136,6 +180,7 @@ impl Session {
             }
         }
         Some(Generated {
+            return_sources: self.sources(),
             modules,
             global_inits,
             supplement: self.state.supplement.take(),

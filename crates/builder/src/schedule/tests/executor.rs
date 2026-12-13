@@ -46,6 +46,7 @@ fn workers_reuse_threads_across_parallel_waves_and_publish_once() {
                 assert_eq!(ids[i].len(), 2);
             }
             Ok(CompileOutput {
+                return_sources: Default::default(),
                 ir: None,
                 global_init: None,
             })
@@ -72,6 +73,7 @@ fn single_worker_runs_on_caller_and_zero_workers_are_invalid() {
     let report = build(project.plan(), options, |_| {
         assert_eq!(std::thread::current().id(), caller);
         Ok(CompileOutput {
+            return_sources: Default::default(),
             ir: None,
             global_init: None,
         })

@@ -71,13 +71,18 @@ impl Eval<'_> {
         self.demand(&v.ids, span)?;
         Ok(v)
     }
-    fn call_arguments(&mut self, args: &[ExprResult], span: Span) -> Result<Value, SafetyError> {
+    fn call_arguments(
+        &mut self,
+        sources: Option<&[usize]>,
+        args: &[ExprResult],
+        span: Span,
+    ) -> Result<Value, SafetyError> {
         // Arguments are already evaluated. Activate fresh mutable borrows together
         // before the call accesses them. Stored references remain exclusive.
         let start = self.node.effects.len();
         let mut activate = Origins::new();
         let mut result = Value::default();
-        for arg in args {
+        for (index, arg) in args.iter().enumerate() {
             let value = self.consume(arg, false, span)?;
             if value.reservation {
                 activate.extend(&value.ids);
@@ -93,7 +98,10 @@ impl Eval<'_> {
                     operand_span(arg).unwrap_or(span),
                 ));
             }
-            result.ids.extend(value.ids);
+            // All arguments participate in access checks, only selected loans escape.
+            if sources.is_none_or(|indices| indices.contains(&index)) {
+                result.ids.extend(value.ids);
+            }
         }
         if !activate.is_empty() {
             self.node
@@ -197,7 +205,7 @@ impl Eval<'_> {
     }
 }
 
-fn carries(ty: TypeIndex, s: &dyn TypeLookup) -> bool {
+pub fn carries(ty: TypeIndex, s: &dyn TypeLookup) -> bool {
     if ty.is_empty() {
         return false;
     }
@@ -367,7 +375,11 @@ impl Analysis<'_> {
                     {
                         ev.consume(pointer, false, *span)?;
                     }
-                    let mut v = ev.call_arguments(args, *span)?;
+                    let sources = match inst {
+                        Call { callee, .. } => self.symbols.return_sources(callee),
+                        _ => None,
+                    };
+                    let mut v = ev.call_arguments(sources, args, *span)?;
                     if matches!(
                         inst,
                         Intrinsic {
@@ -409,6 +421,14 @@ impl Analysis<'_> {
                 && !carries(dst.ty, self.symbols)
             {
                 v.ids.clear();
+            }
+            if ev.trace.summarizing
+                && let MemberAddress { dst, .. }
+                | IndexAddress { dst, .. }
+                | DerefAddress { dst, .. } = inst
+                && carries(dst.ty, self.symbols)
+            {
+                v.ids.extend(v.paths.iter().filter_map(|p| p.via));
             }
             ev.temps.insert(dst.0, v);
         }

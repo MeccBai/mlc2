@@ -2,7 +2,10 @@ mod support;
 
 use std::{fs, process::Command};
 
+// All compiler processes in this binary publish to the same package cache.
+static COMPILER_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn compile(body: &str, expected_error: Option<&str>) {
+    let _guard = COMPILER_LOCK.lock().unwrap();
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
     fs::write(root.join("config.toml"), "").unwrap();
@@ -101,4 +104,65 @@ fn nested_argument_reads_and_unwrap() {
     "#,
         None,
     );
+}
+
+#[test]
+fn persisted_return_sources_and_body_only_invalidation() {
+    use mlc_builder::artifacts::{self, ObjectMode};
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    fs::write(root.join("config.toml"), "").unwrap();
+    let build = |ok: bool| {
+        let out = Command::new(env!("CARGO_BIN_EXE_mlc"))
+            .current_dir(root)
+            .env("MLC", support::library())
+            .args(["build", "main.mml", "--config", "config.toml"])
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.success(), ok, "{log}");
+        if !ok {
+            assert!(log.contains("Access conflicts with a live borrow"), "{log}");
+        }
+    };
+    let leaf = root.join("leaf.mml");
+    let source = r#"
+export func first(a:$i32,b:$i32)->$i32 {return helper(a,b);}
+func helper(a:$i32,b:$i32)->$i32 {return a;}
+export func choose(a:$i32,b:$i32,c:bool)->$i32 {if(c){return a;}return b;}
+export unit Pair { pub x:$i32; };
+export func wrap(a:$i32,b:$i32)->Pair {return Pair{a};}
+api Pair::func read(self,b:$i32)->$i32 {return self->x;}
+"#;
+    fs::write(&leaf, source).unwrap();
+    let main =
+        "import leaf; func main()->i32 {var a=0;var b=1;val p=leaf::first(@a,@b);b=2;return $p;}";
+    fs::write(root.join("main.mml"), main).unwrap();
+    build(true);
+    let objects = root
+        .join("build/objects/default")
+        .join(mlc_manifest::Target::default().triplet());
+    let mut m = artifacts::load(&objects.join("leaf.sym")).unwrap().manifest;
+    let sources = &m.symbols.return_sources;
+    for (name, expected) in [
+        ("first", vec![0]),
+        ("choose", vec![0, 1]),
+        ("wrap", vec![0]),
+        ("read", vec![0]),
+    ] {
+        let actual = sources
+            .iter()
+            .find(|(k, _)| k.ends_with(name))
+            .map(|(_, v)| v);
+        assert_eq!(actual, Some(&expected), "{sources:?}");
+    }
+    fs::write(&leaf, source.replacen("return a;", "return b;", 1)).unwrap();
+    build(false);
+    m.config.object = ObjectMode::Only;
+    fs::copy(objects.join("leaf.obj"), root.join("leaf.obj")).unwrap();
+    fs::write(root.join("leaf.sym"), artifacts::to_binary(&m).unwrap()).unwrap();
+    fs::remove_file(leaf).unwrap();
+    build(true);
+    fs::write(root.join("main.mml"), main.replace("b=2;", "a=2;")).unwrap();
+    build(false);
 }

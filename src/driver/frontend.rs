@@ -37,6 +37,7 @@ mod test_support;
 mod tests;
 
 pub struct Generated {
+    pub return_sources: Vec<artifacts::ReturnSources>,
     pub modules: Vec<(usize, String)>,
     pub supplement: Option<String>,
     pub global_inits: Vec<(usize, String)>,
@@ -222,12 +223,23 @@ pub fn generate_with_module_configs(
     if let Some(error) = macro_error {
         return Err(error.into());
     }
+    for (id, _) in &asts {
+        if let TargetInput::Declaration(m) = &plan.targets[id.0].input {
+            mlc_builder::eir_sources::install(
+                &mut package,
+                FileId::new(id.0),
+                &m.symbols.return_sources,
+            );
+        }
+    }
     session.invalidate_ctfe();
     timing.mark("export");
     for (id, ast) in &mut asts {
         if matches!(plan.targets[id.0].input, TargetInput::Source { .. }) {
+            session.refresh_imports(plan, id.0);
             if !session.analyze(id.0) && package.file(FileId::new(id.0)).unwrap().globals.is_empty()
             {
+                session.restore_sources(&mut package, id.0);
                 session.replay(plan, id.0);
                 continue;
             }
@@ -237,6 +249,9 @@ pub fn generate_with_module_configs(
             ast.analysis(&mut package);
             module_timer.mark("analysis");
             checked(ast)?;
+            let sources =
+                mlc_builder::eir_sources::infer(&mut package, &ast.body, &plan.targets[id.0].file)?;
+            session.record_sources(id.0, sources);
         }
     }
     timing.mark("analysis");
@@ -483,6 +498,7 @@ pub fn generate_with_module_configs(
     }
     timing.mark("instance_ir");
     let generated = Generated {
+        return_sources: session.sources(),
         modules,
         supplement: extra.then_some(ir),
         global_inits,

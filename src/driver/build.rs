@@ -280,6 +280,7 @@ pub(super) fn build(
         options,
         move |request| {
             Ok(CompileOutput {
+                return_sources: generated.return_sources[request.target.id.0].clone(),
                 global_init: global_inits.get(&request.target.id.0).cloned(),
                 ir: Some(
                     modules

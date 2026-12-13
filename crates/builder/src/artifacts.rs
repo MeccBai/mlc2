@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 pub use storage::{Artifact, ArtifactPaths, convert_c_header, convert_toml, load, publish};
 pub use symbols::Symbols;
+/// Zero-based parameter positions including self. Absence means unknown.
+pub type ReturnSources = BTreeMap<String, Vec<usize>>;
 pub(crate) use symbols::has_templates;
 
 /// Existing metadata/header field name; compatibility is governed only by the

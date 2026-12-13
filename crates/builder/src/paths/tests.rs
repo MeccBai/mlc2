@@ -131,6 +131,7 @@ fn imports_and_cache_fallback_are_target_specific() {
     };
     let report = schedule::build(plan.clone(), options.clone(), |_| {
         Ok(CompileOutput {
+            return_sources: Default::default(),
             ir: None,
             global_init: None,
         })

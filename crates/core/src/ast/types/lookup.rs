@@ -1,9 +1,14 @@
 use super::CompileType;
 use crate::ast::config::TargetLayout;
+use crate::ast::linear::Callee;
 use crate::ast::{TypeArena, TypeIndex, arena::ArenaStore, symbols::SymbolTable};
 
 /// Resolve each nested index in its own file arena.
 pub trait TypeLookup {
+    /// Parameter indices whose loans can reach the result. None means unknown.
+    fn return_sources(&self, _callee: &Callee) -> Option<&[usize]> {
+        None
+    }
     fn target_layout(&self) -> TargetLayout;
     fn get_type(&self, index: TypeIndex) -> &CompileType;
 }
@@ -29,6 +34,14 @@ impl TypeLookup for SymbolTable {
 }
 
 impl TypeLookup for crate::ast::symbols::PackageSymbolTable {
+    fn return_sources(&self, callee: &Callee) -> Option<&[usize]> {
+        match callee {
+            Callee::Function(id) => self.function_sources.get(id),
+            Callee::Interface(id) => self.interface_sources.get(id),
+            _ => None,
+        }
+        .map(Vec::as_slice)
+    }
     fn target_layout(&self) -> TargetLayout {
         self.arenas().target_layout()
     }
@@ -38,6 +51,9 @@ impl TypeLookup for crate::ast::symbols::PackageSymbolTable {
 }
 
 impl<T: TypeLookup + ?Sized> TypeLookup for &mut T {
+    fn return_sources(&self, callee: &Callee) -> Option<&[usize]> {
+        (**self).return_sources(callee)
+    }
     fn target_layout(&self) -> TargetLayout {
         (**self).target_layout()
     }

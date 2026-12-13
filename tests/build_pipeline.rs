@@ -41,6 +41,7 @@ fn compile(request: CompileRequest<'_>) -> Result<CompileOutput, String> {
     generator
         .finish()
         .map(|ir| CompileOutput {
+            return_sources: Default::default(),
             ir: Some(ir),
             global_init: None,
         })

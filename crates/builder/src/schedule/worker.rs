@@ -92,6 +92,10 @@ pub(super) fn run(
         return Err("Global initialization entry requires generated IR".into());
     }
     let mut manifest = Manifest::source_interface(module, hashes, compiled.global_init)?;
+    if !compiled.return_sources.is_empty() {
+        manifest.symbols.return_sources = compiled.return_sources;
+        manifest.config.symbols_hash = manifest.computed_symbols_hash()?;
+    }
     let templates = artifacts::has_templates(module).then(|| GenericBundle {
         format_version: FORMAT_VERSION,
         source_file: target.file.to_string_lossy().into_owned(),

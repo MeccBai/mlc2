@@ -93,7 +93,7 @@ pub fn finalize_globals(
     Ok(())
 }
 
-fn safety_report(source_file: &Path, error: mlc_securer::SafetyError) -> Report {
+pub(crate) fn safety_report(source_file: &Path, error: mlc_securer::SafetyError) -> Report {
     let source = Arc::<str>::from(std::fs::read_to_string(source_file).unwrap_or_default());
     Report::new(vec![Diagnostic::error(error.to_string()).at(
         source_file.to_string_lossy(),

@@ -1,6 +1,8 @@
 //! Safety checks and runtime guards for lowered EIR.
 
 mod moves;
+pub use moves::borrow::carries;
+pub use moves::borrow::return_sources;
 
 use std::fmt;
 
@@ -189,7 +191,9 @@ fn check_reference_return(
 ) -> Result<(), SafetyError> {
     let is_ref = |ty: TypeIndex| !ty.is_empty() && ty.is_ref(symbols);
     if !result.is_some_and(|ty| is_ref(ty) && !ty.is_resource(symbols))
-        || params.iter().any(|(ty, _)| is_ref(*ty))
+        || params
+            .iter()
+            .any(|(ty, _)| is_ref(*ty) || carries(*ty, symbols))
         || receiver.is_some_and(is_ref)
     {
         return Ok(());
