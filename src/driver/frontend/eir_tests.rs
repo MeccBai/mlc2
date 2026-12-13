@@ -21,6 +21,7 @@ fn generate_eir(source: &str, safe: SafeConfig, optimized: bool) -> Result<Strin
         safe,
         false,
         None,
+        None,
     )?;
     Ok(generated.modules.into_iter().map(|(_, ir)| ir).collect())
 }

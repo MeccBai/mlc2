@@ -1,5 +1,6 @@
 //! Dependency-driven execution and incremental build decisions.
 mod documentation;
+mod executor;
 mod storage;
 #[cfg(test)]
 mod tests;
@@ -9,11 +10,7 @@ use crate::{
     plan::{BuildPlan, Target, TargetIndex},
 };
 use serde::{Deserialize, Serialize};
-use std::{
-    path::{Path, PathBuf},
-    sync::{Arc, OnceLock},
-};
-use taskflowrs::{Executor, TaskHandle, Taskflow};
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BuildOptions {
@@ -97,7 +94,7 @@ impl BuildReport {
 pub fn build(
     plan: BuildPlan,
     options: BuildOptions,
-    compile: impl Fn(CompileRequest<'_>) -> Result<CompileOutput, String> + Send + Sync + 'static,
+    compile: impl Fn(CompileRequest<'_>) -> Result<CompileOutput, String> + Sync,
 ) -> Result<BuildReport, String> {
     build_with_progress(plan, options, compile, |_, _| {})
 }
@@ -107,9 +104,12 @@ pub fn build(
 pub fn build_with_progress(
     plan: BuildPlan,
     options: BuildOptions,
-    compile: impl Fn(CompileRequest<'_>) -> Result<CompileOutput, String> + Send + Sync + 'static,
-    completed: impl Fn(&Target, &NodeResult) + Send + Sync + 'static,
+    compile: impl Fn(CompileRequest<'_>) -> Result<CompileOutput, String> + Sync,
+    completed: impl Fn(&Target, &NodeResult) + Sync,
 ) -> Result<BuildReport, String> {
+    if options.workers == 0 {
+        return Err("Build requires at least one worker".into());
+    }
     validate(&plan)?;
     if plan
         .triplet
@@ -119,73 +119,37 @@ pub fn build_with_progress(
         return Err("Build target does not match PathResolver triplet".into());
     }
     std::fs::create_dir_all(&options.output).map_err(|e| e.to_string())?;
-    let plan = Arc::new(plan);
-    let options = Arc::new(options);
-    let compile = Arc::new(compile);
-    let completed = Arc::new(completed);
-    let results: Arc<Vec<OnceLock<NodeResult>>> =
-        Arc::new((0..plan.targets.len()).map(|_| OnceLock::new()).collect());
-    let mut graph = Taskflow::new();
-    let mut handles: Vec<Option<TaskHandle>> = vec![None; plan.targets.len()];
-    for &id in &plan.order {
-        let plan_ref = plan.clone();
-        let options_ref = options.clone();
-        let compile_ref = compile.clone();
-        let completed = completed.clone();
-        let slots = results.clone();
-        let handle = graph.emplace(move || {
-            let target = &plan_ref.targets[id.0];
-            let dependencies: Vec<_> = target
-                .requires
-                .iter()
-                .filter_map(|&index| slots[index.0].get().and_then(NodeResult::artifact).cloned())
-                .collect();
-            let blocked: Vec<_> = target
-                .requires
-                .iter()
-                .copied()
-                .filter(|index| !slots[index.0].get().is_some_and(NodeResult::succeeded))
-                .collect();
-            let result = if !blocked.is_empty() {
-                NodeResult::Blocked {
-                    file: target.file.clone(),
-                    dependencies: blocked,
-                }
-            } else if matches!(target.input, crate::plan::TargetInput::Builtin(_)) {
-                NodeResult::Builtin
-            } else {
-                match worker::run(target, &dependencies, &options_ref, |request| {
-                    compile_ref(request)
-                }) {
-                    Ok(result) => result,
-                    Err(error) => NodeResult::Failed {
-                        file: target.file.clone(),
-                        error,
-                    },
-                }
-            };
-            completed(target, &result);
-            let _ = slots[id.0].set(result);
-        });
-        for dependency in &plan.targets[id.0].requires {
-            handles[dependency.0]
-                .as_ref()
-                .ok_or("Invalid dependency execution order")?
-                .precede(&handle);
+    let results = executor::execute(&plan, options.workers, |target, slots| {
+        let mut blocked = Vec::new();
+        let mut dependencies = Vec::with_capacity(target.requires.len());
+        for &id in &target.requires {
+            let result = slots[id.0]
+                .get()
+                .expect("predecessor must have published its result");
+            if !result.succeeded() {
+                blocked.push(id);
+            } else if let Some(artifact) = result.artifact() {
+                dependencies.push(artifact);
+            }
         }
-        handles[id.0] = Some(handle);
-    }
-    Executor::new(options.workers).run(&graph).wait();
-    let results: Vec<_> = results
-        .iter()
-        .enumerate()
-        .map(|(index, slot)| {
-            slot.get().cloned().unwrap_or_else(|| NodeResult::Failed {
-                file: plan.targets[index].file.clone(),
-                error: "Task completed without publishing a result".into(),
+        let result = if !blocked.is_empty() {
+            NodeResult::Blocked {
+                file: target.file.clone(),
+                dependencies: blocked,
+            }
+        } else if matches!(target.input, crate::plan::TargetInput::Builtin(_)) {
+            NodeResult::Builtin
+        } else {
+            worker::run(target, &dependencies, &options, &compile).unwrap_or_else(|error| {
+                NodeResult::Failed {
+                    file: target.file.clone(),
+                    error,
+                }
             })
-        })
-        .collect();
+        };
+        completed(target, &result);
+        result
+    });
     let mut objects = Vec::new();
     let mut link_inputs = Vec::new();
     for result in &results {

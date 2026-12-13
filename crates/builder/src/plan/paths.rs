@@ -43,13 +43,18 @@ impl ImportResolver {
     }
     pub fn resolve(&self, importer: &Path, import: &ImportModule) -> Result<PathBuf, String> {
         let local = importer.parent().ok_or("Importing file has no directory")?;
-        self.resolve_in_roots(
-            import,
-            std::iter::once(local).chain(self.lib_dirs.iter().map(PathBuf::as_path)),
-            &[],
-            false,
-        )?
-        .require(importer, import)
+        let path = self
+            .resolve_in_roots(
+                import,
+                std::iter::once(local).chain(self.lib_dirs.iter().map(PathBuf::as_path)),
+                &[],
+                false,
+            )?
+            .require(importer, import)?;
+        if path.extension().is_some_and(|ext| ext == SYMBOL_EXTENSION) {
+            crate::artifacts::load(&path)?;
+        }
+        Ok(path)
     }
     pub(super) fn resolve_in_roots<'a>(
         &self,
@@ -99,12 +104,8 @@ impl ImportResolver {
         }
         for candidate in &candidates {
             if candidate.is_file() {
-                if candidate
-                    .extension()
-                    .is_some_and(|ext| ext == mlc_manifest::SYMBOL_EXTENSION)
-                {
-                    crate::artifacts::load(candidate)?;
-                }
+                // Discovery validates the selected declaration when visiting it.
+                // Rechecking a cached edge only needs the winning path.
                 return candidate
                     .canonicalize()
                     .map(ImportSearch::Found)

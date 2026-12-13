@@ -23,6 +23,7 @@ mod eir_tests;
 mod enum_tests;
 #[cfg(test)]
 mod examples_tests;
+mod incremental;
 mod names;
 mod startup;
 #[cfg(test)]
@@ -56,6 +57,7 @@ pub fn generate(plan: &BuildPlan, triplet: &str, kind: TargetKind) -> Result<Gen
         Default::default(),
         false,
         None,
+        None,
     )
     .map_err(|report| report.to_string())
 }
@@ -71,8 +73,32 @@ pub fn generate_with_module_configs(
     ctfe_max_time: std::time::Duration,
     safe: mlc_builder::project::SafeConfig,
     ctfe_out: bool,
+    frontend_root: Option<&std::path::Path>,
     embedded_compiler: Option<&mlc_builder::llvm::IrCompiler>,
 ) -> Result<Generated, Report> {
+    let mut timing = mlc_builder::timing::Timer::new("frontend");
+    let mut session = incremental::Session::open(
+        plan,
+        frontend_root,
+        (
+            triplet,
+            kind,
+            codegen.debug_info,
+            codegen.optimized,
+            release_build,
+            module_configs
+                .iter()
+                .map(|(id, c)| (*id, (c.debug_info, c.optimized)))
+                .collect::<std::collections::BTreeMap<_, _>>(),
+            safe,
+            ctfe_max_time,
+        ),
+    )?;
+    if let Some(generated) = session.complete(plan) {
+        timing.mark("cache_hit");
+        return Ok(generated);
+    }
+    timing.mark("cache_check");
     let cache_root = cache_root.unwrap_or_else(|| {
         plan.targets[plan.entry.0]
             .file
@@ -113,33 +139,37 @@ pub fn generate_with_module_configs(
         };
         parsed_modules.insert(id.0, module);
     }
+    timing.mark("load");
     let macro_error = mlc_macros::expand(&plan.macro_context(), &mut parsed_modules).err();
-    let _constant_executor =
-        mlc_core::constant_eval::install(std::rc::Rc::new(mlc_ctfe::Executor::new(
-            plan.clone(),
-            parsed_modules.clone(),
-            mlc_ctfe::Options {
-                target: triplet.into(),
-                layout: target_layout,
-                cache_root,
-                max_time: ctfe_max_time,
-                safe,
-                release_build,
-                show_output: ctfe_out,
+    timing.mark("macros");
+    let executor = std::rc::Rc::new(mlc_ctfe::Executor::new(
+        plan.clone(),
+        parsed_modules.clone(),
+        mlc_ctfe::Options {
+            target: triplet.into(),
+            layout: target_layout,
+            cache_root,
+            max_time: ctfe_max_time,
+            safe,
+            release_build,
+            show_output: ctfe_out,
+        },
+        mlc_ctfe::HostServices {
+            output: crate::output::ctfe_output,
+            check: |ast| checked(ast).map_err(|error| error.to_string()),
+            qualify: |package, plan| names::qualify(package, plan, false),
+            library_roots: |triplet, root| {
+                super::link::targets::profile(triplet)?.library_roots(root)
             },
-            mlc_ctfe::HostServices {
-                output: crate::output::ctfe_output,
-                check: |ast| checked(ast).map_err(|error| error.to_string()),
-                qualify: |package, plan| names::qualify(package, plan, false),
-                library_roots: |triplet, root| {
-                    super::link::targets::profile(triplet)?.library_roots(root)
-                },
-                repository: std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
-            },
-        )));
+            repository: std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
+        },
+    ));
+    let _constant_executor = mlc_core::constant_eval::install(executor.clone());
+    timing.mark("ctfe_setup");
     for id in &plan.order {
         let target = &plan.targets[id.0];
         let module = parsed_modules.remove(&id.0).unwrap();
+        session.expanded(id.0, &module)?;
         let codegen = module_configs.get(&id.0).copied().unwrap_or(codegen);
         let file = match &target.input {
             TargetInput::Declaration(manifest)
@@ -192,14 +222,29 @@ pub fn generate_with_module_configs(
     if let Some(error) = macro_error {
         return Err(error.into());
     }
+    session.invalidate_ctfe();
+    timing.mark("export");
     for (id, ast) in &mut asts {
         if matches!(plan.targets[id.0].input, TargetInput::Source { .. }) {
+            if !session.analyze(id.0) && package.file(FileId::new(id.0)).unwrap().globals.is_empty()
+            {
+                session.replay(plan, id.0);
+                continue;
+            }
+            #[cfg(test)]
+            incremental::ANALYZED.with_borrow_mut(|ids| ids.push(id.0));
+            let mut module_timer = mlc_builder::timing::Timer::new(&plan.targets[id.0].module_name);
             ast.analysis(&mut package);
+            module_timer.mark("analysis");
             checked(ast)?;
         }
     }
+    timing.mark("analysis");
     names::qualify(&mut package, plan, embedded_compiler.is_some())?;
     for (id, _) in &asts {
+        if package.file(FileId::new(id.0)).unwrap().globals.is_empty() {
+            continue;
+        }
         mlc_builder::eir::finalize_globals(
             &mut package,
             FileId::new(id.0),
@@ -254,11 +299,40 @@ pub fn generate_with_module_configs(
             instances.extend(bodies);
         }
     }
+    timing.mark("globals");
+    let any_instances = !instances.is_empty() || local_instances.values().any(|v| !v.is_empty());
     for (id, ast) in asts {
         if !matches!(plan.targets[id.0].input, TargetInput::Source { .. }) {
             continue;
         }
         let codegen = module_configs.get(&id.0).copied().unwrap_or(codegen);
+        let local = local_instances
+            .get(&ast.config.file_id())
+            .is_some_and(|b| !b.is_empty());
+        let reused = session.reuse(id.0, local);
+        if session.analyze(id.0)
+            || !package
+                .file(ast.config.file_id())
+                .unwrap()
+                .globals
+                .is_empty()
+        {
+            session.record(id.0, &ast, local);
+        }
+        let init_name = &init_names[&id];
+        global_inits.push((id.0, init_name.clone()));
+        if id == plan.entry || kind == TargetKind::Shared {
+            initializers.push(init_name.clone());
+        }
+        if let Some(ir) = reused {
+            if id == plan.entry {
+                entry = session.entry();
+            }
+            modules.push((id.0, ir));
+            continue;
+        }
+        #[cfg(test)]
+        incremental::LOWERED.with_borrow_mut(|ids| ids.push(id.0));
         let mut generator = IrGenerator::with_config(triplet.into(), codegen);
         generator.generate_globals(ast.config.file_id(), &package);
         let file_initializers = generator.global_initializers().to_vec();
@@ -314,7 +388,6 @@ pub fn generate_with_module_configs(
             generator.generate(&package, function);
         }
         let mut ir = generator.finish().map_err(|e| format!("{e:?}"))?;
-        let init_name = init_names.get(&id).expect("source initializer");
         let dependencies = plan.targets[id.0]
             .requires
             .iter()
@@ -328,29 +401,11 @@ pub fn generate_with_module_configs(
             kind == TargetKind::Shared && id == plan.entry,
         );
         if kind == TargetKind::Shared && triplet.contains("windows") {
-            ir = ir
-                .lines()
-                .map(|line| {
-                    if line.starts_with("define ")
-                        && !line.starts_with("define internal ")
-                        && !line.starts_with("define private ")
-                        && !line.starts_with("define dllexport ")
-                    {
-                        line.replacen("define ", "define dllexport ", 1)
-                    } else {
-                        line.to_owned()
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
-                + "\n";
-        }
-        global_inits.push((id.0, init_name.clone()));
-        if id == plan.entry || kind == TargetKind::Shared {
-            initializers.push(init_name.clone());
+            ir = startup::export_definitions(&ir);
         }
         modules.push((id.0, ir));
     }
+    timing.mark("module_ir");
     let mut supplement = IrGenerator::with_config(triplet.into(), codegen);
     instances.sort_by_key(|function| match function {
         Function::Func(body) => package.get_function(body.symbol, false).name.clone(),
@@ -374,27 +429,14 @@ pub fn generate_with_module_configs(
     }
     let mut ir = supplement.finish().map_err(|e| format!("{e:?}"))?;
     if kind == TargetKind::Shared && triplet.contains("windows") {
-        ir = ir
-            .lines()
-            .map(|line| {
-                if line.starts_with("define ")
-                    && !line.starts_with("define internal ")
-                    && !line.starts_with("define private ")
-                    && !line.starts_with("define dllexport ")
-                {
-                    line.replacen("define ", "define dllexport ", 1)
-                } else {
-                    line.to_owned()
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-            + "\n";
+        ir = startup::export_definitions(&ir);
     }
     let mut extra = has_instances;
     let mut entry_return = None;
     if kind == TargetKind::Bin {
-        let (name, result) = entry.ok_or("Executable entry file must define main")?;
+        let (name, result) = entry
+            .clone()
+            .ok_or("Executable entry file must define main")?;
         entry_return = Some(if name == "main" {
             result.clone()
         } else {
@@ -430,41 +472,36 @@ pub fn generate_with_module_configs(
             }
             extra = true;
         } else if !initializers.is_empty() {
-            append_startup(&mut ir, &initializers);
+            startup::append_startup(&mut ir, &initializers);
             extra = true;
         }
     } else if !initializers.is_empty() {
         if kind == TargetKind::Shared {
-            append_startup(&mut ir, &initializers);
+            startup::append_startup(&mut ir, &initializers);
             extra = true;
         }
     }
-    Ok(Generated {
+    timing.mark("instance_ir");
+    let generated = Generated {
         modules,
         supplement: extra.then_some(ir),
         global_inits,
         entry_return,
-    })
-}
-
-fn append_startup(ir: &mut String, initializers: &[String]) {
-    for name in initializers {
-        ir.push_str(&format!(
-            "declare void {}()\n",
-            IrValue::Global(name.clone())
-        ));
-    }
-    ir.push_str("@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @\".mlc.startup\", ptr null }]\ndefine internal void @\".mlc.startup\"() {\nentry:\n");
-    for name in initializers {
-        ir.push_str(&format!(
-            "  call void {}()\n",
-            IrValue::Global(name.clone())
-        ));
-    }
-    ir.push_str("  ret void\n}\n");
+    };
+    session.save(
+        &generated,
+        entry,
+        any_instances,
+        executor.take_dependencies(),
+    )?;
+    timing.mark("save");
+    Ok(generated)
 }
 
 fn checked(ast: &AbstractSyntaxTree) -> Result<(), Report> {
+    if !ast.config.is_poisoned() && ast.config.warning_handle().warnings.is_empty() {
+        return Ok(());
+    }
     let file = &ast.config.error_handle().file;
     let source: std::sync::Arc<str> = std::fs::read_to_string(file).unwrap_or_default().into();
     for info in &ast.config.warning_handle().warnings {

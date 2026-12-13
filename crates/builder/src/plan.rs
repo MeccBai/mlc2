@@ -1,13 +1,29 @@
 //! File identity, import discovery and cycle-free build dependencies.
 mod paths;
 mod scan;
+
 use crate::artifacts::Manifest;
 use mlc_syntax::parser::out::TempModule;
 pub use paths::ImportResolver;
+pub use scan::resolve_import;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
 };
+
+/// Bindings survive edits independently of a module's import list.
+pub type ResolvedImports = HashMap<PathBuf, CachedNode>;
+
+#[derive(Default)]
+pub struct CachedNode {
+    pub bindings: HashMap<Vec<String>, Option<PathBuf>>,
+    pub source: Option<CachedSource>,
+}
+
+pub struct CachedSource {
+    pub digest: String,
+    pub imports: Vec<mlc_syntax::ImportModule>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TargetIndex(pub usize);
@@ -76,6 +92,22 @@ impl BuildPlan {
         }
     }
 
+    /// The owner's complete file dependency closure, including private imports.
+    pub fn dependency_order(&self, owner: TargetIndex) -> Vec<TargetIndex> {
+        let mut included = vec![false; self.targets.len()];
+        let mut pending = vec![owner];
+        while let Some(id) = pending.pop() {
+            if !std::mem::replace(&mut included[id.0], true) {
+                pending.extend_from_slice(&self.targets[id.0].requires);
+            }
+        }
+        self.order
+            .iter()
+            .copied()
+            .filter(|id| included[id.0])
+            .collect()
+    }
+
     pub fn visible_imports(&self, id: TargetIndex) -> std::collections::HashSet<TargetIndex> {
         let mut visible = std::collections::HashSet::new();
         let mut pending = self.targets[id.0].requires.clone();
@@ -91,13 +123,32 @@ impl BuildPlan {
         entry: &Path,
         resolver: &ImportResolver,
     ) -> Result<Self, mlc_diagnostic::Report> {
-        scan::discover(entry, resolver, None)
+        scan::discover(entry, resolver, None, None, None)
     }
 
     pub fn discover_with_paths(
         entry: &Path,
         paths: &crate::paths::PathResolver,
     ) -> Result<Self, mlc_diagnostic::Report> {
-        scan::discover(entry, &paths.imports, Some(paths))
+        scan::discover(entry, &paths.imports, Some(paths), None, None)
+    }
+
+    pub fn discover_cached(
+        entry: &Path,
+        paths: &crate::paths::PathResolver,
+    ) -> Result<Self, mlc_diagnostic::Report> {
+        Self::discover_incremental(entry, paths, None)
+    }
+
+    pub fn discover_incremental(
+        entry: &Path,
+        paths: &crate::paths::PathResolver,
+        resolved: Option<&ResolvedImports>,
+    ) -> Result<Self, mlc_diagnostic::Report> {
+        let root = paths
+            .build_root
+            .join(".syntax")
+            .join(crate::artifacts::FORMAT_VERSION.to_string());
+        scan::discover(entry, &paths.imports, Some(paths), Some(&root), resolved)
     }
 }

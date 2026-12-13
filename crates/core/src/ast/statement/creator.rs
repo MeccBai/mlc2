@@ -92,9 +92,7 @@ impl Statement {
             fail(config, "check requires a compile-time condition");
             return None;
         }
-        let previous = std::mem::replace(&mut config.evaluating_precondition, true);
         let result = expression.into_constant(config, symbols);
-        config.evaluating_precondition = previous;
         if let Some(ConstantData::Scalar(value)) = result {
             if value.value == "false" || value.value == "0" {
                 fail(config, "precondition returned false");
@@ -152,14 +150,12 @@ impl Statement {
                     binding.value_type = types::ValueType::Final;
                 }
                 let span = binding.name_span;
-                let previous = std::mem::replace(&mut config.evaluating_precondition, true);
                 let binding = Self::new(
                     config,
                     (TempStmt::Variable(binding), span),
                     symbols,
                     Some(context),
                 );
-                config.evaluating_precondition = previous;
                 if config.take_poison() {
                     failed = true;
                     continue;

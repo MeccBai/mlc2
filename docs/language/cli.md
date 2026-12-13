@@ -3,10 +3,17 @@
 CLI 由同目录的 `mlc`、`mlc-build`、`mlc-fmt` 组成，用户仍统一调用 `mlc`。
 `fmt` 分发给 mlc-fmt，其余业务命令交给 mlc-build；`--help` 和 `--version` 不启动工作进程。
 
-`mlc clean` 删除当前项目的整个构建输出目录（包括所有 profile）。默认是 `build/`，
+- `mlc clean` 清除所有 profile 的目标文件、链接产物和导出的 LLVM IR，保留 `mlc.deps`、语法树、前端 IR、符号、泛型和 CTFE 缓存。
+- `mlc clean --all` 删除整个构建输出目录，包括上述缓存。
+
+默认输出目录是 `build/`，
 存在 Project.toml 时使用 `Project.OutputDir`；`mlc clean -o out` 可显式指定。
 目录不存在视为成功，不清理安装目录中的标准库缓存。为避免误删，拒绝项目根目录、
 项目外路径、文件、目录链接以及含 Project.toml 或 .git 的目录。
+
+增量构建先比较 `mlc.deps` 记录的修改时间和文件大小。两者都相同时跳过内容读取，否则校验内容哈希。若只有时间戳变化，更新记录即可复用原产物。若外部工具修改了内容却保留相同大小和时间戳，请运行 `mlc clean --all` 后重建。
+
+源码未变化且最终产物可复用时，构建器信任自产的对象、符号、泛型和文档文件。手动删除中间产物不会触发重建。如需恢复，可执行 `mlc clean` 后重新构建。库搜索默认信任上次选中的路径。项目目录新增同名模块会触发重新绑定。仅在更高优先级的库目录新增同名文件时，可用 `mlc clean --all` 强制重新搜索。旧 JSON 格式的 `mlc.deps` 需要先删除或使用该命令清理。
 
 `build` 和 `fmt` 在交互终端的 stderr 显示分阶段进度条，结束后输出总耗时，
 失败也输出耗时。重定向或管道中不输出动态进度控制字符，保留普通结果摘要。
@@ -105,7 +112,7 @@ mlc example hello-world   # 仅打印源码，不编译或运行
 mlc example generics
 mlc ll main.mml             # 仅生成 LLVM IR，默认 build/ll/<mode>/<triplet>
 mlc ll main.mml -o ir       # 指定 .ll 输出目录
-mlc symbols packages/c_std/0.3.5/source/c_std/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
+mlc symbols packages/c_std/0.3.6/source/c_std/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
 mlc symbols c_api.toml -o declarations/c_api.sym
 mlc symbols native.h       # 固定宽度 C 声明 → native.sym
 mlc symbols native.h --module c_std::native --triplet x86_64-pc-windows-msvc

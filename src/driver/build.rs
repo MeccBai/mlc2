@@ -21,6 +21,7 @@ pub(super) fn build(
     progress: &Progress,
     objects_only: bool,
 ) -> Result<Option<std::path::PathBuf>, Report> {
+    let mut timing = mlc_builder::timing::Timer::new("build");
     progress.stage("Discovering sources", 0);
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut paths = if name.is_none() {
@@ -67,6 +68,7 @@ pub(super) fn build(
         paths.resolve_packages()?;
         packages::prepare(cli, global, &mut paths, progress)?;
     }
+    timing.mark("config_packages");
     let output = output_root.join(mode.directory());
     if entry.is_dir() && paths.package_identity.is_none() {
         let name = name.ok_or("Library directory builds require a target name")?;
@@ -80,7 +82,6 @@ pub(super) fn build(
     {
         mlc_builder::packages::prepare_declarations_in(root, name, &paths.triplet)?;
     }
-    let mut plan = BuildPlan::discover_with_paths(entry, &paths)?;
     let isolated_target = name.filter(|_| progress.multiple_targets);
     if let Some(name) = isolated_target {
         paths.output = paths.output.join(".targets").join(name);
@@ -93,6 +94,50 @@ pub(super) fn build(
         false
     } else {
         cli.optimize || mode.optimized()
+    };
+    if cli.jobs == Some(0) {
+        return Err("--jobs must be greater than zero".into());
+    }
+    let linking = !objects_only && !matches!(cli.command, Commands::Ll { .. });
+    let stem = name
+        .map(str::to_owned)
+        .or_else(|| cli.package_identity.as_ref().map(|(_, name)| name.clone()))
+        .or_else(|| entry.file_stem().map(|s| s.to_string_lossy().into_owned()))
+        .ok_or("Entry has no filename")?;
+    let artifact = link::output_path(&output, &stem, kind, &paths.triplet);
+    if !valid_target_name(&stem) {
+        return Err("Target name must be a filename, not a path".into());
+    }
+
+    let outputs = cache::products(&artifact, kind, &paths.triplet, debug);
+    let (context, reusable, link_files) = if linking {
+        cache::link_context(cli, &paths, kind, debug)?
+    } else {
+        (String::new(), false, Vec::new())
+    };
+    let deps = if reusable && !cli.ctfe_out && cli.package_identity.is_none() {
+        let mut deps = super::deps::Dependencies::new(
+            &paths,
+            entry,
+            &artifact,
+            (&context, kind, optimized, mode, isolated_target),
+        )?;
+        if deps.hit(&paths, progress)? {
+            timing.mark("deps_hit");
+            packages::copy_runtimes(&paths, &output)?;
+            progress.clear();
+            announce(cli, progress, &artifact);
+            return Ok(Some(artifact));
+        }
+        Some(deps)
+    } else {
+        None
+    };
+    timing.mark("deps_check");
+    let mut plan = if matches!(cli.command, Commands::Ll { .. }) {
+        BuildPlan::discover_with_paths(entry, &paths)?
+    } else {
+        BuildPlan::discover_incremental(entry, &paths, deps.as_ref().map(|d| &d.resolved))?
     };
     let std_mode = paths.std_mode();
     let module_configs: HashMap<_, _> = plan
@@ -117,6 +162,7 @@ pub(super) fn build(
         })
         .collect();
     progress.stage("Analyzing and generating IR", 0);
+    timing.mark("discovery");
     let generated = frontend::generate_with_module_configs(
         &plan,
         &paths.triplet,
@@ -134,9 +180,12 @@ pub(super) fn build(
         paths.ctfe_max_time,
         paths.safe(),
         cli.ctfe_out,
+        (!matches!(cli.command, Commands::Ll { .. }) && !cli.ctfe_out)
+            .then_some(paths.output.as_path()),
         None,
     )?;
     if matches!(cli.command, Commands::Ll { .. }) {
+        timing.mark("frontend_ll");
         let directory = output_root
             .join("ll")
             .join(mode.directory())
@@ -163,6 +212,7 @@ pub(super) fn build(
         ir_dump::write(&plan, generated, &directory, &module_directories)?;
         return Ok(None);
     }
+    timing.mark("frontend");
     if isolated_target.is_some() {
         for module in &mut plan.targets {
             if !module.artifact_stems.is_empty() {
@@ -218,11 +268,13 @@ pub(super) fn build(
                 .unwrap_or(1)
         }),
     };
-    if options.workers == 0 {
-        return Err("--jobs must be greater than zero".into());
-    }
+    let pending = deps.map(|deps| {
+        let graph = deps.capture(&plan);
+        (deps, graph)
+    });
     progress.stage("Compiling modules", plan.targets.len());
     let observer = progress.clone();
+    timing.mark("prepare_objects");
     let report = schedule::build_with_progress(
         plan,
         options,
@@ -239,6 +291,7 @@ pub(super) fn build(
         },
         move |_, result| observer.node(result),
     )?;
+    timing.mark("object_graph");
     progress.clear();
     for warning in &report.warnings {
         crate::output::warning(warning.clone());
@@ -273,7 +326,8 @@ pub(super) fn build(
         return Ok(None);
     }
     std::fs::create_dir_all(&paths.output).map_err(|e| e.to_string())?;
-    let mut objects = report.objects;
+    let mut objects = report.objects.clone();
+    let mut supplement = None;
     packages::link_inputs(&paths, &mut objects, kind);
     if let Some(ir) = generated.supplement {
         progress.stage("Compiling generic instances", 1);
@@ -298,105 +352,64 @@ pub(super) fn build(
         }
         progress.object(hit);
         progress.advance();
+        supplement = Some(object.clone());
         objects.push(object);
     }
-    let stem = name
-        .map(str::to_owned)
-        .or_else(|| cli.package_identity.as_ref().map(|(_, name)| name.clone()))
-        .or_else(|| entry.file_stem().map(|s| s.to_string_lossy().into_owned()))
-        .ok_or("Entry has no filename")?;
-    let artifact = link::output_path(&output, &stem, kind, &paths.triplet);
-    if !valid_target_name(&stem) {
-        return Err("Target name must be a filename, not a path".into());
-    }
+    timing.mark("supplement");
+    let previous = pending.as_ref().map(|(deps, _)| deps);
+    // report.link_key already covers module object digests. Only independent
+    // link inputs need their own dependency records.
+    let module_objects: std::collections::HashSet<_> = report.objects.iter().collect();
     let object_hashes = objects
         .iter()
+        .filter(|path| !module_objects.contains(path))
+        .chain(&link_files)
         .map(|path| {
-            std::fs::read(path)
-                .map(|bytes| (path.clone(), mlc_builder::artifacts::content_hash(&bytes)))
-                .map_err(|error| error.to_string())
+            super::deps::Dependencies::link_hash(previous, path)
+                .map(|digest| (path.clone(), digest))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let linker = if kind == TargetKind::Static {
-        link::archiver_path(cli)?
-    } else {
-        link::linker_path(cli, &paths.triplet)?
-    };
-    let tool = cache::tool_identity(&linker);
-    let lld = if kind == TargetKind::Static {
-        None
-    } else {
-        Some(link::runtime_identity(cli, &paths.triplet)?)
-    };
-    let environment = [
-        "PATH",
-        "LIB",
-        "LIBPATH",
-        "INCLUDE",
-        "WindowsSdkDir",
-        "VCToolsInstallDir",
-    ]
-    .map(|name| {
-        (
-            name,
-            std::env::var_os(name).map(|value| value.to_string_lossy().into_owned()),
-        )
-    });
     let link_key = mlc_builder::artifacts::semantic_hash(&(
         &report.link_key,
-        "native-lld-table-v2",
-        debug,
-        &paths.triplet,
-        format!("{kind:?}"),
-        &cli.linker,
-        &cli.archiver,
-        &cli.link_args,
-        object_hashes,
-        &tool,
-        &lld,
-        environment,
+        &context,
+        &objects,
+        &object_hashes,
     ))?;
-    // Extra linker arguments may reference external libraries/scripts that are
-    // not represented in our dependency graph. Relink conservatively in that case.
     progress.stage("Linking", 1);
-    let link_hit = tool.is_some()
-        && cli.link_args.is_empty()
-        && (kind != TargetKind::Shared
-            || !paths.triplet.contains("windows")
-            || cache::matches(
-                &artifact.with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION),
-                &link_key,
-            ))
-        && cache::matches(&artifact, &link_key)
-        && (!debug
-            || kind == TargetKind::Static
-            || cache::matches(
-                &artifact.with_extension(mlc_manifest::PDB_EXTENSION),
-                &link_key,
-            ));
+    let link_hit = reusable && outputs.iter().all(|file| cache::matches(file, &link_key));
+    timing.mark("link_hashes");
     if !link_hit {
         link::link(cli, &objects, &artifact, kind, &paths.triplet, debug)?;
-        if debug && kind != TargetKind::Static {
-            cache::record(
-                &artifact.with_extension(mlc_manifest::PDB_EXTENSION),
-                &link_key,
-            )?;
+        timing.mark("link");
+        for file in &outputs {
+            cache::record(file, &link_key)?;
         }
-        if kind == TargetKind::Shared && paths.triplet.contains("windows") {
-            cache::record(
-                &artifact.with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION),
-                &link_key,
-            )?;
-        }
-        cache::record(&artifact, &link_key)?;
     }
     packages::copy_runtimes(&paths, &output)?;
-    if cli.package_identity.is_none() {
-        crate::output::artifact("linked", &artifact);
+    timing.mark("link_records");
+    if let Some((deps, pending)) = pending {
+        deps.publish(
+            pending,
+            &report,
+            object_hashes,
+            supplement.as_deref(),
+            &outputs,
+            link_key,
+        )?;
     }
+    timing.mark("publish");
     progress.link(link_hit);
     progress.advance();
     progress.clear();
+    announce(cli, progress, &artifact);
+    Ok(Some(artifact))
+}
+
+fn announce(cli: &Cli, progress: &Progress, artifact: &Path) {
+    if cli.package_identity.is_none() {
+        crate::output::artifact("linked", artifact);
+    }
+
     if cli.package_identity.is_none() && !progress.multiple_targets {
         crate::output::info(format!(
             "{} {}",
@@ -404,5 +417,4 @@ pub(super) fn build(
             artifact.display().to_string().underline()
         ));
     }
-    Ok(Some(artifact))
 }

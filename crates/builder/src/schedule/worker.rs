@@ -1,20 +1,19 @@
 use super::*;
 use crate::{
     artifacts::{
-        self, ArtifactPaths, DependencyHash, FORMAT_VERSION, GenericBundle, Manifest, Metadata,
-        ObjectMode, Symbols,
+        self, ArtifactPaths, DependencyHash, FORMAT_VERSION, GenericBundle, Manifest, ObjectMode,
     },
     plan::TargetInput,
 };
-use mlc_syntax::parser::out::TempGlobalStmt;
 use std::{collections::BTreeMap, fs};
 
 pub(super) fn run(
     target: &Target,
-    dependencies: &[Artifact],
+    dependencies: &[&Artifact],
     options: &BuildOptions,
     compile: impl FnOnce(CompileRequest<'_>) -> Result<CompileOutput, String>,
 ) -> Result<NodeResult, String> {
+    let mut timing = crate::timing::Timer::new(&target.module_name);
     let hashes: BTreeMap<String, DependencyHash> = dependencies
         .iter()
         .map(|artifact| {
@@ -38,6 +37,7 @@ pub(super) fn run(
         {
             return Err("Prebuilt object target does not match build target".into());
         }
+        timing.mark("declaration");
         return Ok(NodeResult::Declaration(artifact));
     }
     let TargetInput::Source { text, module, .. } = &target.input else {
@@ -74,60 +74,36 @@ pub(super) fn run(
                 && artifact.manifest.config.source_file == target.file.to_string_lossy()
             {
                 super::documentation::publish(target, &artifact.path)?;
+                timing.mark("cached");
                 return Ok(NodeResult::Cached(artifact));
             }
         }
     }
+    timing.mark("lookup");
     let (stem, warnings) = super::storage::writable_stem(&stems)?;
     let paths = ArtifactPaths::new(&stem, &options.target);
+    let inputs: Vec<_> = dependencies.iter().copied().cloned().collect();
     let compiled = compile(CompileRequest {
         target,
-        dependencies,
+        dependencies: &inputs,
         options,
     })?;
     if compiled.global_init.is_some() && compiled.ir.is_none() {
         return Err("Global initialization entry requires generated IR".into());
     }
-    let symbols = Symbols::from_module(module);
+    let mut manifest = Manifest::source_interface(module, hashes, compiled.global_init)?;
     let templates = artifacts::has_templates(module).then(|| GenericBundle {
         format_version: FORMAT_VERSION,
         source_file: target.file.to_string_lossy().into_owned(),
         module_name: target.module_name.clone(),
         module: module.clone(),
     });
-    let generic_hash = templates
-        .as_ref()
-        .map(|bundle| artifacts::semantic_hash(&bundle.module))
-        .transpose()?
-        .unwrap_or_default();
-    let mut manifest = Manifest {
-        config: Metadata {
-            format_version: FORMAT_VERSION,
-            source_file: target.file.to_string_lossy().into_owned(),
-            module_name: target.module_name.clone(),
-            file_hash,
-            symbols_hash: symbols.public_hash()?,
-            generic_hash,
-            build_key,
-            target: options.target.clone(),
-            object: ObjectMode::Source,
-            object_file: None,
-            object_hash: None,
-            generic: None,
-            generic_file_hash: None,
-            global_init: compiled.global_init,
-            dependencies: hashes,
-        },
-        symbols,
-        requires: module
-            .iter()
-            .filter_map(|(item, _)| match item {
-                TempGlobalStmt::Import(import) => Some(import.clone()),
-                _ => None,
-            })
-            .collect(),
-    };
-    manifest.config.symbols_hash = manifest.computed_symbols_hash()?;
+    manifest.config.source_file = target.file.to_string_lossy().into_owned();
+    manifest.config.module_name = target.module_name.clone();
+    manifest.config.file_hash = file_hash;
+    manifest.config.build_key = build_key;
+    manifest.config.target = options.target.clone();
+    timing.mark("metadata");
     let object = if let Some(ir) = compiled.ir {
         let root = paths.object.parent().ok_or("Object has no parent")?;
         fs::create_dir_all(root).map_err(|e| e.to_string())?;
@@ -143,6 +119,7 @@ pub(super) fn run(
     } else {
         None
     };
+    timing.mark("emit");
     let mut artifact = super::storage::publish(
         &stems,
         &stem,
@@ -153,5 +130,6 @@ pub(super) fn run(
     )?;
     super::documentation::publish(target, &artifact.path)?;
     artifact.warnings.splice(0..0, warnings);
+    timing.mark("publish");
     Ok(NodeResult::Built(artifact))
 }

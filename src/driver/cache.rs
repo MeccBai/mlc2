@@ -1,19 +1,22 @@
 //! Content-validated caches for supplemental objects and final link products.
+use super::link;
+use crate::cli::Cli;
 use mlc_builder::artifacts::content_hash;
+use mlc_builder::{paths::PathResolver, project::TargetKind};
 use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
 };
 
-fn sidecar(path: &Path) -> PathBuf {
+pub(super) fn sidecar(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(".cache");
     PathBuf::from(name)
 }
 
 /// Include tool content and search environment, not just the command spelling.
-pub(super) fn tool_identity(command: &Path) -> Option<(PathBuf, String)> {
+fn tool_path(command: &Path) -> Option<PathBuf> {
     let mut candidates = vec![command.to_owned()];
     if command.components().count() == 1 {
         if let Some(search) = std::env::var_os("PATH") {
@@ -33,11 +36,9 @@ pub(super) fn tool_identity(command: &Path) -> Option<(PathBuf, String)> {
             }
         }
     }
-    candidates.into_iter().find_map(|path| {
-        let path = path.canonicalize().ok()?;
-        let bytes = fs::read(&path).ok()?;
-        Some((path, content_hash(&bytes)))
-    })
+    candidates
+        .into_iter()
+        .find_map(|path| path.canonicalize().ok().filter(|p| p.is_file()))
 }
 
 pub(super) fn matches(path: &Path, key: &str) -> bool {
@@ -61,6 +62,71 @@ pub(super) fn record(path: &Path, key: &str) -> Result<(), String> {
     file.persist(sidecar(path))
         .map_err(|error| error.to_string())?;
     Ok(())
+}
+
+pub(super) fn link_context(
+    cli: &Cli,
+    paths: &PathResolver,
+    kind: TargetKind,
+    debug: bool,
+) -> Result<(String, bool, Vec<PathBuf>), String> {
+    let linker = if kind == TargetKind::Static {
+        link::archiver_path(cli)?
+    } else {
+        link::linker_path(cli, &paths.triplet)?
+    };
+    let tool = tool_path(&linker);
+    let lld = if kind == TargetKind::Static {
+        None
+    } else {
+        Some(link::runtime_files(cli, &paths.triplet)?)
+    };
+    let environment = [
+        "PATH",
+        "LIB",
+        "LIBPATH",
+        "INCLUDE",
+        "WindowsSdkDir",
+        "VCToolsInstallDir",
+    ]
+    .map(|name| {
+        (
+            name,
+            std::env::var_os(name).map(|value| value.to_string_lossy().into_owned()),
+        )
+    });
+    let link_key = mlc_builder::artifacts::semantic_hash(&(
+        "native-lld-table-v2",
+        debug,
+        &paths.triplet,
+        format!("{kind:?}"),
+        &cli.linker,
+        &cli.archiver,
+        &cli.link_args,
+        &tool,
+        &lld,
+        environment,
+    ))?;
+
+    let reusable = tool.is_some() && cli.link_args.is_empty();
+    let files = tool.into_iter().chain(lld.into_iter().flatten()).collect();
+    Ok((link_key, reusable, files))
+}
+
+pub(super) fn products(
+    artifact: &Path,
+    kind: TargetKind,
+    triplet: &str,
+    debug: bool,
+) -> Vec<PathBuf> {
+    let mut files = vec![artifact.to_owned()];
+    if kind == TargetKind::Shared && triplet.contains("windows") {
+        files.push(artifact.with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION));
+    }
+    if debug && kind != TargetKind::Static {
+        files.push(artifact.with_extension(mlc_manifest::PDB_EXTENSION));
+    }
+    files
 }
 
 #[cfg(test)]

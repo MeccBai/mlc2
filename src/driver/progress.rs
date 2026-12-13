@@ -111,6 +111,15 @@ impl Progress {
         }
     }
 
+    pub fn reused(&self, objects: usize, declarations: usize) {
+        let mut state = self.state();
+        state.checks += objects;
+        state.hits += objects;
+        state.declarations += declarations;
+        state.links += 1;
+        state.link_hits += 1;
+    }
+
     pub fn object(&self, hit: bool) {
         let mut state = self.state();
         state.checks += 1;

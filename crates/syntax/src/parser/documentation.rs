@@ -6,7 +6,7 @@ use crate::lexer::{TokenPack, token::Token};
 use chumsky::{input::ValueInput, prelude::*};
 use std::collections::HashSet;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DocKey {
     Summary,
@@ -17,23 +17,23 @@ pub enum DocKey {
     Member,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct DocEntry {
     pub key: DocKey,
     pub index: Option<usize>,
     pub text: Span,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct DocBlock {
     pub span: Span,
     pub entries: Vec<DocEntry>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DocId(usize);
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct DocPool {
     blocks: Vec<DocBlock>,
     bindings: std::collections::BTreeMap<usize, DocId>,

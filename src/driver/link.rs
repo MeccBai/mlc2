@@ -45,18 +45,12 @@ fn runtime_path(cli: &Cli, triplet: &str) -> Result<PathBuf, String> {
         .join(triplet))
 }
 
-pub fn runtime_identity(cli: &Cli, triplet: &str) -> Result<Vec<(PathBuf, String)>, String> {
+pub fn runtime_files(cli: &Cli, triplet: &str) -> Result<Vec<PathBuf>, String> {
     let root = runtime_path(cli, triplet)?;
     let mut files = targets::profile(triplet)?.runtime_files(&root)?;
     files.sort();
-    files
-        .into_iter()
-        .filter(|path| path.is_file())
-        .map(|path| {
-            let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
-            Ok((path, mlc_builder::artifacts::content_hash(&bytes)))
-        })
-        .collect()
+    files.retain(|path| path.is_file());
+    Ok(files)
 }
 
 pub fn output_path(root: &Path, stem: &str, kind: TargetKind, triplet: &str) -> PathBuf {

@@ -3,10 +3,11 @@
 pub const EXECUTABLE_NAME: &str = "mlc";
 /// Artifact/cache compatibility identity. Increment when compiler semantics or
 /// serialized layouts change; the display/package version is not a cache key.
-pub const BUILD_NUMBER: u32 = 15;
+pub const BUILD_NUMBER: u32 = 16;
 /// Host executable suffix; independent of the compilation target.
 pub const EXE_SUFFIX: &str = std::env::consts::EXE_SUFFIX;
 pub const LIB_DIR: &str = "lib";
+pub const DEPS_FILE: &str = "mlc.deps";
 pub const OBJECTS_DIR: &str = "objects";
 pub const RUNTIMES_DIR: &str = "runtimes";
 pub const UNIVERSAL_LIB_DIR: &str = "universal";

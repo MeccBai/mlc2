@@ -96,8 +96,12 @@ pub enum Commands {
         #[arg(long, value_enum, default_value = "source")]
         package_type: InstallType,
     },
-    /// Remove the project build output directory (default: build).
-    Clean,
+    /// Remove build products for every profile, keeping compiler caches.
+    Clean {
+        /// Delete the entire output directory, including all caches.
+        #[arg(long)]
+        all: bool,
+    },
     /// Prepare registered Source packages in their own cache directories.
     Setup {
         /// Prepare only the specified package versions (NAME@VERSION, repeatable).

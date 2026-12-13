@@ -50,6 +50,10 @@ impl Symbols {
 
     /// Hash public signatures plus alias/type dependencies. Ignore private function bodies.
     pub fn public_hash(&self) -> Result<String, String> {
+        Ok(self.public_surface()?.0)
+    }
+
+    pub(super) fn public_surface(&self) -> Result<(String, bool), String> {
         let mut value = self.clone();
         value.inner.retain(|(item, _)| {
             match item {
@@ -77,7 +81,10 @@ impl Symbols {
             .collect::<Result<Vec<_>, String>>()?;
         keyed.sort_by(|a, b| a.0.cmp(&b.0));
         value.inner = keyed.into_iter().map(|(_, item)| item).collect();
-        super::semantic_hash(&value)
+        // A qualified path in an unresolved signature can carry an imported layout
+        // (including via aliases). Keep the dependency closure in that case.
+        let encoded = serde_json::to_value(&value).map_err(|e| e.to_string())?;
+        Ok((super::semantic_hash(&encoded)?, has_external_path(&encoded)))
     }
 
     pub fn declarations(&self) -> TempModule {
@@ -131,4 +138,19 @@ pub fn has_templates(module: &TempModule) -> bool {
 }
 fn exported(visibility: TempVisibility) -> bool {
     matches!(visibility, TempVisibility::Export | TempVisibility::Api)
+}
+
+fn has_external_path(value: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    match value {
+        Value::Object(fields) => {
+            fields
+                .get("segments")
+                .and_then(Value::as_array)
+                .is_some_and(|segments| segments.len() > 1)
+                || fields.values().any(has_external_path)
+        }
+        Value::Array(items) => items.iter().any(has_external_path),
+        _ => false,
+    }
 }

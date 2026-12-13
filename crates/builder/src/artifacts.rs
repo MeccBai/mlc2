@@ -1,5 +1,6 @@
 //! Portable declarations and template artifacts; never persist arena indices.
 mod binary;
+pub mod cache;
 mod hashes;
 mod storage;
 mod symbols;
@@ -78,20 +79,61 @@ pub struct GenericBundle {
 }
 
 impl Manifest {
-    /// Temp signatures are not resolved layouts yet. Include dependency fingerprints
-    /// conservatively so a changed imported type cannot leave transitive users stale.
     pub fn computed_symbols_hash(&self) -> Result<String, String> {
-        match &self.config.global_init {
-            Some(init) => {
-                semantic_hash(&(self.symbols.public_hash()?, &self.config.dependencies, init))
-            }
-            None => semantic_hash(&(self.symbols.public_hash()?, &self.config.dependencies)),
-        }
+        let (public, external) = self.symbols.public_surface()?;
+        let reexports = self
+            .requires
+            .iter()
+            .filter(|import| import.exported())
+            .map(ImportModule::path)
+            .collect::<std::collections::BTreeSet<_>>();
+        let forwards = !reexports.is_empty() || external || !self.config.generic_hash.is_empty();
+        semantic_hash(&(
+            public,
+            reexports,
+            &self.config.global_init,
+            forwards.then_some(&self.config.dependencies),
+        ))
+    }
+
+    pub fn source_interface(
+        module: &TempModule,
+        dependencies: BTreeMap<String, DependencyHash>,
+        global_init: Option<String>,
+    ) -> Result<Self, String> {
+        let generic_hash = has_templates(module)
+            .then(|| semantic_hash(module))
+            .transpose()?
+            .unwrap_or_default();
+        let mut manifest = Self {
+            symbols: Symbols::from_module(module),
+            requires: module
+                .iter()
+                .filter_map(|(item, _)| match item {
+                    mlc_syntax::parser::out::TempGlobalStmt::Import(import) => Some(import.clone()),
+                    _ => None,
+                })
+                .collect(),
+            config: Metadata {
+                format_version: FORMAT_VERSION,
+                object: ObjectMode::Source,
+                generic_hash,
+                global_init,
+                dependencies,
+                ..Default::default()
+            },
+        };
+        manifest.config.symbols_hash = manifest.computed_symbols_hash()?;
+        Ok(manifest)
     }
 
     pub fn dependency_hash(&self) -> Result<DependencyHash, String> {
         Ok(DependencyHash {
-            symbols_hash: self.computed_symbols_hash()?,
+            // Source manifests are verified at load and sealed by source_interface.
+            symbols_hash: match self.config.object {
+                ObjectMode::Source => self.config.symbols_hash.clone(),
+                ObjectMode::Only | ObjectMode::None => self.computed_symbols_hash()?,
+            },
             generic_hash: if self.config.object == ObjectMode::None {
                 String::new()
             } else {

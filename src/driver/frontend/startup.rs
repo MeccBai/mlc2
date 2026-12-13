@@ -25,3 +25,38 @@ pub(super) fn append_initializer(
     )
     .unwrap();
 }
+
+pub(super) fn append_startup(ir: &mut String, initializers: &[String]) {
+    for name in initializers {
+        ir.push_str(&format!(
+            "declare void {}()\n",
+            IrValue::Global(name.clone())
+        ));
+    }
+    ir.push_str("@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @\".mlc.startup\", ptr null }]\ndefine internal void @\".mlc.startup\"() {\nentry:\n");
+    for name in initializers {
+        ir.push_str(&format!(
+            "  call void {}()\n",
+            IrValue::Global(name.clone())
+        ));
+    }
+    ir.push_str("  ret void\n}\n");
+}
+
+pub(super) fn export_definitions(ir: &str) -> String {
+    ir.lines()
+        .map(|line| {
+            if line.starts_with("define ")
+                && !line.starts_with("define internal ")
+                && !line.starts_with("define private ")
+                && !line.starts_with("define dllexport ")
+            {
+                line.replacen("define ", "define dllexport ", 1)
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n"
+}

@@ -84,6 +84,9 @@ pub fn ctfe_output(bytes: &[u8]) {
     }
 }
 
+pub fn diagnostics() -> Vec<Diagnostic> {
+    STATE.lock().unwrap().diagnostics.clone()
+}
 pub fn diagnostic(diagnostic: Diagnostic) {
     let mut state = STATE.lock().unwrap();
     if !state.diagnostics.iter().any(|d| {
@@ -188,7 +191,7 @@ pub fn command(cli: &crate::cli::Cli) -> &'static str {
     use crate::cli::Commands::*;
     match cli.command {
         Install { .. } => "install",
-        Clean => "clean",
+        Clean { .. } => "clean",
         Setup { .. } => "setup",
         Init { .. } => "init",
         Fmt { .. } => "fmt",

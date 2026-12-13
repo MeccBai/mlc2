@@ -9,5 +9,6 @@ pub mod paths;
 pub mod plan;
 pub mod project;
 pub mod schedule;
+pub mod timing;
 
 pub mod packages;

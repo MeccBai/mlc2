@@ -11,6 +11,8 @@ enum State {
     Resolved,
 }
 struct Scanner<'a> {
+    resolved: Option<&'a ResolvedImports>,
+    cache: Option<&'a Path>,
     paths: Option<&'a PathResolver>,
     resolver: &'a ImportResolver,
     project: PathBuf,
@@ -24,6 +26,8 @@ pub(super) fn discover(
     entry: &Path,
     resolver: &ImportResolver,
     paths: Option<&PathResolver>,
+    cache: Option<&Path>,
+    resolved: Option<&ResolvedImports>,
 ) -> Result<BuildPlan, mlc_diagnostic::Report> {
     let entry = entry.canonicalize().map_err(|e| {
         format!(
@@ -35,6 +39,8 @@ pub(super) fn discover(
     })?;
     let is_library = entry.is_dir();
     let mut scan = Scanner {
+        resolved,
+        cache,
         paths,
         resolver,
         project: if is_library {
@@ -134,49 +140,28 @@ impl Scanner<'_> {
             )
         } else {
             let text = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-            let source: std::sync::Arc<str> = text.clone().into();
-            let tokens = mlc_syntax::lexer::tokenize(&text).map_err(|e| {
-                mlc_diagnostic::Report::new(vec![
-                    mlc_diagnostic::Diagnostic::error(e.message()).at(
-                        file.to_string_lossy(),
-                        source.clone(),
-                        e.span,
-                    ),
-                ])
-            })?;
-            let (module, docs, errors) =
-                mlc_syntax::parser::parse_with_docs(&tokens.tokens, text.len());
-            if !errors.is_empty() {
-                return Err(mlc_diagnostic::Report::new(
-                    errors
-                        .iter()
-                        .map(|e| {
-                            mlc_diagnostic::Diagnostic::error(
-                                mlc_syntax::parser::diagnostic::message(e),
-                            )
-                            .at(
-                                file.to_string_lossy(),
-                                source.clone(),
-                                e.span().into_range(),
-                            )
-                        })
-                        .collect(),
-                ));
-            }
-            let module = module.ok_or("Parser returned no module")?;
-            let imports: Vec<ImportModule> = module
-                .iter()
-                .filter_map(|(item, _)| match item {
-                    TempGlobalStmt::Import(import) => Some(import.clone()),
-                    _ => None,
-                })
-                .collect();
+            let (module, docs) = parse_source(&file, &text, self.cache)?;
+            let cached = self
+                .resolved
+                .and_then(|graph| graph.get(&file))
+                .and_then(|node| node.source.as_ref())
+                .filter(|source| source.digest == crate::artifacts::content_hash(text.as_bytes()));
+            let imports = match cached {
+                Some(source) => source.imports.clone(),
+                None => module
+                    .iter()
+                    .filter_map(|(item, _)| match item {
+                        TempGlobalStmt::Import(import) => Some(import.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+            };
             (
                 TargetInput::Source {
+                    lines: mlc_syntax::lexer::LineTable::new(&text),
                     text,
                     module,
                     docs,
-                    lines: tokens.lines,
                 },
                 imports,
                 None,
@@ -213,61 +198,25 @@ impl Scanner<'_> {
         });
         self.stack.push(file.clone());
         for import in imports {
-            let cached_declarations = self
-                .paths
-                .map(|paths| paths.cached_declaration_roots(&import.path().join("::")))
-                .unwrap_or_default();
             let builtin = BuiltinModule::for_import(import.path());
-            let local = if builtin.is_some()
-                && !matches!(builtin, Some(BuiltinModule::Meta | BuiltinModule::Ctfe))
-            {
-                let roots = self
-                    .paths
-                    .map(|paths| paths.project_root.as_path())
-                    .into_iter()
-                    .chain(std::iter::once(self.project.as_path()))
-                    .chain(self.resolver.lib_dirs.iter().map(PathBuf::as_path));
-                match self.resolver.resolve_in_roots(&import, roots, &[], true)? {
-                    ImportSearch::Found(path) => Some(path),
-                    ImportSearch::Missing(_) => None,
-                }
-            } else {
-                None
+            let edge = self
+                .resolved
+                .and_then(|graph| graph.get(&file))
+                .and_then(|node| node.bindings.get(import.path()));
+            let path = match edge {
+                Some(path) => path.clone(),
+                None => resolve_dependency(
+                    self.paths,
+                    self.resolver,
+                    &self.project,
+                    &file,
+                    &import,
+                    builtin,
+                )?,
             };
-            let dependency = match local {
-                Some(path) => Some(path),
-                None => self
-                    .paths
-                    .map(|paths| paths.package_import(&file, &import))
-                    .transpose()?
-                    .flatten(),
-            };
-            let dependency = match dependency {
-                Some(path) => ImportSearch::Found(path),
-                None => {
-                    let mut roots = Vec::new();
-                    if builtin.is_none() {
-                        roots.push(file.parent().ok_or("Importing file has no directory")?);
-                        roots.extend(self.resolver.lib_dirs.iter().map(PathBuf::as_path));
-                    } else if self.paths.is_some() {
-                        roots.extend(
-                            self.resolver
-                                .lib_dirs
-                                .iter()
-                                .filter_map(|root| root.parent()),
-                        );
-                    }
-                    self.resolver.resolve_in_roots(
-                        &import,
-                        roots,
-                        &cached_declarations,
-                        builtin.is_some(),
-                    )?
-                }
-            };
-            let dependency = match (dependency, builtin) {
-                (ImportSearch::Missing(_), Some(module)) => self.visit_builtin(module),
-                (search, _) => self.visit(search.require(&file, &import)?, builtin)?,
+            let dependency = match path {
+                Some(path) => self.visit(path, builtin)?,
+                None => self.visit_builtin(builtin.unwrap()),
             };
             self.targets[id.0]
                 .imports
@@ -313,5 +262,118 @@ impl Scanner<'_> {
             })
             .collect::<Vec<_>>()
             .join("::")
+    }
+}
+
+fn parse_source(
+    file: &Path,
+    text: &str,
+    cache: Option<&Path>,
+) -> Result<(TempModule, mlc_syntax::parser::documentation::DocPool), mlc_diagnostic::Report> {
+    let path = cache.map(|root| root.join(crate::artifacts::content_hash(text.as_bytes())));
+    if let Some(path) = &path {
+        if let Some(parsed) = crate::artifacts::cache::read(path)? {
+            return Ok(parsed);
+        }
+    }
+    let source: std::sync::Arc<str> = text.into();
+    let tokens = mlc_syntax::lexer::tokenize(text).map_err(|e| {
+        mlc_diagnostic::Report::new(vec![mlc_diagnostic::Diagnostic::error(e.message()).at(
+            file.to_string_lossy(),
+            source.clone(),
+            e.span,
+        )])
+    })?;
+    let (module, docs, errors) = mlc_syntax::parser::parse_with_docs(&tokens.tokens, text.len());
+    if !errors.is_empty() {
+        return Err(mlc_diagnostic::Report::new(
+            errors
+                .iter()
+                .map(|e| {
+                    mlc_diagnostic::Diagnostic::error(mlc_syntax::parser::diagnostic::message(e))
+                        .at(
+                            file.to_string_lossy(),
+                            source.clone(),
+                            e.span().into_range(),
+                        )
+                })
+                .collect(),
+        ));
+    }
+    let module = module.ok_or("Parser returned no module")?;
+
+    if let Some(path) = &path {
+        crate::artifacts::cache::write(path, &(&module, &docs))?;
+    }
+    Ok((module, docs))
+}
+
+pub fn resolve_import(
+    paths: &PathResolver,
+    project: &Path,
+    file: &Path,
+    import: &ImportModule,
+) -> Result<Option<PathBuf>, String> {
+    resolve_dependency(
+        Some(paths),
+        &paths.imports,
+        project,
+        file,
+        import,
+        BuiltinModule::for_import(import.path()),
+    )
+}
+
+fn resolve_dependency(
+    paths: Option<&PathResolver>,
+    resolver: &ImportResolver,
+    project: &Path,
+    file: &Path,
+    import: &ImportModule,
+    builtin: Option<BuiltinModule>,
+) -> Result<Option<PathBuf>, String> {
+    let cached_declarations = paths
+        .map(|paths| paths.cached_declaration_roots(&import.path().join("::")))
+        .unwrap_or_default();
+
+    let local = if builtin.is_some()
+        && !matches!(builtin, Some(BuiltinModule::Meta | BuiltinModule::Ctfe))
+    {
+        let roots = paths
+            .map(|paths| paths.project_root.as_path())
+            .into_iter()
+            .chain(std::iter::once(project))
+            .chain(resolver.lib_dirs.iter().map(PathBuf::as_path));
+        match resolver.resolve_in_roots(import, roots, &[], true)? {
+            ImportSearch::Found(path) => Some(path),
+            ImportSearch::Missing(_) => None,
+        }
+    } else {
+        None
+    };
+    let dependency = match local {
+        Some(path) => Some(path),
+        None => paths
+            .map(|paths| paths.package_import(file, import))
+            .transpose()?
+            .flatten(),
+    };
+    let dependency = match dependency {
+        Some(path) => ImportSearch::Found(path),
+        None => {
+            let mut roots = Vec::new();
+            if builtin.is_none() {
+                roots.push(file.parent().ok_or("Importing file has no directory")?);
+                roots.extend(resolver.lib_dirs.iter().map(PathBuf::as_path));
+            } else if paths.is_some() {
+                roots.extend(resolver.lib_dirs.iter().filter_map(|root| root.parent()));
+            }
+            resolver.resolve_in_roots(import, roots, &cached_declarations, builtin.is_some())?
+        }
+    };
+
+    match (dependency, builtin) {
+        (ImportSearch::Missing(_), Some(_)) => Ok(None),
+        (search, _) => search.require(file, import).map(Some),
     }
 }

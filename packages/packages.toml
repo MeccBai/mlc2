@@ -1,13 +1,13 @@
 [[Packages]]
 Name = "std"
-Version = "0.3.5"
+Version = "0.3.6"
 Public = ["*"]
 
 [Packages.Source]
 
 [[Packages]]
 Name = "c_std"
-Version = "0.3.5"
+Version = "0.3.6"
 Public = ["*"]
 
 [Packages.Source]

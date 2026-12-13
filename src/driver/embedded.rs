@@ -136,6 +136,7 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &ProjectFile) -> Result<i32, 
             ctfe.max_time,
             safe.for_mode(mode),
             cli.ctfe_out,
+            None,
             Some(&compiler),
         )?;
         if let Some(board) = &board {

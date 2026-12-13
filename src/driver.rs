@@ -1,6 +1,7 @@
 use mlc_diagnostic::Report;
 mod build;
 mod cache;
+mod deps;
 mod clean;
 mod embedded;
 mod frontend;
@@ -92,7 +93,7 @@ fn run_inner(cli: Cli, progress: &Progress) -> Result<i32, Report> {
             target,
             package_type,
         } => packages::install(&cli, &root, target, *package_type, progress),
-        Commands::Clean => clean::run(&root, cli.output.as_deref()).map_err(Into::into),
+        Commands::Clean { all } => clean::run(&root, cli.output.as_deref(), *all).map_err(Into::into),
         Commands::Setup { packages } => setup::run(&cli, packages, progress),
         Commands::Init { project } => initialize::run(&root, project).map_err(Into::into),
         Commands::Fmt { .. } => Err("Use mlc fmt to invoke the formatting worker".into()),

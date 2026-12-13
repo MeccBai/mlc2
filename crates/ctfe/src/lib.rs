@@ -9,27 +9,25 @@ pub use worker::worker;
 use worker::{read_worker_result, worker_path};
 mod platform;
 mod reachable;
-use mlc_builder::plan::BuildPlan;
+use mlc_builder::plan::{BuildPlan, TargetIndex};
 use mlc_codegen::{IrGenerator, func::SymbolIr, instruction::IrValue};
-use mlc_core::{
-    ast::{
-        self, AbstractSyntaxTree, TypeIndex,
-        config::{Config, FileId, TargetLayout},
-        operand::ConstValue,
-        symbols::{PackageSymbolTable, Resolution},
-        types::{CompileType, TypeLookup, base_type::DataType},
-    },
+use mlc_core::ast::{
+    self, AbstractSyntaxTree, TypeIndex,
+    config::{Config, FileId, TargetLayout},
+    operand::ConstValue,
+    symbols::{PackageSymbolTable, Resolution},
+    types::{CompileType, TypeLookup, base_type::DataType},
 };
 use mlc_diagnostic::{
-        error::ErrorHandle,
-        warning::{Warning, WarningHandle},
-    };
+    error::ErrorHandle,
+    warning::{Warning, WarningHandle},
+};
 use mlc_syntax::parser::out::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     cell::{Cell, OnceCell, RefCell},
-    collections::HashMap,
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -66,7 +64,9 @@ pub struct Executor {
     safe: mlc_builder::project::SafeConfig,
     release_build: bool,
     show_output: bool,
-    temp_ast_hash: OnceCell<Result<String, String>>,
+    dependencies: RefCell<BTreeMap<usize, BTreeSet<usize>>>,
+    orders: Vec<OnceCell<Vec<TargetIndex>>>,
+    fingerprints: Vec<OnceCell<Result<String, String>>>,
     compiler_hash: OnceCell<Result<String, String>>,
     running: Cell<bool>,
     cache: RefCell<HashMap<String, Value>>,
@@ -79,6 +79,8 @@ impl Executor {
         services: HostServices,
     ) -> Self {
         Self {
+            orders: plan.targets.iter().map(|_| OnceCell::new()).collect(),
+            fingerprints: plan.targets.iter().map(|_| OnceCell::new()).collect(),
             plan,
             modules,
             services,
@@ -89,12 +91,20 @@ impl Executor {
             safe: options.safe,
             release_build: options.release_build,
             show_output: options.show_output,
-            temp_ast_hash: OnceCell::new(),
+            dependencies: RefCell::default(),
             compiler_hash: OnceCell::new(),
             running: Cell::new(false),
             cache: RefCell::new(HashMap::new()),
         }
     }
+    pub fn take_dependencies(&self) -> BTreeMap<usize, BTreeSet<usize>> {
+        self.dependencies.take()
+    }
+
+    fn order(&self, owner: usize) -> &[TargetIndex] {
+        self.orders[owner].get_or_init(|| self.plan.dependency_order(TargetIndex(owner)))
+    }
+
     fn cache_entry(
         &self,
         owner: usize,
@@ -102,16 +112,14 @@ impl Executor {
         expected: &Layout,
         library: &str,
     ) -> Result<cache::Entry, String> {
-        let temp_ast_hash = self
-            .temp_ast_hash
+        let temp_ast_hash = self.fingerprints[owner]
             .get_or_init(|| {
-                let modules: Vec<_> = self
-                    .plan
-                    .order
+                // Ignore unrelated roots and the plan-local file numbers.
+                let modules = self
+                    .order(owner)
                     .iter()
                     .map(|id| (&self.plan.targets[id.0].module_name, &self.modules[&id.0]))
-                    .collect();
-                // Ordinary helper bodies affect the result and call policy.
+                    .collect::<BTreeMap<_, _>>();
                 mlc_builder::artifacts::semantic_hash(&modules)
             })
             .as_ref()
@@ -157,22 +165,20 @@ impl Executor {
         };
         Ok(cache::Entry::new(&self.cache_root, fingerprint))
     }
-    fn execute(
-        &self,
-        owner: usize,
-        source: String,
-        expected: &Layout,
-        precondition: bool,
-    ) -> Result<Value, String> {
+    fn execute(&self, owner: usize, source: String, expected: &Layout) -> Result<Value, String> {
+        let mut timing = mlc_builder::timing::Timer::new("ctfe");
         let host = mlc_builder::paths::HOST_TRIPLET;
         let platform = platform::HostOs::current()?;
         let entry = self.cache_entry(owner, &source, expected, &platform.library())?;
+        timing.mark("fingerprint");
         if let Some((value, output)) = entry.load() {
+            timing.mark("hit");
             if self.show_output {
                 (self.services.output)(&output);
             }
             return Ok(value);
         }
+        timing.mark("miss");
         let compiler =
             mlc_builder::llvm::IrCompiler::with_o3(host).map_err(|error| error.to_string())?;
         let host_layout = compiler.target_layout();
@@ -184,20 +190,7 @@ impl Executor {
         let mut package = PackageSymbolTable::new();
         package.ctfe_worker = true;
         let mut asts = Vec::new();
-        let mut needed = std::collections::HashSet::new();
-        if precondition {
-            let mut pending = vec![mlc_builder::plan::TargetIndex(owner)];
-            while let Some(id) = pending.pop() {
-                if needed.insert(id) {
-                    let target = &self.plan.targets[id.0];
-                    pending.extend(target.requires.iter().chain(&target.reexports).copied());
-                }
-            }
-        }
-        for id in &self.plan.order {
-            if precondition && !needed.contains(id) {
-                continue;
-            }
+        for id in self.order(owner) {
             let target = &self.plan.targets[id.0];
             let mut module = self.modules[&id.0].clone();
             if id.0 == owner {
@@ -272,6 +265,7 @@ impl Executor {
             .get_function(wrapper_index, false)
             .llvm_func(&package)
             .map_err(|e| e.to_string())?;
+        timing.mark("analysis");
         let mut generator = IrGenerator::with_config(
             host.into(),
             mlc_codegen::CodegenConfig {
@@ -317,13 +311,16 @@ impl Executor {
         let directory = entry.staging()?;
         let object = directory.path().join(platform.object());
         let library = directory.path().join(platform.library());
+        timing.mark("ir");
         compiler.emit_o3(ir, &object).map_err(|e| e.to_string())?;
+        timing.mark("object");
         let current = std::env::current_exe().map_err(|e| e.to_string())?;
         let worker = worker_path(&current)?;
         let root = worker
             .parent()
             .ok_or("CTFE worker has no parent directory")?;
         platform.link(root, &object, &library, host, &self.services)?;
+        timing.mark("link");
         let schema = directory
             .path()
             .join("layout")
@@ -402,9 +399,11 @@ impl Executor {
             Ok(())
         })
         .and_then(|value| {
+            timing.mark("worker");
             entry.publish(directory.path(), &platform.object())?;
             Ok(value)
         });
+        timing.mark("publish");
         if self.show_output || value.is_err() {
             use std::io::Read;
             if let Ok(file) = std::fs::File::open(&transcript) {
@@ -451,12 +450,17 @@ impl mlc_core::constant_eval::Executor for Executor {
         }
         let source = call.worker_source(symbols)?;
         let file = call.function.file_id().index();
+        self.dependencies
+            .borrow_mut()
+            .entry(config.file_id().index())
+            .or_default()
+            .extend(self.order(file).iter().map(|id| id.0));
         let key = format!("{file}:{source}");
         let cached = self.cache.borrow().get(&key).cloned();
         let value = if let Some(value) = cached {
             value
         } else {
-            let value = self.execute(file, source, &layout, config.evaluating_precondition)?;
+            let value = self.execute(file, source, &layout)?;
             self.cache.borrow_mut().insert(key, value.clone());
             value
         };

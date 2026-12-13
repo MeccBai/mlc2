@@ -138,7 +138,13 @@ impl TempUnit {
     fn dump_impl(&self, with_span: bool) -> String {
         let mut output = format!(
             "{}: {}\n    Visibility: {:?}\n    Attributes: {:?}\n    Generics: [{}]",
-            if self.resource.is_some() { "Resource" } else if self.is_union { "Union" } else { "Unit" },
+            if self.resource.is_some() {
+                "Resource"
+            } else if self.is_union {
+                "Union"
+            } else {
+                "Unit"
+            },
             self.name,
             self.visibility,
             self.attributes,
@@ -166,7 +172,7 @@ impl TempUnit {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempUsing {
-    #[serde(skip)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub macro_target: bool,
     pub visibility: TempVisibility,
     pub name: String,

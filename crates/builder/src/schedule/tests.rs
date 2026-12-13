@@ -1,3 +1,4 @@
+mod executor;
 use super::*;
 use crate::{
     artifacts,
@@ -5,7 +6,10 @@ use crate::{
 };
 use std::{
     fs,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 struct Project {
@@ -233,13 +237,42 @@ fn compiler_options_invalidate_cache() {
 }
 
 #[test]
-fn dependency_fingerprints_propagate_through_transitive_declarations() {
+fn signature_change_stops_at_an_unchanged_middle_interface() {
     let project = Project::new();
     project.write("main.mml", "import middle; func main() {}");
     project.write("middle.mml", "import leaf; export func middle() {}");
     project.write("leaf.mml", "export func f() -> i32 { return 1; }");
     assert!(project.build(count()).succeeded());
     project.write("leaf.mml", "export func f() -> i64 { return 1; }");
+    let report = project.build(count());
+    assert!(report.succeeded());
+    assert_eq!(built(&report), 2);
+}
+
+#[test]
+fn changing_a_reexport_propagates_through_the_forwarder() {
+    let project = Project::new();
+    project.write("main.mml", "import middle; func main() {}");
+    project.write("middle.mml", "export import leaf;");
+    project.write("leaf.mml", "export func f() -> i32 { return 1; }");
+    assert!(project.build(count()).succeeded());
+    project.write("leaf.mml", "export func f() -> i64 { return 1; }");
+    let report = project.build(count());
+    assert!(report.succeeded());
+    assert_eq!(built(&report), 3);
+}
+
+#[test]
+fn imported_layout_changes_reach_transitive_users() {
+    let project = Project::new();
+    project.write("main.mml", "import middle; func main() {}");
+    project.write(
+        "middle.mml",
+        "import leaf; export unit Wrapper { pub item:leaf::Item; };",
+    );
+    project.write("leaf.mml", "export unit Item { pub x:i32; };");
+    assert!(project.build(count()).succeeded());
+    project.write("leaf.mml", "export unit Item { pub x:i64; };");
     let report = project.build(count());
     assert!(report.succeeded());
     assert_eq!(built(&report), 3);
