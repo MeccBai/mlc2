@@ -10,6 +10,7 @@ use crate::infer::{ValueCategory, constant_value::ConstantValue};
 use mlc_syntax::operators::Operator;
 
 mod aggregate;
+mod atomic;
 pub(in crate::ast) use aggregate::{declared_array, prepare, prepare_binding};
 mod binary;
 mod builtin;

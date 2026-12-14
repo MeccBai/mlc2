@@ -6,7 +6,7 @@ impl Expander<'_> {
         op: Intrinsic,
         args: impl Iterator<Item = Lowered>,
     ) -> Lowered {
-        use crate::ast::builtins::AtomicOp;
+        use crate::ast::builtins::AtomicInstruction;
         let mut code = Vec::new();
         let args: Vec<_> = args
             .map(|mut arg| {
@@ -20,7 +20,7 @@ impl Expander<'_> {
             .collect();
         let (ty, signed) = match op {
             Intrinsic::Atomic {
-                op: AtomicOp::Store,
+                op: AtomicInstruction::Store(_),
                 ..
             }
             | Intrinsic::ThreadWait => (LlvmType::Void, false),

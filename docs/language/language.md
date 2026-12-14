@@ -871,17 +871,30 @@ Attribute 必须写成 #[name,...]#，位于声明和可见性之前；支持多
 
 ### 原子整数和工作线程
 
-`import std::atomic;` 引入内建模块。当前只提供 `AtomicNumeric<T>`，支持 8、16、32、64 位有符号和无符号整数。所有操作采用顺序一致内存序，可以通过共享引用调用。普通的 `@mut` 独占规则仍然有效。
+`import std::atomic;` 引入内建模块。当前只提供 `AtomicNumeric<T>`，支持 8、16、32、64 位有符号和无符号整数。可以通过共享引用执行原子操作，普通的 `@mut` 独占规则仍然有效。
 
-| 方法 | 行为 |
+除构造外，每次调用都必须在末尾显式传入内建枚举 `std::atomic::Order` 的编译期常量。可以用 `using Order = std::atomic::Order;` 简写，也可以用 `const` 绑定。运行时变量和整数不能充当内存序。直接调用内建函数时同样适用，例如 `std::atomic::load(@counter, Order::Acquire)`。
+
+| 方法 | 行为 | 允许的内存序 |
+| --- | --- | --- |
+| `new(value)` | 创建原子整数 | 无需指定 |
+| `load(order)` | 读取 | Relaxed、Acquire、SeqCst |
+| `store(value, order)` | 写入 | Relaxed、Release、SeqCst |
+| `swap(value, order)` | 替换并返回旧值 | 全部五种 |
+| `fetch_add(n, order)`、`fetch_sub(n, order)` | 原子加减并返回旧值 | 全部五种 |
+| `compare_exchange(expected, desired, success, failure)` | 值相等时替换，总是返回旧值 | 成功序可选五种，失败序见下文 |
+
+`Relaxed` 仅保证原子性，`Acquire` 和 `Release` 分别用于获取和发布，`AcqRel` 兼具两者，`SeqCst` 提供顺序一致性。比较交换失败时只读，失败序不能强于成功序。
+
+| 成功序 | 可用失败序 |
 | --- | --- |
-| `new(value)` | 创建原子整数 |
-| `load()`、`store(value)` | 读取或写入 |
-| `swap(value)` | 替换并返回旧值 |
-| `fetch_add(n)`、`fetch_sub(n)` | 原子加减并返回旧值 |
-| `compare_exchange(expected, desired)` | 仅在当前值等于 expected 时替换，总是返回操作前的值 |
+| Relaxed、Release | Relaxed |
+| Acquire、AcqRel | Relaxed、Acquire |
+| SeqCst | Relaxed、Acquire、SeqCst |
 
-`#[atomic]#` 标记的 unit 必须只有一个私有定宽整数字段。通过 `std::atomic` 内建操作访问存储，不能直接读写字段。多个线程共享时传引用，读取快照用 `load()`。
+例如 `counter.compare_exchange(0, 1, Order::AcqRel, Order::Acquire)` 返回 0 表示成功。
+
+`#[atomic]#` 标记的 unit 必须只有一个私有定宽整数字段。通过 `std::atomic` 内建操作访问存储，不能直接读写字段。多个线程共享时传引用，读取快照用 `load(order)`。
 
 `std::thread::spawn` 接收一个 `func(T) -> R` 函数指针和一个输入值。多个输入可以装入一个 unit。运行 `mlc example threads` 可以查看下面的示例，两个线程各自累加 1000 次，输出 2000。
 
@@ -890,12 +903,13 @@ import std;
 import std::atomic;
 import std::thread;
 
+using Order = std::atomic::Order;
 using Counter = std::atomic::AtomicNumeric;
 
 func count(counter: $Counter<i32>) -> i32 {
     var i = 0;
     while (i < 1000) {
-        counter->fetch_add(1);
+        counter->fetch_add(1, Order::Relaxed);
         i += 1;
     }
     return i;
@@ -906,7 +920,7 @@ func main() -> i32 {
     var first = std::thread::spawn(function_get(count), @counter);
     var second = std::thread::spawn(function_get(count), @counter);
     val expected = first.join() + second.join();
-    val actual = counter.load();
+    val actual = counter.load(Order::Acquire);
     std::println!("{}", actual);
     return actual - expected;
 }

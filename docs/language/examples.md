@@ -33,7 +33,7 @@ mlc run swap.mml
 | 类型与资源 | methods | self、mut self、点号与箭头 |
 | 类型与资源 | enums | 枚举类型与穷举匹配 |
 | 类型与资源 | unions | 带数据的候选类型与解包 |
-| 类型与资源 | globals | main 前的运行期初始化 |
+| 类型与资源 | globals | 全局 const、运行期 val 与局部可变副本 |
 | 类型与资源 | memory | 分配、初始化、显式释放 |
 | 类型与资源 | resources | 借用作用域、move 与自动释放 |
 | 宏 | macros | 自定义 `macro func`、固定参数、异构参数包和 `static for` |
@@ -46,6 +46,25 @@ mlc run swap.mml
 | 标准库 | iterator-constraints | 带类型参数的 Iterator<T> 约束 |
 | 标准库 | native-str | 只读字符串、可写视图、UTF-8 首字节 |
 | 标准库 | bit-operations | std::bit、位标志、整数类型上限 |
+| 基础 | compound-assignment | 复合赋值时下标只求值一次 |
+| 函数与泛型 | environment | 按名提供 env 参数，显式覆盖时传入全部参数 |
+| 函数与泛型 | operator-env | 带环境参数的 Add 重载 |
+| 函数与泛型 | documented-api | 泛型函数的结构化文档 |
+| 类型与资源 | index-operators | Index、IndexMut 与显式解引用 |
+| 类型与资源 | resource | 自定义句柄策略和移动后的清理 |
+| 类型与资源 | generic-resource | 泛型资源策略 |
+| 类型与资源 | nested-resources | 嵌套资源的空值初始化和替换 |
+| 借用 | iterator-lifetime | 迭代器最后一次使用后扩容 |
+| 借用 | two-phase-borrow | 可变调用的实参求值期间读取接收者 |
+| 并发 | threads | 显式原子内存序、线程启动和 join |
+| 宏 | operator-pack | Add 重载和带约束的 Pack |
+| 宏 | meta-options | 遍历 union 候选和枚举字面量 |
+| 宏 | meta-auto-call | 经一层引用调用 Display |
+| 标准库 | vectors | 拼接、比较、可写下标 |
+| 标准库 | option | 处理 get 的有值和空值分支 |
+| 标准库 | option-mut | 借助 get_mut 和 match 修改元素 |
+| 标准库 | result | 返回并匹配带类型的错误 |
+| 标准库 | standard-packs | 同构参数包构造向量及求和 |
 | 互操作 | c-interop | C ABI、printf、NUL 终止字符串 |
 
 注意 `unit<T> Box` 与 `Base::func<T>` 的泛型归属不同：前者参数属于类型，

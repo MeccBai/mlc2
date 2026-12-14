@@ -125,7 +125,7 @@ pub enum DebugEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Instruction {
     Atomic {
-        op: mlc_core::ast::builtins::AtomicOp,
+        op: mlc_core::ast::builtins::AtomicInstruction,
         target: Option<usize>,
         bits: u32,
         pointer: IrValue,

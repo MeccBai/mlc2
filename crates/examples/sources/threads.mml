@@ -5,12 +5,13 @@ import std;
 import std::atomic;
 import std::thread;
 
+using Order = std::atomic::Order;
 using Counter = std::atomic::AtomicNumeric;
 
 func count(counter: $Counter<i32>) -> i32 {
     var i = 0;
     while (i < 1000) {
-        counter->fetch_add(1);
+        counter->fetch_add(1, Order::Relaxed);
         i += 1;
     }
     return i;
@@ -21,7 +22,7 @@ func main() -> i32 {
     var first = std::thread::spawn(function_get(count), @counter);
     var second = std::thread::spawn(function_get(count), @counter);
     val expected = first.join() + second.join();
-    val actual = counter.load();
+    val actual = counter.load(Order::Acquire);
     std::println!("{}", actual);
     return actual - expected;
 }

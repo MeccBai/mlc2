@@ -1,19 +1,23 @@
-// globals: Global variables can call functions during initialization before main.
+// globals: Use global const for constants, global val for runtime initialization, and var for local updates.
 // Run: mlc run globals.mml
 // Expected output: counter=42
 import std;
 
 using println = std::println;
 
+global const base: i32 = 40;
+
+
 func initial() -> i32 {
-    return 40;
+    return base;
 }
 
 
-global val start = initial();
+global val start: i32 = initial();
 
 
 func main() -> i32 {
+    // Global bindings cannot be reassigned. Update a local copy.
     var counter = start;
     counter += 2;
     println!("counter={}", counter);

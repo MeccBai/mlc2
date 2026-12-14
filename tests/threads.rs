@@ -36,13 +36,15 @@ fn atomic_operations_return_previous_value() {
     check(
         r#"
 import std::atomic;
+using Order = std::atomic::Order;
 func main()->i32 {
     val x=std::atomic::AtomicNumeric<u64>::new(2);
-    x.store(4);
-    if(x.swap(7)!=4){return 1;}
-    if(x.compare_exchange(8,9)!=7 || x.load()!=7){return 2;}
-    if(x.compare_exchange(7,9)!=7 || x.fetch_sub(1)!=9){return 3;}
-    if(std::atomic::load(@x)!=8){return 4;}
+    const release=Order::Release;
+    x.store(4,release);
+    if(x.swap(7,Order::AcqRel)!=4){return 1;}
+    if(x.compare_exchange(8,9,Order::Acquire,Order::Relaxed)!=7 || x.load(Order::Acquire)!=7){return 2;}
+    if(x.compare_exchange(7,9,Order::SeqCst,Order::SeqCst)!=7 || x.fetch_sub(1,Order::Relaxed)!=9){return 3;}
+    if(std::atomic::load(@x,std::atomic::Order::Acquire)!=8){return 4;}
     return 0;
 }"#,
         None,
@@ -162,7 +164,7 @@ func main()->i32{var a=0;var j=begin(@mut a);j.finish();a=2;return a-2;}
 #[test]
 fn scalar_is_not_an_atomic_reference() {
     check(
-        "import std::atomic;func main(){std::atomic::load(1);}",
+        "import std::atomic;func main(){std::atomic::load(1,std::atomic::Order::Acquire);}",
         Some("Invalid argument or target type for builtin"),
     );
 }
@@ -194,8 +196,36 @@ fn atomic_snapshot_requires_load_while_shared() {
     check(
         &demo.replace(
             "val expected =",
-            "val snapshot = counter.load(); val expected =",
+            "val snapshot = counter.load(Order::Acquire); val expected =",
         ),
         None,
     );
+}
+
+#[test]
+fn invalid_atomic_orders_are_rejected_at_the_call_site() {
+    for (call, message) in [
+        ("x.load(Order::Release)", "Invalid atomic order"),
+        ("x.store(1,Order::AcqRel)", "Invalid atomic order"),
+        (
+            "x.compare_exchange(1,2,Order::Release,Order::Acquire)",
+            "Invalid compare_exchange failure order",
+        ),
+        (
+            "x.compare_exchange(1,2,Order::SeqCst,Order::Release)",
+            "Invalid compare_exchange failure order",
+        ),
+        (
+            "std::atomic::load(@x,Order::AcqRel)",
+            "Invalid atomic order",
+        ),
+        ("x.load(0)", "compile-time constant"),
+        ("var o=Order::Acquire;x.load(o)", "compile-time constant"),
+        ("x.load()", "Argument count"),
+    ] {
+        let source = format!(
+            "import std::atomic;using Order=std::atomic::Order;func main()->i32{{val x=std::atomic::AtomicNumeric<i32>::new(0);{call};return 0;}}"
+        );
+        check(&source, Some(message));
+    }
 }

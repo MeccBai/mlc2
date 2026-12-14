@@ -400,6 +400,15 @@ pub(super) fn method_values(
         context,
     )?;
     values.extend(args);
+    if let Some(op) = super::atomic::method(&symbol.name) {
+        return super::atomic::lower(
+            config,
+            op,
+            values.into_iter().map(|(at, v)| (v, at)).collect(),
+            span,
+            symbols,
+        );
+    }
     let index = if generic {
         infer_instance(
             config,

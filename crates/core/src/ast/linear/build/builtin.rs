@@ -243,38 +243,7 @@ pub(super) fn resolve_builtin(
     let length = symbols.get_base(DataType::Integer, 64, false);
     let mut targets = [None; 3];
     let (intrinsic, result_type) = match kind {
-        Builtin::Atomic(op) => {
-            let CompileType::Ref(reference) = symbols.get_type(source).unqualified() else {
-                return Err(invalid(config));
-            };
-            if reference.level != 1 || reference.ownership {
-                return Err(invalid(config));
-            }
-            let owner = reference.base;
-            let CompileType::Unit(unit) = symbols.get_type(owner).unqualified() else {
-                return Err(invalid(config));
-            };
-            if !unit
-                .attributes
-                .contains(&crate::ast::attribute::UnitAttribute::Atomic)
-            {
-                return Err(invalid(config));
-            }
-            let ty = unit.members[0].member_type;
-            let CompileType::Base(base) = symbols.get_type(ty).unqualified() else {
-                return Err(invalid(config));
-            };
-            let op_info = Intrinsic::Atomic {
-                op,
-                bits: base.bits() as u32,
-                signed: base.signed(),
-            };
-            targets[1..].fill(Some(ty));
-            (
-                Some(op_info),
-                (op != crate::ast::builtins::AtomicOp::Store).then_some(ty),
-            )
-        }
+        Builtin::Atomic(op) => return super::atomic::lower(config, op, operands, span, symbols),
         Builtin::ThreadStart => {
             let CompileType::Function(f) = symbols.get_type(source).unqualified() else {
                 return Err(invalid(config));

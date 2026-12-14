@@ -13,6 +13,25 @@ pub enum AtomicOp {
     CompareExchange,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Order {
+    Relaxed,
+    Acquire,
+    Release,
+    AcqRel,
+    SeqCst,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AtomicInstruction {
+    Load(Order),
+    Store(Order),
+    Swap(Order),
+    Add(Order),
+    Sub(Order),
+    CompareExchange { success: Order, failure: Order },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Builtin {
     Atomic(AtomicOp),
     ThreadStart,
@@ -205,6 +224,22 @@ impl BuiltinModule {
                 return None;
             }
             let (parameters, return_type) = match definition.kind {
+                Builtin::Atomic(op) => {
+                    let mut params = vec![("pointer", ty("u64"))];
+                    if op != AtomicOp::Load {
+                        params.push(("value", ty("u64")));
+                    }
+                    if op == AtomicOp::CompareExchange {
+                        params.extend([
+                            ("desired", ty("u64")),
+                            ("success", ty("Order")),
+                            ("failure", ty("Order")),
+                        ]);
+                    } else {
+                        params.push(("order", ty("Order")));
+                    }
+                    (params, (op != AtomicOp::Store).then(|| ty("u64")))
+                }
                 Builtin::CtfePrint | Builtin::CtfePrintln => (vec![("text", ty("str"))], None),
                 Builtin::Abort => (vec![], None),
                 Builtin::Panic => (vec![("message", ty("str")), ("location", ty("str"))], None),

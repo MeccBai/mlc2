@@ -1,4 +1,15 @@
 use super::*;
+use mlc_core::ast::builtins::Order;
+
+fn ordering(order: Order) -> &'static str {
+    match order {
+        Order::Relaxed => "monotonic",
+        Order::Acquire => "acquire",
+        Order::Release => "release",
+        Order::AcqRel => "acq_rel",
+        Order::SeqCst => "seq_cst",
+    }
+}
 
 /// LLVM quoted identifiers escape bytes, rather than using Rust string escapes.
 fn identifier(f: &mut fmt::Formatter<'_>, name: &str) -> fmt::Result {
@@ -188,41 +199,46 @@ impl fmt::Display for Instruction {
                 pointer,
                 values,
             } => {
-                use mlc_core::ast::builtins::AtomicOp::*;
+                use mlc_core::ast::builtins::AtomicInstruction::*;
                 let align = bits / 8;
-                if *op == Store {
+                if let Store(order) = *op {
                     return write!(
                         f,
-                        "store atomic i{bits} {}, ptr {pointer} seq_cst, align {align}",
-                        values[0]
+                        "store atomic i{bits} {}, ptr {pointer} {}, align {align}",
+                        values[0],
+                        ordering(order)
                     );
                 }
                 let dest = target.unwrap();
-                match op {
-                    Load => write!(
-                        f,
-                        "%r{dest} = load atomic i{bits}, ptr {pointer} seq_cst, align {align}"
-                    ),
-                    CompareExchange => write!(
-                        f,
-                        "%cas{dest} = cmpxchg ptr {pointer}, i{bits} {}, i{bits} {} seq_cst seq_cst, align {align}\n  %r{dest} = extractvalue {{ i{bits}, i1 }} %cas{dest}, 0",
-                        values[0], values[1]
-                    ),
-                    Swap | Add | Sub => {
-                        let name = match op {
-                            Swap => "xchg",
-                            Add => "add",
-                            Sub => "sub",
-                            _ => unreachable!(),
-                        };
-                        write!(
+                let (name, order) = match *op {
+                    Load(order) => {
+                        return write!(
                             f,
-                            "%r{dest} = atomicrmw {name} ptr {pointer}, i{bits} {} seq_cst, align {align}",
-                            values[0]
-                        )
+                            "%r{dest} = load atomic i{bits}, ptr {pointer} {}, align {align}",
+                            ordering(order)
+                        );
                     }
-                    Store => unreachable!(),
-                }
+                    CompareExchange { success, failure } => {
+                        return write!(
+                            f,
+                            "%cas{dest} = cmpxchg ptr {pointer}, i{bits} {}, i{bits} {} {} {}, align {align}\n  %r{dest} = extractvalue {{ i{bits}, i1 }} %cas{dest}, 0",
+                            values[0],
+                            values[1],
+                            ordering(success),
+                            ordering(failure)
+                        );
+                    }
+                    Swap(order) => ("xchg", order),
+                    Add(order) => ("add", order),
+                    Sub(order) => ("sub", order),
+                    Store(_) => unreachable!(),
+                };
+                write!(
+                    f,
+                    "%r{dest} = atomicrmw {name} ptr {pointer}, i{bits} {} {}, align {align}",
+                    values[0],
+                    ordering(order)
+                )
             }
             Self::Load {
                 target,

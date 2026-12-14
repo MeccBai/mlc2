@@ -1,5 +1,7 @@
+export enum Order { Relaxed, Acquire, Release, AcqRel, SeqCst };
+
 doc {
-    summary: "A sequentially consistent atomic integer.",
+    summary: "An atomic integer with explicit compile-time memory ordering.",
 }
 #[atomic]#
 export unit<T> AtomicNumeric {
@@ -16,41 +18,41 @@ api AtomicNumeric<T>::func new(value: T) -> AtomicNumeric<T> {
 doc {
     summary: "Read the current value.",
 }
-api AtomicNumeric<T>::func load(self) -> T {
-    return load(self);
+api AtomicNumeric<T>::func load(self, order: Order) -> T {
+    return load(self, order);
 }
 
 doc {
     summary: "Replace the current value.",
 }
-api AtomicNumeric<T>::func store(self, value: T) {
-    store(self, value);
+api AtomicNumeric<T>::func store(self, value: T, order: Order) {
+    store(self, value, order);
 }
 
 doc {
     summary: "Replace the value and return the previous value.",
 }
-api AtomicNumeric<T>::func swap(self, value: T) -> T {
-    return swap(self, value);
+api AtomicNumeric<T>::func swap(self, value: T, order: Order) -> T {
+    return swap(self, value, order);
 }
 
 doc {
     summary: "Add and return the previous value.",
 }
-api AtomicNumeric<T>::func fetch_add(self, value: T) -> T {
-    return fetch_add(self, value);
+api AtomicNumeric<T>::func fetch_add(self, value: T, order: Order) -> T {
+    return fetch_add(self, value, order);
 }
 
 doc {
     summary: "Subtract and return the previous value.",
 }
-api AtomicNumeric<T>::func fetch_sub(self, value: T) -> T {
-    return fetch_sub(self, value);
+api AtomicNumeric<T>::func fetch_sub(self, value: T, order: Order) -> T {
+    return fetch_sub(self, value, order);
 }
 
 doc {
     summary: "Store desired if the value equals expected. Return the previous value in either case.",
 }
-api AtomicNumeric<T>::func compare_exchange(self, expected: T, desired: T) -> T {
-    return compare_exchange(self, expected, desired);
+api AtomicNumeric<T>::func compare_exchange(self, expected: T, desired: T, success: Order, failure: Order) -> T {
+    return compare_exchange(self, expected, desired, success, failure);
 }

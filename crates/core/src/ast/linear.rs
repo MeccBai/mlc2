@@ -196,7 +196,7 @@ pub enum ConstantData {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intrinsic {
     Atomic {
-        op: super::builtins::AtomicOp,
+        op: super::builtins::AtomicInstruction,
         bits: u32,
         signed: bool,
     },
