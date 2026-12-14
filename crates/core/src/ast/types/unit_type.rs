@@ -98,6 +98,19 @@ impl UnitType {
         this.const_generics = const_generics;
         this.generics = generics;
         this.generic_map = generic_map;
+        if this.attributes.contains(&UnitAttribute::Atomic)
+            && (!this.const_generics.is_empty()
+                || this.variant.is_some()
+                || this.attributes.contains(&UnitAttribute::Async)
+                || prototype.members.len() != 1
+                || prototype.members[0].public)
+        {
+            config.submit_error(
+                CompileError::IllegalUse(IllegalUseError::InvalidAtomic),
+                name_span,
+            );
+            return (this, name_span);
+        }
         if !this.const_generics.is_empty() {
             this.const_members = prototype.members;
             return (this, name_span);
@@ -139,7 +152,23 @@ impl UnitType {
                 );
             }
         }
+        if this.generics.is_empty() {
+            this.check_atomic(config, symbols, name_span);
+        }
         (this, name_span)
+    }
+
+    fn check_atomic(&self, config: &mut Config, symbols: &dyn Resolution, span: Span) {
+        if self.attributes.contains(&UnitAttribute::Atomic)
+            && let Some(m) = self.members.first()
+            && (!m.member_type.is_integer(symbols)
+                || !matches!(m.member_type.size(symbols), 1 | 2 | 4 | 8))
+        {
+            config.submit_error(
+                CompileError::IllegalUse(IllegalUseError::InvalidAtomic),
+                span,
+            );
+        }
     }
 
     pub fn empty() -> Self {
@@ -463,7 +492,7 @@ impl UnitType {
                     .insert(self.name.clone(), self.clone())
             });
         let mut instance = UnitType {
-            resource: self.resource.as_ref().map(|p|p.declaration.clone().into()),
+            resource: self.resource.as_ref().map(|p| p.declaration.clone().into()),
             const_generics: vec![],
             const_members: vec![],
             variant: self.variant.as_ref().map(|_| super::UnionType {
@@ -492,6 +521,7 @@ impl UnitType {
             exported: self.exported,
         };
 
+        instance.check_atomic(config, symbols, span);
         instance.generate_deconstruct(symbols);
         if let Some(variant) = &instance.variant {
             variant.validate(config, symbols, span);

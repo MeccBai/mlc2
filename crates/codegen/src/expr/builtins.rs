@@ -4,6 +4,7 @@ use crate::instruction::{Cast, Operator};
 use mlc_core::ast::linear::Intrinsic;
 
 mod allocation;
+mod concurrency;
 mod termination;
 mod text;
 
@@ -13,8 +14,21 @@ impl Expander<'_> {
         op: Intrinsic,
         mut args: impl Iterator<Item = Lowered>,
     ) -> Lowered {
+        if matches!(
+            op,
+            Intrinsic::ThreadStart
+                | Intrinsic::ThreadWait
+                | Intrinsic::ThreadCancelled
+                | Intrinsic::Atomic { .. }
+        ) {
+            return self.concurrency(op, args);
+        }
         let first = args.next().unwrap();
         match op {
+            Intrinsic::ThreadStart
+            | Intrinsic::ThreadWait
+            | Intrinsic::ThreadCancelled
+            | Intrinsic::Atomic { .. } => unreachable!(),
             Intrinsic::Alloc {
                 element_type,
                 null_init,

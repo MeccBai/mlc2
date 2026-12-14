@@ -867,7 +867,58 @@ func main() -> i32 {
 ## 21. Attribute 与 C ABI
 
 Attribute 必须写成 #[name,...]#，位于声明和可见性之前；支持多个 attribute 组。
-当前公开 attribute 为 c_abi，未知名称产生 warning，重复名称按集合收束。
+属性包括 `c_abi`、`unsafe`、`operator(...)`、`atomic`、`async` 和 `unlock`。未知名称产生 warning，重复名称按集合收束。
+
+### 原子整数和工作线程
+
+`import std::atomic;` 引入内建模块。当前只提供 `AtomicNumeric<T>`，支持 8、16、32、64 位有符号和无符号整数。所有操作采用顺序一致内存序，可以通过共享引用调用。普通的 `@mut` 独占规则仍然有效。
+
+| 方法 | 行为 |
+| --- | --- |
+| `new(value)` | 创建原子整数 |
+| `load()`、`store(value)` | 读取或写入 |
+| `swap(value)` | 替换并返回旧值 |
+| `fetch_add(n)`、`fetch_sub(n)` | 原子加减并返回旧值 |
+| `compare_exchange(expected, desired)` | 仅在当前值等于 expected 时替换，总是返回操作前的值 |
+
+`#[atomic]#` 标记的 unit 必须只有一个私有定宽整数字段。通过 `std::atomic` 内建操作访问存储，不能直接读写字段。多个线程共享时传引用，读取快照用 `load()`。
+
+`std::thread::spawn` 接收一个 `func(T) -> R` 函数指针和一个输入值。多个输入可以装入一个 unit。运行 `mlc example threads` 可以查看下面的示例，两个线程各自累加 1000 次，输出 2000。
+
+```cpp
+import std;
+import std::atomic;
+import std::thread;
+
+using Counter = std::atomic::AtomicNumeric;
+
+func count(counter: $Counter<i32>) -> i32 {
+    var i = 0;
+    while (i < 1000) {
+        counter->fetch_add(1);
+        i += 1;
+    }
+    return i;
+}
+
+func main() -> i32 {
+    val counter = Counter<i32>::new(0);
+    var first = std::thread::spawn(function_get(count), @counter);
+    var second = std::thread::spawn(function_get(count), @counter);
+    val expected = first.join() + second.join();
+    val actual = counter.load();
+    std::println!("{}", actual);
+    return actual - expected;
+}
+```
+
+`#[async]#` 标记返回的任务类型。调用方须用独立局部变量接收任务，所有输入引用都保持借用，直到调用同一类型上标记 `#[unlock]#` 的 `mut self` 方法。共享借用允许继续读，独占借用期间原持有者不能读写。每条离开作用域的路径都必须完成一次解锁。解锁前禁止转移、覆盖或丢弃任务。若返回值继续持有输入引用，借用会延续到返回值的最后一次使用。
+
+- `join()` 等待线程退出并取回结果。
+- `abort()` 请求取消，等待线程退出后丢弃结果。工作线程可通过 `std::thread::cancelled()` 主动响应。如果工作线程一直不退出，调用方也会一直等待。
+- 自定义解锁方法必须自行确保后台工作已停止访问输入。编译器检查调用路径，无法验证外部同步操作的实际效果。
+
+线程和原子操作仅用于运行期。
 
 ```rust
 #[c_abi]#

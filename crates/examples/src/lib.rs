@@ -219,6 +219,13 @@ pub const EXAMPLES: &[Example] = &[
         "closed=0\n"
     ),
     example!(
+        "threads",
+        "Share an atomic counter between workers and join both tasks",
+        "threads",
+        "Concurrency",
+        "2000\n"
+    ),
+    example!(
         "generic-resource",
         "Use a generic resource policy for a typed registration",
         "generic_resource",

@@ -127,7 +127,10 @@ pub(super) fn resolve_builtin(
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
     let kind = definition.kind;
-    if definition.name.starts_with("std::mem::") && !allows_memory(context, symbols) {
+    if (definition.name.starts_with("std::mem::")
+        || matches!(kind, Builtin::ThreadStart | Builtin::ThreadWait))
+        && !allows_memory(context, symbols)
+    {
         return Err(illegal(
             config,
             IllegalUseError::UnsafeRequired {
@@ -163,6 +166,18 @@ pub(super) fn resolve_builtin(
     let str_type = symbols.local_type("str").expect("native str");
     let uintptr = symbols.get_base(DataType::Integer, config.ptr_size * 8, false);
     match kind {
+        Builtin::ThreadCancelled => {
+            let ty = symbols.get_base(DataType::Boolean, 1, false);
+            return Ok(ResolvedOperand::value(
+                OperandSource::Intrinsic {
+                    op: Intrinsic::ThreadCancelled,
+                    values: vec![],
+                    result_type: Some(ty),
+                    span,
+                },
+                ty,
+            ));
+        }
         Builtin::IsDebug => return Ok(boolean_constant(!config.release_build, span, symbols)),
         Builtin::HostOs => {
             let value = match mlc_manifest::System::host() {
@@ -228,6 +243,59 @@ pub(super) fn resolve_builtin(
     let length = symbols.get_base(DataType::Integer, 64, false);
     let mut targets = [None; 3];
     let (intrinsic, result_type) = match kind {
+        Builtin::Atomic(op) => {
+            let CompileType::Ref(reference) = symbols.get_type(source).unqualified() else {
+                return Err(invalid(config));
+            };
+            if reference.level != 1 || reference.ownership {
+                return Err(invalid(config));
+            }
+            let owner = reference.base;
+            let CompileType::Unit(unit) = symbols.get_type(owner).unqualified() else {
+                return Err(invalid(config));
+            };
+            if !unit
+                .attributes
+                .contains(&crate::ast::attribute::UnitAttribute::Atomic)
+            {
+                return Err(invalid(config));
+            }
+            let ty = unit.members[0].member_type;
+            let CompileType::Base(base) = symbols.get_type(ty).unqualified() else {
+                return Err(invalid(config));
+            };
+            let op_info = Intrinsic::Atomic {
+                op,
+                bits: base.bits() as u32,
+                signed: base.signed(),
+            };
+            targets[1..].fill(Some(ty));
+            (
+                Some(op_info),
+                (op != crate::ast::builtins::AtomicOp::Store).then_some(ty),
+            )
+        }
+        Builtin::ThreadStart => {
+            let CompileType::Function(f) = symbols.get_type(source).unqualified() else {
+                return Err(invalid(config));
+            };
+            let i32_ty = symbols.get_base(DataType::Integer, 32, true);
+            if f.params.len() != 1
+                || !f.params[0].is_ref(symbols)
+                || f.params[0].is_resource(symbols)
+                || f.returns != Some(i32_ty)
+                || f.variadic
+            {
+                return Err(invalid(config));
+            }
+            targets[1] = Some(f.params[0]);
+            (Some(Intrinsic::ThreadStart), Some(length))
+        }
+        Builtin::ThreadWait => {
+            targets[0] = Some(length);
+            targets[1] = Some(symbols.get_base(DataType::Boolean, 1, false));
+            (Some(Intrinsic::ThreadWait), None)
+        }
         Builtin::Abort
         | Builtin::Panic
         | Builtin::CtfePrint

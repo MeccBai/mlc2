@@ -1,0 +1,27 @@
+// threads: Share one atomic counter between workers.
+// Run: mlc run threads.mml
+// Expected output: 2000
+import std;
+import std::atomic;
+import std::thread;
+
+using Counter = std::atomic::AtomicNumeric;
+
+func count(counter: $Counter<i32>) -> i32 {
+    var i = 0;
+    while (i < 1000) {
+        counter->fetch_add(1);
+        i += 1;
+    }
+    return i;
+}
+
+func main() -> i32 {
+    val counter = Counter<i32>::new(0);
+    var first = std::thread::spawn(function_get(count), @counter);
+    var second = std::thread::spawn(function_get(count), @counter);
+    val expected = first.join() + second.join();
+    val actual = counter.load();
+    std::println!("{}", actual);
+    return actual - expected;
+}

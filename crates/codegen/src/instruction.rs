@@ -124,6 +124,13 @@ pub enum DebugEvent {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Instruction {
+    Atomic {
+        op: mlc_core::ast::builtins::AtomicOp,
+        target: Option<usize>,
+        bits: u32,
+        pointer: IrValue,
+        values: Vec<IrValue>,
+    },
     Location {
         span: mlc_core::parser::out::Span,
         step_into: bool,

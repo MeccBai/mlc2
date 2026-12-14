@@ -1,4 +1,5 @@
 //! Forward provenance and backward demand share the move checker's structured traversal.
+mod contracts;
 mod expr;
 pub use expr::carries;
 mod live;
@@ -50,6 +51,7 @@ struct Edge {
 }
 #[derive(Clone, Default)]
 struct State {
+    tasks: contracts::Obligations,
     slots: Vec<(Place, Origins)>,
     tails: Vec<Edge>,
     expired: Origins,
@@ -104,10 +106,12 @@ impl Domain for State {
         for (p, ids) in other.slots {
             self.store(p, &ids, false)
         }
+        self.tasks.merge(other.tasks);
         self.expired.extend(other.expired);
     }
     fn size(&self) -> usize {
         self.slots.iter().map(|(_, s)| s.len()).sum::<usize>()
+            + self.tasks.size()
             + self.expired.len()
             + self
                 .tails
@@ -129,19 +133,26 @@ pub(crate) fn check(
     symbols: &dyn TypeLookup,
     safe: crate::SafeConfig,
 ) -> Result<(), SafetyError> {
-    if !body.instruction_stream().iter().any(|i| {
-        matches!(
-            i,
-            ExprInst::RefOf { .. }
-                | ExprInst::MutRefOf { .. }
-                | ExprInst::SubRef { .. }
-                | ExprInst::RefCopy { .. }
-        )
-    }) {
+    let contracts = body.instruction_stream().iter().any(|i| {
+        contracts::creates(i, symbols)
+            || matches!(i,ExprInst::Call{callee,..} if symbols.unlocks(callee))
+    });
+    if !contracts
+        && (!(safe.lifetime_check || safe.borrow_check)
+            || !body.instruction_stream().iter().any(|i| {
+                matches!(
+                    i,
+                    ExprInst::RefOf { .. }
+                        | ExprInst::MutRefOf { .. }
+                        | ExprInst::SubRef { .. }
+                        | ExprInst::RefCopy { .. }
+                )
+            }))
+    {
         return Ok(());
     }
-    let trace = analyze(body, symbols, safe.lifetime_check, false)?;
-    if safe.borrow_check {
+    let trace = analyze(body, symbols, safe.lifetime_check || contracts, false)?;
+    if safe.borrow_check || contracts {
         trace.backward()?;
     }
     Ok(())
@@ -224,12 +235,24 @@ impl Forward for Analysis<'_> {
         self.body
     }
     fn read(&self, e: Expr, mut s: State) -> Result<Option<State>, SafetyError> {
-        Ok(self.eval(e, &mut s, false)?.map(|_| s))
+        let Some(v) = self.eval(e, &mut s, false)? else {
+            return Ok(None);
+        };
+        if v.fresh {
+            return Err(SafetyError {
+                kind: SafetyErrorKind::UnboundTask,
+                span: self.body.span(e),
+            });
+        }
+        Ok(Some(s))
     }
     fn declare(&self, b: &VariableId, e: Expr, mut s: State) -> Result<Option<State>, SafetyError> {
         let Some(v) = self.eval(e, &mut s, false)? else {
             return Ok(None);
         };
+        if v.fresh {
+            s.tasks.lock(b);
+        }
         s.store(Place::local(b), &v.ids, true);
         Ok(Some(s))
     }
@@ -240,6 +263,24 @@ impl Forward for Analysis<'_> {
         let Some(right) = self.eval(r, &mut s, false)? else {
             return Ok(None);
         };
+        for path in &left.paths {
+            s.tasks.ensure_free(&path.place.root, self.body.span(l))?;
+        }
+        if right.fresh {
+            let [p] = left.paths.as_slice() else {
+                return Err(SafetyError {
+                    kind: SafetyErrorKind::UnboundTask,
+                    span: self.body.span(r),
+                });
+            };
+            if !p.place.projections.is_empty() || p.place.global {
+                return Err(SafetyError {
+                    kind: SafetyErrorKind::UnboundTask,
+                    span: self.body.span(r),
+                });
+            }
+            s.tasks.lock(&p.place.root);
+        }
         if self.lifetime_check
             && left.paths.iter().any(|path| self.external(&path.place))
             && right
@@ -262,10 +303,14 @@ impl Forward for Analysis<'_> {
         }
         Ok(Some(s))
     }
+    fn return_void(&self, s: State) -> Result<(), SafetyError> {
+        s.tasks.finish()
+    }
     fn returned(&self, e: Expr, mut s: State) -> Result<(), SafetyError> {
         let Some(v) = self.eval(e, &mut s, false)? else {
             return Ok(());
         };
+        s.tasks.finish()?;
         if self.trace.borrow().summarizing {
             let mut trace = self.trace.borrow_mut();
             for id in v.ids {
@@ -294,12 +339,18 @@ impl Forward for Analysis<'_> {
     fn leave_variant(&self, binding: &VariableId, s: &mut State) {
         self.leave_places(s, |place| place.root == *binding);
     }
-    fn leave(&self, s: &mut State, stmts: &[Stmt]) {
+    fn leave(&self, s: &mut State, stmts: &[Stmt]) -> Result<(), SafetyError> {
+        for stmt in stmts {
+            if let Stmt::Declare { binding, .. } = stmt {
+                s.tasks.leave(binding)?;
+            }
+        }
         let local = |p: &Place| {
             stmts
                 .iter()
                 .any(|stmt| matches!(stmt,Stmt::Declare{binding,..} if *binding==p.root))
         };
         self.leave_places(s, local);
+        Ok(())
     }
 }

@@ -38,7 +38,12 @@ impl<S: Domain> Flow<S> {
 
 pub(super) trait Forward: Copy {
     type State: Domain;
-    fn leave(&self, _state: &mut Self::State, _stmts: &[Stmt]) {}
+    fn leave(&self, _state: &mut Self::State, _stmts: &[Stmt]) -> Result<(), SafetyError> {
+        Ok(())
+    }
+    fn return_void(&self, _state: Self::State) -> Result<(), SafetyError> {
+        Ok(())
+    }
     fn body(&self) -> &LinearBody;
     fn read(&self, expr: Expr, state: Self::State) -> Result<Option<Self::State>, SafetyError>;
     fn declare(
@@ -78,7 +83,7 @@ pub(super) trait Forward: Copy {
             .into_iter()
             .flatten()
         {
-            self.leave(state, statements);
+            self.leave(state, statements)?;
         }
         Ok(flow)
     }
@@ -99,6 +104,8 @@ pub(super) trait Forward: Copy {
             Stmt::Return(expr) => {
                 if let Some(expr) = expr {
                     self.returned(*expr, moved)?;
+                } else {
+                    self.return_void(moved)?;
                 }
                 Flow::default()
             }

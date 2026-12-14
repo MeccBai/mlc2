@@ -417,6 +417,11 @@ impl TypeIndex {
         matches!(arena.get_type(*self).unqualified(), Unit(_))
     }
 
+    pub fn is_async(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> bool {
+        !self.is_empty()
+            && matches!(arena.get_type(*self).unqualified(), Unit(u) if u.attributes.contains(&crate::ast::attribute::UnitAttribute::Async))
+    }
+
     pub fn is_integer(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> bool {
         matches!(arena.get_type(*self).unqualified(), Base(base) if base.data_type() == base_type::DataType::Integer)
     }

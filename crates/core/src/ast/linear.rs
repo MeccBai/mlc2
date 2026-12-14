@@ -195,6 +195,14 @@ pub enum ConstantData {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intrinsic {
+    Atomic {
+        op: super::builtins::AtomicOp,
+        bits: u32,
+        signed: bool,
+    },
+    ThreadStart,
+    ThreadWait,
+    ThreadCancelled,
     Alloc {
         element_type: TypeIndex,
         null_init: bool,

@@ -99,6 +99,12 @@ impl FuncSymbol {
     ) -> (Self, Span) {
         let name_span = prototype.name_span;
         let mut attributes = FuncAttribute::parse(config, prototype.attributes, name_span);
+        if attributes.contains(&FuncAttribute::Unlock) {
+            config.submit_error(
+                CompileError::IllegalUse(crate::diagnostic::error::IllegalUseError::InvalidUnlock),
+                name_span,
+            );
+        }
         if attributes
             .iter()
             .any(|attribute| matches!(attribute, FuncAttribute::Operator(_)))
@@ -357,6 +363,18 @@ impl InterfaceSymbol {
                 )
             })
             .unwrap_or(TypeIndex::empty());
+        if attributes.contains(&FuncAttribute::Unlock)
+            && (!prototype.has_self
+                || !prototype.mutable
+                || !owner.is_async(symbols)
+                || attribute::validate::unit_origin(owner, symbols)
+                    .is_none_or(|(file, _)| file != config.file_id()))
+        {
+            config.submit_error(
+                CompileError::IllegalUse(crate::diagnostic::error::IllegalUseError::InvalidUnlock),
+                name_span,
+            );
+        }
         if let Some(operator) = attributes.iter().find_map(|attribute| match attribute {
             FuncAttribute::Operator(operator) => Some(operator),
             _ => None,

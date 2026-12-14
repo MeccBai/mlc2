@@ -468,7 +468,8 @@ impl<'a> FunctionGenerator<'a> {
                 Instruction::Call {
                     func: IrValue::Global(name),
                     ..
-                } if name == "__mlc_write_stderr"
+                } if name.starts_with("__mlc_thread_")
+                    || name == "__mlc_write_stderr"
                     || name.contains(".with.overflow.i")
                     || super::memory::string_ops::definition(name).is_some()
                     || name == super::memory::TRAP

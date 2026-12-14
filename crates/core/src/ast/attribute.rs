@@ -11,6 +11,7 @@ use std::{
 static FUNC_ATTRIBUTE_MAP: LazyLock<HashMap<&'static str, FuncAttribute>> = LazyLock::new(|| {
     let mut m = HashMap::new();
     m.insert("c_abi", FuncAttribute::Cabi);
+    m.insert("unlock", FuncAttribute::Unlock);
     m.insert("abort", FuncAttribute::Abort);
     m.insert("unsafe", FuncAttribute::Unsafe);
     m
@@ -19,11 +20,14 @@ static FUNC_ATTRIBUTE_MAP: LazyLock<HashMap<&'static str, FuncAttribute>> = Lazy
 static UNIT_ATTRIBUTE_MAP: LazyLock<HashMap<&'static str, UnitAttribute>> = LazyLock::new(|| {
     let mut m = HashMap::new();
     m.insert("c_abi", UnitAttribute::Cabi);
+    m.insert("async", UnitAttribute::Async);
+    m.insert("atomic", UnitAttribute::Atomic);
     m
 });
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub enum FuncAttribute {
+    Unlock,
     Unsafe,
     Empty,
     Cabi,
@@ -34,6 +38,8 @@ pub enum FuncAttribute {
 }
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub enum UnitAttribute {
+    Async,
+    Atomic,
     Unsafe,
     Empty,
     Cabi,

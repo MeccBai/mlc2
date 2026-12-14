@@ -40,6 +40,13 @@ pub(super) fn parse(
         let Some(declaration) = Binding::declare(config, variable, symbols, None) else {
             break;
         };
+        if declaration.binding.var_type.is_async(symbols) {
+            config.submit_error(
+                CompileError::IllegalUse(IllegalUseError::AsyncStorage),
+                type_span,
+            );
+            break;
+        }
         if kind == ValueType::Final && declaration.binding.var_type.is_ref(symbols) {
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::GlobalReference),

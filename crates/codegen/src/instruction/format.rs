@@ -181,6 +181,49 @@ impl fmt::Display for Instruction {
                 write!(f, "store {value}, ptr {pointer}")?;
                 alignment(f, *align)
             }
+            Self::Atomic {
+                op,
+                target,
+                bits,
+                pointer,
+                values,
+            } => {
+                use mlc_core::ast::builtins::AtomicOp::*;
+                let align = bits / 8;
+                if *op == Store {
+                    return write!(
+                        f,
+                        "store atomic i{bits} {}, ptr {pointer} seq_cst, align {align}",
+                        values[0]
+                    );
+                }
+                let dest = target.unwrap();
+                match op {
+                    Load => write!(
+                        f,
+                        "%r{dest} = load atomic i{bits}, ptr {pointer} seq_cst, align {align}"
+                    ),
+                    CompareExchange => write!(
+                        f,
+                        "%cas{dest} = cmpxchg ptr {pointer}, i{bits} {}, i{bits} {} seq_cst seq_cst, align {align}\n  %r{dest} = extractvalue {{ i{bits}, i1 }} %cas{dest}, 0",
+                        values[0], values[1]
+                    ),
+                    Swap | Add | Sub => {
+                        let name = match op {
+                            Swap => "xchg",
+                            Add => "add",
+                            Sub => "sub",
+                            _ => unreachable!(),
+                        };
+                        write!(
+                            f,
+                            "%r{dest} = atomicrmw {name} ptr {pointer}, i{bits} {} seq_cst, align {align}",
+                            values[0]
+                        )
+                    }
+                    Store => unreachable!(),
+                }
+            }
             Self::Load {
                 target,
                 ty,

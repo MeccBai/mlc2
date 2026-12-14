@@ -1,0 +1,56 @@
+doc {
+    summary: "A sequentially consistent atomic integer.",
+}
+#[atomic]#
+export unit<T> AtomicNumeric {
+    value: T;
+};
+
+doc {
+    summary: "Initialize an atomic integer.",
+}
+api AtomicNumeric<T>::func new(value: T) -> AtomicNumeric<T> {
+    return AtomicNumeric<T>{value};
+}
+
+doc {
+    summary: "Read the current value.",
+}
+api AtomicNumeric<T>::func load(self) -> T {
+    return load(self);
+}
+
+doc {
+    summary: "Replace the current value.",
+}
+api AtomicNumeric<T>::func store(self, value: T) {
+    store(self, value);
+}
+
+doc {
+    summary: "Replace the value and return the previous value.",
+}
+api AtomicNumeric<T>::func swap(self, value: T) -> T {
+    return swap(self, value);
+}
+
+doc {
+    summary: "Add and return the previous value.",
+}
+api AtomicNumeric<T>::func fetch_add(self, value: T) -> T {
+    return fetch_add(self, value);
+}
+
+doc {
+    summary: "Subtract and return the previous value.",
+}
+api AtomicNumeric<T>::func fetch_sub(self, value: T) -> T {
+    return fetch_sub(self, value);
+}
+
+doc {
+    summary: "Store desired if the value equals expected. Return the previous value in either case.",
+}
+api AtomicNumeric<T>::func compare_exchange(self, expected: T, desired: T) -> T {
+    return compare_exchange(self, expected, desired);
+}

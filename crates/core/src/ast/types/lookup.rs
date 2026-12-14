@@ -5,6 +5,9 @@ use crate::ast::{TypeArena, TypeIndex, arena::ArenaStore, symbols::SymbolTable};
 
 /// Resolve each nested index in its own file arena.
 pub trait TypeLookup {
+    fn unlocks(&self, _callee: &Callee) -> bool {
+        false
+    }
     /// Parameter indices whose loans can reach the result. None means unknown.
     fn return_sources(&self, _callee: &Callee) -> Option<&[usize]> {
         None
@@ -34,6 +37,9 @@ impl TypeLookup for SymbolTable {
 }
 
 impl TypeLookup for crate::ast::symbols::PackageSymbolTable {
+    fn unlocks(&self, callee: &Callee) -> bool {
+        matches!(callee,Callee::Interface(id) if self.get_interface(*id,false).attributes.contains(&crate::ast::attribute::FuncAttribute::Unlock))
+    }
     fn return_sources(&self, callee: &Callee) -> Option<&[usize]> {
         match callee {
             Callee::Function(id) => self.function_sources.get(id),
@@ -51,6 +57,9 @@ impl TypeLookup for crate::ast::symbols::PackageSymbolTable {
 }
 
 impl<T: TypeLookup + ?Sized> TypeLookup for &mut T {
+    fn unlocks(&self, callee: &Callee) -> bool {
+        (**self).unlocks(callee)
+    }
     fn return_sources(&self, callee: &Callee) -> Option<&[usize]> {
         (**self).return_sources(callee)
     }

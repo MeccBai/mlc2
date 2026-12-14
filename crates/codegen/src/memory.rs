@@ -91,7 +91,16 @@ impl IrGenerator {
                 writeln!(self.header, "{resource}").expect("String write");
             }
         }
-        for name in intrinsics {
+        let runtime = ["malloc".to_owned(), "free".to_owned(), "abort".to_owned()];
+        let thread = intrinsics.iter().any(|s| s.starts_with("__mlc_thread_"));
+        for name in intrinsics.iter().chain(runtime.iter().filter(|_| thread)) {
+            if name.starts_with("__mlc_thread_") {
+                if self.remember_symbol("intrinsic::threads".into()) {
+                    let bits = crate::ast::types::TypeLookup::target_layout(package).ptr_size * 8;
+                    self.header.push_str(&threads::runtime(self.coff, bits));
+                }
+                continue;
+            }
             if let Some((definition, needs_trap)) = string_ops::definition(name) {
                 if needs_trap && self.remember_symbol(format!("intrinsic::{TRAP}")) {
                     writeln!(self.header, "declare void @llvm.trap()").unwrap();
@@ -143,7 +152,11 @@ impl IrGenerator {
             }
             if self.remember_symbol(format!("intrinsic::{name}")) {
                 if let Some((_, bits)) = name.split_once(".with.overflow.i") {
-                    writeln!(self.header, "declare {{ i{bits}, i1 }} @{name}(i{bits}, i{bits})").unwrap();
+                    writeln!(
+                        self.header,
+                        "declare {{ i{bits}, i1 }} @{name}(i{bits}, i{bits})"
+                    )
+                    .unwrap();
                     continue;
                 }
                 let signature = match name.as_str() {
@@ -162,3 +175,5 @@ impl IrGenerator {
         }
     }
 }
+
+mod threads;

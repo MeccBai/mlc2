@@ -42,6 +42,10 @@ impl Default for SafeConfig {
 pub enum SafetyErrorKind {
     UseAfterMove,
     BorrowConflict,
+    PendingTask,
+    LockedTransfer,
+    InvalidUnlock,
+    UnboundTask,
     ExpiredBorrow,
     EscapingStore,
     ArrayIndexOutOfBounds { index: i128, length: usize },
@@ -63,6 +67,18 @@ impl fmt::Display for SafetyError {
                     length,
                 }
                 .fmt(f);
+            }
+            SafetyErrorKind::PendingTask => {
+                "Async result must be unlocked on every path before leaving scope"
+            }
+            SafetyErrorKind::LockedTransfer => {
+                "Cannot move, copy or overwrite a locked async result"
+            }
+            SafetyErrorKind::InvalidUnlock => {
+                "Unlock requires a single definitely locked local async result"
+            }
+            SafetyErrorKind::UnboundTask => {
+                "Bind the async result to a local variable and unlock it before leaving scope"
             }
             SafetyErrorKind::BorrowConflict => "Access conflicts with a live borrow",
             SafetyErrorKind::EscapingStore => {
@@ -94,9 +110,7 @@ pub fn check(
     if safe.lifetime_check {
         check_reference_return(body, result, params, receiver, symbols)?;
     }
-    if safe.lifetime_check || safe.borrow_check {
-        moves::borrow::check(body, symbols, safe)?;
-    }
+    moves::borrow::check(body, symbols, safe)?;
     Ok(())
 }
 

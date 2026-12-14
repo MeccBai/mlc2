@@ -4,7 +4,20 @@ use crate::ast::{self, attribute, function, symbols, types};
 use mlc_syntax::parser::out;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AtomicOp {
+    Load,
+    Store,
+    Swap,
+    Add,
+    Sub,
+    CompareExchange,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Builtin {
+    Atomic(AtomicOp),
+    ThreadStart,
+    ThreadWait,
+    ThreadCancelled,
     CtfePrint,
     CtfePrintln,
     Todo,
@@ -44,188 +57,8 @@ pub struct BuiltinDefinition {
     pub arguments: usize,
 }
 
-pub const FUNCTIONS: &[BuiltinDefinition] = &[
-    BuiltinDefinition {
-        name: "std::builtin::abort",
-        kind: Builtin::Abort,
-        type_arguments: 0,
-        arguments: 0,
-    },
-    BuiltinDefinition {
-        name: "std::builtin::__panic",
-        kind: Builtin::Panic,
-        type_arguments: 0,
-        arguments: 2,
-    },
-    BuiltinDefinition {
-        name: "std::builtin::source_location",
-        kind: Builtin::SourceLocation,
-        type_arguments: 0,
-        arguments: 0,
-    },
-    BuiltinDefinition {
-        name: "std::ctfe::__print",
-        kind: Builtin::CtfePrint,
-        type_arguments: 0,
-        arguments: 1,
-    },
-    BuiltinDefinition {
-        name: "std::ctfe::__println",
-        kind: Builtin::CtfePrintln,
-        type_arguments: 0,
-        arguments: 1,
-    },
-    BuiltinDefinition {
-        name: "std::builtin::is_debug",
-        kind: Builtin::IsDebug,
-        type_arguments: 0,
-        arguments: 0,
-    },
-    BuiltinDefinition {
-        name: "std::builtin::host_os",
-        kind: Builtin::HostOs,
-        type_arguments: 0,
-        arguments: 0,
-    },
-    BuiltinDefinition {
-        name: "std::mem::address",
-        kind: Builtin::Address,
-        type_arguments: 1,
-        arguments: 1,
-    },
-    BuiltinDefinition {
-        name: "std::bit::and",
-        kind: Builtin::BitAnd,
-        type_arguments: 0,
-        arguments: 2,
-    },
-    BuiltinDefinition {
-        name: "std::bit::xor",
-        kind: Builtin::BitXor,
-        type_arguments: 0,
-        arguments: 2,
-    },
-    BuiltinDefinition {
-        name: "std::bit::or",
-        kind: Builtin::BitOr,
-        type_arguments: 0,
-        arguments: 2,
-    },
-    BuiltinDefinition {
-        name: "std::bit::not",
-        kind: Builtin::BitNot,
-        type_arguments: 0,
-        arguments: 1,
-    },
-    BuiltinDefinition {
-        name: "std::bit::shl",
-        kind: Builtin::BitShl,
-        type_arguments: 0,
-        arguments: 2,
-    },
-    BuiltinDefinition {
-        name: "std::bit::shr",
-        kind: Builtin::BitShr,
-        type_arguments: 0,
-        arguments: 2,
-    },
-    BuiltinDefinition {
-        name: "size",
-        kind: Builtin::Size,
-        type_arguments: 1,
-        arguments: 0,
-    },
-    BuiltinDefinition {
-        name: "todo",
-        kind: Builtin::Todo,
-        type_arguments: 0,
-        arguments: 0,
-    },
-    BuiltinDefinition {
-        name: "str::len",
-        kind: Builtin::StrLen,
-        type_arguments: 0,
-        arguments: 1,
-    },
-    BuiltinDefinition {
-        name: "str::first_byte",
-        kind: Builtin::StrFirstByte,
-        type_arguments: 0,
-        arguments: 1,
-    },
-    BuiltinDefinition {
-        name: "str::as_ptr",
-        kind: Builtin::StrAsPtr,
-        type_arguments: 0,
-        arguments: 1,
-    },
-    BuiltinDefinition {
-        name: "str::from_parts",
-        kind: Builtin::StrFromParts,
-        type_arguments: 0,
-        arguments: 2,
-    },
-    BuiltinDefinition {
-        name: "str::eq",
-        kind: Builtin::StrEq,
-        type_arguments: 0,
-        arguments: 2,
-    },
-    BuiltinDefinition {
-        name: "str::at",
-        kind: Builtin::StrAt,
-        type_arguments: 0,
-        arguments: 2,
-    },
-    BuiltinDefinition {
-        name: "str::view",
-        kind: Builtin::StrView,
-        type_arguments: 0,
-        arguments: 3,
-    },
-    BuiltinDefinition {
-        name: "str::mut_view",
-        kind: Builtin::StrMutView,
-        type_arguments: 0,
-        arguments: 3,
-    },
-    BuiltinDefinition {
-        name: "str::mut_from_parts",
-        kind: Builtin::StrMutFromParts,
-        type_arguments: 0,
-        arguments: 2,
-    },
-    BuiltinDefinition {
-        name: "std::mem::alloc",
-        kind: Builtin::Alloc,
-        type_arguments: 1,
-        arguments: 1,
-    },
-    BuiltinDefinition {
-        name: "std::mem::null_alloc",
-        kind: Builtin::NullAlloc,
-        type_arguments: 1,
-        arguments: 1,
-    },
-    BuiltinDefinition {
-        name: "cast",
-        kind: Builtin::Cast,
-        type_arguments: 1,
-        arguments: 1,
-    },
-    BuiltinDefinition {
-        name: "std::mem::dealloc",
-        kind: Builtin::Dealloc,
-        type_arguments: 1,
-        arguments: 1,
-    },
-    BuiltinDefinition {
-        name: "const_c_str",
-        kind: Builtin::ConstCStr,
-        type_arguments: 0,
-        arguments: 1,
-    },
-];
+mod table;
+pub use table::FUNCTIONS;
 
 impl Builtin {
     pub fn bit_operator(self) -> Option<mlc_syntax::operators::Operator> {
@@ -249,6 +82,7 @@ pub fn module_builtin(module: &str, name: &str) -> Option<Builtin> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuiltinModule {
+    Atomic,
     Builtin,
     Ctfe,
     Meta,
@@ -265,6 +99,7 @@ impl BuiltinModule {
         };
         match (namespace.as_str(), module.as_str()) {
             ("std", "builtin") => Some(Self::Builtin),
+            ("std", "atomic") => Some(Self::Atomic),
             ("std", "bit") => Some(Self::Bit),
             ("std", "mem") => Some(Self::Mem),
             ("std", "meta") => Some(Self::Meta),
@@ -276,6 +111,7 @@ impl BuiltinModule {
     pub fn name(self) -> &'static str {
         match self {
             Self::Builtin => "std::builtin",
+            Self::Atomic => "std::atomic",
             Self::Bit => "std::bit",
             Self::Mem => "std::mem",
             Self::Meta => "std::meta",
@@ -288,13 +124,23 @@ impl BuiltinModule {
             return None;
         }
         let summary = match module_builtin(self.name(), name)? {
-            Builtin::Alloc => "Allocate storage for count elements of T. Initialize each element before reading it.",
-            Builtin::NullAlloc => "Allocate storage for count elements of T. Initialize each owner to its null sentinel and zero-fill ordinary fields.",
-            Builtin::Address => "Create a mutable reference from a raw address. Ensure the address is valid, aligned and writable for T.",
-            Builtin::Dealloc => "Release the allocation and consume its owner. All references into the allocation become invalid.",
+            Builtin::Alloc => {
+                "Allocate storage for count elements of T. Initialize each element before reading it."
+            }
+            Builtin::NullAlloc => {
+                "Allocate storage for count elements of T. Initialize each owner to its null sentinel and zero-fill ordinary fields."
+            }
+            Builtin::Address => {
+                "Create a mutable reference from a raw address. Ensure the address is valid, aligned and writable for T."
+            }
+            Builtin::Dealloc => {
+                "Release the allocation and consume its owner. All references into the allocation become invalid."
+            }
             _ => unreachable!("missing documentation for std::mem builtin"),
         };
-        Some(format!("{summary}\n\n**Safety:** All `std::mem` operations are low-level. They provide no direct memory safety checks. Use `#[unsafe]#` on the function or derive `std::meta::Unsafe` on its local Unit. The caller is responsible for valid access, bounds and lifetimes."))
+        Some(format!(
+            "{summary}\n\n**Safety:** All `std::mem` operations are low-level. They provide no direct memory safety checks. Use `#[unsafe]#` on the function or derive `std::meta::Unsafe` on its local Unit. The caller is responsible for valid access, bounds and lifetimes."
+        ))
     }
 
     pub fn declarations(self) -> crate::parser::TempModule {
@@ -329,6 +175,13 @@ impl BuiltinModule {
             )
         };
         let mut declarations = Vec::new();
+        if self == Self::Atomic {
+            let source = include_str!("atomic.mml");
+            let lexed = mlc_syntax::lexer::tokenize(source).unwrap();
+            let (items, errors) = mlc_syntax::parser::parse(&lexed.tokens, source.len());
+            assert!(errors.is_empty(), "{errors:?}");
+            declarations = items.unwrap();
+        }
         if self == Self::Builtin {
             declarations.push((
                 TempGlobalStmt::Enum(out::TempEnum {
@@ -365,7 +218,11 @@ impl BuiltinModule {
                 Builtin::Address => (vec![("address", ty("u64"))], Some(reference())),
                 // The call checker handles scalar types and width-dependent results.
                 _ => (
-                    vec![("value", ty("u64")), ("rhs", ty("u64"))],
+                    vec![
+                        ("value", ty("u64")),
+                        ("rhs", ty("u64")),
+                        ("desired", ty("u64")),
+                    ],
                     Some(ty("u64")),
                 ),
             };

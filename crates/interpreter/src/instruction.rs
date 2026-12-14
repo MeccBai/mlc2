@@ -114,9 +114,7 @@ impl Execution<'_, '_> {
                 let scalar = self.value(frame, source)?.scalar_value()?;
                 (dst.id, Operand::Value(Value::scalar(dst.ty, scalar.value)))
             }
-            RefOf { dst, place, .. }
-            | MutRefOf { dst, place, .. }
-            | SubRef { dst, place, .. } => (
+            RefOf { dst, place, .. } | MutRefOf { dst, place, .. } | SubRef { dst, place, .. } => (
                 dst.id,
                 Operand::Value(Value::Reference(self.place(frame, place, false)?)),
             ),
@@ -266,6 +264,9 @@ impl Execution<'_, '_> {
         use Intrinsic::*;
         let mut args = args.into_iter();
         match op {
+            Atomic { .. } | ThreadStart | ThreadWait | ThreadCancelled => {
+                Err(EvalError::Invalid("concurrency requires runtime execution"))
+            }
             Abort => Err(EvalError::Aborted("abort".into())),
             Panic => {
                 let message = match args.next() {

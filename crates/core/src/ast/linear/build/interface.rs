@@ -65,6 +65,10 @@ pub(super) fn associated(
             symbols,
         )?;
         for ((expected, _), (_, arg)) in symbol.params.iter().zip(&args) {
+            // Owner arguments are fixed. Normal argument checking handles numeric conversions.
+            if bindings.len() == symbol.generic_map.len() {
+                break;
+            }
             infer_binding(
                 config,
                 *expected,
@@ -516,6 +520,9 @@ pub(in crate::ast) fn infer_instance(
             .map(|(ty, _)| *ty),
     );
     for (expected, value) in expected.zip(values) {
+        if symbol.receiver_type.is_some() && bindings.len() == symbol.generic_map.len() {
+            break;
+        }
         if !value.is_empty() && expected.is_integer(symbols) && value.is_integer(symbols) {
             continue;
         }

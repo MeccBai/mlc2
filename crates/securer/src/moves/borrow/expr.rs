@@ -5,9 +5,11 @@ pub(super) struct Value {
     pub(super) paths: Vec<Path>,
     pub(super) ids: Origins,
     reservation: bool,
+    pub(super) fresh: bool,
 }
 struct Eval<'a> {
-    state: &'a State,
+    symbols: &'a dyn TypeLookup,
+    state: &'a mut State,
     trace: &'a mut Trace,
     node: Node,
     temps: HashMap<usize, Value>,
@@ -22,6 +24,7 @@ impl Eval<'_> {
             paths,
             ids,
             reservation: false,
+            fresh: false,
         }
     }
     fn value(&self, r: &ExprResult) -> Value {
@@ -66,7 +69,12 @@ impl Eval<'_> {
         let mut v = self.value(r);
         let span = operand_span(r).unwrap_or(span);
         for path in v.paths.drain(..) {
-            self.node.effects.push(Effect::Access(path, write, span))
+            if path.place.projections.is_empty() {
+                self.state.tasks.ensure_free(&path.place.root, span)?;
+            }
+            // A by-value copy reads the representation without an atomic load.
+            let exclusive = write || contracts::copies_atomic(r, self.symbols);
+            self.node.effects.push(Effect::Access(path, exclusive, span))
         }
         self.demand(&v.ids, span)?;
         Ok(v)
@@ -201,6 +209,7 @@ impl Eval<'_> {
             ids,
             paths: vec![],
             reservation: mutable,
+            fresh: false,
         }
     }
 }
@@ -239,6 +248,7 @@ impl Analysis<'_> {
         );
         let mut trace = self.trace.borrow_mut();
         let mut ev = Eval {
+            symbols: self.symbols,
             trace: &mut trace,
             state,
             node: Node {
@@ -248,10 +258,13 @@ impl Analysis<'_> {
             temps: HashMap::new(),
         };
         let mut skip = 0;
+        let mut fresh = 0;
+        let mut conditional = false;
         for (offset, inst) in body.range(e).zip(body.instructions(e)) {
             if offset < skip {
                 continue;
             }
+            let creates = contracts::creates(inst, self.symbols);
             let (dst, mut v) = match inst {
                 RefOf { dst, place, span }
                 | MutRefOf { dst, place, span }
@@ -376,10 +389,39 @@ impl Analysis<'_> {
                         ev.consume(pointer, false, *span)?;
                     }
                     let sources = match inst {
-                        Call { callee, .. } => self.symbols.return_sources(callee),
+                        Call { callee, .. } if !creates => self.symbols.return_sources(callee),
                         _ => None,
                     };
                     let mut v = ev.call_arguments(sources, args, *span)?;
+                    if creates {
+                        // A stored mutable reference must not remain usable through
+                        // its original name while the worker owns a reborrow.
+                        let mut captured = Origins::new();
+                        for id in v.ids {
+                            let loan = &ev.trace.loans[id];
+                            if loan.mutable {
+                                let path = Path {
+                                    place: loan.place.clone(),
+                                    via: Some(id),
+                                };
+                                captured.extend(
+                                    ev.borrow(
+                                        *dst,
+                                        Value {
+                                            paths: vec![path],
+                                            ..Value::default()
+                                        },
+                                        true,
+                                        *span,
+                                    )
+                                    .ids,
+                                );
+                            } else {
+                                captured.insert(id);
+                            }
+                        }
+                        v.ids = captured;
+                    }
                     if matches!(
                         inst,
                         Intrinsic {
@@ -390,7 +432,28 @@ impl Analysis<'_> {
                         ev.trace.nodes.insert(e, ev.node);
                         return Ok(None);
                     }
-                    if !v.ids.is_empty() && !result_type.is_some_and(|ty| carries(ty, self.symbols))
+                    if let Call { callee, .. } = inst
+                        && self.symbols.unlocks(callee)
+                    {
+                        if conditional {
+                            return Err(SafetyError {
+                                kind: SafetyErrorKind::InvalidUnlock,
+                                span: *span,
+                            });
+                        }
+                        let receiver = ev.value(&args[0]).ids;
+                        let owner = ev.state.tasks.unlock(&receiver, ev.trace, *span)?;
+                        let held = ev.state.load(&owner);
+                        ev.demand(&held, *span)?;
+                        ev.state.store(owner, &Origins::new(), true);
+                        if result_type.is_some_and(|ty| carries(ty, self.symbols)) {
+                            v.ids.retain(|id| !receiver.contains(id));
+                            v.ids.extend(held);
+                        }
+                    }
+                    if !creates
+                        && !v.ids.is_empty()
+                        && !result_type.is_some_and(|ty| carries(ty, self.symbols))
                     {
                         v.ids.clear()
                     }
@@ -403,6 +466,7 @@ impl Analysis<'_> {
                     target,
                 } => {
                     ev.consume(condition, false, fallback)?;
+                    conditional = true;
                     if boolean(condition) == Some(*when) {
                         skip = *target
                     }
@@ -430,6 +494,10 @@ impl Analysis<'_> {
             {
                 v.ids.extend(v.paths.iter().filter_map(|p| p.via));
             }
+            if creates {
+                v.fresh = true;
+                fresh += 1;
+            }
             ev.temps.insert(dst.0, v);
         }
         let r = body.result(e);
@@ -438,6 +506,12 @@ impl Analysis<'_> {
         } else {
             ev.consume(r, false, fallback)?
         };
+        if fresh != usize::from(v.fresh) {
+            return Err(SafetyError {
+                kind: SafetyErrorKind::UnboundTask,
+                span: fallback,
+            });
+        }
         ev.node.result = v.ids.clone();
         ev.trace.nodes.insert(e, ev.node);
         Ok(Some(v))
