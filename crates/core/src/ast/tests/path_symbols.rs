@@ -34,7 +34,7 @@ fn variables_do_not_fall_through_to_same_named_functions() {
         "SymbolNotCallable",
     );
     error_contains(
-        "global var item = 1; func item() {} func main() { item(); }",
+        "global val item = 1; func item() {} func main() { item(); }",
         "DuplicateSymbol",
     );
 }
@@ -50,7 +50,7 @@ fn generic_parameter_takes_priority_over_callable() {
 #[test]
 fn enum_values_preserve_type_and_ordinal_and_precede_globals() {
     let mut ast = valid(
-        "enum State { Ready, Busy, }; global var fallback = 7; func main() { const state:State = State::Busy; }",
+        "enum State { Ready, Busy, }; global val fallback = 7; func main() { const state:State = State::Busy; }",
     );
     let fallback = ast.symbols.globals["fallback"].clone();
     ast.symbols.globals.insert("State::Busy".into(), fallback);

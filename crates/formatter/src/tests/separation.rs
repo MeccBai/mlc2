@@ -77,16 +77,16 @@ fn import_comments_move_with_their_declarations() {
 
 #[test]
 fn global_declaration_groups_get_the_same_gap_as_imports() {
-    let output = stable("import a;using A=B;global var a=1;global var b=2;func main(){}");
+    let output = stable("import a;using A=B;global val a=1;global val b=2;func main(){}");
     assert!(
         output.starts_with(
-            "import a;\n\nusing A = B;\n\nglobal var a = 1;\nglobal var b = 2;\n\n\nfunc main"
+            "import a;\n\nusing A = B;\n\nglobal val a = 1;\nglobal val b = 2;\n\n\nfunc main"
         ),
         "{output}"
     );
-    let output = stable("global var a=1;func main(){}");
+    let output = stable("global val a=1;func main(){}");
     assert!(
-        output.starts_with("global var a = 1;\n\nfunc main"),
+        output.starts_with("global val a = 1;\n\nfunc main"),
         "{output}"
     );
 }

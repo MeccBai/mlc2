@@ -223,14 +223,14 @@ pub const EXAMPLES: &[Example] = &[
         "Use a generic resource policy for a typed registration",
         "generic_resource",
         "Types and resources",
-        "released=1\n"
+        "unregistered\n"
     ),
     example!(
         "nested-resources",
         "Replace a resource field in a null-initialized allocation",
         "nested_resources",
         "Types and resources",
-        "released=2\n"
+        "released=0\nreleased=7\n"
     ),
     example!(
         "iterator-lifetime",

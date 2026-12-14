@@ -207,7 +207,7 @@ pub(in crate::ast) fn resolve(
                 matches!(*context.belong(), EnumBool::False(index) if !index.is_empty() && symbols.get_function_regular(index).constant)
             }) {
                 config.submit_error(CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
-                    reason: "const functions cannot access global var or val bindings".into(),
+                    reason: "const functions cannot access global val bindings".into(),
                 }), span);
                 return Err(EirError { span });
             }
@@ -279,14 +279,6 @@ pub(in crate::ast) fn resolve(
         TempExpr::Unary { op, value } => {
             let input_span = value.1;
             let mut input = resolve(config, *value, symbols, context)?;
-            if matches!(op, Operator::AddressOf | Operator::MutOf)
-                && input
-                    .source
-                    .as_ref()
-                    .is_some_and(|source| global_var_storage(source, symbols.local()))
-            {
-                return Err(illegal(config, IllegalUseError::GlobalVariableBorrow, span));
-            }
             validate_unary(
                 &op,
                 input.ty,
@@ -802,17 +794,6 @@ pub(in crate::ast) fn compound_value(
         target: Some(target),
         transfer: None,
     })
-}
-
-fn global_var_storage(source: &OperandSource, symbols: &crate::ast::SymbolTable) -> bool {
-    match source {
-        OperandSource::Result { value: ExprResult::Global { id, .. }, .. } => {
-            symbols.global_vars.contains(&id.name)
-        }
-        OperandSource::Member { base, through_ref: false, .. }
-        | OperandSource::Index { base, through_ref: false, .. } => global_var_storage(base, symbols),
-        _ => false,
-    }
 }
 
 pub(in crate::ast) fn place(

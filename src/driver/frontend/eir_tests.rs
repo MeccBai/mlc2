@@ -196,7 +196,7 @@ fn array_bounds_check_constant_indices_without_a_runtime_guard() {
             "2",
         ),
         (
-            "global var a=[1,2];global var x=a[3];func main()->i32{return x;}",
+            "global val a=[1,2];global val x=a[3];func main()->i32{return x;}",
             "3",
         ),
     ] {

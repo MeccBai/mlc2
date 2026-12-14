@@ -47,7 +47,7 @@ fn verify(ir: String, suffix: &str) {
 #[test]
 fn declaration_indices_and_qualified_names_are_preserved() {
     let (ast, package) =
-        parse("global var z = 1; global var a = z+2; global val last = a+3; func main() {}");
+        parse("global val z = 1; global val a = z+2; global val last = a+3; func main() {}");
     assert!(!ast.config.is_poisoned());
     let symbols = package.file(ast.config.file_id()).unwrap();
     assert_eq!(symbols.globals["z"].0, 0);
@@ -66,7 +66,7 @@ fn declaration_indices_and_qualified_names_are_preserved() {
 #[test]
 fn storage_and_init_are_internal_deduplicated_and_in_source_order() {
     let (ir, initializers) = generate(
-        "global var z = 1; global var a = z+2; global val last = a+3; func main() { z = a; }",
+        "global val z = 1; global val a = z+2; global val last = a+3; func main() { val copy = a; }",
     );
     assert_eq!(initializers, vec![".mlc.init.0"]);
     assert_eq!(
@@ -94,16 +94,15 @@ fn storage_and_init_are_internal_deduplicated_and_in_source_order() {
 #[test]
 fn function_initializer_calls_refs_and_aggregate_writes() {
     let (ir, _) = generate(
-        "unit Point { pub x:i32; }; global var count = 1; global val next = read(); global var point = Point{2}; global var array = [1,2]; global val reference = @next; func read() -> i32 { return count+3; } func main() { count = $reference; point.x = count; array[0] = point.x; count = array[0]; }",
+        "unit Point { pub x:i32; }; global val count = 1; global val next = read(); global val point = Point{2}; global val array = [1,2]; func read() -> i32 { return count+3; } func main() { val reference = @next; var local = point; local.x = $reference; var data = array; data[0] = local.x; }",
     );
-    assert!(ir.contains("@\"test::reference\" = internal global ptr"));
     assert!(ir.contains("call i32"), "{ir}");
     verify(ir, "aggregate");
 }
 
 #[test]
 fn qualified_global_variable_access_is_rejected_by_frontend() {
-    let (ast, _) = parse("global var value = 1; func main() { test::value = 2; }");
+    let (ast, _) = parse("global val value = 1; func main() { test::value = 2; }");
     assert!(ast.config.is_poisoned());
 }
 

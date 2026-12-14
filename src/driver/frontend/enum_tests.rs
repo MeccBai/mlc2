@@ -118,7 +118,7 @@ fn inferred_generic_swap_and_nested_calls_compile_and_run() {
 fn numeric_initialization_preserves_large_constants_and_runtime_widening() {
     let (root, result) = generate_source(
         r#"
-        global var large:u64 = 4294967296;
+        global val large:u64 = 4294967296;
         func widen(a:i8,b:u8,c:i32) -> i32 {
             var x:i64 = a;
             var y:i64 = b;
@@ -179,7 +179,7 @@ fn enums_work_inside_aggregates_globals_references_and_generic_calls() {
     let (root, result) = generate_source(
         r#"
         enum Color { Red, Green }
-        global var selected = Color::Green;
+        global val selected = Color::Green;
         unit Holder { pub color:Color; }
         func<T> identity(value:T) -> T { return value; }
         func main() -> i32 {

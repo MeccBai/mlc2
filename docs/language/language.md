@@ -89,24 +89,24 @@ null 已有词法与临时节点，但尚无完整的公共空指针初始化约
 | var name[:Type] = value;     | 可修改的变量           |
 | val name[:Type] = value;     | 初始化后不可重新赋值   |
 | const name[:Type] = value;   | 必须由编译期常量初始化 |
-| global var / val / const ... | 当前模块的全局变量     |
+| global val / const ... | 当前模块的全局变量     |
 
 全部变量必须初始化。省略类型时由右侧推断。
-`global var` 及其按值存储的字段和数组元素禁止使用 `@` 或 `@mut` 取引用。可以直接读取和赋值。
+全局声明仅允许 `global val` 和 `global const`。全局 `val` 的类型不能直接是引用，包括 `$T`、`$mut T` 和多级引用，显式声明和自动推断遵循同一规则。可以在函数中用 `@` 借用全局 `val`。
 可变性存储在类型本身，不是 TypeIndex 上的独立标志。
-val 引用自身不可重绑，但若其 pointee 为可变，仍可通过引用修改 pointee。
+局部 val 引用自身不可重绑，但若其 pointee 为可变，仍可通过引用修改 pointee。
 const 不是任意函数的编译期执行；普通用户函数调用不能作为 const 初始化器。
 
 ```rust
-global var counter:i32 = 0;
+global val start:i32 = 1;
 global const limit:i32 = 10;
 
 func main() -> i32 {
-    var value = 1;
+    var value = start;
     val fixed:i32 = 2;
     const folded = (2 + 3) * 4;
     value = fixed + folded;
-    counter += 1;
+    value += limit;
     return value;
 }
 ```
@@ -672,10 +672,10 @@ func main() -> i32 { return classify(3); }
 
 ### 自定义资源策略
 
-用 `resource` 声明底层句柄类型、空值和释放函数。下面的计数器模拟关闭文件，句柄 0 有效，-1 表示无资源。
+用 `resource` 声明底层句柄类型、空值和释放函数。下面的示例打印关闭的文件句柄，句柄 0 有效，-1 表示无资源。
 
 ```rust
-global var released: i32 = 0;
+import std;
 
 resource File: i32 {
     null = -1;
@@ -683,7 +683,7 @@ resource File: i32 {
 }
 
 func close(fd: i32) {
-    released += 1;
+    std::println!("closed={}", fd);
 }
 
 func example() {
@@ -922,7 +922,7 @@ var array:[i32:3] = {1,2,3};
 // 条件必须 bool
 if (1) {}
 // 全局变量不允许导出
-export global var shared = 0;
+export global val shared = 0;
 // pub 只用于 Interface 或 Unit 字段
 pub func ordinary() {}
 // Unit 字段通过 self->value；基础类型 self 可用 $self

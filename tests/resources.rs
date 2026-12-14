@@ -169,13 +169,13 @@ fn policy_program(source: &str) -> std::process::Output {
 fn resource_policy_preserves_zero_handle_and_resets_nested_moves() {
     let out = policy_program(
         r#"
+import c_std::io;
 import std::mem;
-global var calls:i32 = 0;
 resource File: i32 {
     null = -1;
     deconstruct = close(self);
 }
-func close(fd:i32) -> i32 { calls += fd + 1; return 0; }
+func close(fd:i32) -> i32 { c_std::io::putchar(48 + fd); return 0; }
 unit Holder { pub file:res<File>; };
 #[unsafe]#
 func exercise() {
@@ -189,33 +189,35 @@ func exercise() {
 }
 func main()->i32 {
     exercise();
-    return calls - 6;
+    return 0;
 }
 "#,
     );
     assert!(out.status.success(), "{out:?}");
+    assert!(out.stdout.ends_with(b"04"), "{out:?}");
 }
 
 #[test]
 fn resource_policy_generic_pointer_release() {
     let out = policy_program(
         r#"
-global var calls:i32 = 0;
+import c_std::io;
 resource<T> Handle: $T {
     null = null;
     deconstruct = release<T>(self);
 }
-func<T> release(p:$T) { calls += 1; }
+func<T> release(p:$T) { c_std::io::putchar(88); }
 func exercise() {
     var x=42;
     var p:res<Handle,$i32> = @x;
     var empty:res<Handle,$i32> = null;
     var q = p;
 }
-func main()->i32 { exercise(); return calls - 1; }
+func main()->i32 { exercise(); return 0; }
 "#,
     );
     assert!(out.status.success(), "{out:?}");
+    assert!(out.stdout.ends_with(b"X"), "{out:?}");
 }
 
 #[test]
@@ -254,10 +256,10 @@ fn resource_policy_rejects_invalid_contracts_and_reuse() {
 fn resource_policy_initializes_heap_and_partial_arrays() {
     let out = policy_program(
         r#"
+import c_std::io;
 import std::mem;
 resource File:i32{null=-1;deconstruct=close(self);}
-global var calls:i32 = 0;
-func close(fd:i32){ calls+=1; }
+func close(fd:i32){ c_std::io::putchar(48 + fd); }
 #[unsafe]#
 func exercise(){
     var a:res<Mem,$mut res<File>> = std::mem::null_alloc<res<File>>(5);
@@ -266,8 +268,9 @@ func exercise(){
     var z:res<File> = 2;
     var d:[res<File>:2] = [z];
 }
-func main()->i32 {exercise();return calls - 2;}
+func main()->i32 {exercise();return 0;}
 "#,
     );
     assert!(out.status.success(), "{out:?}");
+    assert!(out.stdout.ends_with(b"20"), "{out:?}");
 }

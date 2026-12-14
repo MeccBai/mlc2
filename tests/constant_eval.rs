@@ -110,24 +110,20 @@ fn local_pointers_are_unrestricted() {
 fn constant_functions_reject_runtime_globals() {
     for (source, message) in [
         (
-            "global var shared=1;func helper()->i32{return shared;}const func bad()->i32{return helper();}func main()->i32{const x=bad();return x;}",
-            "cannot access global var or val bindings",
+            "global val shared=1;func helper()->i32{return shared;}const func bad()->i32{return helper();}func main()->i32{const x=bad();return x;}",
+            "cannot access global val bindings",
         ),
         (
-            "global var shared=1;const func bad()->i32{return shared;}func main()->i32{const x=bad();return x;}",
-            "const functions cannot access global var or val bindings",
+            "global val shared=1;const func bad()->i32{return shared;}func main()->i32{const x=bad();return x;}",
+            "const functions cannot access global val bindings",
         ),
         (
             "global val shared=1;const func bad()->i32{val local=shared;return local;}func main()->i32{return 0;}",
-            "const functions cannot access global var or val bindings",
+            "const functions cannot access global val bindings",
         ),
         (
             "global val shared=\"text\";const func bad()->str{return shared;}func main(){}",
-            "const functions cannot access global var or val bindings",
-        ),
-        (
-            "global var shared=\"text\";const func bad()->str{return shared;}func main(){}",
-            "const functions cannot access global var or val bindings",
+            "const functions cannot access global val bindings",
         ),
     ] {
         let (_, output) = compile(source, HOST);

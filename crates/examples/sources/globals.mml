@@ -10,15 +10,12 @@ func initial() -> i32 {
 }
 
 
-global var counter = initial();
-func increment() {
-    counter = counter + 1;
-}
+global val start = initial();
 
 
 func main() -> i32 {
-    increment();
-    increment();
+    var counter = start;
+    counter += 2;
     println!("counter={}", counter);
     return 0;
 }

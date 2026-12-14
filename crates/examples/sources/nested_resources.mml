@@ -1,10 +1,8 @@
 // nested-resources: Replace a resource field in a null-initialized allocation.
 // Run: mlc run nested_resources.mml
-// Expected output: released=2
+// Expected output: released=0, then released=7
 import std;
 import std::mem;
-
-global var released: i32 = 0;
 
 resource Handle: i32 {
     null = -1;
@@ -12,7 +10,7 @@ resource Handle: i32 {
 }
 
 func close(handle: i32) {
-    released += 1;
+    std::println!("released={}", handle);
 }
 
 
@@ -34,6 +32,5 @@ func exercise() {
 
 func main() -> i32 {
     exercise();
-    std::println!("released={}", released);
     return 0;
 }

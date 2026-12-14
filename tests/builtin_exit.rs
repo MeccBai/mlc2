@@ -8,6 +8,9 @@ fn invoke(source: &str) -> (tempfile::TempDir, Output) {
     invoke_with_args(source, &[])
 }
 fn invoke_with_args(source: &str, args: &[&str]) -> (tempfile::TempDir, Output) {
+    // Macro expansion publishes different helpers to the shared std object.
+    static COMPILER_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = COMPILER_LOCK.lock().unwrap();
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("main.mml"), source).unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
@@ -132,7 +135,7 @@ fn abort_fails_ctfe_with_reason() {
 #[test]
 fn eprintln_uses_custom_display_and_evaluates_arguments_once() {
     let (_, result) = invoke(
-        "import std;import std::builtin;export unit Point{pub x:i32;};api Point::func format(self)->std::String{return std::format!(\"Point({})\",self->x);}global var counter:i32=0;func next()->i32{counter+=1;return counter;}func main(){std::eprintln!(\"{} {} {}\",Point{7},next(),true);}",
+        "import std;import std::builtin;export unit Point{pub x:i32;};api Point::func format(self)->std::String{return std::format!(\"Point({})\",self->x);}func next(p:$mut i32)->i32{$p+=1;return $p;}func main(){var counter=0;std::eprintln!(\"{} {} {}\",Point{7},next(@mut counter),true);}",
     );
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(result.status.success(), "{result:?}");

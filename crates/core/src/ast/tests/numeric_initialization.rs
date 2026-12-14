@@ -218,7 +218,7 @@ fn floating_narrowing_requires_explicit_cast_even_for_exact_constants() {
         "func main(){ var a:f32=-10.0; }",
         "func main(){ var a:f32=5.0+5.0; }",
         "func main(){ const n=10.0; var a:f32=n; }",
-        "global var a:f32=10.0; func main(){}",
+        "global val a:f32=10.0; func main(){}",
         "func main(){ var a:[f32:1]=[10.0]; }",
         "unit P { pub a:f32; }; func main(){var p=P{10.0};}",
         "func main(){var a:f32=cast<f32>(0.0); a=10.0;}",

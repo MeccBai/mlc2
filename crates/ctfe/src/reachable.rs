@@ -73,7 +73,7 @@ pub(super) fn collect(
             .ok_or_else(|| reject("CTFE requires a function body"))?;
         let eir = function.eir().map_err(|error| error.to_string())?;
         if eir.mutable_global_span().is_some() {
-            return Err(reject("CTFE cannot access global var or val bindings"));
+            return Err(reject("CTFE cannot access global val bindings"));
         }
         for instruction in eir.instruction_stream() {
             match instruction {

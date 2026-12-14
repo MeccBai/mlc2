@@ -85,7 +85,7 @@ impl FuncBody {
         if let Some(span) = body.mutable_global_span() {
             return report(
                 Err((
-                    "const functions cannot access global var or val bindings".into(),
+                    "const functions cannot access global val bindings".into(),
                     span,
                 )),
                 config,

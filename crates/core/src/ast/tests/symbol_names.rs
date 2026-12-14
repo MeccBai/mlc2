@@ -38,7 +38,7 @@ fn duplicate_names_across_symbol_categories_are_rejected() {
     for source in [
         "unit A {}; func A() {}",
         "enum A { X, }; unit A {};",
-        "global var a = 1; func a() {}",
+        "global val a = 1; func a() {}",
         "using a = b; using a = c;",
         "using a = b; func a() {}",
         "func<T> a(x:T) {} func a() {}",

@@ -328,11 +328,11 @@ import std::base;
 import std::fmt;
 import c_std::io;
 using format=std::format;
-global var calls:i32=0;
-func next()->i32{calls=calls+1;return calls;}
+func next(p:$mut i32)->i32{$p=$p+1;return $p;}
 export unit Point{pub x:i32;};
 api Point::func format(self)->std::String{return format!("Point({})",self->x);}
 func main()->i32{
+    var calls=0;
     var empty=std::String::new();
     if(!empty.is_empty()){return 1;}
     var view:str="中\0文";
@@ -344,7 +344,7 @@ func main()->i32{
     var copy=text.clone();
     if(copy.len()!=text.len()){return 4;}
     const pattern="{}|{}|{}|{}|{}|{}";
-    var result:std::String=format!(pattern,Point{42},cast<f32>(1.5),cast<u64>(18446744073709551615),false,"中",next());
+    var result:std::String=format!(pattern,Point{42},cast<f32>(1.5),cast<u64>(18446744073709551615),false,"中",next(@mut calls));
     if(calls!=1){return 5;}
     c_std::io::printf(const_c_str("%s\n"),result.as_ptr());
     var escaped=std::format!("{{ok}} and no arguments");
@@ -372,11 +372,11 @@ fn print_macros_write_formatted_bytes_and_newlines() {
 import std;
 using print=std::print;
 using println=std::println;
-global var calls:i32=0;
-func next()->i32{calls=calls+1;return calls;}
+func next(p:$mut i32)->i32{$p=$p+1;return $p;}
 func main()->i32 {
+    var calls=0;
     print!("prefix:");
-    println!("{} {} {} 100%",next(),"中文",true);
+    println!("{} {} {} 100%",next(@mut calls),"中文",true);
     println!("");
     std::print!("{{{}}}",42);
     std::println!("\0end");

@@ -13,7 +13,7 @@ valid_case!(
 );
 valid_case!(
     global_variables_visible_in_functions,
-    "global var counter:i32 = 0; global const limit:i32 = 10; func main() { var copy = counter; var maximum = limit; }"
+    "global val counter:i32 = 0; global const limit:i32 = 10; func main() { var copy = counter; var maximum = limit; }"
 );
 valid_case!(
     forward_function_call,
@@ -59,7 +59,7 @@ syntax_case!(
 syntax_case!(no_parameter_after_variadic, "func wrong(..., value:i32);");
 syntax_case!(no_duplicate_variadic_markers, "func wrong(...,...);");
 syntax_case!(parameter_requires_postfix_type, "func wrong(i32 value);");
-syntax_case!(no_exported_global_variable, "export global var a:i32 = 1;");
+syntax_case!(no_exported_global_variable, "export global val a:i32 = 1;");
 syntax_case!(no_api_global_variable, "api global const a:i32 = 1;");
 
 semantic_case!(unknown_member_type, "unit Point { x:Missing; };");

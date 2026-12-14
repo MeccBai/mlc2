@@ -16,7 +16,7 @@ func apply(f:func(i32,i32)->i32)->i32 { return function_call(f,4,7); }
 func make()->func(i32,i32)->i32 { return function_get(max); }
 func<T> apply_typed(f:func(T)->T,x:T)->T { return function_call(f,x); }
 unit TypedHolder<T> {pub callback:func(T)->T;};
-global var global_ptr=function_get(max);
+global val global_ptr=function_get(max);
 unit Holder<F> { pub callback:F; };
 func<F> invoke(f:F)->i32 { return function_call(f,4,7); }
 func<F> check_holder(ptr:F)->i32 {

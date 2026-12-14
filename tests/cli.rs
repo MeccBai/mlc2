@@ -59,7 +59,7 @@ fn project_build_supports_normal_main_globals_imports_and_generics() {
     .unwrap();
     fs::write(
         root.path().join("main.mml"),
-        "import lib; global var value = 7; func main() -> i32 { return lib::id<i32>(value); }",
+        "import lib; global val value = 7; func main() -> i32 { return lib::id<i32>(value); }",
     )
     .unwrap();
     success(&mlc(root.path(), &["build", "app"]));

@@ -23,23 +23,31 @@ fn literal(kind: TempLiteralKind, text: &str) -> TempExpr {
 }
 
 #[test]
-fn global_var_storage_cannot_be_borrowed() {
-    for (declarations, expression) in [
-        ("global var g = 0;", "@g"),
-        ("global var g = 0;", "@mut g"),
-        ("global var g:[i32:1] = [0];", "@g[0]"),
-        (
-            "unit Box { pub item:i32; }; global var g = Box{0};",
-            "@mut g.item",
-        ),
+fn global_bindings_reject_mutability_and_direct_reference_types() {
+    assert_error(
+        "global var counter = 1;",
+        "counter",
+        CompileError::IllegalUse(IllegalUseError::MutableGlobal),
+    );
+    for (declaration, at) in [
+        ("global val p = @n;", "@n"),
+        ("global val p:$i32 = @n;", "$i32"),
+        ("global val p:$mut i32 = null;", "$mut i32"),
+        ("global val p:$$i32 = null;", "$$i32"),
     ] {
+        let source = format!("global val n = 1; {declaration}");
         assert_error(
-            &format!("{declarations} func main() {{ val p = {expression}; }}"),
-            expression,
-            CompileError::IllegalUse(IllegalUseError::GlobalVariableBorrow),
+            &source,
+            at,
+            CompileError::IllegalUse(IllegalUseError::GlobalReference),
         );
     }
-    valid("global var g = 0; global val fixed = 1; func main() { g += 2; val p = @fixed; var local = g; val q = @mut local; }");
+    valid(
+        "unit View { pub ptr:$i32; }; global val n = 1; global val view = View{@n}; func main() {}",
+    );
+    valid(
+        "global val fixed = 1; global const k = 2; func main() { val p = @fixed; var local = k; val q = @mut local; }",
+    );
 }
 
 #[test]

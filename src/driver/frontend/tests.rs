@@ -282,19 +282,19 @@ fn control_flow_preserves_side_effects_and_unmatched_match_fallthrough() {
     std::fs::write(
         &entry,
         r#"
-        global var hits = 0;
-        func touch() -> bool { hits = hits+1; return true; }
+        func touch(p:$mut i32) -> bool { $p = $p+1; return true; }
         func main() -> i32 {
+            var hits = 0;
             if (1 < 2) { hits = hits+1; } else { hits = hits+100; }
-            if (false && touch()) { hits = hits+100; }
-            while (false) { touch(); }
-            for i in test_range(3, 1) { touch(); }
+            if (false && touch(@mut hits)) { hits = hits+100; }
+            while (false) { touch(@mut hits); }
+            for i in test_range(3, 1) { touch(@mut hits); }
             for j in test_range(0, 3) {
                 match (99) { 1 => { break; }, _ => {} }
                 hits = hits+1;
             }
             match (2) { _ => { hits = hits+100; }, 2 => { hits = hits+1; } }
-            if (touch() || true) { hits = hits+1; }
+            if (touch(@mut hits) || true) { hits = hits+1; }
             return hits-7;
         }
     "#,

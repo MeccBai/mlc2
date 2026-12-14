@@ -1,9 +1,11 @@
 use super::*;
 use crate::ast::symbols::Resolution;
+use crate::ast::types::ValueType;
 use crate::ast::{
     function::{FuncBody, Interface},
     statement::Binding,
 };
+use crate::diagnostic::error::{CompileError, IllegalUseError};
 
 pub(super) fn parse(
     mut config: &mut Config,
@@ -17,30 +19,45 @@ pub(super) fn parse(
     } = pending;
     let mut body = Vec::new();
     let mut initializers = Ok(crate::ast::linear::GlobalInitializers::default());
-    globals
-        .into_iter()
-        .enumerate()
-        .for_each(|(order, mut temp_variable)| {
-            if config.is_poisoned() {
-                return;
+    for (order, mut variable) in globals.into_iter().enumerate() {
+        if config.is_poisoned() {
+            break;
+        }
+        let kind = variable.value_type;
+        if kind == ValueType::Flex {
+            config.submit_error(
+                CompileError::IllegalUse(IllegalUseError::MutableGlobal),
+                variable.name_span,
+            );
+            break;
+        }
+        let type_span = variable
+            .ty
+            .as_ref()
+            .map_or(variable.initializer.1, |ty| ty.1);
+        let qualified = config.symbol_name(&variable.name);
+        let name = std::mem::replace(&mut variable.name, qualified);
+        let Some(declaration) = Binding::declare(config, variable, symbols, None) else {
+            break;
+        };
+        if kind == ValueType::Final && declaration.binding.var_type.is_ref(symbols) {
+            config.submit_error(
+                CompileError::IllegalUse(IllegalUseError::GlobalReference),
+                type_span,
+            );
+            break;
+        }
+        if let Ok(globals) = &mut initializers {
+            match declaration.initializer {
+                Ok(initializer) => globals.push(&declaration.binding, initializer),
+                Err(error) => initializers = Err(error),
             }
-            let name = temp_variable.name.clone();
-            let mutable = temp_variable.value_type == crate::ast::types::ValueType::Flex;
-            temp_variable.name = config.symbol_name(&name);
-            if let Some(declaration) = Binding::declare(config, temp_variable, symbols, None) {
-                if let Ok(globals) = &mut initializers {
-                    match declaration.initializer {
-                        Ok(initializer) => globals.push(&declaration.binding, initializer),
-                        Err(error) => initializers = Err(error),
-                    }
-                }
-                let local = symbols.local_mut();
-                if mutable {
-                    local.global_vars.insert(declaration.binding.name.clone());
-                }
-                local.globals.insert(name, (order, declaration.binding));
-            }
-        });
+        }
+        symbols
+            .local_mut()
+            .globals
+            .insert(name, (order, declaration.binding));
+    }
 
     if !config.is_poisoned() {
         symbols.local_mut().global_initializers = initializers;

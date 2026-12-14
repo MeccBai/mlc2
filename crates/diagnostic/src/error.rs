@@ -99,7 +99,8 @@ pub enum IllegalUseError {
     UnsafeRequired { operation: String },
     SymbolNotCallable,
     EnvironmentOwnsResource,
-    GlobalVariableBorrow,
+    MutableGlobal,
+    GlobalReference,
     NestedEnvironment,
     EnvironmentArguments,
     MissingEnvironment {

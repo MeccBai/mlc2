@@ -7,21 +7,19 @@ fn static_initializers_follow_dependencies_and_run_only_once() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(
         root.path().join("dep.mml"),
-        "global var count = 0; global var value = initialize(); \
-         func initialize() -> i32 { count = count+1; return 7; } \
-         export func get() -> i32 { return value; } \
-         export func calls() -> i32 { return count; }",
+        "global val value = initialize(); func initialize() -> i32 { return 7; } \
+         export func get() -> i32 { return value; }",
     )
     .unwrap();
     std::fs::write(
         root.path().join("middle.mml"),
-        "import dep; global var value = dep::get(); export func get() -> i32 { return value; }",
+        "import dep; global val value = dep::get(); export func get() -> i32 { return value; }",
     )
     .unwrap();
     let entry = root.path().join("library.mml");
     std::fs::write(
         &entry,
-        "import dep; import middle; global var value = middle::get()+dep::get(); \
+        "import dep; import middle; global val value = middle::get()+dep::get(); \
          #[c_abi]# export func answer() -> i32 { return value; }",
     )
     .unwrap();
@@ -42,6 +40,14 @@ fn static_initializers_follow_dependencies_and_run_only_once() {
         assert!(!ir.contains("@llvm.global_ctors"));
         assert!(ir.contains("internal global i1 false"));
         let object = root.path().join(format!("module{id}.obj"));
+        // Instrument the dependency in the test harness. MML globals are immutable.
+        let ir = if plan.targets[id].module_name == "dep" {
+            let call = r#"call i32 @"dep::initialize"()"#;
+            assert!(ir.contains(call), "{ir}");
+            ir.replace(call, "call i32 @probe()") + "\ndeclare i32 @probe()\n"
+        } else {
+            ir
+        };
         compiler.emit(ir, &object).unwrap();
         objects.push(object);
     }
@@ -60,9 +66,9 @@ fn static_initializers_follow_dependencies_and_run_only_once() {
             String::from_utf8_lossy(&output.stderr)
         );
         let caller = format!(
-            "declare void @\"{root_init}\"()\ndeclare void @\"{dep_init}\"()\ndeclare i32 @answer()\ndeclare i32 @\"dep::calls\"()\n\
+            "declare void @\"{root_init}\"()\ndeclare void @\"{dep_init}\"()\ndeclare i32 @answer()\n@count = internal global i32 0\ndefine i32 @probe() {{\n %n = load i32, ptr @count\n %next = add i32 %n, 1\n store i32 %next, ptr @count\n ret i32 7\n}}\n\
             define i32 @main() {{\nentry:\n call void @\"{root_init}\"()\n call void @\"{root_init}\"()\n call void @\"{dep_init}\"()\n\
-            %value = call i32 @answer()\n %count = call i32 @\"dep::calls\"()\n %v = icmp eq i32 %value, 14\n\
+            %value = call i32 @answer()\n %count = load i32, ptr @count\n %v = icmp eq i32 %value, 14\n\
             %c = icmp eq i32 %count, 1\n %ok = and i1 %v, %c\n %status = select i1 %ok, i32 0, i32 1\n ret i32 %status\n}}\n"
         );
         let object = root.path().join("caller.obj");
@@ -103,7 +109,7 @@ fn prebuilt_imports_keep_global_init_metadata_and_startup_calls() {
     let source = root.path().join("library.mml");
     std::fs::write(
         &source,
-        "global var value = 7; export func get() -> i32 { return value; }",
+        "global val value = 7; export func get() -> i32 { return value; }",
     )
     .unwrap();
     let resolver = ImportResolver { lib_dirs: vec![] };
