@@ -41,6 +41,10 @@ pub fn library() -> PathBuf {
                 "x86_64-pc-windows-msvc",
                 "x86_64-pc-windows-gnu",
                 "x86_64-unknown-linux-gnu",
+                "x86_64-unknown-linux-musl",
+                "aarch64-unknown-linux-musl",
+                "aarch64-pc-windows-msvc",
+                "aarch64-pc-windows-gnu",
                 "aarch64-unknown-linux-gnu",
                 "x86_64-apple-darwin",
                 "aarch64-apple-darwin",
@@ -49,7 +53,7 @@ pub fn library() -> PathBuf {
                     mlc_builder::project::BuildMode::Debug,
                     mlc_builder::project::BuildMode::Release,
                 ] {
-                    for name in ["c_std", "std"] {
+                    for name in ["c_std", "system", "std"] {
                         let requirement = mlc_builder::packages::Requirement {
                             name: name.into(),
                             version: env!("CARGO_PKG_VERSION").into(),

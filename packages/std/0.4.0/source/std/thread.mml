@@ -1,0 +1,164 @@
+import std::mem;
+import std::atomic;
+import std::builtin;
+#[os(windows)]#
+import system::windows;
+#[os(linux,macos)]#
+import system::pthread;
+
+#[os(windows)]#
+func native_start(entry:u64, context:u64) -> u64 {
+    val handle = system::windows::CreateThread(0, 0, entry, context, 0, 0);
+    if (handle == 0) { std::builtin::abort(); }
+    return handle;
+}
+
+#[os(windows)]#
+func native_wait(handle:u64) {
+    val status = system::windows::WaitForSingleObject(handle, u32::max());
+    val closed = system::windows::CloseHandle(handle);
+    if (status != 0 || closed == 0) { std::builtin::abort(); }
+}
+
+#[os(linux,macos)]#
+func native_start(entry:u64, context:u64) -> u64 {
+    var handle:u64 = 0;
+    if (system::pthread::pthread_create(@mut handle, 0, entry, context) != 0) {
+        std::builtin::abort();
+    }
+    return handle;
+}
+
+#[os(linux,macos)]#
+func native_wait(handle:u64) {
+    if (system::pthread::pthread_join(handle, 0) != 0) { std::builtin::abort(); }
+}
+
+using Atomic = std::atomic::AtomicNumeric;
+using Order = std::atomic::Order;
+
+#[os(windows)]#
+func create_key() -> u32 {
+    val key = system::windows::TlsAlloc();
+    if (key == u32::max()) { std::builtin::abort(); }
+    return key;
+}
+
+#[os(linux)]#
+func create_key() -> u32 {
+    var key:u32 = 0;
+    if (system::pthread::pthread_key_create(@mut key, 0) != 0) { std::builtin::abort(); }
+    return key;
+}
+
+#[os(macos)]#
+func create_key() -> u64 {
+    var key:u64 = 0;
+    if (system::pthread::pthread_key_create(@mut key, 0) != 0) { std::builtin::abort(); }
+    return key;
+}
+
+global val cancel_key = create_key();
+
+#[os(windows)]#
+func set_flag(flag:u64) {
+    if (system::windows::TlsSetValue(cancel_key, flag) == 0) { std::builtin::abort(); }
+}
+
+#[os(linux,macos)]#
+func set_flag(flag:u64) {
+    if (system::pthread::pthread_setspecific(cancel_key, flag) != 0) { std::builtin::abort(); }
+}
+
+#[os(windows)]#
+func get_flag() -> u64 { return system::windows::TlsGetValue(cancel_key); }
+
+#[os(linux,macos)]#
+func get_flag() -> u64 { return system::pthread::pthread_getspecific(cancel_key); }
+
+export unit State<T, R> {
+    pub cancel: Atomic<u32>;
+    pub worker: func(T) -> R;
+    pub input: T;
+    pub result: R;
+};
+
+doc {
+    summary: "A running worker. Call join or abort exactly once before leaving scope.",
+    generics @1: "Worker argument type.",
+    generics @2: "Worker result type.",
+}
+#[async]#
+export unit<T, R> AsyncResult {
+    handle: u64;
+    state: res $mut State<T, R>;
+};
+
+#[unsafe]#
+func<T, R> execute(state: $mut State<T, R>) {
+    set_flag(cast<u64>(@state->cancel));
+    state->result = function_call(state->worker, state->input);
+    set_flag(0);
+}
+
+#[os(windows)]#
+func<T, R> run_worker(state: $mut State<T, R>) -> u32 {
+    execute<T, R>(state);
+    return 0;
+}
+
+#[os(linux,macos)]#
+func<T, R> run_worker(state: $mut State<T, R>) -> u64 {
+    execute<T, R>(state);
+    return 0;
+}
+
+#[unsafe]#
+pub AsyncResult<T, R>::func start(worker: func(T) -> R, input: T) -> AsyncResult<T, R> {
+    var state: res = std::mem::null_alloc<State<T, R>>(1);
+    state[0].cancel = Atomic<u32>::new(0);
+    state[0].worker = worker;
+    state[0].input = input;
+    val handle = native_start(cast<u64>(function_get<T, R>(run_worker)), cast<u64>(@mut state[0]));
+    return AsyncResult<T, R>{handle, state};
+}
+
+doc {
+    summary: "Start a worker with one argument. The argument can be a unit containing several inputs.",
+    param @1: "Worker function pointer.",
+    param @2: "Input passed to the worker.",
+    returns: "A locked task that keeps input borrows live.",
+}
+export func<T, R> spawn(worker: func(T) -> R, input: T) -> AsyncResult<T, R> {
+    return AsyncResult<T, R>::start(worker, input);
+}
+
+doc {
+    summary: "Wait for the worker and take its result.",
+}
+#[unsafe, unlock]#
+api AsyncResult<T, R>::func join(mut self) -> R {
+    native_wait(self->handle);
+    return self->state[0].result;
+}
+
+doc {
+    summary: "Request cancellation, wait for the worker to stop and discard its result.",
+}
+#[unsafe, unlock]#
+api AsyncResult<T, R>::func abort(mut self) {
+    self->state[0].cancel.store(1, Order::Release);
+    native_wait(self->handle);
+}
+
+doc {
+    summary: "Check whether the current worker has received a cancellation request.",
+    returns: "False outside a worker thread.",
+}
+#[unsafe]#
+export func cancelled() -> bool {
+    val flag = get_flag();
+    if (flag == 0) { return false; }
+    val token = std::mem::address<Atomic<u32>>(flag);
+    return token->load(Order::Acquire) != 0;
+}

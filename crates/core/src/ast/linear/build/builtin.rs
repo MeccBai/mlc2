@@ -127,10 +127,7 @@ pub(super) fn resolve_builtin(
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
     let kind = definition.kind;
-    if (definition.name.starts_with("std::mem::")
-        || matches!(kind, Builtin::ThreadStart | Builtin::ThreadWait))
-        && !allows_memory(context, symbols)
-    {
+    if definition.name.starts_with("std::mem::") && !allows_memory(context, symbols) {
         return Err(illegal(
             config,
             IllegalUseError::UnsafeRequired {
@@ -166,12 +163,25 @@ pub(super) fn resolve_builtin(
     let str_type = symbols.local_type("str").expect("native str");
     let uintptr = symbols.get_base(DataType::Integer, config.ptr_size * 8, false);
     match kind {
-        Builtin::ThreadCancelled => {
-            let ty = symbols.get_base(DataType::Boolean, 1, false);
+        Builtin::AllocOne => {
+            let element_type = target.unwrap();
+            let ty = element_type.make_ref(symbols, true);
+            let one = scalar_constant(
+                ConstValue {
+                    ty: uintptr,
+                    value: "1".into(),
+                },
+                span,
+            )
+            .into_input(span)?;
             return Ok(ResolvedOperand::value(
                 OperandSource::Intrinsic {
-                    op: Intrinsic::ThreadCancelled,
-                    values: vec![],
+                    op: Intrinsic::Alloc {
+                        element_type,
+                        null_init: true,
+                        raw: true,
+                    },
+                    values: vec![one],
                     result_type: Some(ty),
                     span,
                 },
@@ -244,27 +254,6 @@ pub(super) fn resolve_builtin(
     let mut targets = [None; 3];
     let (intrinsic, result_type) = match kind {
         Builtin::Atomic(op) => return super::atomic::lower(config, op, operands, span, symbols),
-        Builtin::ThreadStart => {
-            let CompileType::Function(f) = symbols.get_type(source).unqualified() else {
-                return Err(invalid(config));
-            };
-            let i32_ty = symbols.get_base(DataType::Integer, 32, true);
-            if f.params.len() != 1
-                || !f.params[0].is_ref(symbols)
-                || f.params[0].is_resource(symbols)
-                || f.returns != Some(i32_ty)
-                || f.variadic
-            {
-                return Err(invalid(config));
-            }
-            targets[1] = Some(f.params[0]);
-            (Some(Intrinsic::ThreadStart), Some(length))
-        }
-        Builtin::ThreadWait => {
-            targets[0] = Some(length);
-            targets[1] = Some(symbols.get_base(DataType::Boolean, 1, false));
-            (Some(Intrinsic::ThreadWait), None)
-        }
         Builtin::Abort
         | Builtin::Panic
         | Builtin::CtfePrint
@@ -364,6 +353,12 @@ pub(super) fn resolve_builtin(
         }
         Builtin::Cast => {
             let target = target.expect("cast target");
+            let address_cast = allows_memory(context, symbols)
+                && uintptr.type_check(false, &target, symbols)
+                && matches!(
+                    symbols.get_type(source).unqualified(),
+                    CompileType::Ref(_) | CompileType::Function(_)
+                );
             if !matches!(
                 (
                     symbols.get_type(source).unqualified(),
@@ -371,7 +366,8 @@ pub(super) fn resolve_builtin(
                 ),
                 (CompileType::Base(_), CompileType::Base(_))
                     | (CompileType::Ref(_), CompileType::Ref(_))
-            ) {
+            ) && !address_cast
+            {
                 return Err(invalid(config));
             }
             (
@@ -412,8 +408,30 @@ pub(super) fn resolve_builtin(
                 Some(Intrinsic::Alloc {
                     element_type: target,
                     null_init: kind == Builtin::NullAlloc,
+                    raw: false,
                 }),
                 Some(result),
+            )
+        }
+        Builtin::FreeOne => {
+            let element = target.unwrap();
+            if !matches!(symbols.get_type(source).unqualified(), CompileType::Ref(r)
+                if !r.ownership && r.mut_base && r.level == 1 && element.type_check(false,&r.base,symbols))
+            {
+                return Err(invalid(config));
+            }
+            let reference = RefType::new(element, 1, true).owned();
+            let name = reference.format(symbols);
+            let resource_type = symbols
+                .local_mut()
+                .types
+                .insert(name, CompileType::Ref(reference));
+            (
+                Some(Intrinsic::Dealloc {
+                    resource_type,
+                    raw: true,
+                }),
+                None,
             )
         }
         Builtin::Dealloc => {
@@ -427,6 +445,7 @@ pub(super) fn resolve_builtin(
             (
                 Some(Intrinsic::Dealloc {
                     resource_type: source,
+                    raw: false,
                 }),
                 None,
             )

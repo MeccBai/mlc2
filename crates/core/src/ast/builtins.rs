@@ -34,9 +34,7 @@ pub enum AtomicInstruction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Builtin {
     Atomic(AtomicOp),
-    ThreadStart,
-    ThreadWait,
-    ThreadCancelled,
+
     CtfePrint,
     CtfePrintln,
     Todo,
@@ -47,6 +45,8 @@ pub enum Builtin {
     IsDebug,
     Alloc,
     NullAlloc,
+    AllocOne,
+    FreeOne,
     Address,
     Cast,
     Dealloc,
@@ -145,6 +145,12 @@ impl BuiltinModule {
         let summary = match module_builtin(self.name(), name)? {
             Builtin::Alloc => {
                 "Allocate storage for count elements of T. Initialize each element before reading it."
+            }
+            Builtin::AllocOne => {
+                "Allocate one null-initialized object for a custom owner. Release it exactly once using __free_one."
+            }
+            Builtin::FreeOne => {
+                "Drop and free one object created by __alloc_one after its last use."
             }
             Builtin::NullAlloc => {
                 "Allocate storage for count elements of T. Initialize each owner to its null sentinel and zero-fill ordinary fields."
@@ -249,6 +255,8 @@ impl BuiltinModule {
                 Builtin::Alloc | Builtin::NullAlloc => {
                     (vec![("count", ty("u64"))], Some(resource()))
                 }
+                Builtin::AllocOne => (vec![], Some(reference())),
+                Builtin::FreeOne => (vec![("pointer", reference())], None),
                 Builtin::Dealloc => (vec![("pointer", resource())], None),
                 Builtin::Address => (vec![("address", ty("u64"))], Some(reference())),
                 // The call checker handles scalar types and width-dependent results.

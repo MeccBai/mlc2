@@ -90,13 +90,9 @@ pub(super) fn collect(
                     Callee::Builtin(_) => {}
                 },
                 ExprInst::Intrinsic {
-                    op:
-                        Intrinsic::ThreadCancelled
-                        | Intrinsic::ThreadStart
-                        | Intrinsic::ThreadWait
-                        | Intrinsic::Atomic { .. },
+                    op: Intrinsic::Atomic { .. },
                     ..
-                } => return Err(reject("CTFE cannot start threads or access atomic storage")),
+                } => return Err(reject("CTFE cannot access atomic storage")),
                 ExprInst::Intrinsic {
                     op: Intrinsic::Address { .. },
                     ..

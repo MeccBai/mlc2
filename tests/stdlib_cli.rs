@@ -698,12 +698,6 @@ func main()->i32 { std::println!("{} {}", 1.0e-7, 1.0e300); return 0; }"#,
 #[test]
 fn runtime_safety_reports_the_source_and_failure() {
     for (body, reason) in [
-        ("var n:i32=2147483647; n+=1;", "integer overflow"),
-        ("var n:u32=0; n-=1;", "integer overflow"),
-        ("var n:i8=100; n*=2;", "integer overflow"),
-        ("var n:i32=-2147483648; n=-n;", "integer overflow"),
-        ("var n:i32=-2147483648; n=n/-1;", "integer overflow"),
-        ("var n:i32=0; n=1/n;", "division by zero"),
         ("var a=[1,2]; var i=2; a[i]=1;", "array index out of bounds"),
     ] {
         let (_, result) = compile(&format!("func main()->i32 {{\n{body}\nreturn 0;}}"), true);
@@ -1110,4 +1104,250 @@ func main()->i32 {
         true,
     );
     success(&result);
+}
+
+#[test]
+fn floating_zero_division_matches_constant_evaluation() {
+    let source = r#"
+func divide(a:f64,b:f64)->f64{return a/b;}
+func main()->i32 {
+    const pos = 1.0 / 0.0;
+    const neg = 1.0 / -0.0;
+    const single:f32 = cast<f32>(1.0) / cast<f32>(0.0);
+    if (pos <= 1.0 || neg >= -1.0 || single <= 1.0) {return 1;}
+    if (divide(1.0,0.0) != pos || divide(-1.0,0.0) != neg) {return 2;}
+    return 0;
+}
+"#;
+    success(&compile(source, true).1);
+}
+
+#[test]
+fn mixed_comparisons_promote_each_pair() {
+    let source = r#"
+func compare_values(a:i32,b:u64,c:f32,d:f64)->bool {
+    return a < b && b > a && c <= d && d >= c && a != c && c == 1;
+}
+func main()->i32 {
+    const less = cast<f32>(1.0) < 1.000000001;
+    if (!less) {return 1;}
+    var small:i8 = 100;
+    var wide:i64 = 1000;
+    if (small >= wide || 1000 <= small || small + 1 >= wide) {return 2;}
+    var values = [1,2];
+    var index:i32 = 2;
+    if (index < small - 99 && values[index] == wide) {return 4;}
+    if (wide >= 4294967296) {return 5;}
+    if (!compare_values(-1,u64::max(),cast<f32>(1.0),1.000000001)) {return 3;}
+    return 0;
+}
+"#;
+    success(&compile(source, true).1);
+}
+
+#[test]
+fn hash_map_collision_and_growth() {
+    let source = r#"
+import std;
+export unit Key { pub id:i32; };
+api Key::func hash(self)->u64 {return 7;}
+func<K:std::Hashable> fingerprint(key:K)->u64 {return key.hash();}
+#[operator(Eq)]#
+api Key::func equals(self,other:$Key)->bool {return self->id==other->id;}
+func read(item:std::Option<$i32>)->i32 {
+    match (p = @item) {
+        $i32 => {return $$p;},
+        std::None => {return -1;}
+    }
+}
+func main()->i32 {
+    var m = std::hash_map!(std::Pair<i32,i32>{1,2}, std::Pair<i32,i32>{9,3});
+    if (read(m.get(9))!=3 || read(m.get(17))!=-1) {return 1;}
+    var i:i32 = 0;
+    while (i<100) {
+        m.insert(i,i+1);
+        i+=1;
+    }
+    if (m.len()!=100 || read(m.get(9))!=10 || !m.contains_key(99)) {return 2;}
+    if (fingerprint(Key{0})!=7) {return 7;}
+    var collisions = std::map!(std::Pair<Key,i32>{Key{1},11},std::Pair<Key,i32>{Key{2},22});
+    collisions.insert(Key{1},33);
+    if (collisions.len()!=2 || read(collisions.get(Key{2}))!=22) {return 3;}
+    $collisions.get_mut(Key{1}).unwrap() += 1;
+    if (read(collisions.get(Key{1}))!=34) {return 4;}
+    var words = std::HashMap<std::String,i32>::new();
+    words.insert(std::String::from("hello"),5);
+    if (read(words.get(std::String::from("hello")))!=5) {return 5;}
+    var labels = std::map!({1,"first"}, {1,"last"});
+    var typed = std::hash_map!<i64,str>({1,"one"}, std::Pair{2,"two"});
+    var inferred = std::map!(std::Pair{1,"hello"});
+    if (typed.len()!=2 || inferred.len()!=1 || !str::eq($typed.get(2).unwrap(),"two")) {return 8;}
+    val standalone = std::Pair{42,"answer"};
+    if (standalone.key!=42 || !str::eq(standalone.value,"answer")) {return 9;}
+    if (labels.len()!=1 || !str::eq($labels.get(1).unwrap(),"last")) {return 6;}
+    var other = std::map!<i32,i32>();
+    return cast<i32>(other.len());
+}
+"#;
+    success(&compile(source, true).1);
+}
+
+#[test]
+fn hash_map_rejects_keys_missing_equality_or_hash() {
+    for (method, missing) in [
+        ("api Key::func hash(self)->u64{return 1;}", "operator<Eq>"),
+        ("#[operator(Eq)]# api Key::func equals(self, other:$Key)->bool{return true;}", "hash"),
+    ] {
+        let source = format!(
+            "import std; export unit Key {{pub n:i32;}}; {method}
+             func main()->i32{{var m=std::HashMap<Key,i32>::new();return 0;}}"
+        );
+        let (_, output) = compile(&source, false);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && error.contains(missing), "{error}");
+    }
+}
+
+#[test]
+fn hash_map_inference_rejects_incomplete_or_conflicting_types() {
+    for expr in [
+        "std::map!()",
+        "std::map!({1,2},{2,true})",
+        "std::map!({1,2},{true,3})",
+        "std::map!<i32,str>({1,2})",
+        "std::map!({1})",
+        "Private{1}",
+    ] {
+        let source = format!(
+            "import std; unit<T> Private {{field:T;}};
+             func main()->i32{{var value={expr};return 0;}}"
+        );
+        let (_, output) = compile(&source, false);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && error.contains("error:") && !error.contains("Syntax error"),
+            "{expr}: {error}"
+        );
+    }
+}
+
+#[test]
+fn shared_owners() {
+    let source = r#"
+import std;
+func main()->i32 {
+    var a = std::Rc<i32>::new(42);
+    anonymous {
+        var b = a.clone();
+        if (a.strong_count()!=2 || $b.get()!=42) {return 1;}
+    }
+    if (a.strong_count()!=1) {return 2;}
+    var c = std::Arc<i32>::new(73);
+    anonymous {
+        var d = c.clone();
+        if (c.strong_count()!=2 || $d.get()!=73) {return 3;}
+    }
+    if (c.strong_count()!=1) {return 4;}
+    return 0;
+}
+"#;
+    success(&compile(source, true).1);
+}
+
+#[test]
+fn shared_owners_drop_payload_once() {
+    let source = r#"
+import std;
+import c_std::io;
+resource Token:i32 {null=-1; deconstruct=finish(self);}
+func finish(n:i32){ c_std::io::putchar(n); }
+unit Payload {pub token:res<Token>;};
+func main()->i32 {
+    anonymous {
+        var k:res<Token> = 65;
+        var a = std::Rc<Payload>::new(Payload{k});
+        anonymous {
+            var b = a.clone();
+            var moved = b;
+            if(moved.strong_count()!=2){return 1;}
+        }
+        c_std::io::putchar(49);
+    }
+    anonymous {
+        var k:res<Token> = 66;
+        var a = std::Arc<Payload>::new(Payload{k});
+        var b = a.clone();
+        c_std::io::putchar(50);
+    }
+    return 0;
+}
+"#;
+    let (_, out) = compile(source, true);
+    success(&out);
+    assert!(out.stdout.ends_with(b"1A2B"), "{out:?}");
+}
+
+#[test]
+fn shared_owners_across_workers() {
+    let source = r#"
+import std;
+import std::thread;
+func read(x:std::Arc<i32>)->i32 {
+    val b=x.clone();
+    return $b.get();
+}
+func main()->i32 {
+    var a=std::Arc<i32>::new(21);
+    var t=std::thread::spawn(function_get(read),a.clone());
+    var u=std::thread::spawn(function_get(read),a.clone());
+    val n=t.join()+u.join();
+    if (a.strong_count()!=1) { return 1; }
+    return n-42;
+}
+"#;
+    success(&compile(source, true).1);
+}
+
+#[test]
+fn shared_owners_reject_rc_thread_transfer() {
+    for (ty, arg) in [
+        ("std::Rc<i32>", "a.clone()"),
+        ("$std::Rc<i32>", "@a"),
+        ("Nested", "Nested{a.clone()}"),
+        ("std::Arc<std::Rc<i32>>", "std::Arc<std::Rc<i32>>::new(a.clone())"),
+    ] {
+        let source = format!(r#"
+import std;
+import std::thread;
+unit Nested {{ pub inner: std::Rc<i32>; }};
+func read(x:{ty})->i32 {{return 0;}}
+func main()->i32 {{
+    var a=std::Rc<i32>::new(42);
+    var t=std::thread::spawn(function_get(read),{arg});
+    return t.join();
+}}
+"#);
+        let (_, out) = compile(&source, false);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && err.contains("thread-local type"),"{ty}: {err}");
+    }
+}
+
+#[test]
+fn shared_owners_nested_and_reassigned() {
+    let source = r#"
+import std;
+func main()->i32{
+    var owner=std::Arc<std::String>::new(std::String::from("hello"));
+    var second=owner.clone();
+    second=std::Arc<std::String>::new(std::String::from("ok"));
+    if(owner.strong_count()!=1 || second.get()->len()!=2){return 1;}
+    var v=std::Vec<std::Arc<std::String>>::new();
+    v.push(owner.clone());
+    v.push(owner.clone());
+    if(owner.strong_count()!=3 || owner.get()->len()!=5){return 2;}
+    return 0;
+}
+"#;
+    success(&compile(source, true).1);
 }

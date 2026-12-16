@@ -4,18 +4,35 @@ use mlc_syntax::operators::Operator as AstOp;
 
 impl Expander<'_> {
     pub(super) fn binary(&mut self, mut left: Lowered, op: &AstOp, mut right: Lowered) -> Lowered {
-        if left.value.ty != right.value.ty || left.signed != right.signed {
+        let (ty, signed) = if left.value.ty == right.value.ty && left.signed == right.signed {
+            (left.value.ty.clone(), left.signed)
+        } else if op.is_comparison() {
+            use LlvmType::*;
+            match (&left.value.ty, &right.value.ty) {
+                (Int(1), _) | (_, Int(1)) => fail("Cannot compare bool with a number"),
+                (Int(a), Int(b)) => {
+                    // An unsigned operand needs an extra sign bit in a signed comparison.
+                    let signed = left.signed || right.signed;
+                    let width = (a + u32::from(signed && !left.signed))
+                        .max(b + u32::from(signed && !right.signed));
+                    (Int(width), signed)
+                }
+                (Int(_) | Float | Double, Int(_) | Float | Double) => (Double, true),
+                _ => fail("Invalid comparison operands"),
+            }
+        } else {
             fail("Checked expression has inconsistent lowering types");
-        }
-        let ty = left.value.ty.clone();
+        };
         let float = matches!(ty, LlvmType::Float | LlvmType::Double);
         if !float && !matches!(ty, LlvmType::Int(_)) {
             unsupported("non-numeric binary operands");
         }
         let lhs = self.load(&mut left.value);
         let rhs = self.load(&mut right.value);
+        let lhs = self.convert_initializer(&mut left.value, lhs, &ty, left.signed);
+        let rhs = self.convert_initializer(&mut right.value, rhs, &ty, right.signed);
         let target = self.allocate();
-        let (instruction, result_ty) = if let Some(condition) = comparison(op, left.signed) {
+        let (instruction, result_ty) = if let Some(condition) = comparison(op, signed) {
             let instruction = if float {
                 Instruction::FloatCompare {
                     target,

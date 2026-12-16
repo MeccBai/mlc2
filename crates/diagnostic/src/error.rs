@@ -109,6 +109,7 @@ pub enum IllegalUseError {
     InvalidFailureOrder,
     InvalidUnlock,
     AsyncStorage,
+    ThreadLocalValue { name: String },
     MutableGlobal,
     GlobalReference,
     NestedEnvironment,

@@ -83,11 +83,76 @@ pub(in crate::ast) fn declared_array(
 pub(super) fn initializer(
     config: &mut Config,
     target: Option<Spanned<TempType>>,
+    expected: Option<TypeIndex>,
     values: Vec<Spanned<TempExpr>>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
+    let application = expected.and_then(|ty| match symbols.get_type(ty).unqualified() {
+        CompileType::Unit(unit) => unit.application.as_ref().map(|app| app.template),
+        _ => None,
+    });
+    let template = match &target {
+        Some((TempType::Path(path), _)) => crate::infer::resolve::generic_unit(
+            config,
+            &crate::ast::symbol_name::SymbolName::path(&path.segments),
+            symbols,
+        ),
+        None => application,
+        _ => None,
+    };
+    if let Some(owner) = expected
+        && (target.is_none() || (template.is_some() && template == application))
+        && !symbols.get_type(owner).is_generic(symbols)
+    {
+        return initialize_as(config, owner, values, span, symbols, context);
+    }
+    if let Some(index) = template {
+        let unit = symbols.get_generic_unit(index).clone();
+        if unit.variant.is_none() && unit.const_generics.is_empty() && unit.resource.is_none() {
+            if unit.members.len() != values.len() {
+                return Err(field_count(config, unit.members.len(), values.len(), span));
+            }
+            let children = children(config, values, symbols, context)?;
+            let mut bindings = std::collections::HashMap::new();
+            for (member, (at, child)) in unit.members.iter().zip(&children) {
+                if child.ty.is_empty() {
+                    return Err(illegal(config, IllegalUseError::CannotInferType, *at));
+                }
+                if symbols.get_type(member.member_type).is_generic(symbols) {
+                    crate::infer::generics::infer(
+                        member.member_type,
+                        child.ty,
+                        &mut bindings,
+                        &unit.generic_map,
+                        symbols,
+                    )
+                    .map_err(|e| illegal(config, e, *at))?;
+                }
+            }
+            for name in &unit.generics {
+                if !bindings.contains_key(&unit.generic_map[name]) {
+                    return Err(illegal(
+                        config,
+                        IllegalUseError::GenericInferenceMissing { name: name.clone() },
+                        span,
+                    ));
+                }
+            }
+            let owner = unit
+                .instantiation(
+                    config,
+                    &bindings,
+                    symbols,
+                    context.and_then(|ctx| ctx.instantiation_actives()),
+                    span,
+                )
+                .ok_or(EirError { span })?;
+            let fields = unit_fields(config, owner, span, symbols, context)?;
+            return aggregate(config, owner, true, fields, children, span, symbols);
+        }
+    }
     let Some(target) = target else {
         config.submit_error(CompileError::Resolve(ResolveError::MissingType), span);
         return Err(EirError { span });
@@ -100,6 +165,37 @@ pub(super) fn initializer(
     )
     .ok_or(EirError { span })?;
     initialize_as(config, owner, values, span, symbols, context)
+}
+
+fn unit_fields(
+    config: &mut Config,
+    owner: TypeIndex,
+    span: Span,
+    symbols: &dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<Vec<TypeIndex>, EirError> {
+    let CompileType::Unit(unit) = symbols.get_type(owner).unqualified() else {
+        return Err(EirError { span });
+    };
+    if let Some(member) = unit.members.iter().find(|member| !member.public)
+        && !matches!(context.map(StatementContext::belong), Some(EnumBool::True(index))
+                    if symbols.get_interface_regular(*index).owner.type_check(false, &owner, symbols))
+    {
+        return Err(illegal(
+            config,
+            IllegalUseError::PrivateUnitInitializer {
+                unit: unit.format(),
+                member: member.name.clone(),
+            },
+            span,
+        ));
+    }
+    let fields: Vec<_> = unit
+        .members
+        .iter()
+        .map(|member| member.member_type)
+        .collect();
+    Ok(fields)
 }
 
 pub(super) fn initialize_as(
@@ -116,25 +212,8 @@ pub(super) fn initialize_as(
             let values = children(config, values, symbols, context)?;
             union(config, owner, &candidates, values, span, symbols)
         }
-        CompileType::Unit(unit) => {
-            if let Some(member) = unit.members.iter().find(|member| !member.public)
-                && !matches!(context.map(StatementContext::belong), Some(EnumBool::True(index))
-                    if symbols.get_interface_regular(*index).owner.type_check(false, &owner, symbols))
-            {
-                return Err(illegal(
-                    config,
-                    IllegalUseError::PrivateUnitInitializer {
-                        unit: unit.format(),
-                        member: member.name.clone(),
-                    },
-                    span,
-                ));
-            }
-            let fields: Vec<_> = unit
-                .members
-                .iter()
-                .map(|member| member.member_type)
-                .collect();
+        CompileType::Unit(_) => {
+            let fields = unit_fields(config, owner, span, symbols, context)?;
             if fields.len() != values.len() {
                 return Err(field_count(config, fields.len(), values.len(), span));
             }
@@ -340,8 +419,14 @@ pub(in crate::ast) fn prepare_binding(
     if let CompileType::Unit(unit) = symbols.get_type(target).unqualified()
         && unit.resource.is_some()
         && !value.ty.has_res(symbols)
-        && (!value.ty.is_empty() || matches!(&value.source,
-            Some(OperandSource::Result { value: ExprResult::Const { .. }, .. })))
+        && (!value.ty.is_empty()
+            || matches!(
+                &value.source,
+                Some(OperandSource::Result {
+                    value: ExprResult::Const { .. },
+                    ..
+                })
+            ))
     {
         value = aggregate(
             config,
@@ -454,7 +539,9 @@ pub(in crate::ast) fn prepare(
         {
             literal.ty = target;
             literal.value = "0".into();
-            constant = Some(ConstantValue::Immediate(ConstantData::Scalar(literal.clone())));
+            constant = Some(ConstantValue::Immediate(ConstantData::Scalar(
+                literal.clone(),
+            )));
         }
 
         OperandSource::Result {

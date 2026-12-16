@@ -78,12 +78,22 @@ where
     ident()
         .then(
             ident()
+                .separated_by(operator(Token::Comma))
+                .at_least(1)
+                .collect::<Vec<_>>()
+                .map(|args| args.join(","))
                 .delimited_by(keyword(Token::LParen), keyword(Token::RParen))
                 .or_not(),
         )
-        .map(|(name, argument)| match argument {
-            Some(argument) => format!("{name}({argument})"),
-            None => name,
+        .try_map(|(name, argument), span| match argument {
+            Some(argument) if argument.contains(',') && !super::glob::target_attribute(&name) => {
+                Err(Rich::custom(
+                    span,
+                    "Only target attributes accept multiple arguments",
+                ))
+            }
+            Some(argument) => Ok(format!("{name}({argument})")),
+            None => Ok(name),
         })
         .separated_by(operator(Token::Comma))
         .allow_trailing()

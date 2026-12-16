@@ -100,7 +100,7 @@ fn representable(value: &Number, target: &BaseType) -> bool {
             significant <= if target.bits() == 32 { 24 } else { 53 }
         }
         (Number::Float(value), DataType::Float) => {
-            value.is_finite() && (target.bits() == 64 || *value == *value as f32 as f64)
+            value.is_nan() || target.bits() == 64 || *value == *value as f32 as f64
         }
         _ => false,
     }

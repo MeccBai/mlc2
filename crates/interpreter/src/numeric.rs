@@ -15,7 +15,7 @@ impl Interpreter<'_> {
                 wrap(value, base) == value
             }
             DataType::Boolean => matches!(literal.value.as_str(), "false" | "true"),
-            DataType::Float => parse_float(literal, base)?.is_finite(),
+            DataType::Float => parse_float(literal, base).is_ok(),
         };
         if valid {
             Ok(())
@@ -133,6 +133,12 @@ impl Interpreter<'_> {
         let left = left.scalar_value()?;
         let right = right.scalar_value()?;
         let base = self.scalar_type(left.ty)?;
+        if op.is_comparison() && base.data_type() != DataType::Boolean {
+            let result = left
+                .compare_numeric(op, &right, base, self.scalar_type(right.ty)?)
+                .ok_or(EvalError::Invalid("invalid numeric comparison"))?;
+            return Ok(self.boolean(result));
+        }
         if base.data_type() == DataType::Float {
             let a = parse_float(&left, base)?;
             let b = parse_float(&right, base)?;
@@ -232,9 +238,6 @@ fn float_value(ty: TypeIndex, base: &BaseType, value: f64) -> Result<Value, Eval
     } else {
         value
     };
-    if !value.is_finite() {
-        return Err(EvalError::Unsupported("non-finite floating-point constant"));
-    }
     Ok(Value::scalar(ty, value.to_string()))
 }
 

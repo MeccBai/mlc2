@@ -229,3 +229,244 @@ fn invalid_atomic_orders_are_rejected_at_the_call_site() {
         check(&source, Some(message));
     }
 }
+
+#[test]
+fn thread_api_follows_target_even_with_a_shared_parse_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("config.toml"), "").unwrap();
+    fs::write(
+        dir.path().join("main.mml"),
+        r#"
+import std::thread;
+import std::mutex;
+#[os(none)]# import missing::embedded_only;
+#[os(windows)]# func work(x:i32)->i32{return x+1;}
+#[os(linux,macos)]# func work(x:i32)->i32{return x+2;}
+func main()->i32{
+    val m=std::mutex::Mutex<i32>::new(1);
+    val held=m.get();
+    var t=std::thread::spawn(function_get(work),$held.get_ref());
+    return t.join();
+}
+"#,
+    )
+    .unwrap();
+    for target in [
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu",
+        "aarch64-pc-windows-msvc",
+        "aarch64-pc-windows-gnu",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
+        "aarch64-unknown-linux-musl",
+        "x86_64-apple-darwin",
+        "aarch64-apple-darwin",
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_mlc"))
+            .current_dir(dir.path())
+            .env("MLC", support::library())
+            .args([
+                "ll",
+                "main.mml",
+                "--config",
+                "config.toml",
+                "--triplet",
+                target,
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{target}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let ir = fs::read_to_string(
+            dir.path()
+                .join("build/ll/debug")
+                .join(target)
+                .join("std/thread.ll"),
+        )
+        .unwrap();
+        let mutex = fs::read_to_string(
+            dir.path()
+                .join("build/ll/debug")
+                .join(target)
+                .join("std/mutex.ll"),
+        )
+        .unwrap();
+        assert_eq!(
+            mutex.contains("AcquireSRWLockExclusive"),
+            target.contains("windows"),
+            "{target}"
+        );
+        assert_eq!(
+            mutex.contains("pthread_mutex_lock"),
+            !target.contains("windows"),
+            "{target}"
+        );
+        for symbol in [
+            "TlsSetValue",
+            "TlsGetValue",
+            "CreateThread",
+            "WaitForSingleObject",
+            "CloseHandle",
+        ] {
+            assert_eq!(
+                ir.contains(symbol),
+                target.contains("windows"),
+                "{target}: {symbol}"
+            );
+        }
+        for symbol in [
+            "pthread_setspecific",
+            "pthread_getspecific",
+            "pthread_create",
+            "pthread_join",
+        ] {
+            assert_eq!(
+                ir.contains(symbol),
+                !target.contains("windows"),
+                "{target}: {symbol}"
+            );
+        }
+    }
+}
+
+#[test]
+fn async_transfer_checks_arguments_and_result_without_thread_builtins() {
+    let declarations = r#"
+resource Local:i32 { null=-1; no_send=true; deconstruct=close(self); }
+func close(id:i32) {}
+#[async]#
+unit Job { pub id:i32; };
+#[unlock]#
+pub Job::func finish(mut self){}
+"#;
+    for body in [
+        "func begin(x:res<Local>)->Job{return Job{1};}
+         func main(){var x:res<Local> =1;var j=begin(x);j.finish();}",
+        "func begin(x:res<Local>)->Job{return Job{1};}
+         func main(){var x:res<Local> =1;var j=function_call(function_get(begin),x);j.finish();}",
+        "pub Job::func begin(x:res<Local>)->Job{return Job{1};}
+         func main(){var x:res<Local> =1;var j=Job::begin(x);j.finish();}",
+        "#[async]# unit Task { pub x:res<Local>; };
+         #[unlock]# pub Task::func finish(mut self){}
+         func begin()->Task{var x:res<Local> =1;return Task{x};}
+         func main(){var j=begin();j.finish();}",
+    ] {
+        check(&format!("{declarations}{body}"), Some("thread-local type"));
+    }
+}
+
+#[test]
+fn resource_policy_controls_thread_transfer() {
+    for (flag, error) in [
+        ("no_send=true;", Some("thread-local type")),
+        ("no_send=false;", None),
+        ("", None),
+    ] {
+        let source = format!(
+            r#"
+import std::thread;
+resource Handle:i32 {{
+    null=-1;
+    {flag}
+    deconstruct=close(self);
+}}
+func close(id:i32) {{}}
+unit Packet {{ pub handle:res<Handle>; }};
+func work(input:Packet)->i32 {{return 0;}}
+func main()->i32 {{
+    var handle:res<Handle> = 1;
+    var t=std::thread::spawn(function_get(work),Packet{{handle}});
+    return t.join();
+}}
+"#
+        );
+        check(&source, error);
+    }
+}
+
+#[test]
+fn mutex_guards_unlock_after_move_and_scope_exit() {
+    check(
+        r#"
+import std;
+func change(m:$std::Mutex<i32>){
+    var first=m->get();
+    var held=first;
+    $held.get_mut()+=1;
+    return;
+}
+func main()->i32{
+    val m=std::Mutex<i32>::new(41);
+    change(@m);
+    val held=m.get();
+    return $held.get_ref()-42;
+}
+"#,
+        None,
+    );
+}
+#[test]
+fn mutex_workers_share_data() {
+    check(
+        r#"
+import std;
+import std::thread;
+func work(m:$std::Mutex<i32>)->i32 {
+    var i=0;
+    while(i<10000){
+        var held=m->get();
+        $held.get_mut()+=1;
+        i+=1;
+    }
+    return 0;
+}
+func main()->i32{
+    val m=std::Mutex<i32>::new(0);
+    var a=std::thread::spawn(function_get(work),@m);
+    var b=std::thread::spawn(function_get(work),@m);
+    a.join();
+    b.join();
+    val held=m.get();
+    return $held.get_ref()-20000;
+}
+"#,
+        None,
+    );
+}
+#[test]
+fn mutex_guard_is_thread_local() {
+    check(
+        r#"
+import std;
+import std::thread;
+func work(g:std::MutexRef<i32>)->i32{return $g.get_ref();}
+func main()->i32{
+    val m=std::Mutex<i32>::new(0);
+    var t=std::thread::spawn(function_get(work),m.get());
+    return t.join();
+}
+"#,
+        Some("thread-local type"),
+    );
+}
+#[test]
+fn mutex_reference_cannot_escape() {
+    check(
+        r#"
+import std;
+func bad(m:$std::Mutex<i32>)->$mut i32{
+    var g=m->get();
+    return g.get_mut();
+}
+func main()->i32{
+    val m=std::Mutex<i32>::new(0);
+    return $bad(@m);
+}
+"#,
+        Some("outlives this function"),
+    );
+}

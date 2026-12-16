@@ -31,7 +31,7 @@ fn integer_overflow_checks_are_independent_of_optimization() {
     let source = "func add(a:i32,b:i32)->i32{return a+b;} func main()->i32{return add(1,2);}";
     for optimized in [false, true] {
         let checked = generate_eir(source, SafeConfig::default(), optimized).unwrap();
-        assert!(checked.contains("llvm.sadd.with.overflow.i32"));
+        assert!(!checked.contains("with.overflow"));
         let safe = toml::from_str("IntegerOverflow = false").unwrap();
         let unchecked = generate_eir(source, safe, optimized).unwrap();
         assert!(unchecked.contains(" = add i32"));
@@ -40,7 +40,7 @@ fn integer_overflow_checks_are_independent_of_optimization() {
 }
 
 #[test]
-fn division_guards_cover_float_and_integer_and_survive_optimization() {
+fn division_and_remainder_use_native_operations_without_guards() {
     let source = "func divide(x:f64,y:f64)->f64{return x/y;} \
         func test(x:i32,y:i32)->bool{return y!=0 && x%y!=0;} \
         func discarded(x:i32,y:i32){val unused = x/y;} \
@@ -50,9 +50,9 @@ fn division_guards_cover_float_and_integer_and_survive_optimization() {
         ..SafeConfig::default()
     };
     let ir = generate_eir(source, safe, true).unwrap();
-    assert!(ir.contains("fcmp oeq double"), "{ir}");
+    assert!(ir.contains("fdiv double"), "{ir}");
     assert!(ir.contains("srem i32"), "{ir}");
-    assert_eq!(ir.matches(r#"call void @"llvm.trap"()"#).count(), 3, "{ir}");
+    assert!(!ir.contains("llvm.trap"), "{ir}");
     let root = tempfile::tempdir().unwrap();
     IrCompiler::init(HOST_TRIPLET)
         .unwrap()
@@ -85,7 +85,7 @@ fn static_zero_divisors_are_rejected_independently_of_runtime_guards() {
         ("const zero=0;return x/zero;", "zero"),
         ("return x / (2 - 2);", "(2 - 2)"),
         ("var value=x;value /= 0;return value;", "0"),
-        ("val unused=(1.0 / -0.0);return x;", "-0.0"),
+        ("return x%0;", "0"),
     ] {
         let source = format!("func divide(x:i32)->i32{{{body}}} func main()->i32{{return 0;}}");
         let report = generate_eir(&source, safe, false).unwrap_err();

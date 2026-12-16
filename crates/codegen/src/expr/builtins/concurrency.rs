@@ -8,54 +8,32 @@ impl Expander<'_> {
     ) -> Lowered {
         use crate::ast::builtins::AtomicInstruction;
         let mut code = Vec::new();
-        let args: Vec<_> = args
-            .map(|mut arg| {
-                let value = self.load(&mut arg.value);
-                code.extend(arg.value.code);
-                TypedValue {
-                    ty: arg.value.ty,
-                    value,
-                }
-            })
-            .collect();
-        let (ty, signed) = match op {
-            Intrinsic::Atomic {
-                op: AtomicInstruction::Store(_),
-                ..
-            }
-            | Intrinsic::ThreadWait => (LlvmType::Void, false),
-            Intrinsic::Atomic { bits, signed, .. } => (LlvmType::Int(bits), signed),
-            Intrinsic::ThreadStart => (LlvmType::Int(64), false),
-            Intrinsic::ThreadCancelled => (LlvmType::Int(1), false),
-            _ => unreachable!(),
+        let Intrinsic::Atomic { op, bits, signed } = op else {
+            unreachable!()
         };
-        let target = (ty != LlvmType::Void).then(|| self.allocate());
-        if let Intrinsic::Atomic { op, bits, .. } = op {
-            let mut values = args.into_iter().map(|a| a.value);
-            code.push(Instruction::Atomic {
-                op,
-                bits,
-                target,
-                pointer: values.next().unwrap(),
-                values: values.collect(),
-            });
+        let mut values = args.map(|mut arg| {
+            let value = self.load(&mut arg.value);
+            code.extend(arg.value.code);
+            value
+        });
+        let pointer = values.next().unwrap();
+        let values = values.collect();
+        let store = matches!(op, AtomicInstruction::Store(_));
+        let ty = if store {
+            LlvmType::Void
         } else {
-            let name = match op {
-                Intrinsic::ThreadStart => "__mlc_thread_start",
-                Intrinsic::ThreadWait => "__mlc_thread_wait",
-                Intrinsic::ThreadCancelled => "__mlc_thread_cancelled",
-                _ => unreachable!(),
-            };
-            code.push(Instruction::Call {
-                target,
-                func: IrValue::Global(name.into()),
-                return_type: ty.clone(),
-                args,
-                variadic_params: None,
-            });
-        }
+            LlvmType::Int(bits)
+        };
+        let target = (!store).then(|| self.allocate());
+        code.push(Instruction::Atomic {
+            op,
+            bits,
+            target,
+            pointer,
+            values,
+        });
         Lowered {
-            signed,
+            signed: !store && signed,
             value: LlvmValue {
                 code,
                 ty,

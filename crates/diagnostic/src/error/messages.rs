@@ -117,6 +117,7 @@ impl fmt::Display for IllegalUseError {
             InvalidFailureOrder => "Invalid compare_exchange failure order. Use Relaxed, Acquire or SeqCst no stronger than the success order",
             InvalidAtomic => "An atomic unit requires one private fixed-width integer field. Access its storage only through std::atomic",
             InvalidUnlock => "An unlock method requires mut self on an async unit",
+            ThreadLocalValue { name } => return write!(f, "Cannot transfer thread-local type `{name}` across threads"),
             AsyncStorage => "An async result requires a dedicated local binding",
             MutableGlobal => "Global var is not allowed. Use global val or global const",
             GlobalReference => "A global val cannot have a reference type",

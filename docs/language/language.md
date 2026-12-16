@@ -161,6 +161,8 @@ cast<T>(value) 表示主动转换，不按目标数值范围拒绝输入；它�
 | 管道            | \|>                                                       |
 
 同级二元运算左结合，括号改变结合次序。比较返回 bool，&& / || 保持短路求值。
+
+数值比较先将左右操作数提升到公共类型。整数比较保留双方的取值范围，例如 `-1 < cast<u64>(1)` 为真。`f32` 与 `f64` 混合比较时提升到 `f64`。整数与浮点数混合比较也使用 `f64`，超过 53 位有效二进制位的整数可能发生舍入。提升仅作用于当前比较，不改变变量类型。
 位运算使用 `std::bit`，不支持 `&`、`|`、`^`、`~` 运算符。取引用用 `@`，解引用用 `$`。
 
 禁止链式比较。区间判断写成 `a < b && b < c`。
@@ -778,6 +780,36 @@ Unit 和固定数组递归析构资源成员；Union 只析构活跃候选。
 不提供用户手写析构入口。普通 Ref 不析构指向内容，直接 Res 释放后置空。
 这套检查不是完整通用的借用检查器，也不等于对任意指针操作提供内存安全保证。
 
+### Rc 和 Arc 共享所有权
+
+`import std;` 后，单线程共享用 `std::Rc<T>`，跨线程共享用 `std::Arc<T>`。两者都从一个强引用开始。`clone()` 增加一个持有者，不要求 `T` 实现克隆。赋值和按值传参转移所有权，不增加计数。最后一个持有者释放时，值会自动析构。
+
+```mml
+import std;
+
+func main() -> i32 {
+    val a = std::Rc<i32>::new(42);
+    anonymous {
+        val b = a.clone();
+        if (a.strong_count() != 2 || $b.get() != 42) { return 1; }
+    }
+    if (a.strong_count() != 1) { return 2; }
+    return 0;
+}
+```
+
+`get()` 返回只读借用 `$T`，借用不能超过当前持有者的生命周期。将 `a.clone()` 传给线程可以保留主线程的持有者，此时 `a` 必须是 `Arc`。`Arc` 只保证引用计数的原子性。并发修改内部数据仍需同步，`strong_count()` 只是读取瞬间的快照。当前没有弱引用，强引用环不会自动释放。
+
+在 `resource` 中设置 `no_send = true;` 可将资源限定在当前线程。省略时默认为 `false`。调用返回 `#[async]#` 类型的函数或方法时，所有实参（包括接收者）和返回值都不能包含这类资源或其引用。检查会递归进入数组、结构体和 `Arc` 等包装类型。`std::thread::spawn` 也遵循这条规则。`Rc` 的资源策略启用了此限制，`Arc` 自身没有启用。
+
+```mml
+resource LocalHandle: i32 {
+    null = -1;
+    no_send = true;
+    deconstruct = close(self);
+}
+```
+
 ## 19. 内建调用与 C IO
 
 | 调用                        | 用途                          | 是否需 import    |
@@ -869,7 +901,48 @@ func main() -> i32 {
 Attribute 必须写成 #[name,...]#，位于声明和可见性之前；支持多个 attribute 组。
 属性包括 `c_abi`、`unsafe`、`operator(...)`、`atomic`、`async` 和 `unlock`。未知名称产生 warning，重复名称按集合收束。
 
+### 按编译目标选择声明
+
+`os`、`arch` 和 `abi` 匹配当前编译目标。一个属性里的多个值满足任意一个即可，多个属性必须同时满足。交叉编译时以目标 triplet 为准。
+
+```mml
+#[os(windows), arch(x86_64, aarch64)]#
+import system::windows;
+
+#[os(windows), abi(msvc)]#
+func platform_code() -> i32 { return 1; }
+
+#[os(linux, macos)]#
+func platform_code() -> i32 { return 2; }
+```
+
+属性作用于完整的顶层声明，包括导入、别名、函数、接口方法、类型和全局变量。不能用于局部语句、字段或参数。未启用的声明仍需符合语法，但可以引用当前目标没有的模块和类型。同时生效的同名定义仍会报错。
+
+桌面系统可用 `windows`、`linux`、`macos`，架构可用 `x86_64`、`i686`（或 `x86`）、`aarch64`。ABI 可用 `msvc`、`gnu`、`musl`、`darwin`。例如裸机目标 `thumbv7em-none-eabihf` 可以用 `#[os(none), arch(thumbv7em), abi(eabihf)]#` 匹配。
+
+### 互斥锁
+
+`std::Mutex<T>::new(value)` 接管初值。`get()` 会等待独占访问权，返回 `std::MutexRef<T>`。用 `get_mut()` 修改值，用 `get_ref()` 读取值。
+
+```mml
+import std;
+
+func main() -> i32 {
+    val counter = std::Mutex<i32>::new(0);
+    anonymous {
+        var held = counter.get();
+        $held.get_mut() += 1;
+    }
+    val held = counter.get();
+    return $held.get_ref() - 1;
+}
+```
+
+`MutexRef` 离开作用域或提前返回时自动解锁。移动它会一并转移解锁责任，不能将它传到其他线程，也不能让取得的引用比它活得更久。锁不可重入，同一线程再次调用同一把锁的 `get()` 前，应先让上一个 `MutexRef` 离开作用域。
+
 ### 原子整数和工作线程
+
+线程 API 支持 x86_64 和 aarch64 的 Windows、Linux 和 macOS。使用 `std::thread` 时无需手动导入 `system`。
 
 `import std::atomic;` 引入内建模块。当前只提供 `AtomicNumeric<T>`，支持 8、16、32、64 位有符号和无符号整数。可以通过共享引用执行原子操作，普通的 `@mut` 独占规则仍然有效。
 

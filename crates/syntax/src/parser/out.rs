@@ -117,6 +117,8 @@ pub struct TempUnit {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TempResource {
+    #[serde(default)]
+    pub no_send: bool,
     pub null: Spanned<Option<i128>>,
     pub release: Spanned<TempPath>,
     pub arguments: Vec<Spanned<TempType>>,

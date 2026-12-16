@@ -2,7 +2,21 @@ use super::*;
 use crate::instruction::Condition;
 
 impl Expander<'_> {
-    pub(super) fn emit_dealloc(&mut self, resource: TypeIndex, mut value: LlvmValue) -> Lowered {
+    pub(super) fn emit_dealloc(
+        &mut self,
+        resource: TypeIndex,
+        raw: bool,
+        mut value: LlvmValue,
+    ) -> Lowered {
+        if raw {
+            // Restore the single-element owner so the normal recursive drop path runs.
+            let pointer = self.load(&mut value);
+            let bits =
+                (mlc_core::ast::types::TypeLookup::target_layout(self.symbols).ptr_size * 8) as u32;
+            value = self
+                .pack_resource(value.code, bits, pointer, IrValue::Integer(1))
+                .value;
+        }
         let IrValue::Reg(slot) = self.address(&mut value) else {
             unreachable!()
         };
@@ -28,6 +42,7 @@ impl Expander<'_> {
         &mut self,
         element: TypeIndex,
         null_init: bool,
+        raw: bool,
         mut input: Lowered,
     ) -> Lowered {
         let operand = self.load(&mut input.value);
@@ -162,14 +177,25 @@ impl Expander<'_> {
                 },
             );
         }
-        self.pack_resource(input.value.code, bits, result, count)
+        if raw {
+            return Lowered {
+                signed: false,
+                value: LlvmValue {
+                    code: input.value.code,
+                    ty: LlvmType::Ptr,
+                    reg: Some(result),
+                    in_reg: true,
+                },
+            };
+        }
+        self.pack_resource(input.value.code, bits, IrValue::Reg(result), count)
     }
 
     fn pack_resource(
         &mut self,
         mut code: Vec<Instruction>,
         bits: u32,
-        result: usize,
+        result: IrValue,
         count: IrValue,
     ) -> Lowered {
         let ty = LlvmType::Struct(vec![LlvmType::Ptr, LlvmType::Int(bits)]);
@@ -184,7 +210,7 @@ impl Expander<'_> {
                 },
                 value: TypedValue {
                     ty: LlvmType::Ptr,
-                    value: IrValue::Reg(result),
+                    value: result,
                 },
                 index: 0,
             },

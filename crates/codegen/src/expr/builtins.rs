@@ -14,26 +14,20 @@ impl Expander<'_> {
         op: Intrinsic,
         mut args: impl Iterator<Item = Lowered>,
     ) -> Lowered {
-        if matches!(
-            op,
-            Intrinsic::ThreadStart
-                | Intrinsic::ThreadWait
-                | Intrinsic::ThreadCancelled
-                | Intrinsic::Atomic { .. }
-        ) {
+        if matches!(op, Intrinsic::Atomic { .. }) {
             return self.concurrency(op, args);
         }
         let first = args.next().unwrap();
         match op {
-            Intrinsic::ThreadStart
-            | Intrinsic::ThreadWait
-            | Intrinsic::ThreadCancelled
-            | Intrinsic::Atomic { .. } => unreachable!(),
+            Intrinsic::Atomic { .. } => unreachable!(),
             Intrinsic::Alloc {
                 element_type,
                 null_init,
-            } => self.emit_alloc(element_type, null_init, first),
-            Intrinsic::Dealloc { resource_type } => self.emit_dealloc(resource_type, first.value),
+                raw,
+            } => self.emit_alloc(element_type, null_init, raw, first),
+            Intrinsic::Dealloc { resource_type, raw } => {
+                self.emit_dealloc(resource_type, raw, first.value)
+            }
             Intrinsic::Cast { target } => self.emit_numeric_cast(target, first),
             Intrinsic::Address { .. } => self.emit_address(first),
             Intrinsic::Abort => self.terminate(Builtin::Abort, None, first.value),
@@ -100,6 +94,7 @@ impl Expander<'_> {
         let signed = self.signed(result);
         let op = match (&input.value.ty, &ty) {
             (a, b) if a == b => None,
+            (LlvmType::Ptr, LlvmType::Int(_)) => Some(Cast::PtrToInt),
             (LlvmType::Int(a), LlvmType::Int(b)) if a > b => Some(Cast::Trunc),
             (LlvmType::Int(_), LlvmType::Int(_)) => {
                 Some(if input.signed { Cast::SExt } else { Cast::ZExt })

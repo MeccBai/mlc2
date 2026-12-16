@@ -19,6 +19,15 @@ pub(super) fn arithmetic(
     let CompileType::Base(ty) = symbols.get_type(a.ty).unqualified() else {
         return None;
     };
+    if op.is_comparison() {
+        let CompileType::Base(right) = symbols.get_type(b.ty).unqualified() else {
+            return None;
+        };
+        return Some(ConstValue {
+            value: a.compare_numeric(op, b, ty, right)?.to_string(),
+            ty: symbols.get_base(DataType::Boolean, 1, false),
+        });
+    }
     if symbols.get_type(a.ty).unqualified() != symbols.get_type(b.ty).unqualified() {
         return None;
     }
@@ -70,13 +79,10 @@ pub(super) fn arithmetic(
                     Add => a + b,
                     Subtract => a - b,
                     Multiply => a * b,
-                    Divide if b != 0.0 => a / b,
-                    Remainder if b != 0.0 => a % b,
+                    Divide => a / b,
+                    Remainder => a % b,
                     _ => return None,
                 };
-                if !result.is_finite() {
-                    return None;
-                }
                 result.to_string()
             } else {
                 let a: f64 = a.value.parse().ok()?;
@@ -85,13 +91,10 @@ pub(super) fn arithmetic(
                     Add => a + b,
                     Subtract => a - b,
                     Multiply => a * b,
-                    Divide if b != 0.0 => a / b,
-                    Remainder if b != 0.0 => a % b,
+                    Divide => a / b,
+                    Remainder => a % b,
                     _ => return None,
                 };
-                if !result.is_finite() {
-                    return None;
-                }
                 result.to_string()
             }
         }

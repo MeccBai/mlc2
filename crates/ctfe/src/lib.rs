@@ -144,7 +144,7 @@ impl Executor {
             source,
         ))?;
         let fingerprint = cache::Fingerprint {
-            version: 3,
+            version: 4,
             compiler_build: mlc_manifest::BUILD_NUMBER,
             compiler_hash,
             temp_ast_hash,

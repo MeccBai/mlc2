@@ -50,8 +50,10 @@ enum RawItem {
     },
 }
 
-pub fn item_parser<'tokens, I>()
--> impl Parser<'tokens, I, Spanned<TempGlobalStmt>, extra::Err<ParseError<'tokens>>> + Clone
+type ConditionalItem = (Vec<String>, Spanned<TempGlobalStmt>);
+
+fn item_parser<'tokens, I>()
+-> impl Parser<'tokens, I, ConditionalItem, extra::Err<ParseError<'tokens>>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -213,8 +215,19 @@ where
                 initializer,
                 value_type,
             })
-        })
-        .map_with(|item, extra| (item, extra.span()));
+        });
+
+    let global_variable = attributes()
+        .then(global_variable)
+        .try_map(|(attrs, item), span| {
+            if attrs.iter().any(|a| !target_attribute(a)) {
+                return Err(Rich::custom(
+                    span,
+                    "Only target attributes apply to globals",
+                ));
+            }
+            Ok((attrs, (item, span)))
+        });
 
     let declaration = attributes()
         .then(visibility().map_with(|visibility, extra| (visibility, extra.span())))
@@ -232,7 +245,9 @@ where
             interface,
             function,
         )))
-        .try_map(|((attributes, (visibility, visibility_span)), raw), _| {
+        .try_map(|((attributes, (visibility, visibility_span)), raw), span| {
+            let (conditions, attributes): (Vec<_>, Vec<_>) =
+                attributes.into_iter().partition(|a| target_attribute(a));
             if matches!(raw, RawItem::MacroUnit(_)) && !attributes.is_empty() {
                 return Err(Rich::custom(
                     visibility_span,
@@ -247,7 +262,7 @@ where
                     "pub and api are only valid for interfaces",
                 ));
             }
-            Ok(match raw {
+            let item = match raw {
                 RawItem::Import(path) => TempGlobalStmt::Import(ImportModule::new(
                     path.segments,
                     matches!(visibility, TempVisibility::Export),
@@ -328,9 +343,9 @@ where
                     underlying,
                     attributes,
                 }),
-            })
+            };
+            Ok((conditions, (item, span)))
         })
-        .map_with(|item, extra| (item, extra.span()))
         .labelled("module declaration");
 
     choice((global_variable, declaration))
@@ -338,21 +353,22 @@ where
         .boxed()
 }
 
+pub(super) fn target_attribute(name: &str) -> bool {
+    matches!(name.split('(').next(), Some("os" | "arch" | "abi"))
+}
+
 pub fn module_parser<'tokens, I>()
 -> impl Parser<'tokens, I, TempModule, extra::Err<ParseError<'tokens>>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
-    documented_module_parser().map(|items| items.into_iter().map(|(_, item)| item).collect())
+    documented_module_parser().map(|items| items.into_iter().map(|(_, (_, item))| item).collect())
 }
 
 pub(super) fn documented_module_parser<'tokens, I>() -> impl Parser<
     'tokens,
     I,
-    Vec<(
-        Option<super::documentation::DocBlock>,
-        Spanned<TempGlobalStmt>,
-    )>,
+    Vec<(Option<super::documentation::DocBlock>, ConditionalItem)>,
     extra::Err<ParseError<'tokens>>,
 > + Clone
 where

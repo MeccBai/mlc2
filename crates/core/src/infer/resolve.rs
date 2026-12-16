@@ -8,6 +8,44 @@ use crate::ast::{
 use crate::diagnostic::error::{CompileError, ResolveError};
 use crate::parser::out::{Spanned, TempType};
 use std::collections::HashMap;
+pub(crate) fn generic_unit(
+    config: &crate::ast::Config,
+    path: &String,
+    symbols: &dyn Resolution,
+) -> Option<crate::ast::generic::UnitIndex> {
+    let name = config.symbol_name(path);
+    symbols
+        .local()
+        .generics
+        .units
+        .get_by_name(&name)
+        .or_else(|| symbols.local().generics.units.get_by_name(path))
+        .or_else(|| match symbols.named_export(config, path) {
+            Some(crate::ast::symbols::ExportSymbol::GenericUnit(index)) => Some(index),
+            _ => None,
+        })
+        .or_else(|| {
+            symbols.using_target(config, path).and_then(|name| {
+                symbols
+                    .local()
+                    .generics
+                    .units
+                    .get_by_name(&name)
+                    .or_else(|| {
+                        symbols
+                            .local()
+                            .generics
+                            .units
+                            .get_by_name(&config.symbol_name(&name))
+                    })
+                    .or_else(|| match symbols.named_export(config, &name) {
+                        Some(crate::ast::symbols::ExportSymbol::GenericUnit(index)) => Some(index),
+                        _ => None,
+                    })
+            })
+        })
+}
+
 pub(crate) fn resolve_type(
     config: &mut crate::ast::Config,
     temp: Spanned<TempType>,
@@ -190,39 +228,7 @@ pub(crate) fn resolve_type(
                 );
                 return None;
             }
-            let name = config.symbol_name(&path);
-            let index = match symbols
-                .local()
-                .generics
-                .units
-                .get_by_name(&name)
-                .or_else(|| symbols.local().generics.units.get_by_name(&path))
-                .or_else(|| match symbols.named_export(config, &path) {
-                    Some(crate::ast::symbols::ExportSymbol::GenericUnit(index)) => Some(index),
-                    _ => None,
-                })
-                .or_else(|| {
-                    symbols.using_target(config, &path).and_then(|name| {
-                        symbols
-                            .local()
-                            .generics
-                            .units
-                            .get_by_name(&name)
-                            .or_else(|| {
-                                symbols
-                                    .local()
-                                    .generics
-                                    .units
-                                    .get_by_name(&config.symbol_name(&name))
-                            })
-                            .or_else(|| match symbols.named_export(config, &name) {
-                                Some(crate::ast::symbols::ExportSymbol::GenericUnit(index)) => {
-                                    Some(index)
-                                }
-                                _ => None,
-                            })
-                    })
-                }) {
+            let index = match generic_unit(config, &path, symbols) {
                 Some(index) => index,
                 None => {
                     config.submit_error(CompileError::Resolve(ResolveError::UnknownGeneric), span);
@@ -289,6 +295,12 @@ pub(crate) fn resolve_type(
                 let Some(&index) = unit.generic_map.get(name) else {
                     config.submit_error(CompileError::Resolve(ResolveError::UnknownGeneric), span);
                     return None;
+                };
+                // Match generic inference: strip the outer value qualifier, keeping mut str.
+                let ty = if matches!(symbols.get_type(ty).unqualified(), CompileType::Str) {
+                    ty.with_immutability(false, symbols)
+                } else {
+                    ty
                 };
                 params.insert(index, ty);
             }

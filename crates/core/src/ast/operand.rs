@@ -55,6 +55,43 @@ pub struct Projection {
 }
 
 impl ConstValue {
+    pub fn compare_numeric(
+        &self,
+        op: &Operator,
+        other: &Self,
+        left: &crate::ast::types::BaseType,
+        right: &crate::ast::types::BaseType,
+    ) -> Option<bool> {
+        fn compare<T: PartialOrd>(op: &Operator, a: T, b: T) -> Option<bool> {
+            use Operator::*;
+            Some(match op {
+                Equal => a == b,
+                NotEqual => a != b,
+                Less => a < b,
+                LessOrEqual => a <= b,
+                Greater => a > b,
+                GreaterOrEqual => a >= b,
+                _ => return None,
+            })
+        }
+        fn widen(text: &str, ty: &crate::ast::types::BaseType) -> Option<f64> {
+            match ty.data_type() {
+                DataType::Integer => Some(text.parse::<i128>().ok()? as f64),
+                DataType::Float if ty.bits() == 32 => text.parse::<f32>().ok().map(f64::from),
+                DataType::Float => text.parse().ok(),
+                DataType::Boolean => None,
+            }
+        }
+        if left.data_type() == DataType::Integer && right.data_type() == DataType::Integer {
+            return compare(
+                op,
+                self.value.parse::<i128>().ok()?,
+                other.value.parse::<i128>().ok()?,
+            );
+        }
+        compare(op, widen(&self.value, left)?, widen(&other.value, right)?)
+    }
+
     pub fn null() -> Self {
         ConstValue {
             value: String::new(),

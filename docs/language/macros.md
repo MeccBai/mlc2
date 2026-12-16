@@ -44,6 +44,31 @@ func main() -> i32 {
 
 也可以单独导入 `std::utils` 或 `std::collection::vec`，分别调用 `std::utils::sum!` 和 `std::collection::vec::vec!`。`std::utils` 提供 `Integer`、`Float`、`Addable`、`Arithmetic`、`Equatable`、`Comparable`，均可通过 `std` 使用。自定义类型传给 `std::sum!` 时，需要导出类型并提供公开导出的 `Add` 重载。
 
+## 创建哈希表
+
+`std::hash_map!` 和简写 `std::map!` 按参数顺序插入 `std::Pair<K,V>`。重复的键保留最后一个值。空表需要显式指定键和值的类型。
+
+```mml
+import std;
+
+func main() -> i32 {
+    var labels = std::map!({1,"first"}, {1,"last"});
+    var names = std::hash_map!<i64,str>({1,"one"}, {2,"two"});
+    var counts = std::hash_map!<i32,i32>();
+    counts.insert(1, 3);
+    if (labels.contains_key(1)) {
+        return $counts.get(1).unwrap() - 3;
+    }
+    return 1;
+}
+```
+
+非空表可以从每个 `{键,值}` 推断 `K` 和 `V`，所有键值对的类型必须一致。也可以只在宏名后写一次 `<K,V>`，或显式写 `std::Pair{1,"one"}`。
+
+也可以用 `std::HashMap<K,V>::new()` 或 `new_with_cap(n)` 创建空表。`len()` 返回不同键的数量，`get(key)` 和 `get_mut(key)` 分别返回 `Option<$V>` 和 `Option<$mut V>`。查找按值接收键。
+
+整数和 `std::String` 可直接作为键。自定义键需满足 `std::Hashable`，即支持 `==` 并提供 `func hash(self) -> u64`。相等的键必须返回相同的哈希值，哈希值相同的不同键可以共存。
+
 ## 泛型宏和同构参数包
 
 `macro func<T>` 声明调用时确定的泛型。可以从固定参数和包内实参推断，也可以在 `!` 后显式给出类型。约束写在类型参数上。包的 `.count` 是编译期元素数，使用 `static for` 按顺序展开。

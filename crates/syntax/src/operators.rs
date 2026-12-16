@@ -58,7 +58,7 @@ impl Operator {
         }
     }
 
-    pub fn changes_binary_result_type(&self) -> bool {
+    pub fn is_comparison(&self) -> bool {
         matches!(
             self,
             Self::Equal
@@ -67,10 +67,11 @@ impl Operator {
                 | Self::LessOrEqual
                 | Self::Greater
                 | Self::GreaterOrEqual
-                | Self::LogicalAnd
-                | Self::LogicalOr
-                | Self::Index
         )
+    }
+
+    pub fn changes_binary_result_type(&self) -> bool {
+        self.is_comparison() || matches!(self, Self::LogicalAnd | Self::LogicalOr | Self::Index)
     }
 
     pub fn is_logical(&self) -> bool {

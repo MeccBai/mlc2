@@ -404,7 +404,7 @@ pub(in crate::ast) fn resolve(
             )?
         }
         TempExpr::Init { target, values } => {
-            aggregate::initializer(config, target, values, span, symbols, context)?
+            aggregate::initializer(config, target, None, values, span, symbols, context)?
         }
         TempExpr::Array(values) => aggregate::array(config, values, span, symbols, context)?,
         TempExpr::Call {

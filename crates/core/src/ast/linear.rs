@@ -200,15 +200,15 @@ pub enum Intrinsic {
         bits: u32,
         signed: bool,
     },
-    ThreadStart,
-    ThreadWait,
-    ThreadCancelled,
+
     Alloc {
         element_type: TypeIndex,
         null_init: bool,
+        raw: bool,
     },
     Dealloc {
         resource_type: TypeIndex,
+        raw: bool,
     },
     Cast {
         target: TypeIndex,
@@ -445,7 +445,6 @@ struct ExpressionInfo {
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct LinearBody {
-    pub check_integer_overflow: bool,
     pub source_file: Option<crate::ast::config::FileId>,
     instructions: Vec<ExprInst>,
     statements: Vec<Stmt>,

@@ -264,9 +264,7 @@ impl Execution<'_, '_> {
         use Intrinsic::*;
         let mut args = args.into_iter();
         match op {
-            Atomic { .. } | ThreadStart | ThreadWait | ThreadCancelled => {
-                Err(EvalError::Invalid("concurrency requires runtime execution"))
-            }
+            Atomic { .. } => Err(EvalError::Invalid("concurrency requires runtime execution")),
             Abort => Err(EvalError::Aborted("abort".into())),
             Panic => {
                 let message = match args.next() {

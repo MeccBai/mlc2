@@ -2,24 +2,6 @@ use super::{AtomicOp, Builtin, BuiltinDefinition};
 
 pub const FUNCTIONS: &[BuiltinDefinition] = &[
     BuiltinDefinition {
-        name: "std::builtin::__thread_start",
-        kind: Builtin::ThreadStart,
-        type_arguments: 0,
-        arguments: 2,
-    },
-    BuiltinDefinition {
-        name: "std::builtin::__thread_wait",
-        kind: Builtin::ThreadWait,
-        type_arguments: 0,
-        arguments: 2,
-    },
-    BuiltinDefinition {
-        name: "std::builtin::__thread_cancelled",
-        kind: Builtin::ThreadCancelled,
-        type_arguments: 0,
-        arguments: 0,
-    },
-    BuiltinDefinition {
         name: "std::atomic::load",
         kind: Builtin::Atomic(AtomicOp::Load),
         type_arguments: 0,
@@ -204,6 +186,18 @@ pub const FUNCTIONS: &[BuiltinDefinition] = &[
         kind: Builtin::StrMutFromParts,
         type_arguments: 0,
         arguments: 2,
+    },
+    BuiltinDefinition {
+        name: "std::mem::__alloc_one",
+        kind: Builtin::AllocOne,
+        type_arguments: 1,
+        arguments: 0,
+    },
+    BuiltinDefinition {
+        name: "std::mem::__free_one",
+        kind: Builtin::FreeOne,
+        type_arguments: 1,
+        arguments: 1,
     },
     BuiltinDefinition {
         name: "std::mem::alloc",

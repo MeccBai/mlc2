@@ -639,6 +639,7 @@ fn finish(
             span,
         ));
     }
+    call::check_async_transfer(config, symbol.ret_type, &args, symbols, span)?;
     let parameters = args
         .iter()
         .skip(usize::from(symbol.receiver_type.is_some()))

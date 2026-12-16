@@ -24,8 +24,3 @@ doc {
     returns: "True for non-release builds.",
 }
 export const func is_debug() -> bool;
-
-// Private runtime bridge used by std::thread. Calls require unsafe authority.
-export func __thread_start(entry: u64, state: u64) -> u64;
-export func __thread_wait(handle: u64, cancel: bool);
-export func __thread_cancelled() -> bool;

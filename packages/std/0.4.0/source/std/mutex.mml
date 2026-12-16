@@ -1,0 +1,124 @@
+import std::mem;
+import std::builtin;
+import std::rc;
+#[os(windows)]#
+import system::windows;
+#[os(linux,macos)]#
+import system::pthread;
+
+using Arc = std::rc::Arc;
+
+#[os(windows)]#
+func init(lock:$mut u64) {
+    system::windows::InitializeSRWLock(lock);
+}
+
+#[os(windows)]#
+func acquire(lock:$mut u64) {
+    system::windows::AcquireSRWLockExclusive(lock);
+}
+
+#[os(windows)]#
+func unlock(lock:$mut u64) {
+    system::windows::ReleaseSRWLockExclusive(lock);
+}
+
+#[os(windows)]#
+func destroy(lock:$mut u64) {}
+
+#[os(linux,macos)]#
+func init(lock:$mut u64) {
+    if (system::pthread::pthread_mutex_init(lock, 0) != 0) { std::builtin::abort(); }
+}
+
+#[os(linux,macos)]#
+func acquire(lock:$mut u64) {
+    if (system::pthread::pthread_mutex_lock(lock) != 0) { std::builtin::abort(); }
+}
+
+#[os(linux,macos)]#
+func unlock(lock:$mut u64) {
+    if (system::pthread::pthread_mutex_unlock(lock) != 0) { std::builtin::abort(); }
+}
+
+#[os(linux,macos)]#
+func destroy(lock:$mut u64) {
+    if (system::pthread::pthread_mutex_destroy(lock) != 0) { std::builtin::abort(); }
+}
+
+export unit NativeStorage {
+    pub words: [u64:8];
+};
+
+#[unsafe]#
+func dispose(lock:$mut u64) {
+    destroy(lock);
+    std::mem::__free_one<NativeStorage>(cast<$mut NativeStorage>(lock));
+}
+
+export resource NativeLock: $mut u64 {
+    null = null;
+    deconstruct = dispose(self);
+}
+
+export resource LockGuard: $mut u64 {
+    null = null;
+    no_send = true;
+    deconstruct = unlock(self);
+}
+
+export unit<T> Storage {
+    pub words: $mut u64;
+    pub lock: res<NativeLock>;
+    pub data: T;
+};
+
+doc {
+    summary: "A blocking, non-recursive mutex protecting one value.",
+}
+export unit<T> Mutex {
+    shared: Arc<Storage<T>>;
+};
+
+doc {
+    summary: "An exclusive borrow. Leaving scope releases the lock.",
+}
+export unit<T> MutexRef {
+    shared: Arc<Storage<T>>;
+    data: $mut T;
+    guard: res<LockGuard>;
+};
+
+#[unsafe]#
+export Mutex<T>::func new(value:T) -> Mutex<T> {
+    // Eight aligned words cover pthread_mutex_t on the supported 64-bit targets.
+    var words = cast<$mut u64>(std::mem::__alloc_one<NativeStorage>());
+    init(words);
+    var lock:res<NativeLock> = words;
+    var storage = Storage<T>{words, lock, value};
+    return Mutex<T>{Arc<Storage<T>>::new(storage)};
+}
+
+doc {
+    summary: "Wait for exclusive access and hold it until the returned guard is dropped.",
+}
+api Mutex<T>::func get(self) -> MutexRef<T> {
+    return MutexRef<T>::locked(@self->shared);
+}
+
+pub MutexRef<T>::func locked(shared:$Arc<Storage<T>>) -> MutexRef<T> {
+    val storage = shared->get();
+    var lock = storage->words;
+    acquire(lock);
+    var guard:res<LockGuard> = lock;
+    var data = cast<$mut T>(@storage->data);
+    return MutexRef<T>{shared->clone(), data, guard};
+}
+
+api MutexRef<T>::func get_mut(mut self) -> $mut T {
+    return @mut self->data[0];
+}
+
+api MutexRef<T>::func get_ref(self) -> $T {
+    return @self->data[0];
+}

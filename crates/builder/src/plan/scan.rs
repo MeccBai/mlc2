@@ -140,7 +140,13 @@ impl Scanner<'_> {
             )
         } else {
             let text = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-            let (module, docs) = parse_source(&file, &text, self.cache)?;
+            let (module, docs) = parse_source(
+                &file,
+                &text,
+                self.cache,
+                self.paths
+                    .map_or(crate::paths::HOST_TRIPLET, |p| p.triplet.as_str()),
+            )?;
             let cached = self
                 .resolved
                 .and_then(|graph| graph.get(&file))
@@ -269,8 +275,13 @@ fn parse_source(
     file: &Path,
     text: &str,
     cache: Option<&Path>,
+    triplet: &str,
 ) -> Result<(TempModule, mlc_syntax::parser::documentation::DocPool), mlc_diagnostic::Report> {
-    let path = cache.map(|root| root.join(crate::artifacts::content_hash(text.as_bytes())));
+    let path = cache.map(|root| {
+        root.join(crate::artifacts::content_hash(
+            format!("{triplet}\0{text}").as_bytes(),
+        ))
+    });
     if let Some(path) = &path {
         if let Some(parsed) = crate::artifacts::cache::read(path)? {
             return Ok(parsed);
@@ -284,7 +295,10 @@ fn parse_source(
             e.span,
         )])
     })?;
-    let (module, docs, errors) = mlc_syntax::parser::parse_with_docs(&tokens.tokens, text.len());
+    let (module, docs, errors) =
+        mlc_syntax::parser::parse_filtered(&tokens.tokens, text.len(), |attrs| {
+            crate::target_filter::matches(triplet, attrs)
+        });
     if !errors.is_empty() {
         return Err(mlc_diagnostic::Report::new(
             errors

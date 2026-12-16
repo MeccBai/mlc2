@@ -80,11 +80,25 @@ impl Expander<'_> {
             code.push(instruction);
             return;
         };
-        if !self.check_integer_overflow {
+        if !self.symbols.ctfe_worker {
             code.push(instruction);
             return;
         }
         let ty = LlvmType::Int(bits);
+        if matches!(
+            op,
+            Operator::SDiv | Operator::UDiv | Operator::SRem | Operator::URem
+        ) {
+            let zero = self.allocate();
+            code.push(Instruction::Compare {
+                target: zero,
+                condition: Condition::Eq,
+                ty: ty.clone(),
+                lhs: rhs.clone(),
+                rhs: IrValue::Integer(0),
+            });
+            self.guard_arithmetic(code, zero, "division by zero");
+        }
         let overflow = self.allocate();
         match op {
             Operator::Add | Operator::Sub | Operator::Mul => {
@@ -118,7 +132,7 @@ impl Expander<'_> {
                         index,
                     });
                 }
-                self.guard_overflow(code, overflow);
+                self.guard_arithmetic(code, overflow, "integer overflow");
                 return;
             }
             Operator::SDiv | Operator::SRem => {
@@ -143,7 +157,7 @@ impl Expander<'_> {
                     lhs: IrValue::Reg(min),
                     rhs: IrValue::Reg(negative_one),
                 });
-                self.guard_overflow(code, overflow);
+                self.guard_arithmetic(code, overflow, "integer overflow");
             }
             Operator::Shl | Operator::LShr | Operator::AShr => {
                 code.push(Instruction::Compare {
@@ -153,14 +167,14 @@ impl Expander<'_> {
                     lhs: rhs.clone(),
                     rhs: IrValue::Integer(bits.into()),
                 });
-                self.guard_overflow(code, overflow);
+                self.guard_arithmetic(code, overflow, "integer overflow");
             }
             _ => (),
         }
         code.push(instruction);
     }
 
-    fn guard_overflow(&mut self, code: &mut Vec<Instruction>, flag: usize) {
+    fn guard_arithmetic(&mut self, code: &mut Vec<Instruction>, flag: usize, reason: &str) {
         let failure = format!("overflow.{flag}");
         let success = format!("arithmetic.valid.{flag}");
         code.push(Instruction::ConditionalBranch {
@@ -169,7 +183,7 @@ impl Expander<'_> {
             else_label: success.clone(),
         });
         code.push(Instruction::BasicBlock { label: failure });
-        self.runtime_failure(code, "integer overflow");
+        self.runtime_failure(code, reason);
         code.push(Instruction::BasicBlock { label: success });
     }
 }

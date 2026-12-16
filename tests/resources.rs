@@ -224,6 +224,14 @@ func main()->i32 { exercise(); return 0; }
 fn resource_policy_rejects_invalid_contracts_and_reuse() {
     for (source, diagnostic) in [
         (
+            "resource Bad:i32 {no_send=true;null=-1;no_send=false;deconstruct=close(self);}",
+            "Duplicate no_send",
+        ),
+        (
+            "resource Bad:i32 {null=-1;no_send=1;deconstruct=close(self);}",
+            "Syntax error",
+        ),
+        (
             "resource Bad:i32 {null=-1;deconstruct=missing(self);}",
             "unknown release function",
         ),

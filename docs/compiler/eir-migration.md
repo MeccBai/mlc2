@@ -24,29 +24,27 @@
 
 ## 后端检查与优化
 
-securer 在优化前检查资源 move 和引用返回，在优化后为除法和取余插入除零检查。整数和浮点数除数为零时触发运行时 trap。引用参数、含引用的聚合参数和 receiver 都可能提供返回引用的来源。
+securer 在优化前检查资源 move 和引用返回。整数溢出、整数除零和取余零只在编译期检查，运行时不插入算术守卫。浮点除零遵循 IEEE 754，非零有限数除以零得到带符号的无穷大，零除以零得到 NaN。引用参数、含引用的聚合参数和 receiver 都可能提供返回引用的来源。
 
 项目可以在 Project.toml 中分别控制运行时守卫和可配置的静态检查。各项默认开启。已知长度的数组下标若在编译期可确定越界，会直接报错。`ArrayBounds` 控制动态下标的运行时检查。
 
 ~~~toml
 [Safe]
-IntegerOverflow = true
-DivisionByZero = true
 ArrayBounds = true
 MoveCheck = true
 LifetimeCheck = true
 BorrowCheck = true
 
 [Safe.Debug]
-IntegerOverflow = true
+ArrayBounds = true
 
 [Safe.Release]
-IntegerOverflow = false
+ArrayBounds = false
 ~~~
 
 `LifetimeCheck` 检查引用是否超出来源的有效期，包括返回局部引用、向函数外写入局部引用和离开作用域后使用。`BorrowCheck` 检查活跃借用与读取、写入、移动和其他借用之间的冲突。两项可以独立关闭。
 
-各项按字段覆盖，未指定的字段继承 `[Safe]`，统一配置中未指定的字段默认开启。`default` 和 `debug` 使用 `[Safe.Debug]`，`release` 和 `rel-with-info` 使用 `[Safe.Release]`。以命令行和目标配置选出的最终构建模式为准，单独切换优化开关不改变安全配置。上例只在发布构建中关闭整数溢出检查。
+各项按字段覆盖，未指定的字段继承 `[Safe]`，统一配置中未指定的字段默认开启。`default` 和 `debug` 使用 `[Safe.Debug]`，`release` 和 `rel-with-info` 使用 `[Safe.Release]`。以命令行和目标配置选出的最终构建模式为准，单独切换优化开关不改变安全配置。上例只在发布构建中关闭动态数组越界检查。旧配置项 `IntegerOverflow` 和 `DivisionByZero` 仍可解析，但不再影响检查。
 
 启用优化时，optimizer 在静态检查之后删除不可达语句、无副作用的未使用局部值和死指令。常量传播尚未接入。
 

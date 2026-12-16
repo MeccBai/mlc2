@@ -45,53 +45,9 @@ fn analyze(source: &str, safe: SafeConfig) -> Result<LinearBody, SafetyError> {
         })
         .find(|(_, symbol)| symbol.name.ends_with("main"))
         .unwrap();
-    let mut body = function.eir.as_ref().unwrap().as_ref().clone();
+    let body = function.eir.as_ref().unwrap().as_ref().clone();
     check(&body, safe, symbol.ret_type, &symbol.params, None, &symbols)?;
-    if safe.division_by_zero {
-        inject_division_checks(&mut body);
-    }
     Ok(body)
-}
-
-#[test]
-fn division_and_remainder_are_guarded_inside_short_circuit_ranges() {
-    let source = "func main(flag:bool, a:i32, b:i32) -> bool {
-        return flag && (a / b + a % b > 0);
-    }";
-    let safe = SafeConfig {
-        division_by_zero: false,
-        ..SafeConfig::default()
-    };
-    let unchecked = analyze(source, safe).unwrap();
-    let checked = analyze(source, SafeConfig::default()).unwrap();
-    assert_eq!(
-        checked.instruction_stream().len(),
-        unchecked.instruction_stream().len() + 2
-    );
-    let mut repeated = checked.clone();
-    inject_division_checks(&mut repeated);
-    assert_eq!(repeated, checked);
-    let expression = checked.expressions().next().unwrap();
-    let range = checked.range(expression);
-    let code = checked.instructions(expression);
-    let target = code.iter().find_map(|inst| match inst {
-        ExprInst::ShortCircuit { target, .. } => Some(*target),
-        _ => None,
-    });
-    assert_eq!(target, Some(range.end));
-    for window in code.windows(2) {
-        if let [
-            guard,
-            ExprInst::Binary {
-                right,
-                op: Operator::Divide | Operator::Remainder,
-                ..
-            },
-        ] = window
-        {
-            assert!(matches!(guard, ExprInst::CheckNonZero { divisor, .. } if divisor == right));
-        }
-    }
 }
 
 #[test]

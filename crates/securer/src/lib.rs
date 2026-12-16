@@ -12,7 +12,7 @@ use mlc_core::ast::{
     linear::{Callee, Expr, ExprInst, GlobalInitializers, Intrinsic, LinearBody, Stmt},
     types::{CompileType, TypeLookup},
 };
-use mlc_syntax::{operators::Operator, parser::out::Span};
+use mlc_syntax::parser::out::Span;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(default, rename_all = "PascalCase", deny_unknown_fields)]
@@ -162,38 +162,6 @@ pub fn inject_array_checks(body: &mut LinearBody) {
             *check_bounds = true;
         }
     }
-}
-
-/// Inserts guards immediately before each division or remainder. Both the guard and
-/// the arithmetic instruction use the divisor already evaluated by its EIR range.
-pub fn inject_division_checks(body: &mut LinearBody) {
-    let mut checks = Vec::new();
-    for expr in body.expressions() {
-        let start = body.range(expr).start;
-        let span = body.span(expr);
-        let instructions = body.instructions(expr);
-        for (offset, inst) in instructions.iter().enumerate() {
-            if let ExprInst::Binary {
-                op: Operator::Divide | Operator::Remainder,
-                right,
-                ..
-            } = inst
-                && !matches!(
-                    instructions[..offset].last(),
-                    Some(ExprInst::CheckNonZero { divisor, .. }) if divisor == right
-                )
-            {
-                checks.push((
-                    start + offset,
-                    ExprInst::CheckNonZero {
-                        divisor: right.clone(),
-                        span,
-                    },
-                ));
-            }
-        }
-    }
-    body.insert_instructions_before(checks);
 }
 
 fn check_reference_return(

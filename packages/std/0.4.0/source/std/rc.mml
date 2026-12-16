@@ -1,0 +1,139 @@
+import std::mem;
+import std::builtin;
+import std::atomic;
+
+using Order = std::atomic::Order;
+using Atomic = std::atomic::AtomicNumeric;
+
+// Each handle owns one release operation. Moving it clears the old token.
+export resource<B> RcOwner: $mut B {
+    null = null;
+    no_send = true;
+    deconstruct = release<B>(self);
+}
+
+export resource<B> ArcOwner: $mut B {
+    null = null;
+    deconstruct = release<B>(self);
+}
+
+func<B> release(block:$mut B) {
+    block->release_owner();
+}
+
+export unit<T> RcBlock {
+    pub count: u64;
+    pub data: T;
+};
+
+#[unsafe]#
+pub RcBlock<T>::func release_owner(mut self) {
+    self->count -= 1;
+    if (self->count == 0) {
+        std::mem::__free_one<RcBlock<T>>(self);
+    }
+}
+
+doc {
+    summary: "Single-threaded shared ownership.",
+    generics @1: "The stored value, dropped after the last owner.",
+}
+export unit<T> Rc {
+    block: $mut RcBlock<T>;
+    owner: res<RcOwner,$mut RcBlock<T>>;
+};
+
+doc {
+    summary: "Move a value into a new allocation with one strong owner.",
+}
+#[unsafe]#
+export Rc<T>::func new(value:T) -> Rc<T> {
+    var block = std::mem::__alloc_one<RcBlock<T>>();
+    block->count = 1;
+    block->data = value;
+    var owner:res<RcOwner,$mut RcBlock<T>> = block;
+    return Rc<T>{block,owner};
+}
+
+doc {
+    summary: "Create another owner of the same value without copying it.",
+}
+api Rc<T>::func clone(self) -> Rc<T> {
+    var block = self->block;
+    if (block->count == u64::max()) { std::builtin::abort(); }
+    block->count += 1;
+    var owner:res<RcOwner,$mut RcBlock<T>> = block;
+    return Rc<T>{block,owner};
+}
+
+doc {
+    summary: "Borrow the value through this owner.",
+}
+api Rc<T>::func get(self) -> $T {
+    return @self->block->data;
+}
+
+doc {
+    summary: "Read the current number of strong owners.",
+}
+api Rc<T>::func strong_count(self) -> u64 {
+    return self->block->count;
+}
+
+export unit<T> ArcBlock {
+    pub count: Atomic<u64>;
+    pub data: T;
+};
+
+#[unsafe]#
+pub ArcBlock<T>::func release_owner(mut self) {
+    if (self->count.fetch_sub(1, Order::AcqRel) == 1) {
+        std::mem::__free_one<ArcBlock<T>>(self);
+    }
+}
+
+doc {
+    summary: "Shared ownership with atomic reference counting.",
+    generics @1: "The stored value, dropped after the last owner.",
+}
+export unit<T> Arc {
+    block: $mut ArcBlock<T>;
+    owner: res<ArcOwner,$mut ArcBlock<T>>;
+};
+
+doc {
+    summary: "Move a value into a new allocation with one strong owner.",
+}
+#[unsafe]#
+export Arc<T>::func new(value:T) -> Arc<T> {
+    var block = std::mem::__alloc_one<ArcBlock<T>>();
+    block->count = Atomic<u64>::new(1);
+    block->data = value;
+    var owner:res<ArcOwner,$mut ArcBlock<T>> = block;
+    return Arc<T>{block,owner};
+}
+
+doc {
+    summary: "Create another owner of the same value without copying it.",
+}
+api Arc<T>::func clone(self) -> Arc<T> {
+    var block = self->block;
+    if (block->count.fetch_add(1, Order::Relaxed) >= i64::max()) { std::builtin::abort(); }
+    var owner:res<ArcOwner,$mut ArcBlock<T>> = block;
+    return Arc<T>{block,owner};
+}
+
+doc {
+    summary: "Borrow the value through this owner.",
+}
+api Arc<T>::func get(self) -> $T {
+    return @self->block->data;
+}
+
+doc {
+    summary: "Read the current number of strong owners.",
+}
+api Arc<T>::func strong_count(self) -> u64 {
+    return self->block->count.load(Order::Acquire);
+}
+

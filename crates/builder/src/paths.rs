@@ -307,7 +307,7 @@ impl PathResolver {
         if self.std_type == Some(crate::project::StdType::None) {
             return Ok(());
         }
-        for name in ["c_std", "std"] {
+        for name in ["c_std", "system", "std"] {
             if self.packages.iter().any(|p| p.requirement.name == name) {
                 continue;
             }

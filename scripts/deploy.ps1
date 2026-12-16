@@ -114,7 +114,7 @@ $destinationCatalogue = Join-Path $installationRoot 'packages/packages.toml'
 $sourceRecords = Read-PackageRecords $sourceCatalogue
 $shippedVersions = @{}
 foreach ($key in $sourceRecords.Keys) {
-    if ($key -match '^(std|c_std)/(.+)$') {
+    if ($key -match '^(std|c_std|system)/(.+)$') {
         $shippedVersions[$Matches[1]] = [version]$Matches[2]
     }
 }
@@ -140,7 +140,7 @@ $catalogueLock = [IO.File]::Open($lockPath, [IO.FileMode]::CreateNew, [IO.FileAc
 try {
     $records = Read-PackageRecords $destinationCatalogue
     foreach ($key in @($records.Keys)) {
-        if ($key -match '^(std|c_std)/(.+)$' -and $shippedVersions.ContainsKey($Matches[1]) -and
+        if ($key -match '^(std|c_std|system)/(.+)$' -and $shippedVersions.ContainsKey($Matches[1]) -and
             [version]$Matches[2] -lt $shippedVersions[$Matches[1]] -and !$sourceRecords.Contains($key)) {
             $records.Remove($key)
         }

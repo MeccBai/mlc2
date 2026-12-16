@@ -1,4 +1,5 @@
 use super::*;
+use crate::ast::types::CompileType;
 use crate::ast::{FuncIndex, attribute::FuncAttribute, linear::Callee, symbols::PathSymbol};
 use crate::parser::out::TempCallee;
 
@@ -75,9 +76,25 @@ pub(super) fn resolve_call(
     };
     let mut arguments = args
         .into_iter()
-        .map(|arg| {
+        .enumerate()
+        .map(|(position, arg)| {
             let span = arg.1;
-            resolve(config, arg, symbols, context).map(|arg| (span, arg))
+            let value = if let TempExpr::Init {
+                target: name,
+                values,
+            } = arg.0
+            {
+                let expected = symbols
+                    .get_function(index, matches!(target, Target::Inferred(_)))
+                    .params
+                    .get(position)
+                    .map(|p| p.0)
+                    .filter(|ty| !ty.is_empty());
+                aggregate::initializer(config, name, expected, values, span, symbols, context)
+            } else {
+                resolve(config, arg, symbols, context)
+            };
+            value.map(|arg| (span, arg))
         })
         .collect::<Result<Vec<_>, _>>()?;
 
@@ -149,6 +166,45 @@ pub(super) fn indirect(
     )
 }
 
+pub(super) fn check_async_transfer(
+    config: &mut Config,
+    result: Option<TypeIndex>,
+    args: &[(Span, ResolvedOperand)],
+    symbols: &dyn Resolution,
+    span: Span,
+) -> Result<(), EirError> {
+    let Some(result) = result.filter(|ty| ty.is_async(symbols)) else {
+        return Ok(());
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut pending = vec![(result, span)];
+    pending.extend(args.iter().map(|(at, arg)| (arg.ty, *at)));
+    while let Some((ty, span)) = pending.pop() {
+        if ty.is_empty() || !seen.insert(ty) {
+            continue;
+        }
+        match symbols.get_type(ty).unqualified() {
+            CompileType::Ref(r) => pending.push((r.base, span)),
+            CompileType::List(l) => pending.push((l.element_type, span)),
+            CompileType::Unit(u) => {
+                if u.resource
+                    .as_ref()
+                    .is_some_and(|policy| policy.declaration.no_send)
+                {
+                    return Err(illegal(
+                        config,
+                        IllegalUseError::ThreadLocalValue { name: u.format() },
+                        span,
+                    ));
+                }
+                pending.extend(u.members.iter().map(|m| (m.member_type, span)));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn finish(
     config: &mut Config,
     index: FuncIndex,
@@ -209,6 +265,7 @@ fn finish(
             at,
         ));
     }
+    check_async_transfer(config, result_type, &arguments, symbols, span)?;
     let parameter_spans = arguments
         .iter()
         .zip(&params[..fixed])

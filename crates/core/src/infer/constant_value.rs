@@ -399,7 +399,7 @@ fn cast_scalar(value: ConstValue, ty: TypeIndex, symbols: &dyn Resolution) -> Op
         DataType::Float => {
             let n = value.value.parse::<f64>().ok()?;
             let n = if bits == 32 { (n as f32) as f64 } else { n };
-            n.is_finite().then(|| n.to_string())
+            Some(n.to_string())
         }
         DataType::Boolean => None,
     }

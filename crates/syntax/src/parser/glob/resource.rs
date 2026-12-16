@@ -48,14 +48,37 @@ where
                 .delimited_by(keyword(Token::LParen), keyword(Token::RParen)),
         )
         .then_ignore(keyword(Token::Semicolon));
+    let no_send = super::super::split::ident()
+        .filter(|s| s == "no_send")
+        .ignore_then(operator(Token::Assign))
+        .ignore_then(select! {
+            TokenPack::Data { kind: Token::True, .. } => true,
+            TokenPack::Data { kind: Token::False, .. } => false,
+        })
+        .then_ignore(keyword(Token::Semicolon))
+        .or_not();
+    let body = no_send
+        .clone()
+        .then(sentinel)
+        .then(no_send.clone())
+        .then(release)
+        .then(no_send)
+        .try_map(|((((first, null), middle), release), last), span| {
+            let mut flags = [first, middle, last].into_iter().flatten();
+            let no_send = flags.next().unwrap_or(false);
+            if flags.next().is_some() {
+                return Err(Rich::custom(span, "Duplicate no_send in resource policy"));
+            }
+            Ok((null, release, no_send))
+        });
     keyword(Token::ResourcePolicy)
         .ignore_then(generic_params())
         .then(spanned_ident())
         .then_ignore(operator(Token::Colon))
         .then(type_parser())
-        .then(sentinel.then(release).delimited_by(keyword(Token::LBrace), keyword(Token::RBrace)))
+        .then(body.delimited_by(keyword(Token::LBrace), keyword(Token::RBrace)))
         .then_ignore(keyword(Token::Semicolon).or_not())
-        .try_map(|(((generics, name), ty), (null, (release, arguments))), span| {
+        .try_map(|(((generics, name), ty), (null, (release, arguments), no_send)), span| {
             if generics.len() > 1 || generics.iter().any(|p| p.const_type.is_some()) {
                 return Err(Rich::custom(span, "A resource accepts at most one type parameter"));
             }
@@ -72,7 +95,7 @@ where
                 }
             }
             Ok(RawItem::Unit {
-                resource: Some(TempResource { null, release, arguments: arguments.unwrap_or_default() }),
+                resource: Some(TempResource { no_send, null, release, arguments: arguments.unwrap_or_default() }),
                 members: vec![TempUnitMember {
                     name: "$handle".into(),
                     name_span: name.1,

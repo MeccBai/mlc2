@@ -42,6 +42,18 @@ pub fn parse_with_docs(
     documentation::DocPool,
     Vec<ParseError<'_>>,
 ) {
+    parse_filtered(tokens, source_len, |_| Ok(true))
+}
+
+pub fn parse_filtered<'a>(
+    tokens: &'a [SpannedToken],
+    source_len: usize,
+    include: impl Fn(&[String]) -> Result<bool, String>,
+) -> (
+    Option<TempModule>,
+    documentation::DocPool,
+    Vec<ParseError<'a>>,
+) {
     let end_span: Span = (source_len..source_len).into();
     let input = tokens.map(end_span, |(token, span)| (token, span));
     // Deeply nested expressions can exhaust the Windows main thread stack in debug builds.
@@ -54,13 +66,21 @@ pub fn parse_with_docs(
     let module: Option<TempModule> = items.map(|items| {
         items
             .into_iter()
-            .map(|(doc, item)| {
+            .filter_map(|(doc, (conditions, item))| {
+                match include(&conditions) {
+                    Ok(true) => {}
+                    Ok(false) => return None,
+                    Err(message) => {
+                        errors.push(Rich::custom(item.1, message));
+                        return None;
+                    }
+                }
                 if let Some(doc) = doc {
                     if let Err((span, reason)) = docs.insert(&item, doc) {
                         errors.push(Rich::custom(span, reason));
                     }
                 }
-                item
+                Some(item)
             })
             .collect()
     });

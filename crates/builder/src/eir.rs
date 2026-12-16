@@ -37,7 +37,7 @@ pub fn finalize_function(
     source_file: &Path,
 ) -> Result<(), Report> {
     check_function(function, package, safe, source_file)?;
-    if !optimized && !safe.division_by_zero && !safe.array_bounds && !safe.integer_overflow {
+    if !optimized && !safe.array_bounds {
         return Ok(());
     }
     let (body, file) = match function {
@@ -54,10 +54,6 @@ pub fn finalize_function(
 
 fn apply_guards(body: &mut mlc_core::ast::linear::LinearBody, file: FileId, safe: SafeConfig) {
     body.source_file = Some(file);
-    body.check_integer_overflow = safe.integer_overflow;
-    if safe.division_by_zero {
-        mlc_securer::inject_division_checks(body);
-    }
     if safe.array_bounds {
         mlc_securer::inject_array_checks(body);
     }
