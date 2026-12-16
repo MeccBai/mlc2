@@ -332,7 +332,7 @@ fn four_modes_preserve_eir_arithmetic_and_report_debug_metadata() {
         )
         .unwrap();
         assert_eq!(ir.contains("!llvm.dbg.cu"), debug, "{flag}: {ir}");
-        assert!(ir.contains("llvm.sadd.with.overflow.i32"), "{flag}: {ir}");
+        assert!(!ir.contains("llvm.sadd.with.overflow.i32"), "{flag}: {ir}");
         if debug {
             assert!(
                 ir.contains(&format!("isOptimized: {optimized}")),
@@ -350,7 +350,7 @@ fn four_modes_preserve_eir_arithmetic_and_report_debug_metadata() {
     )))
     .unwrap();
     assert!(
-        !ir.contains("!dbg") && ir.contains("llvm.sadd.with.overflow.i32"),
+        !ir.contains("!dbg") && !ir.contains("llvm.sadd.with.overflow.i32"),
         "{ir}"
     );
 }

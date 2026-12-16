@@ -143,8 +143,8 @@ func main() -> i32 {
 `var x:i8 = 300;`、`var x:u32 = -1;`、`var x:f32 = 0.1;` 会报范围或精度错误。
 浮点窄化必须显式使用 cast：即使 10.0 可精确表示，`var a:f32 = 10.0;` 仍报错，应写 `var a:f32 = cast<f32>(10.0);`。
 cast<T>(value) 表示主动转换，不按目标数值范围拒绝输入；它不是饱和转换。
-当前内建 cast 支持基本类型间转换，以及 Ref 到 Ref 的转换，不能替代任意聚合类型转换。
-没有 i8(300) 这类类型名调用式转换；唯一内建转换入口是 cast。
+`cast` 只支持基本类型之间的转换。即使在 `#[unsafe]#` 函数里，也不能用它转换引用或函数指针。需要读取地址时使用 `std::mem::get_addr`，从有效地址构造引用时使用 `std::mem::address<T>`。
+数值转换写作 `cast<i8>(300)`，不支持 `i8(300)` 这样的类型名调用。
 
 ## 5. 表达式与运算符
 
@@ -708,8 +708,9 @@ func<T> release(ptr: $T) {
     // 此处调用外部资源的释放接口
 }
 
-func example(ptr: $i32) {
-    var handle: res<Handle, $i32> = ptr;
+func example() {
+    var sample = 42;
+    var handle: res<Handle, $i32> = @sample;
 }
 ```
 
@@ -772,12 +773,11 @@ res $T / res $mut T 拥有分配；普通 Ref 不拥有。
 已有直接 Res 未显式声明 res 时创建普通只读 Ref；临时 Res 必须由明确所有者承接。
 函数的 Res 参数、返回值、资源聚合初始化和赋值按预期资源类型转移所有权。
 move 后将源槽位恢复为策略规定的空值。开启 MoveCheck 时，任一可达分支移动后未重新赋值，汇合后禁止继续使用。
-全局变量和编译期常量不能持有资源。分配包含资源的元素必须使用 `null_alloc`。
+全局变量和编译期常量不能持有资源。分配包含资源的动态数组时使用 `null_alloc`。要手动管理一个已初始化的对象，见下文的 `unsafe_create` 和 `unsafe_delete`。
 
 退出作用域、return、break、continue 自动逆序清理。
 Unit 和固定数组递归析构资源成员；Union 只析构活跃候选。
-析构计划在具体类型解析 / 实例化时生成，名称为 <symbol>::deconstruct，可见性固定 pub；
-不提供用户手写析构入口。普通 Ref 不析构指向内容，直接 Res 释放后置空。
+用 `resource` 的 `deconstruct` 指定释放函数。普通引用离开作用域时不会销毁所指对象。
 这套检查不是完整通用的借用检查器，也不等于对任意指针操作提供内存安全保证。
 
 ### Rc 和 Arc 共享所有权
@@ -797,6 +797,8 @@ func main() -> i32 {
     return 0;
 }
 ```
+
+运行 `mlc example shared-owners` 可查看如何在本线程克隆 `Rc`，再把一个 `Arc` 副本交给工作线程。
 
 `get()` 返回只读借用 `$T`，借用不能超过当前持有者的生命周期。将 `a.clone()` 传给线程可以保留主线程的持有者，此时 `a` 必须是 `Arc`。`Arc` 只保证引用计数的原子性。并发修改内部数据仍需同步，`strong_count()` 只是读取瞬间的快照。当前没有弱引用，强引用环不会自动释放。
 
@@ -819,6 +821,8 @@ resource LocalHandle: i32 {
 | `ffi = false;`（默认） | 允许 | 拒绝 |
 | `ffi = true;` | 允许 | 允许 |
 | `ffi = only;` | 拒绝 | 允许 |
+
+`ffi` 只检查这一次初始化。先写 `var p = c_std::lib::malloc(32);`，再写 `var owner:res<Buffer> = p;`，即使 `ffi = true` 也会报错。`mlc example ffi-resource` 展示了正确绑定和移动的完整程序。
 
 三种策略都允许空值初始化和同类型资源移动。整数句柄不受该选项影响。只有在外部函数确实转移所有权时，才应由资源接管返回值。
 
@@ -851,7 +855,8 @@ func main() {
 | `std::mem::address<T>(addr)` | 从地址取得可变引用 | import std::mem; |
 | `std::mem::unsafe_create(value)` | 分配并构造一个对象，返回普通可变引用 | import std::mem; |
 | `std::mem::unsafe_delete(ptr)` | 析构并释放单个对象 | import std::mem; |
-| std::mem::alloc<T>(count)   | 分配 count 个 T，返回 Res     | import std::mem; |
+| `std::mem::alloc<T>(count)` | 分配未初始化的数组，返回资源所有者 | import std::mem; |
+| `std::mem::null_alloc<T>(count)` | 分配数组，普通字段清零，资源字段使用各自的空值 | import std::mem; |
 | std::mem::dealloc<T>(owner) | 消耗并释放 Res                | import std::mem; |
 
 `cast` 不支持引用之间、引用与整数之间或函数指针与整数之间的转换。使用地址时，调用者负责保证对齐、访问权限和生命周期。
@@ -870,7 +875,7 @@ func main() -> i32 {
 }
 ```
 
-`unsafe_create` 移入已有对象时也会转移其资源成员的所有权。返回的引用不会自动释放对象。只能用原始指针调用一次 `unsafe_delete`，之后所有指向该对象的引用都失效。
+`unsafe_create` 移入已有对象时也会转移其资源成员的所有权。`unsafe_delete` 会先析构这些成员，再释放对象。见 `mlc example unsafe-object`。返回的引用不会自动释放对象。只能用原始指针调用一次 `unsafe_delete`，之后所有指向该对象的引用都失效。
 
 alloc 是低层内存分配，不初始化元素；调用方须先写入再读取。
 分配失败、负数数量或分配字节数溢出时直接终止程序，不展开栈，也不运行 RAII 清理。
@@ -989,6 +994,8 @@ func main() -> i32 {
 ```
 
 `MutexRef` 离开作用域或提前返回时自动解锁。移动它会一并转移解锁责任，不能将它传到其他线程，也不能让取得的引用比它活得更久。锁不可重入，同一线程再次调用同一把锁的 `get()` 前，应先让上一个 `MutexRef` 离开作用域。
+
+`mlc example mutex` 展示了两个线程在同一把锁下更新两个字段。工作线程需要获取这把锁时，主线程应先释放自己的 `MutexRef` 再调用 `join()`，否则双方可能互相等待。
 
 ### 原子整数和工作线程
 

@@ -46,6 +46,10 @@ generate methods with a standalone binding and a `macro unit` group.
 
 | Topic | Example | What to observe |
 | --- | --- | --- |
+| Single-object allocation | [unsafe-object](sources/unsafe_object.mml) | Update a field through its address, then delete the object and watch its ticket release. |
+| Foreign handles | [ffi-resource](sources/ffi_resource.mml) | Bind a C allocation directly to a resource and move the owner before cleanup. |
+| Shared ownership | [shared-owners](sources/shared_owners.mml) | Clone an Rc locally and send an Arc clone to a worker. |
+| Scoped locking | [mutex](sources/mutex.mml) | Keep two totals consistent and release the guard on each loop iteration. |
 | Resource handles | `resource` | Moving handle 0 closes it exactly once. The -1 sentinel is skipped. |
 | Typed registration | `generic-resource` | A generic cleanup callback runs when the owner leaves the block. |
 | Nested cleanup | `nested-resources` | A replacement and scope exit each release one occupied slot. |

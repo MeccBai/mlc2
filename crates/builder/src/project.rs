@@ -70,7 +70,7 @@ impl StdType {
 pub struct ProjectFile {
     #[serde(default, rename = "CTFE")]
     pub ctfe: CtfeConfig,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_safe")]
     pub safe: SafeProfiles,
     pub project: Project,
 }
@@ -89,12 +89,15 @@ pub struct SafeProfiles {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
 struct SafeOverrides {
-    integer_overflow: Option<bool>,
-    division_by_zero: Option<bool>,
+    divide: Option<bool>,
     array_bounds: Option<bool>,
     move_check: Option<bool>,
     lifetime_check: Option<bool>,
     borrow_check: Option<bool>,
+}
+
+fn deserialize_safe<'de, D: serde::Deserializer<'de>>(d: D) -> Result<SafeProfiles, D::Error> {
+    SafeProfiles::deserialize(d).map_err(|e| serde::de::Error::custom(format!("[Safe] {e}")))
 }
 
 impl SafeProfiles {
@@ -109,8 +112,7 @@ impl SafeProfiles {
         };
         let base = self.common;
         SafeConfig {
-            integer_overflow: profile.integer_overflow.unwrap_or(base.integer_overflow),
-            division_by_zero: profile.division_by_zero.unwrap_or(base.division_by_zero),
+            divide: profile.divide.unwrap_or(base.divide),
             array_bounds: profile.array_bounds.unwrap_or(base.array_bounds),
             move_check: profile.move_check.unwrap_or(base.move_check),
             lifetime_check: profile.lifetime_check.unwrap_or(base.lifetime_check),

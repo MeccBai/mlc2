@@ -700,14 +700,18 @@ func main()->i32 { std::println!("{} {}", 1.0e-7, 1.0e300); return 0; }"#,
 }
 
 #[test]
-fn runtime_safety_reports_the_source_and_failure() {
+fn runtime_safety_reports_reason_without_location() {
     for (body, reason) in [
         ("var a=[1,2]; var i=2; a[i]=1;", "array index out of bounds"),
+        ("var y=0; var x=1/y;", "division by zero"),
+        ("var x:u32=1; var y:u32=0; x %= y;", "division by zero"),
+        ("var x=(-2147483647-1); var y=-1; x /= y;", "signed division overflow (MIN / -1)"),
+        ("var x=(-2147483647-1); var y=-1; var r=x%y;", "signed remainder overflow (MIN % -1)"),
     ] {
         let (_, result) = compile(&format!("func main()->i32 {{\n{body}\nreturn 0;}}"), true);
         let stderr = String::from_utf8_lossy(&result.stderr);
         assert!(
-            !result.status.success() && stderr.contains(reason) && stderr.contains("main.mml:2:"),
+            !result.status.success() && stderr.lines().any(|line| line == format!("[Safe] {reason}")),
             "{body}: {stderr}"
         );
     }

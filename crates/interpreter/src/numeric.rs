@@ -161,12 +161,22 @@ impl Interpreter<'_> {
             return Ok(self.boolean(result));
         }
         let result = match op {
-            Add => a.wrapping_add(b),
-            Subtract => a.wrapping_sub(b),
-            Multiply => a.wrapping_mul(b),
+            Add | Subtract | Multiply => {
+                let value = match op {
+                    Add => a.checked_add(b),
+                    Subtract => a.checked_sub(b),
+                    _ => a.checked_mul(b),
+                };
+                value.filter(|v| wrap(*v, base) == *v)
+                    .ok_or(EvalError::Undefined("integer overflow"))?
+            }
             Divide | Remainder if b == 0 => return Err(EvalError::Undefined("division by zero")),
-            Divide if base.signed() && a == -(1_i128 << (base.bits() - 1)) && b == -1 => {
-                return Err(EvalError::Undefined("signed division overflow"));
+            Divide | Remainder if base.signed() && a == -(1_i128 << (base.bits() - 1)) && b == -1 => {
+                return Err(EvalError::Undefined(if matches!(op, Divide) {
+                    "signed division overflow (MIN / -1)"
+                } else {
+                    "signed remainder overflow (MIN % -1)"
+                }));
             }
             Divide => a / b,
             Remainder => a % b,
@@ -191,7 +201,7 @@ impl Interpreter<'_> {
         let scalar = value.scalar_value()?;
         let base = self.scalar_type(scalar.ty)?;
         if base.data_type() == DataType::Float {
-            Ok(parse_float(&scalar, base)? == 0.0)
+            Ok(false)
         } else {
             Ok(parse_integer(&scalar)? == 0)
         }

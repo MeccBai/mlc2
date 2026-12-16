@@ -1,0 +1,32 @@
+// unsafe_object: Move a resource into a single heap object and delete it once.
+// Run: mlc run unsafe_object.mml
+// Expected output (/ separates lines): value=42 / released=7
+import std;
+import std::mem;
+
+resource Ticket: i32 {
+    null = -1;
+    deconstruct = release(self);
+}
+
+func release(id: i32) {
+    std::println!("released={}", id);
+}
+
+unit Job {
+    pub ticket: res<Ticket>;
+    pub value: i32;
+};
+
+#[unsafe]#
+func main() -> i32 {
+    var ticket: res<Ticket> = 7;
+    // The allocation owns the ticket. The returned pointer has no automatic cleanup.
+    var job = std::mem::unsafe_create(Job{ticket, 40});
+    var slot = std::mem::address<i32>(std::mem::get_addr(@mut job->value));
+    $slot += 2;
+    std::println!("value={}", job->value);
+    // Delete through the original pointer. Both job and slot are now invalid.
+    std::mem::unsafe_delete(job);
+    return 0;
+}

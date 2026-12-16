@@ -9,17 +9,23 @@ import std;
 import std::fmt;
 import std::meta;
 
-macro func show_each!(values: std::meta::Args<std::fmt::Display>) {
+func emit(label:str, text:std::String) {
+    std::println!("{}={}", label, text.view());
+}
+
+macro func show_each!(label:str, values: std::meta::Args<std::fmt::Display>) {
     static for value in values {
-        std::println!("{}", value);
+        emit(label, std::meta::auto_call(value, format));
     }
 }
 
 func main() {
-    show_each!(42, true, "hello");
-    show_each!();
+    show_each!("item", 42, true, "hello");
+    show_each!("unused");
 }
 ```
+
+`static for` 为每个实参展开一次 `emit` 调用。`std::meta::auto_call(value, format)` 选择该实参的格式化方法，返回 `std::String`。第二次调用只传入标签，参数包为空，因此没有输出。
 
 - 定义模块需显式导入 `std::meta`。只调用已导入的宏时，无需额外导入它。
 - 宏名在定义和调用时都带 `!`。宏可以声明固定参数和返回类型，参数包可省略，若有则必须放在末尾。`Args` 接受异构实参，`Args<约束名>` 逐个检查约束，`Pack<T>` 则要求所有元素共用类型 `T`。

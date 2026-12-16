@@ -37,8 +37,12 @@ func main() -> i32 {
   releases its allocation and invalidates the owner. Ordinary non-owning Ref values
   cannot be passed instead. Scope exit automatically cleans up resources not already
   moved or released. Units containing resources receive recursive cleanup.
-- `cast<T>(input)` converts numeric values or explicitly reinterprets reference
-  types. Numeric conversions do not check value ranges. Integer narrowing keeps
+- `std::mem::get_addr(value)` returns the address of a reference or function
+  pointer as a target-width unsigned integer.
+- `std::mem::unsafe_create(value)` moves one value into heap storage and returns
+  a mutable reference. Call `std::mem::unsafe_delete(ptr)` exactly once through
+  the original pointer to destroy the value and free the storage.
+- `cast<T>(input)` converts numeric values. Reference casts are forbidden. Numeric conversions do not check value ranges. Integer narrowing keeps
   the low bits; widening respects source signedness. Float-to-integer conversion
   truncates toward zero; the truncated result must fit the destination type.
 - `str::len(text)` accepts native `str` and returns its UTF-8 byte length as `u64`.

@@ -450,6 +450,7 @@ struct ExpressionInfo {
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct LinearBody {
+    pub guard_divide: bool,
     pub source_file: Option<crate::ast::config::FileId>,
     instructions: Vec<ExprInst>,
     statements: Vec<Stmt>,

@@ -10,6 +10,14 @@ fn scalar_source(value: &ConstValue, symbols: &dyn Resolution) -> Result<String,
     } else {
         match symbols.get_type(value.ty).unqualified() {
             CompileType::Base(base) if base.data_type() == DataType::Boolean => value.value.clone(),
+            // The positive magnitude of MIN cannot be negated in its signed width.
+            CompileType::Base(base)
+                if base.data_type() == DataType::Integer
+                    && base.signed()
+                    && value.value.parse::<i128>() == Ok(-(1i128 << (base.bits() - 1))) =>
+            {
+                format!("{}::min()", base.name())
+            }
             CompileType::Base(base) => {
                 let mut literal = value.value.clone();
                 if base.data_type() == DataType::Float && !literal.contains(['.', 'e', 'E']) {

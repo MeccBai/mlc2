@@ -35,6 +35,7 @@ mlc run swap.mml
 | 类型与资源 | unions | 带数据的候选类型与解包 |
 | 类型与资源 | globals | 全局 const、运行期 val 与局部可变副本 |
 | 类型与资源 | memory | 分配、初始化、显式释放 |
+| 类型与资源 | [unsafe-object](../../crates/examples/sources/unsafe_object.mml) | 创建单个对象、访问字段地址、删除时释放资源成员 |
 | 类型与资源 | resources | 借用作用域、move 与自动释放 |
 | 宏 | macros | 自定义 `macro func`、固定参数、异构参数包和 `static for` |
 | 宏 | type-bound-macros | `macro<T>`、字段反射、接口绑定和 `macro unit` |
@@ -57,6 +58,8 @@ mlc run swap.mml
 | 借用 | iterator-lifetime | 迭代器最后一次使用后扩容 |
 | 借用 | two-phase-borrow | 可变调用的实参求值期间读取接收者 |
 | 并发 | threads | 显式原子内存序、线程启动和 join |
+| 并发 | [shared-owners](../../crates/examples/sources/shared_owners.mml) | `Rc` 的局部共享、`Arc` 跨线程共享和引用计数 |
+| 并发 | [mutex](../../crates/examples/sources/mutex.mml) | 在同一个 `MutexRef` 作用域内更新两个字段 |
 | 宏 | operator-pack | Add 重载和带约束的 Pack |
 | 宏 | meta-options | 遍历 union 候选和枚举字面量 |
 | 宏 | meta-auto-call | 经一层引用调用 Display |
@@ -66,6 +69,23 @@ mlc run swap.mml
 | 标准库 | result | 返回并匹配带类型的错误 |
 | 标准库 | standard-packs | 同构参数包构造向量及求和 |
 | 互操作 | c-interop | C ABI、printf、NUL 终止字符串 |
+| 互操作 | [ffi-resource](../../crates/examples/sources/ffi_resource.mml) | 用 `ffi = only` 接管 C 分配的指针，移动后只释放一次 |
+
+## 资源和并发练习
+
+```powershell
+mlc example unsafe-object > unsafe_object.mml
+mlc run unsafe_object.mml
+mlc example mutex > mutex.mml
+mlc run mutex.mml
+```
+
+- 在 `unsafe-object` 中，观察 `value=42` 后的 `released=7`。对象持有的票据随 `unsafe_delete` 一起释放。
+- 在 `ffi-resource` 中，试着将 `malloc` 的返回值先存进局部变量，再用它初始化资源。编译器会拒绝这种提升。移动已经建好的资源则合法。
+- 在 `shared-owners` 中，观察工作线程结束后主线程的 `Arc` 还剩几个所有者。
+- 在 `mutex` 中，每批工作同时更新件数与总价。两个线程完成后应得到 `items=200 total=600`。
+
+## 其他提示
 
 注意 `unit<T> Box` 与 `Base::func<T>` 的泛型归属不同：前者参数属于类型，
 后者参数属于函数。当前关联泛型示例使用普通 `unit Base {}`，

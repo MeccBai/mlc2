@@ -127,25 +127,17 @@ impl Expander<'_> {
                     let mut value = self.linear_operand(divisor, &temps).value;
                     let operand = self.load(&mut value);
                     code.append(&mut value.code);
+                    if !matches!(value.ty, LlvmType::Int(_)) {
+                        continue;
+                    }
                     let zero = self.allocate();
-                    let compare = if matches!(value.ty, LlvmType::Float | LlvmType::Double) {
-                        Instruction::FloatCompare {
-                            target: zero,
-                            condition: crate::instruction::FloatCondition::OEq,
-                            ty: value.ty,
-                            lhs: operand,
-                            rhs: IrValue::Val("0.0".into()),
-                        }
-                    } else {
-                        Instruction::Compare {
-                            target: zero,
-                            condition: crate::instruction::Condition::Eq,
-                            ty: value.ty,
-                            lhs: operand,
-                            rhs: IrValue::Integer(0),
-                        }
-                    };
-                    code.push(compare);
+                    code.push(Instruction::Compare {
+                        target: zero,
+                        condition: crate::instruction::Condition::Eq,
+                        ty: value.ty,
+                        lhs: operand,
+                        rhs: IrValue::Integer(0),
+                    });
                     let then_label = format!("{label}.zero.{index}");
                     let else_label = format!("{label}.nonzero.{index}");
                     code.push(Instruction::ConditionalBranch {

@@ -110,6 +110,8 @@ mlc build lib.mml --type shared
 mlc example list          # 列出内嵌示例
 mlc example hello-world   # 仅打印源码，不编译或运行
 mlc example generics
+mlc example ffi-resource > ffi_resource.mml
+mlc run ffi_resource.mml
 mlc ll main.mml             # 仅生成 LLVM IR，默认 build/ll/<mode>/<triplet>
 mlc ll main.mml -o ir       # 指定 .ll 输出目录
 mlc symbols packages/c_std/0.4.0/source/c_std/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
@@ -193,6 +195,19 @@ mlc run hello
 `setup` reads packages/packages.toml beneath MLC, converts all package .h/.toml declarations first, and compiles all .mml modules into each package's .compiled directory. It ignores Project.toml/user configuration and invokes no linker or archiver. --triplet and profile flags restrict preparation; setup rejects --lib-dir and -o.
 
 Missing imports report the actual source and symbol paths searched. Missing entries, declaration inputs, Project.toml, explicit config files and native tools/libraries include their expected paths. The optional default user configuration may still be absent.
+
+## 整数除法保护
+
+在 `Project.toml` 中配置运行期保护，默认开启。`[Safe.Debug]` 和 `[Safe.Release]` 可分别覆盖该设置。
+
+```toml
+[Safe]
+Divide = true
+```
+
+整数 `/`、`%`、`/=`、`%=` 的除数为零，或有符号整数的最小值除以 -1、对 -1 取余时，程序向标准错误打印 `[Safe]` 和原因，随后立即终止。关闭保护后，这些运算的运行期行为未定义。浮点运算不受影响。
+
+编译期能确定的上述错误和整数算术溢出始终报错。运行期加减乘不检查溢出。旧项目请删除 `IntegerOverflow`，并将 `DivisionByZero` 改为 `Divide`。
 
 ## 编译期求值预算
 

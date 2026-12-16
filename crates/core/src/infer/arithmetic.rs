@@ -39,6 +39,16 @@ pub(super) fn arithmetic(
                 report("division by zero");
                 return None;
             }
+            if ty.signed() && b == -1 && a == -(1i128 << (ty.bits() - 1))
+                && matches!(op, Divide | Remainder)
+            {
+                report(if matches!(op, Divide) {
+                    "signed division overflow (MIN / -1)"
+                } else {
+                    "signed remainder overflow (MIN % -1)"
+                });
+                return None;
+            }
             let result = match op {
                 Add => a.checked_add(b),
                 Subtract => a.checked_sub(b),

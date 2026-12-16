@@ -1,0 +1,24 @@
+// shared_owners: Clone an Rc locally and send an Arc clone to a worker.
+// Run: mlc run shared_owners.mml
+// Expected output (/ separates lines): local owners=2 / sum=42 owners=1
+import std;
+import std::thread;
+
+func read(value: std::Arc<i32>) -> i32 {
+    return $value.get();
+}
+
+func main() -> i32 {
+    val local = std::Rc<i32>::new(21);
+    anonymous {
+        val copy = local.clone();
+        std::println!("local owners={}", copy.strong_count());
+    }
+
+    // Rc stays on this thread. Copy the integer into a new Arc.
+    val shared = std::Arc<i32>::new($local.get());
+    var worker = std::thread::spawn(function_get(read), shared.clone());
+    val sum = worker.join() + $shared.get();
+    std::println!("sum={} owners={}", sum, shared.strong_count());
+    return sum - 42;
+}

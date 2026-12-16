@@ -696,7 +696,10 @@ fn reports_each_ctfe_arithmetic_failure() {
     let (_, output) = compile(
         r#"const func add(a:i32,b:i32)->i32{return a+b;}
 const func divide(a:i32,b:i32)->i32{return a/b;}
+const func remainder(a:i32,b:i32)->i32{return a%b;}
 func main()->i32{
+    const z=remainder((-2147483647-1),-1);
+    const w=divide((-2147483647-1),-1);
     const x=add(2147483647,1);
     const y=divide(1,0);
     return 0;
@@ -705,7 +708,7 @@ func main()->i32{
     );
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
-    for message in ["integer overflow", "division by zero", "2 errors generated"] {
+    for message in ["[Safe] integer overflow", "[Safe] division by zero", "MIN / -1", "MIN % -1", "4 errors generated"] {
         assert_eq!(errors.matches(message).count(), 1, "{errors}");
     }
     assert!(!errors.contains("MaxTime"), "{errors}");

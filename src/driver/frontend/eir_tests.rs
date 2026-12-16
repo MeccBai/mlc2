@@ -32,7 +32,7 @@ fn integer_overflow_checks_are_independent_of_optimization() {
     for optimized in [false, true] {
         let checked = generate_eir(source, SafeConfig::default(), optimized).unwrap();
         assert!(!checked.contains("with.overflow"));
-        let safe = toml::from_str("IntegerOverflow = false").unwrap();
+        let safe = toml::from_str("Divide = false").unwrap();
         let unchecked = generate_eir(source, safe, optimized).unwrap();
         assert!(unchecked.contains(" = add i32"));
         assert!(!unchecked.contains("with.overflow"));
@@ -40,19 +40,23 @@ fn integer_overflow_checks_are_independent_of_optimization() {
 }
 
 #[test]
-fn division_and_remainder_use_native_operations_without_guards() {
+fn float_division_is_unguarded() {
+    let source = "func divide(x:f64,y:f64)->f64{return x/y;} func main()->i32{return 0;}";
+    let ir = generate_eir(source, SafeConfig::default(), false).unwrap();
+    assert!(ir.contains("fdiv double") && !ir.contains("llvm.trap"));
+}
+
+#[test]
+fn division_and_remainder_respect_divide_guards() {
     let source = "func divide(x:f64,y:f64)->f64{return x/y;} \
         func test(x:i32,y:i32)->bool{return y!=0 && x%y!=0;} \
         func discarded(x:i32,y:i32){val unused = x/y;} \
         func main()->i32{return 0;}";
-    let safe = SafeConfig {
-        integer_overflow: false,
-        ..SafeConfig::default()
-    };
+    let safe = SafeConfig::default();
     let ir = generate_eir(source, safe, true).unwrap();
     assert!(ir.contains("fdiv double"), "{ir}");
     assert!(ir.contains("srem i32"), "{ir}");
-    assert!(!ir.contains("llvm.trap"), "{ir}");
+    assert!(ir.contains("llvm.trap"), "{ir}");
     let root = tempfile::tempdir().unwrap();
     IrCompiler::init(HOST_TRIPLET)
         .unwrap()
@@ -60,13 +64,13 @@ fn division_and_remainder_use_native_operations_without_guards() {
         .unwrap();
 
     let project: mlc_builder::project::ProjectFile = toml::from_str(
-        "[Safe]\nDivisionByZero = false\nIntegerOverflow = false\n[Project]\nName = \"checks\"\nVersion = \"1.0.0\"\nOutputDir = \"build\"\nTargets = []",
+        "[Safe]\nDivide = false\n[Project]\nName = \"checks\"\nVersion = \"1.0.0\"\nOutputDir = \"build\"\nTargets = []",
     ).unwrap();
     let disabled = project.safe.for_mode(Default::default());
     assert_eq!(
         disabled,
         SafeConfig {
-            division_by_zero: false,
+            divide: false,
             ..safe
         }
     );
@@ -77,7 +81,7 @@ fn division_and_remainder_use_native_operations_without_guards() {
 #[test]
 fn static_zero_divisors_are_rejected_independently_of_runtime_guards() {
     let safe = SafeConfig {
-        division_by_zero: false,
+        divide: false,
         ..SafeConfig::default()
     };
     for (body, divisor) in [
@@ -90,11 +94,22 @@ fn static_zero_divisors_are_rejected_independently_of_runtime_guards() {
         let source = format!("func divide(x:i32)->i32{{{body}}} func main()->i32{{return 0;}}");
         let report = generate_eir(&source, safe, false).unwrap_err();
         let issue = &report.diagnostics[0];
-        assert_eq!(issue.message, "Division by zero", "{source}");
+        assert_eq!(issue.message, "[Safe] division by zero", "{source}");
         assert_eq!(
             &source[issue.source.as_ref().unwrap().span.clone()],
             divisor
         );
+    }
+
+    for (expr, reason) in [
+        ("i32::min()/(-1)", "MIN / -1"),
+        ("(-2147483647-1)%(-1)", "MIN % -1"),
+        ("2147483647+1", "integer overflow"),
+    ] {
+        let source = format!("func main()->i32{{return {expr};}}");
+        let report = generate_eir(&source, safe, false).unwrap_err();
+        let message = &report.diagnostics[0].message;
+        assert!(message.starts_with("[Safe]") && message.contains(reason), "{message}");
     }
 
     // The zero in the following multiplication is not the divisor.

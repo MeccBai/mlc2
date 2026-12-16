@@ -63,13 +63,6 @@ pub(super) fn resolve_native(
         return Err(EirError { span });
     }
 
-    if operators
-        .iter()
-        .any(|op| matches!(op, Operator::Divide | Operator::Remainder))
-    {
-        check_divisors(config, &operands, &operators, symbols)?;
-    }
-
     if let Some(target) = compound_target {
         let recipe = operands
             .iter()
@@ -159,6 +152,12 @@ pub(super) fn resolve_native(
             operand.constant = Some(ConstantValue::Immediate(ConstantData::Scalar(literal)));
         }
     }
+    if operators.iter().any(|op| matches!(
+        op,
+        Operator::Add | Operator::Subtract | Operator::Multiply | Operator::Divide | Operator::Remainder
+    )) {
+        check_arithmetic(config, &operands, &operators, symbols)?;
+    }
     let ty = if operators
         .iter()
         .rev()
@@ -192,7 +191,7 @@ pub(super) fn resolve_native(
     Ok(result)
 }
 
-fn check_divisors(
+fn check_arithmetic(
     config: &mut Config,
     operands: &[(ResolvedOperand, Span)],
     operators: &[Operator],
@@ -214,6 +213,16 @@ fn check_divisors(
                     .zip(right)
                     .map(|(left, right)| ConstantValue::Infix(vec![left, right], vec![op.clone()]));
                 let span = Span::from(left_span.start..right_span.end);
+                let result = match result {
+                    Some(recipe) if recipe.is_inline() => {
+                        let value = recipe.evaluate(config, symbols, Some(span));
+                        if config.is_poisoned() {
+                            return Err(EirError { span });
+                        }
+                        value.map(ConstantValue::Immediate)
+                    }
+                    other => other,
+                };
                 stack.push((result, span));
             }
         }

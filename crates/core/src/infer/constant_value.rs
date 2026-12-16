@@ -300,7 +300,7 @@ impl ConstantValue {
                                             CompileError::IllegalUse(
                                                 IllegalUseError::ConstantEvaluation {
                                                     reason: format!(
-                                                        "{reason} in constant expression"
+                                                        "[Safe] {reason} in constant expression"
                                                     ),
                                                 },
                                             ),

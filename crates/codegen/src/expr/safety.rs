@@ -4,7 +4,7 @@ use crate::instruction::{Condition, Operator};
 impl Expander<'_> {
     pub(super) fn runtime_failure(&mut self, code: &mut Vec<Instruction>, reason: &str) {
         let mut message = String::new();
-        if let Some(source) = self.source {
+        if self.symbols.ctfe_worker && let Some(source) = self.source {
             message.push_str(source.current_file().trim_start_matches(r"\\?\"));
             if let Some(position) = source.source_position(self.current_span) {
                 message.push_str(&format!(":{}:{}", position.line, position.column));
@@ -12,9 +12,9 @@ impl Expander<'_> {
             message.push_str(": ");
         }
         message.push_str(if self.symbols.ctfe_worker {
-            "CTFE error: "
+            "CTFE error: [Safe] "
         } else {
-            "runtime error: "
+            "[Safe] "
         });
         message.push_str(reason);
         message.push('\n');
@@ -80,15 +80,13 @@ impl Expander<'_> {
             code.push(instruction);
             return;
         };
-        if !self.symbols.ctfe_worker {
+        let division = matches!(op, Operator::SDiv | Operator::UDiv | Operator::SRem | Operator::URem);
+        if !self.symbols.ctfe_worker && !(self.guard_divide && division) {
             code.push(instruction);
             return;
         }
         let ty = LlvmType::Int(bits);
-        if matches!(
-            op,
-            Operator::SDiv | Operator::UDiv | Operator::SRem | Operator::URem
-        ) {
+        if division && !matches!(rhs, IrValue::Integer(n) if *n != 0) {
             let zero = self.allocate();
             code.push(Instruction::Compare {
                 target: zero,
@@ -99,9 +97,9 @@ impl Expander<'_> {
             });
             self.guard_arithmetic(code, zero, "division by zero");
         }
-        let overflow = self.allocate();
         match op {
             Operator::Add | Operator::Sub | Operator::Mul => {
+                let overflow = self.allocate();
                 let operation = match op {
                     Operator::Add => "add",
                     Operator::Sub => "sub",
@@ -135,7 +133,8 @@ impl Expander<'_> {
                 self.guard_arithmetic(code, overflow, "integer overflow");
                 return;
             }
-            Operator::SDiv | Operator::SRem => {
+            Operator::SDiv | Operator::SRem if !matches!(rhs, IrValue::Integer(n) if *n != -1) => {
+                let overflow = self.allocate();
                 // LLVM requires the guard before evaluating MIN / -1 or MIN % -1.
                 let min = self.allocate();
                 let negative_one = self.allocate();
@@ -157,9 +156,14 @@ impl Expander<'_> {
                     lhs: IrValue::Reg(min),
                     rhs: IrValue::Reg(negative_one),
                 });
-                self.guard_arithmetic(code, overflow, "integer overflow");
+                let reason = match op {
+                    Operator::SDiv => "signed division overflow (MIN / -1)",
+                    _ => "signed remainder overflow (MIN % -1)",
+                };
+                self.guard_arithmetic(code, overflow, reason);
             }
             Operator::Shl | Operator::LShr | Operator::AShr => {
+                let overflow = self.allocate();
                 code.push(Instruction::Compare {
                     target: overflow,
                     condition: Condition::UGe,

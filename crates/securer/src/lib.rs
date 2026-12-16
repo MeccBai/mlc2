@@ -17,8 +17,7 @@ use mlc_syntax::parser::out::Span;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(default, rename_all = "PascalCase", deny_unknown_fields)]
 pub struct SafeConfig {
-    pub integer_overflow: bool,
-    pub division_by_zero: bool,
+    pub divide: bool,
     pub array_bounds: bool,
     pub move_check: bool,
     pub lifetime_check: bool,
@@ -28,8 +27,7 @@ pub struct SafeConfig {
 impl Default for SafeConfig {
     fn default() -> Self {
         Self {
-            integer_overflow: true,
-            division_by_zero: true,
+            divide: true,
             array_bounds: true,
             move_check: true,
             lifetime_check: true,
@@ -60,6 +58,9 @@ pub struct SafetyError {
 
 impl fmt::Display for SafetyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if !matches!(self.kind, SafetyErrorKind::ArrayIndexOutOfBounds { .. }) {
+            f.write_str("[Safe] ")?;
+        }
         f.write_str(match self.kind {
             SafetyErrorKind::ArrayIndexOutOfBounds { index, length } => {
                 return mlc_diagnostic::error::IllegalUseError::ArrayIndexOutOfBounds {

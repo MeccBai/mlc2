@@ -6,10 +6,15 @@ import std::fmt;
 import std::meta;
 
 
+func emit(label:str, text:std::String) {
+    std::println!("{}={}", label, text.view());
+}
+
 macro func show_each!(label:str, values:std::meta::Args<std::fmt::Display>) {
     // A fixed str argument must resolve to a literal during expansion.
     static for value in values {
-        std::println!("{}={}", label, value);
+        // Each argument selects its own Display.format method.
+        emit(label, std::meta::auto_call(value, format));
     }
 }
 

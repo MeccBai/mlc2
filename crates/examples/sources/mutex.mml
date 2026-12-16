@@ -1,0 +1,35 @@
+// mutex: Protect two related counters with one scoped mutex guard.
+// Run: mlc run mutex.mml
+// Expected output (/ separates lines): items=200 total=600
+import std;
+import std::thread;
+
+unit Totals {
+    pub items: i32;
+    pub total: i32;
+};
+
+func add_batch(totals: $std::Mutex<Totals>) -> i32 {
+    var i = 0;
+    while (i < 100) {
+        // Keep the guard on this thread and release it at the end of each iteration.
+        var held = totals->get();
+        var data = held.get_mut();
+        data->items += 1;
+        data->total += 3;
+        i += 1;
+    }
+    return i;
+}
+
+func main() -> i32 {
+    val totals = std::Mutex<Totals>::new(Totals{0, 0});
+    var a = std::thread::spawn(function_get(add_batch), @totals);
+    var b = std::thread::spawn(function_get(add_batch), @totals);
+    // Both workers need the lock, so join them before taking it here.
+    val expected = a.join() + b.join();
+    val held = totals.get();
+    val data = held.get_ref();
+    std::println!("items={} total={}", data->items, data->total);
+    return data->items - expected;
+}

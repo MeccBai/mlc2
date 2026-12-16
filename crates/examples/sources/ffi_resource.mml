@@ -1,0 +1,29 @@
+// ffi_resource: Adopt a direct C allocation with an ffi-only resource policy.
+// Run: mlc run ffi_resource.mml
+// Expected output (/ separates lines): acquired / freed
+import std;
+import c_std::lib;
+
+resource Buffer: $mut i8 {
+    null = null;
+    ffi = only;
+    deconstruct = release(self);
+}
+
+func release(p: $mut i8) {
+    c_std::lib::free(p);
+    std::println!("freed");
+}
+
+func consume(owner: res<Buffer>) {
+    std::println!("acquired");
+    // The owner leaves scope here. A null handle skips release.
+}
+
+func main() -> i32 {
+    // Bind the C return value immediately. A saved pointer cannot be promoted later.
+    var buffer: res<Buffer> = c_std::lib::malloc(32);
+    // Passing the resource moves ownership into consume.
+    consume(buffer);
+    return 0;
+}

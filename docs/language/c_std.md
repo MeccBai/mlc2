@@ -43,6 +43,12 @@ Functions involving C long, fpos_t, time_t or tm layout are kept out of universa
 
 Function-pointer APIs (qsort/bsearch/atexit/signal), va_list APIs, long double, wide-character and macro-only interfaces are omitted because the restricted parser cannot faithfully describe them. UCRT does not export callable fabsf/frexpf/hypotf/ldexpf symbols, so those four names are omitted; the corresponding double APIs are available. C macro constants and globals are not synthesized.
 
+## Owning a C pointer
+
+Use `ffi = only;` on a pointer resource when the owning handle must come directly from an imported C function. Bind the return value in the resource declaration. Saving the pointer in an ordinary variable first prevents promotion. You can then move the resource to another owner.
+
+The [ffi-resource example](../../crates/examples/sources/ffi_resource.mml) pairs `malloc` with `free`. For an open file, pair `fopen` with `fclose`. Borrowed pointers such as the result of `getenv` must stay borrowed. The resource policy cannot determine whether a C function transfers ownership.
+
 ## Preparing declarations
 
 ```powershell

@@ -31,6 +31,7 @@ struct Lowered {
 }
 
 struct Expander<'a> {
+    guard_divide: bool,
     source: Option<&'a crate::ast::config::Config>,
     strings: &'a super::memory::StringPool,
     current_span: mlc_core::parser::out::Span,
@@ -68,6 +69,7 @@ impl IrGenerator {
         destination: Option<Destination<'_>>,
     ) -> (usize, LlvmValue, bool) {
         let mut expander = Expander {
+            guard_divide: body.guard_divide,
             source: body.source_file.and_then(|file| symbols.config(file)),
             current_span: body.span(range),
             next: start,

@@ -219,11 +219,11 @@ pub const EXAMPLES: &[Example] = &[
         "closed=0\n"
     ),
     example!(
-        "threads",
-        "Share an atomic counter between workers and join both tasks",
-        "threads",
-        "Concurrency",
-        "2000\n"
+        "unsafe-object",
+        "Move a resource into a single heap object and delete it once",
+        "unsafe_object",
+        "Types and resources",
+        "value=42\nreleased=7\n"
     ),
     example!(
         "generic-resource",
@@ -252,6 +252,27 @@ pub const EXAMPLES: &[Example] = &[
         "two_phase_borrow",
         "Types and resources",
         "second=1 third=7\n"
+    ),
+    example!(
+        "threads",
+        "Share an atomic counter between workers and join both tasks",
+        "threads",
+        "Concurrency",
+        "2000\n"
+    ),
+    example!(
+        "shared-owners",
+        "Clone an Rc locally and send an Arc clone to a worker",
+        "shared_owners",
+        "Concurrency",
+        "local owners=2\nsum=42 owners=1\n"
+    ),
+    example!(
+        "mutex",
+        "Protect two related counters with one scoped mutex guard",
+        "mutex",
+        "Concurrency",
+        "items=200 total=600\n"
     ),
     example!(
         "macros",
@@ -378,6 +399,13 @@ pub const EXAMPLES: &[Example] = &[
         "standard_packs",
         "Standard library",
         "sum=15 length=3\n"
+    ),
+    example!(
+        "ffi-resource",
+        "Adopt a direct C allocation with an ffi-only resource policy",
+        "ffi_resource",
+        "Interoperability",
+        "acquired\nfreed\n"
     ),
     example!(
         "c-interop",
