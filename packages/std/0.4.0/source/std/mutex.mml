@@ -46,19 +46,25 @@ func destroy(lock:$mut u64) {
     if (system::pthread::pthread_mutex_destroy(lock) != 0) { std::builtin::abort(); }
 }
 
-export unit NativeStorage {
+// Keep the lock and payload at a stable address until the last guard is dropped.
+export unit<T> NativeStorage {
     pub words: [u64:8];
+    pub data: T;
 };
 
 #[unsafe]#
-func dispose(lock:$mut u64) {
-    destroy(lock);
-    std::mem::__free_one<NativeStorage>(cast<$mut NativeStorage>(lock));
+pub NativeStorage<T>::func dispose(mut self) {
+    destroy(@mut self->words[0]);
+    std::mem::unsafe_delete(self);
 }
 
-export resource NativeLock: $mut u64 {
+func<B> dispose(block:$mut B) {
+    block->dispose();
+}
+
+export resource<B> NativeLock: $mut B {
     null = null;
-    deconstruct = dispose(self);
+    deconstruct = dispose<B>(self);
 }
 
 export resource LockGuard: $mut u64 {
@@ -68,9 +74,8 @@ export resource LockGuard: $mut u64 {
 }
 
 export unit<T> Storage {
-    pub words: $mut u64;
-    pub lock: res<NativeLock>;
-    pub data: T;
+    pub block: $mut NativeStorage<T>;
+    pub lock: res<NativeLock,$mut NativeStorage<T>>;
 };
 
 doc {
@@ -89,13 +94,18 @@ export unit<T> MutexRef {
     guard: res<LockGuard>;
 };
 
+func<T> initialize(block:$mut NativeStorage<T>) -> $mut NativeStorage<T> {
+    init(@mut block->words[0]);
+    return block;
+}
+
 #[unsafe]#
 export Mutex<T>::func new(value:T) -> Mutex<T> {
     // Eight aligned words cover pthread_mutex_t on the supported 64-bit targets.
-    var words = cast<$mut u64>(std::mem::__alloc_one<NativeStorage>());
-    init(words);
-    var lock:res<NativeLock> = words;
-    var storage = Storage<T>{words, lock, value};
+    var words:[u64:8] = [0];
+    var block = std::mem::unsafe_create(NativeStorage<T>{words,value});
+    var lock:res<NativeLock,$mut NativeStorage<T>> = initialize<T>(block);
+    var storage = Storage<T>{block, lock};
     return Mutex<T>{Arc<Storage<T>>::new(storage)};
 }
 
@@ -107,12 +117,14 @@ api Mutex<T>::func get(self) -> MutexRef<T> {
 }
 
 pub MutexRef<T>::func locked(shared:$Arc<Storage<T>>) -> MutexRef<T> {
-    val storage = shared->get();
-    var lock = storage->words;
-    acquire(lock);
-    var guard:res<LockGuard> = lock;
-    var data = cast<$mut T>(@storage->data);
-    return MutexRef<T>{shared->clone(), data, guard};
+    return MutexRef<T>::from_block(shared->clone(), shared->get()->block);
+}
+
+MutexRef<T>::func from_block(owner:Arc<Storage<T>>, block:$mut NativeStorage<T>) -> MutexRef<T> {
+    acquire(@mut block->words[0]);
+    var guard:res<LockGuard> = @mut block->words[0];
+    var data = @mut block->data;
+    return MutexRef<T>{owner, data, guard};
 }
 
 api MutexRef<T>::func get_mut(mut self) -> $mut T {

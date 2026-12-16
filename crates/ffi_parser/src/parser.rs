@@ -166,7 +166,7 @@ impl Parser {
                 generics: vec![],
                 params,
                 return_type: returns,
-                attributes: vec!["c_abi".into()],
+                attributes: vec!["ffi".into()],
             },
         })
     }

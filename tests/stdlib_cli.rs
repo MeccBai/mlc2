@@ -535,6 +535,7 @@ import std;
 import c_std::io;
 import c_std::runtime;
 import c_std::lib;
+import std::mem;
 func significant_digits(text:str)->u64 {
     var index:u64=0; var digits:u64=0; var significant:u64=0;
     while(index<str::len(text)) {
@@ -548,25 +549,27 @@ func significant_digits(text:str)->u64 {
     }
     return significant;
 }
+#[unsafe]#
 func check_float(bits:u64,wanted:u64)->i32 {
     var value:f64=0.0;
-    val slot=cast<$mut u64>(@mut value);$slot=bits;
+    val slot=std::mem::address<u64>(std::mem::get_addr(@mut value));$slot=bits;
     var actual=std::format!("{}",value);
     var marker:i8=0; var end=@mut marker;
     val parsed=c_std::lib::strtod(actual.as_ptr(),@mut end);
-    if($(cast<$u64>(@parsed))!=bits || significant_digits(actual.view())!=wanted){
+    if($(std::mem::address<u64>(std::mem::get_addr(@parsed)))!=bits || significant_digits(actual.view())!=wanted){
         c_std::io::printf(const_c_str("float bits=%llu actual=%s expected precision=%llu\n"),bits,actual.as_ptr(),wanted);
         return 1;
     }
     return 0;
 }
+#[unsafe]#
 func check_float32(bits:u32,wanted:u64)->i32 {
     var value:f32=cast<f32>(0.0);
-    val slot=cast<$mut u32>(@mut value);$slot=bits;
+    val slot=std::mem::address<u32>(std::mem::get_addr(@mut value));$slot=bits;
     var actual=std::format!("{}",value);
     var marker:i8=0; var end=@mut marker;
     val parsed=c_std::lib::strtof(actual.as_ptr(),@mut end);
-    if($(cast<$u32>(@parsed))!=bits || significant_digits(actual.view())!=wanted){
+    if($(std::mem::address<u32>(std::mem::get_addr(@parsed)))!=bits || significant_digits(actual.view())!=wanted){
         c_std::io::printf(const_c_str("float32 bits=%u actual=%s expected precision=%llu\n"),bits,actual.as_ptr(),wanted);
         return 1;
     }
@@ -583,9 +586,10 @@ func check_integer(bits:u64)->i32 {
     if(c_std::runtime::strcmp(actual_signed.as_ptr(),@expected[0])!=0){return 3;}
     return 0;
 }
+#[unsafe]#
 func special(bits:u64,expected:str)->i32 {
     var value:f64=0.0;
-    val slot=cast<$mut u64>(@mut value);$slot=bits;
+    val slot=std::mem::address<u64>(std::mem::get_addr(@mut value));$slot=bits;
     var actual=std::format!("{}",value);
     if(c_std::runtime::strcmp(actual.as_ptr(),const_c_str(expected))!=0){return 4;}
     return 0;

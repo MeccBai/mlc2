@@ -26,11 +26,17 @@ export unit<T> RcBlock {
     pub data: T;
 };
 
+func<T> retain_rc(block:$mut RcBlock<T>) -> $mut RcBlock<T> {
+    if (block->count == u64::max()) { std::builtin::abort(); }
+    block->count += 1;
+    return block;
+}
+
 #[unsafe]#
 pub RcBlock<T>::func release_owner(mut self) {
     self->count -= 1;
     if (self->count == 0) {
-        std::mem::__free_one<RcBlock<T>>(self);
+        std::mem::unsafe_delete(self);
     }
 }
 
@@ -48,10 +54,8 @@ doc {
 }
 #[unsafe]#
 export Rc<T>::func new(value:T) -> Rc<T> {
-    var block = std::mem::__alloc_one<RcBlock<T>>();
-    block->count = 1;
-    block->data = value;
-    var owner:res<RcOwner,$mut RcBlock<T>> = block;
+    var block = std::mem::unsafe_create(RcBlock<T>{0,value});
+    var owner:res<RcOwner,$mut RcBlock<T>> = retain_rc<T>(block);
     return Rc<T>{block,owner};
 }
 
@@ -60,9 +64,7 @@ doc {
 }
 api Rc<T>::func clone(self) -> Rc<T> {
     var block = self->block;
-    if (block->count == u64::max()) { std::builtin::abort(); }
-    block->count += 1;
-    var owner:res<RcOwner,$mut RcBlock<T>> = block;
+    var owner:res<RcOwner,$mut RcBlock<T>> = retain_rc<T>(block);
     return Rc<T>{block,owner};
 }
 
@@ -85,10 +87,15 @@ export unit<T> ArcBlock {
     pub data: T;
 };
 
+func<T> retain_arc(block:$mut ArcBlock<T>) -> $mut ArcBlock<T> {
+    if (block->count.fetch_add(1, Order::Relaxed) >= i64::max()) { std::builtin::abort(); }
+    return block;
+}
+
 #[unsafe]#
 pub ArcBlock<T>::func release_owner(mut self) {
     if (self->count.fetch_sub(1, Order::AcqRel) == 1) {
-        std::mem::__free_one<ArcBlock<T>>(self);
+        std::mem::unsafe_delete(self);
     }
 }
 
@@ -106,10 +113,8 @@ doc {
 }
 #[unsafe]#
 export Arc<T>::func new(value:T) -> Arc<T> {
-    var block = std::mem::__alloc_one<ArcBlock<T>>();
-    block->count = Atomic<u64>::new(1);
-    block->data = value;
-    var owner:res<ArcOwner,$mut ArcBlock<T>> = block;
+    var block = std::mem::unsafe_create(ArcBlock<T>{Atomic<u64>::new(0),value});
+    var owner:res<ArcOwner,$mut ArcBlock<T>> = retain_arc<T>(block);
     return Arc<T>{block,owner};
 }
 
@@ -118,8 +123,7 @@ doc {
 }
 api Arc<T>::func clone(self) -> Arc<T> {
     var block = self->block;
-    if (block->count.fetch_add(1, Order::Relaxed) >= i64::max()) { std::builtin::abort(); }
-    var owner:res<ArcOwner,$mut ArcBlock<T>> = block;
+    var owner:res<ArcOwner,$mut ArcBlock<T>> = retain_arc<T>(block);
     return Arc<T>{block,owner};
 }
 

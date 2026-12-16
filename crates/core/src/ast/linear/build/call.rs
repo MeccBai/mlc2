@@ -239,7 +239,9 @@ fn finish(
     let parent_is_const = context.is_some_and(|context| {
         matches!(*context.belong(), EnumBool::False(index) if !index.is_empty() && symbols.get_function_regular(index).constant)
     });
-    if parent_is_const && (pointer.is_some() || symbol.attributes.contains(&FuncAttribute::Cabi)) {
+    if parent_is_const
+        && (pointer.is_some() || symbol.attributes.iter().any(FuncAttribute::uses_c_abi))
+    {
         return Err(illegal(
             config,
             IllegalUseError::ConstantEvaluation {

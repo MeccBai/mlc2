@@ -106,7 +106,7 @@ impl FuncBody {
                     );
                 }
             };
-            if attributes.contains(&FuncAttribute::Cabi) {
+            if attributes.iter().any(FuncAttribute::uses_c_abi) {
                 return report(
                     Err(("const functions cannot call C functions".into(), *span)),
                     config,

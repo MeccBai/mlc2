@@ -136,7 +136,9 @@ pub(super) fn resolve_builtin(
             span,
         ));
     }
-    if types.len() != definition.type_arguments {
+    if types.len() != definition.type_arguments
+        && !(types.is_empty() && matches!(kind, Builtin::UnsafeCreate | Builtin::UnsafeDelete))
+    {
         return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
     }
     let target = types
@@ -163,31 +165,6 @@ pub(super) fn resolve_builtin(
     let str_type = symbols.local_type("str").expect("native str");
     let uintptr = symbols.get_base(DataType::Integer, config.ptr_size * 8, false);
     match kind {
-        Builtin::AllocOne => {
-            let element_type = target.unwrap();
-            let ty = element_type.make_ref(symbols, true);
-            let one = scalar_constant(
-                ConstValue {
-                    ty: uintptr,
-                    value: "1".into(),
-                },
-                span,
-            )
-            .into_input(span)?;
-            return Ok(ResolvedOperand::value(
-                OperandSource::Intrinsic {
-                    op: Intrinsic::Alloc {
-                        element_type,
-                        null_init: true,
-                        raw: true,
-                    },
-                    values: vec![one],
-                    result_type: Some(ty),
-                    span,
-                },
-                ty,
-            ));
-        }
         Builtin::IsDebug => return Ok(boolean_constant(!config.release_build, span, symbols)),
         Builtin::HostOs => {
             let value = match mlc_manifest::System::host() {
@@ -351,28 +328,66 @@ pub(super) fn resolve_builtin(
                 Some(target.make_ref(symbols, true)),
             )
         }
+        Builtin::GetAddr => {
+            if !matches!(symbols.get_type(source).unqualified(), CompileType::Ref(r) if !r.ownership)
+                && !matches!(
+                    symbols.get_type(source).unqualified(),
+                    CompileType::Function(_)
+                )
+            {
+                return Err(invalid(config));
+            }
+            (Some(Intrinsic::Cast { target: uintptr }), Some(uintptr))
+        }
         Builtin::Cast => {
             let target = target.expect("cast target");
-            let address_cast = allows_memory(context, symbols)
-                && uintptr.type_check(false, &target, symbols)
-                && matches!(
-                    symbols.get_type(source).unqualified(),
-                    CompileType::Ref(_) | CompileType::Function(_)
-                );
             if !matches!(
                 (
                     symbols.get_type(source).unqualified(),
                     symbols.get_type(target).unqualified()
                 ),
                 (CompileType::Base(_), CompileType::Base(_))
-                    | (CompileType::Ref(_), CompileType::Ref(_))
-            ) && !address_cast
-            {
+            ) {
                 return Err(invalid(config));
             }
             (
                 Some(Intrinsic::Cast { target }),
                 Some(target.with_immutability(false, symbols)),
+            )
+        }
+        Builtin::UnsafeCreate => {
+            let element_type = target.unwrap_or(source).with_immutability(false, symbols);
+            if !element_type.type_check(false, &source, symbols)
+                || source.is_ref(symbols)
+                || source.is_async(symbols)
+            {
+                return Err(invalid(config));
+            }
+            if let Some(OperandSource::Aggregate {
+                structure, values, ..
+            }) = &mut operands[0].0.source
+            {
+                let ty = element_type.make_ref(symbols, true);
+                return Ok(ResolvedOperand::value(
+                    OperandSource::Intrinsic {
+                        result_type: Some(ty),
+                        op: Intrinsic::Create {
+                            element_type,
+                            aggregate: Some(*structure),
+                        },
+                        values: std::mem::take(values),
+                        span,
+                    },
+                    ty,
+                ));
+            }
+            targets[0] = Some(element_type);
+            (
+                Some(Intrinsic::Create {
+                    element_type,
+                    aggregate: None,
+                }),
+                Some(element_type.make_ref(symbols, true)),
             )
         }
         Builtin::Alloc | Builtin::NullAlloc => {
@@ -413,13 +428,18 @@ pub(super) fn resolve_builtin(
                 Some(result),
             )
         }
-        Builtin::FreeOne => {
-            let element = target.unwrap();
-            if !matches!(symbols.get_type(source).unqualified(), CompileType::Ref(r)
-                if !r.ownership && r.mut_base && r.level == 1 && element.type_check(false,&r.base,symbols))
+        Builtin::UnsafeDelete => {
+            let CompileType::Ref(r) = symbols.get_type(source).unqualified() else {
+                return Err(invalid(config));
+            };
+            if r.ownership
+                || !r.mut_base
+                || r.level != 1
+                || target.is_some_and(|t| !t.type_check(false, &r.base, symbols))
             {
                 return Err(invalid(config));
             }
+            let element = r.base;
             let reference = RefType::new(element, 1, true).owned();
             let name = reference.format(symbols);
             let resource_type = symbols

@@ -115,8 +115,18 @@ pub struct TempUnit {
     pub attributes: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum FfiPolicy {
+    #[default]
+    Deny,
+    Allow,
+    Only,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TempResource {
+    #[serde(default)]
+    pub ffi: FfiPolicy,
     #[serde(default)]
     pub no_send: bool,
     pub null: Spanned<Option<i128>>,

@@ -810,17 +810,67 @@ resource LocalHandle: i32 {
 }
 ```
 
+### 引用提升为资源
+
+引用类型的句柄只能在取得引用时直接绑定为 `res<策略>`。先保存为普通引用、再用变量或字段提升会报错。内置 `Mem` 不接受裸引用提升。自定义策略的 `ffi` 选项控制直接初始化的来源。
+
+| 策略 | 普通取址或普通函数返回的引用 | 外部函数直接返回的引用 |
+|---|---|---|
+| `ffi = false;`（默认） | 允许 | 拒绝 |
+| `ffi = true;` | 允许 | 允许 |
+| `ffi = only;` | 拒绝 | 允许 |
+
+三种策略都允许空值初始化和同类型资源移动。整数句柄不受该选项影响。只有在外部函数确实转移所有权时，才应由资源接管返回值。
+
+```mml
+import c_std::io;
+
+resource File: $mut i8 {
+    null = null;
+    ffi = only;
+    deconstruct = close(self);
+}
+
+func close(p:$mut i8) { c_std::io::fclose(p); }
+
+func main() {
+    var file:res<File> = c_std::io::fopen(const_c_str("data.txt"), const_c_str("rb"));
+}
+```
+
 ## 19. 内建调用与 C IO
 
 | 调用                        | 用途                          | 是否需 import    |
 |-----------------------------|-------------------------------|------------------|
-| cast<T>(value)              | 显式基本类型 / Ref 转换       | 否               |
+| cast<T>(value)              | 仅限基本类型之间的显式转换       | 否               |
 | const_c_str("text")         | 静态只读 C 字符串，自动追加零 | 否               |
 | function_call(pointer, args...) | 显式间接调用 | 否 |
 | function_get(name)         | 普通函数地址                  | 否               |
 | function_get<T,...>(name)  | 泛型函数实例地址              | 否               |
+| `std::mem::get_addr(ref)` | 取得引用或函数指针的地址，按目标位宽返回 u32 或 u64 | import std::mem; |
+| `std::mem::address<T>(addr)` | 从地址取得可变引用 | import std::mem; |
+| `std::mem::unsafe_create(value)` | 分配并构造一个对象，返回普通可变引用 | import std::mem; |
+| `std::mem::unsafe_delete(ptr)` | 析构并释放单个对象 | import std::mem; |
 | std::mem::alloc<T>(count)   | 分配 count 个 T，返回 Res     | import std::mem; |
 | std::mem::dealloc<T>(owner) | 消耗并释放 Res                | import std::mem; |
+
+`cast` 不支持引用之间、引用与整数之间或函数指针与整数之间的转换。使用地址时，调用者负责保证对齐、访问权限和生命周期。
+
+```mml
+import std::mem;
+
+unit Body { pub value:i32; };
+
+#[unsafe]#
+func main() -> i32 {
+    var p = std::mem::unsafe_create(Body{42});
+    val n = p->value;
+    std::mem::unsafe_delete(p);
+    return n - 42;
+}
+```
+
+`unsafe_create` 移入已有对象时也会转移其资源成员的所有权。返回的引用不会自动释放对象。只能用原始指针调用一次 `unsafe_delete`，之后所有指向该对象的引用都失效。
 
 alloc 是低层内存分配，不初始化元素；调用方须先写入再读取。
 分配失败、负数数量或分配字节数溢出时直接终止程序，不展开栈，也不运行 RAII 清理。
@@ -1017,7 +1067,7 @@ export func add_c(a:i32,b:i32) -> i32 { return a + b; }
 func main() -> i32 { return add_c(1,2); }
 ```
 
-c_abi 选择 C ABI，不自动导出；export 决定外部符号可见性。
+用 `#[c_abi]#` 为 MML 定义的函数指定 C 调用约定，用 `export` 控制外部可见性。`mlc symbols` 给导入的外部函数自动标记 `#[ffi]#`，源码不能手写这个属性。
 C ABI 函数使用原名，不使用内部模块修饰名。
 C ABI Unit 不允许泛型或 Interface；Union 不允许 C ABI。
 C ABI 函数不允许泛型，参数中不能出现非 C ABI Unit（包含经 Ref / 数组包装的情况）。

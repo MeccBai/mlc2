@@ -273,7 +273,13 @@ pub fn convert_toml(input: &Path, output: &Path) -> Result<(), mlc_diagnostic::R
     {
         return Err("TOML conversion requires a declaration-only Object = None manifest".into());
     }
+    // Declaration-only inputs describe imports, including legacy c_abi prototypes.
+    for function in &mut manifest.symbols.functions {
+        function.attributes.retain(|a| a != "c_abi" && a != "ffi");
+        function.attributes.push("ffi".into());
+    }
     manifest.config.format_version = FORMAT_VERSION;
+    manifest.config.symbols_hash = manifest.computed_symbols_hash()?;
     write_atomic(output, &to_binary(&manifest)?).map_err(Into::into)
 }
 

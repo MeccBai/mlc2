@@ -119,7 +119,7 @@ impl LlvmFunc {
         if !generics.is_empty() {
             return Err(DeclarationError::GenericFunction);
         }
-        let c_abi = attributes.contains(&FuncAttribute::Cabi);
+        let c_abi = attributes.iter().any(FuncAttribute::uses_c_abi);
         let mut result = Self {
             name: if c_abi {
                 name.rsplit("::").next().unwrap_or(name).into()

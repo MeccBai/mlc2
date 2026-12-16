@@ -45,8 +45,9 @@ pub enum Builtin {
     IsDebug,
     Alloc,
     NullAlloc,
-    AllocOne,
-    FreeOne,
+    UnsafeCreate,
+    UnsafeDelete,
+    GetAddr,
     Address,
     Cast,
     Dealloc,
@@ -146,11 +147,12 @@ impl BuiltinModule {
             Builtin::Alloc => {
                 "Allocate storage for count elements of T. Initialize each element before reading it."
             }
-            Builtin::AllocOne => {
-                "Allocate one null-initialized object for a custom owner. Release it exactly once using __free_one."
+            Builtin::UnsafeCreate => {
+                "Move a value into a new allocation. Release it exactly once with unsafe_delete."
             }
-            Builtin::FreeOne => {
-                "Drop and free one object created by __alloc_one after its last use."
+            Builtin::UnsafeDelete => "Destroy and free one object returned by unsafe_create.",
+            Builtin::GetAddr => {
+                "Get a reference or function pointer address as a target-sized unsigned integer."
             }
             Builtin::NullAlloc => {
                 "Allocate storage for count elements of T. Initialize each owner to its null sentinel and zero-fill ordinary fields."
@@ -255,8 +257,9 @@ impl BuiltinModule {
                 Builtin::Alloc | Builtin::NullAlloc => {
                     (vec![("count", ty("u64"))], Some(resource()))
                 }
-                Builtin::AllocOne => (vec![], Some(reference())),
-                Builtin::FreeOne => (vec![("pointer", reference())], None),
+                Builtin::UnsafeCreate => (vec![("value", ty("T"))], Some(reference())),
+                Builtin::UnsafeDelete => (vec![("pointer", reference())], None),
+                Builtin::GetAddr => (vec![("pointer", ty("u64"))], Some(ty("u64"))),
                 Builtin::Dealloc => (vec![("pointer", resource())], None),
                 Builtin::Address => (vec![("address", ty("u64"))], Some(reference())),
                 // The call checker handles scalar types and width-dependent results.

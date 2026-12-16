@@ -528,7 +528,7 @@ fn global_constants_need_an_immediate_value_in_the_ctfe_worker() {
 #[test]
 fn const_functions_allow_reference_parameters_and_internal_aliasing() {
     let (root, output) = compile(
-        "unit Box{pub p:$mut i32;};const func unused(p:$i32)->i32{return $p;}const func<T> write(a:$mut T,b:$T,value:T)->T{$a=value;return $b;}const func nested(box:Box)->i32{return write<i32>(box.p,cast<$i32>(box.p),17);}const func calculate()->i32{var a=9;return nested(Box{@mut a});}func main()->i32{const result=calculate();return result;}",
+        "unit Box{pub p:$mut i32;};const func unused(p:$i32)->i32{return $p;}const func<T> write(a:$mut T,b:$T,value:T)->T{$a=value;return $b;}const func nested(box:Box)->i32{return write<i32>(box.p,@box.p[0],17);}const func calculate()->i32{var a=9;return nested(Box{@mut a});}func main()->i32{const result=calculate();return result;}",
         HOST,
     );
     success(&output);

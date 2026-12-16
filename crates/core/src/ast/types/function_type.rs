@@ -110,7 +110,7 @@ impl FunctionType {
             returns: symbol.ret_type,
             c_abi: symbol
                 .attributes
-                .contains(&crate::ast::attribute::FuncAttribute::Cabi),
+                .iter().any(crate::ast::attribute::FuncAttribute::uses_c_abi),
             variadic: symbol.params.last().is_some_and(|(_, name)| name == "..."),
             signature,
         }

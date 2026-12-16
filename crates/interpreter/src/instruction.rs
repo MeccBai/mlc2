@@ -344,7 +344,7 @@ impl Execution<'_, '_> {
                 bytes.truncate(length);
                 Ok(Value::String(bytes))
             }
-            Alloc { .. } | Dealloc { .. } | Address { .. } => {
+            Create { .. } | Alloc { .. } | Dealloc { .. } | Address { .. } => {
                 Err(EvalError::Unsupported("allocation or raw address builtin"))
             }
         }

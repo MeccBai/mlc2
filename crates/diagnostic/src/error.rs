@@ -60,6 +60,9 @@ pub enum IllegalUseError {
     ResourceAggregateUnsupported,
     EnumValueRequiresPrefix,
     InvalidStringLiteral,
+    ResourceReferenceSource,
+    ResourceFfiDenied,
+    ExpectedForeignResult,
     InvalidBuiltinArgument {
         name: String,
     },

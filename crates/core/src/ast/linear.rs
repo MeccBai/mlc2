@@ -201,6 +201,11 @@ pub enum Intrinsic {
         signed: bool,
     },
 
+    Create {
+        element_type: TypeIndex,
+        // Some carries the struct/array flag when the inputs are individual fields.
+        aggregate: Option<bool>,
+    },
     Alloc {
         element_type: TypeIndex,
         null_init: bool,

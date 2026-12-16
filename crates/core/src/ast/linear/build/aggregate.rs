@@ -428,11 +428,56 @@ pub(in crate::ast) fn prepare_binding(
                 })
             ))
     {
+        let handle = unit.members[0].member_type;
+        if handle.is_ref(symbols) && !value.ty.is_empty() {
+            use crate::parser::out::FfiPolicy;
+            let ffi = &unit.resource.as_ref().unwrap().declaration.ffi;
+            let foreign = match &value.source {
+                Some(OperandSource::Call {
+                    callee: super::super::Callee::Function(index),
+                    ..
+                }) => symbols
+                    .get_function_regular(*index)
+                    .attributes
+                    .contains(&crate::ast::attribute::FuncAttribute::Ffi),
+                Some(
+                    OperandSource::Unary {
+                        op: Operator::AddressOf | Operator::MutOf,
+                        ..
+                    }
+                    | OperandSource::Call {
+                        callee: super::super::Callee::Interface(_),
+                        ..
+                    }
+                    | OperandSource::Intrinsic { .. },
+                ) => false,
+                _ => {
+                    return Err(illegal(
+                        config,
+                        IllegalUseError::ResourceReferenceSource,
+                        span,
+                    ));
+                }
+            };
+            match (ffi, foreign) {
+                (FfiPolicy::Deny, true) => {
+                    return Err(illegal(config, IllegalUseError::ResourceFfiDenied, span));
+                }
+                (FfiPolicy::Only, false) => {
+                    return Err(illegal(
+                        config,
+                        IllegalUseError::ExpectedForeignResult,
+                        span,
+                    ));
+                }
+                _ => {}
+            }
+        }
         value = aggregate(
             config,
             target,
             true,
-            vec![unit.members[0].member_type],
+            vec![handle],
             vec![(span, value)],
             span,
             symbols,

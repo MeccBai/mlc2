@@ -10,6 +10,10 @@ fn resource_errors_are_reported_before_generation() {
     let lib = support::library();
     for (body, message) in [
         ("var p = std::mem::alloc<i32>(1);", "explicit res owner"),
+        ("var x=1; var q=cast<$i32>(@x);", "Invalid argument or target type"),
+        ("var x=1; var q=cast<u64>(@x);", "Invalid argument or target type"),
+        ("var q=cast<u64>(function_get(main));", "Invalid argument or target type"),
+        ("var p:res=std::mem::alloc<i32>(1); std::mem::unsafe_delete(p);", "Invalid argument or target type"),
         ("var p = @mut 1; var q:res $mut i32 = p;", "assignment"),
     ] {
         fs::write(
@@ -281,4 +285,95 @@ func main()->i32 {exercise();return 0;}
     );
     assert!(out.status.success(), "{out:?}");
     assert!(out.stdout.ends_with(b"20"), "{out:?}");
+}
+
+#[test]
+fn ffi_reference_policy_accepts_only_immediate_initializers() {
+    let out = policy_program(
+        r#"
+import c_std::lib;
+import c_std::io;
+resource Owned:$mut i8 { ffi=only; null=null; no_send=true; deconstruct=release(self); }
+resource Mixed:$mut i8 { null=null; ffi=true; deconstruct=release(self); }
+resource Borrowed:$mut i8 { null=null; ffi=true; deconstruct=finish(self); }
+func finish(p:$mut i8){}
+func release(p:$mut i8){ c_std::lib::free(p); c_std::io::putchar(88); }
+func main()->i32{
+    var empty:res<Owned> = null;
+    var a:res<Owned> = c_std::lib::malloc(8);
+    var b = a;
+    var c:res<Mixed> = c_std::lib::calloc(1,8);
+    var x:i8=0;
+    var ordinary:res<Borrowed> = @mut x;
+    return 0;
+}
+"#,
+    );
+    assert!(
+        out.status.success() && out.stdout.ends_with(b"XX"),
+        "{out:?}"
+    );
+
+    for (policy, init, expected) in [
+        ("", "c_std::lib::malloc(8)", "forbids FFI"),
+        ("ffi=false;", "c_std::lib::malloc(8)", "forbids FFI"),
+        ("ffi=only;", "@mut x", "requires a direct FFI"),
+        ("ffi=only;", "local(@mut x)", "requires a direct FFI"),
+        ("ffi=only;", "p", "without an intermediate"),
+        ("ffi=true;", "p", "without an intermediate"),
+        ("", "q", "without an intermediate"),
+        ("ffi=true;ffi=false;", "@mut x", "Duplicate ffi"),
+    ] {
+        let source = format!(
+            r#"
+import c_std::lib;
+resource Handle:$mut i8 {{null=null;{policy}deconstruct=close(self);}}
+func close(p:$mut i8){{}}
+#[c_abi]# func local(p:$mut i8)->$mut i8{{return p;}}
+func main()->i32{{
+    var x:i8=1;
+    var p=c_std::lib::malloc(8);
+    var q=@mut x;
+    var h:res<Handle> = {init};
+    return 0;
+}}
+"#
+        );
+        let out = policy_program(&source);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(expected),
+            "{policy} {init}: {out:?}"
+        );
+    }
+}
+
+#[test]
+fn create_moves_and_delete_drops_once() {
+    let out = policy_program(
+        r#"
+import std::mem;
+import c_std::io;
+resource Token:i32 {null=-1;deconstruct=release(self);}
+func release(id:i32){c_std::io::putchar(id);}
+unit Object {pub token:res<Token>;};
+#[unsafe]# func main()->i32{
+    var t:res<Token> = 65;
+    var obj=Object{t};
+    var p=std::mem::unsafe_create(obj);
+    std::mem::unsafe_delete(p);
+    var t2:res<Token> = 66;
+    var p2=std::mem::unsafe_create(Object{t2});
+    std::mem::unsafe_delete(p2);
+    var q=std::mem::unsafe_create(42);
+    var r=std::mem::address<i32>(std::mem::get_addr(q));
+    val n=$r;
+    std::mem::unsafe_delete(q);
+    return n-42;
+}
+"#,
+    );
+    assert!(
+        out.status.success() && out.stdout.ends_with(b"AB") && !out.stdout.ends_with(b"AAB"),
+        "{out:?}"
+    );
 }

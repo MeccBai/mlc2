@@ -47,7 +47,7 @@ pub(super) fn qualify(
                     symbol.attributes.insert(FuncAttribute::Cabi);
                 }
             }
-            if !symbol.attributes.contains(&FuncAttribute::Cabi) {
+            if !symbol.attributes.iter().any(FuncAttribute::uses_c_abi) {
                 symbol.name = qualified(&target.module_name, &symbol.name);
             }
         }
@@ -58,7 +58,7 @@ pub(super) fn qualify(
             .collect();
         for index in interfaces {
             let symbol = file.interfaces.get_mut(index);
-            if !symbol.attributes.contains(&FuncAttribute::Cabi) {
+            if !symbol.attributes.iter().any(FuncAttribute::uses_c_abi) {
                 symbol.name = qualified(&target.module_name, &symbol.name);
             }
         }

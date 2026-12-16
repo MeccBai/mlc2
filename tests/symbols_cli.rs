@@ -21,6 +21,7 @@ fn converts_handwritten_c_declarations_without_building() {
     );
     let artifact = mlc_builder::artifacts::load(&root.path().join("io.sym")).unwrap();
     let functions = &artifact.manifest.symbols.functions;
+    assert!(functions.iter().all(|f| f.attributes == ["ffi"]));
     assert_eq!(
         functions
             .iter()

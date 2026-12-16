@@ -2,6 +2,57 @@ use super::*;
 use crate::instruction::Condition;
 
 impl Expander<'_> {
+    pub(super) fn emit_create(
+        &mut self,
+        element: TypeIndex,
+        aggregate: Option<bool>,
+        args: impl Iterator<Item = Lowered>,
+    ) -> Lowered {
+        let mut code = Vec::new();
+        let mut inputs = args
+            .map(|mut arg| {
+                let value = self.load(&mut arg.value);
+                code.append(&mut arg.value.code);
+                TypedValue {
+                    ty: arg.value.ty,
+                    value,
+                }
+            })
+            .collect::<Vec<_>>();
+        let bits =
+            (mlc_core::ast::types::TypeLookup::target_layout(self.symbols).ptr_size * 8) as u32;
+        let mut one = self.emit_wide_integer(1, bits);
+        code.append(&mut one.value.code);
+        one.value.code = code;
+        let mut result = self.emit_alloc(element, false, true, one);
+        if let Some(structure) = aggregate {
+            let slot = LlvmValue {
+                code: vec![],
+                ty: IrGenerator::type_lowering(element, self.symbols),
+                reg: result.value.reg,
+                in_reg: false,
+            };
+            let fields = inputs.into_iter().map(|v| (Vec::new(), v)).collect();
+            let initialized = self.emit_aggregate(
+                element,
+                structure,
+                fields,
+                Some(Destination {
+                    slot: &slot,
+                    fresh: true,
+                }),
+            );
+            result.value.code.extend(initialized.value.code);
+        } else {
+            result.value.code.push(Instruction::Store {
+                pointer: IrValue::Reg(result.value.reg.unwrap()),
+                value: inputs.pop().unwrap(),
+                align: None,
+            });
+        }
+        result
+    }
+
     pub(super) fn emit_dealloc(
         &mut self,
         resource: TypeIndex,

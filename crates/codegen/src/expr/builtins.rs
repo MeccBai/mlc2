@@ -17,9 +17,16 @@ impl Expander<'_> {
         if matches!(op, Intrinsic::Atomic { .. }) {
             return self.concurrency(op, args);
         }
+        if let Intrinsic::Create {
+            element_type,
+            aggregate,
+        } = op
+        {
+            return self.emit_create(element_type, aggregate, args);
+        }
         let first = args.next().unwrap();
         match op {
-            Intrinsic::Atomic { .. } => unreachable!(),
+            Intrinsic::Atomic { .. } | Intrinsic::Create { .. } => unreachable!(),
             Intrinsic::Alloc {
                 element_type,
                 null_init,

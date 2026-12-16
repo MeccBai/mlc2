@@ -1,5 +1,5 @@
 use super::*;
-use crate::parser::out::TempResource;
+use crate::parser::out::{FfiPolicy, TempResource};
 
 pub(super) fn parser<'tokens, I>()
 -> impl Parser<'tokens, I, RawItem, extra::Err<ParseError<'tokens>>> + Clone
@@ -48,28 +48,65 @@ where
                 .delimited_by(keyword(Token::LParen), keyword(Token::RParen)),
         )
         .then_ignore(keyword(Token::Semicolon));
-    let no_send = super::super::split::ident()
-        .filter(|s| s == "no_send")
-        .ignore_then(operator(Token::Assign))
-        .ignore_then(select! {
-            TokenPack::Data { kind: Token::True, .. } => true,
-            TokenPack::Data { kind: Token::False, .. } => false,
-        })
-        .then_ignore(keyword(Token::Semicolon))
-        .or_not();
-    let body = no_send
+    #[derive(Clone)]
+    enum Flag {
+        NoSend(bool),
+        Ffi(FfiPolicy),
+    }
+    let boolean = select! {
+        TokenPack::Data { kind: Token::True, .. } => true,
+        TokenPack::Data { kind: Token::False, .. } => false,
+    };
+    let flag = choice((
+        super::super::split::ident()
+            .filter(|s| s == "no_send")
+            .ignore_then(operator(Token::Assign))
+            .ignore_then(boolean.clone())
+            .map(Flag::NoSend),
+        super::super::split::ident()
+            .filter(|s| s == "ffi")
+            .ignore_then(operator(Token::Assign))
+            .ignore_then(
+                boolean
+                    .map(|b| if b { FfiPolicy::Allow } else { FfiPolicy::Deny })
+                    .or(super::super::split::ident()
+                        .filter(|s| s == "only")
+                        .to(FfiPolicy::Only)),
+            )
+            .map(Flag::Ffi),
+    ))
+    .then_ignore(keyword(Token::Semicolon))
+    .repeated()
+    .collect::<Vec<_>>();
+    let body = flag
         .clone()
         .then(sentinel)
-        .then(no_send.clone())
+        .then(flag.clone())
         .then(release)
-        .then(no_send)
+        .then(flag)
         .try_map(|((((first, null), middle), release), last), span| {
-            let mut flags = [first, middle, last].into_iter().flatten();
-            let no_send = flags.next().unwrap_or(false);
-            if flags.next().is_some() {
-                return Err(Rich::custom(span, "Duplicate no_send in resource policy"));
+            let mut no_send = None;
+            let mut ffi = None;
+            for item in first.into_iter().chain(middle).chain(last) {
+                match item {
+                    Flag::NoSend(v) => {
+                        if no_send.replace(v).is_some() {
+                            return Err(Rich::custom(span, "Duplicate no_send in resource policy"));
+                        }
+                    }
+                    Flag::Ffi(v) => {
+                        if ffi.replace(v).is_some() {
+                            return Err(Rich::custom(span, "Duplicate ffi in resource policy"));
+                        }
+                    }
+                }
             }
-            Ok((null, release, no_send))
+            Ok((
+                null,
+                release,
+                no_send.unwrap_or_default(),
+                ffi.unwrap_or_default(),
+            ))
         });
     keyword(Token::ResourcePolicy)
         .ignore_then(generic_params())
@@ -78,7 +115,7 @@ where
         .then(type_parser())
         .then(body.delimited_by(keyword(Token::LBrace), keyword(Token::RBrace)))
         .then_ignore(keyword(Token::Semicolon).or_not())
-        .try_map(|(((generics, name), ty), (null, (release, arguments), no_send)), span| {
+        .try_map(|(((generics, name), ty), (null, (release, arguments), no_send, ffi)), span| {
             if generics.len() > 1 || generics.iter().any(|p| p.const_type.is_some()) {
                 return Err(Rich::custom(span, "A resource accepts at most one type parameter"));
             }
@@ -95,7 +132,7 @@ where
                 }
             }
             Ok(RawItem::Unit {
-                resource: Some(TempResource { no_send, null, release, arguments: arguments.unwrap_or_default() }),
+                resource: Some(TempResource { ffi, no_send, null, release, arguments: arguments.unwrap_or_default() }),
                 members: vec![TempUnitMember {
                     name: "$handle".into(),
                     name_span: name.1,

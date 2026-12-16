@@ -200,7 +200,7 @@ impl ConstantValue {
                 let result_type = symbol.ret_type?;
                 if symbol
                     .attributes
-                    .contains(&crate::ast::attribute::FuncAttribute::Cabi)
+                    .iter().any(crate::ast::attribute::FuncAttribute::uses_c_abi)
                 {
                     config.submit_error(
                         CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {

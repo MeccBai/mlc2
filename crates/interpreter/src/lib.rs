@@ -114,7 +114,7 @@ impl<'a> Interpreter<'a> {
                 )
             }
         };
-        if attributes.contains(&FuncAttribute::Cabi)
+        if attributes.iter().any(FuncAttribute::uses_c_abi)
             || attributes
                 .iter()
                 .any(|attr| matches!(attr, FuncAttribute::Interrupt(_)))

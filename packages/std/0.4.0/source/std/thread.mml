@@ -96,7 +96,7 @@ export unit<T, R> AsyncResult {
 
 #[unsafe]#
 func<T, R> execute(state: $mut State<T, R>) {
-    set_flag(cast<u64>(@state->cancel));
+    set_flag(std::mem::get_addr(@state->cancel));
     state->result = function_call(state->worker, state->input);
     set_flag(0);
 }
@@ -119,7 +119,7 @@ pub AsyncResult<T, R>::func start(worker: func(T) -> R, input: T) -> AsyncResult
     state[0].cancel = Atomic<u32>::new(0);
     state[0].worker = worker;
     state[0].input = input;
-    val handle = native_start(cast<u64>(function_get<T, R>(run_worker)), cast<u64>(@mut state[0]));
+    val handle = native_start(std::mem::get_addr(function_get<T, R>(run_worker)), std::mem::get_addr(@mut state[0]));
     return AsyncResult<T, R>{handle, state};
 }
 

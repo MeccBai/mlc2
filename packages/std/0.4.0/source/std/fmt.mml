@@ -1,4 +1,5 @@
 import std::bit;
+import std::mem;
 import std::meta;
 import c_std::runtime;
 import c_std::lib;
@@ -200,8 +201,9 @@ func roundtrips(coefficient: u64, power: i32, value: f64, single: bool) -> bool 
     return c_std::lib::strtod(@bytes[first], @mut end) == value;
 }
 
+#[unsafe]#
 func floating(value: f64, single: bool) -> String {
-    val representation = cast<$u64>(@value);
+    val representation = std::mem::address<u64>(std::mem::get_addr(@value));
     val bits = $representation;
     const fraction_bits: u64 = 52;
     const exponent_bits: u64 = 11;

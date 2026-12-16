@@ -11,6 +11,7 @@ use std::{
 static FUNC_ATTRIBUTE_MAP: LazyLock<HashMap<&'static str, FuncAttribute>> = LazyLock::new(|| {
     let mut m = HashMap::new();
     m.insert("c_abi", FuncAttribute::Cabi);
+    m.insert("ffi", FuncAttribute::Ffi);
     m.insert("unlock", FuncAttribute::Unlock);
     m.insert("abort", FuncAttribute::Abort);
     m.insert("unsafe", FuncAttribute::Unsafe);
@@ -33,6 +34,7 @@ pub enum FuncAttribute {
     Cabi,
     Abort,
     Interrupt(String),
+    Ffi,
     Builtin(Builtin),
     Operator(Operator),
 }
@@ -96,6 +98,12 @@ pub(crate) fn operator_name(op: &Operator) -> &'static str {
         .find(|(_, candidate)| candidate == op)
         .expect("declared overload tag")
         .0
+}
+
+impl FuncAttribute {
+    pub fn uses_c_abi(&self) -> bool {
+        matches!(self, Self::Cabi | Self::Ffi)
+    }
 }
 
 impl Attribute for FuncAttribute {

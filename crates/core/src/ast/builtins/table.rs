@@ -188,15 +188,21 @@ pub const FUNCTIONS: &[BuiltinDefinition] = &[
         arguments: 2,
     },
     BuiltinDefinition {
-        name: "std::mem::__alloc_one",
-        kind: Builtin::AllocOne,
+        name: "std::mem::unsafe_create",
+        kind: Builtin::UnsafeCreate,
         type_arguments: 1,
-        arguments: 0,
+        arguments: 1,
     },
     BuiltinDefinition {
-        name: "std::mem::__free_one",
-        kind: Builtin::FreeOne,
+        name: "std::mem::unsafe_delete",
+        kind: Builtin::UnsafeDelete,
         type_arguments: 1,
+        arguments: 1,
+    },
+    BuiltinDefinition {
+        name: "std::mem::get_addr",
+        kind: Builtin::GetAddr,
+        type_arguments: 0,
         arguments: 1,
     },
     BuiltinDefinition {

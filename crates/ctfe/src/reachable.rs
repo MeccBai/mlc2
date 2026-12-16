@@ -59,7 +59,7 @@ pub(super) fn collect(
         };
         chain.push(name.clone());
         let reject = |reason| format!("{reason}: {}", chain.join(" -> "));
-        if attributes.contains(&FuncAttribute::Cabi) {
+        if attributes.iter().any(FuncAttribute::uses_c_abi) {
             return Err(reject("const functions cannot call C functions"));
         }
         if let Some(builtin) = builtin {
@@ -94,7 +94,7 @@ pub(super) fn collect(
                     ..
                 } => return Err(reject("CTFE cannot access atomic storage")),
                 ExprInst::Intrinsic {
-                    op: Intrinsic::Address { .. },
+                    op: Intrinsic::Create { .. } | Intrinsic::Address { .. },
                     ..
                 } => {
                     return Err(reject("CTFE cannot construct arbitrary addresses"));

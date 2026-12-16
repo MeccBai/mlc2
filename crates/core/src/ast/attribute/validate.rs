@@ -15,7 +15,7 @@ pub(crate) fn callable(
     generic: bool,
     span: Span,
 ) {
-    if generic && attributes.contains(&FuncAttribute::Cabi) {
+    if generic && attributes.iter().any(FuncAttribute::uses_c_abi) {
         reject(config, CAbiError::GenericFunction, span);
     }
 }
@@ -136,7 +136,7 @@ pub(crate) fn parameters(
     symbols: &dyn Resolution,
     span: Span,
 ) {
-    if config.is_poisoned() || !attributes.contains(&FuncAttribute::Cabi) {
+    if config.is_poisoned() || !attributes.iter().any(FuncAttribute::uses_c_abi) {
         return;
     }
     if params

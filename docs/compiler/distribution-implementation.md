@@ -27,7 +27,9 @@ std、c_std 和 system 与普通包使用相同的注册表和版本目录。工
 c_std 和 system 是纯声明包，配置 DeclarationOnly=true，不生成 .lib/.a 或 DLL。
 例如 std::base 对应 std 的 source/std/base.mml，c_std::io 对应 c_std 的 source/c_std/io.h。
 平台声明放在 source/targets/<triplet>/ 下的同一模块路径，同名输入覆盖通用输入。
-system 按 triplet 提供 system/windows.h 或 system/pthread.h。std/thread.mml 通过目标属性选择导入和创建、等待线程的函数。标准库按平台选择回调签名，把任务状态和原子取消标记放在同一块内存中。工作线程通过系统 TLS 访问取消标记，等待结束后由任务对象释放状态。在 `#[unsafe]#` 函数内，`cast` 可将引用或函数指针转成目标指针宽度的无符号整数，供系统接口使用。
+生成声明文件时，头文件和声明 TOML 中的函数都标记为 `ffi`。源码定义的 C ABI 函数保留 `c_abi`。二者共享 C 调用约定与符号命名规则，只有 `ffi` 调用结果属于外部引用来源。引用提升在绑定时检查直接表达式，不为普通变量记录来源。
+
+system 按 triplet 提供 system/windows.h 或 system/pthread.h。std/thread.mml 通过目标属性选择导入和创建、等待线程的函数。标准库按平台选择回调签名，把任务状态和原子取消标记放在同一块内存中。工作线程通过系统 TLS 访问取消标记，等待结束后由任务对象释放状态。在 `#[unsafe]#` 函数内，`std::mem::get_addr` 可将引用或函数指针转成目标指针宽度的无符号整数，供系统接口使用。
 
 构建器在收集导入之前筛选顶层声明。解析缓存键包含目标 triplet 和源文件内容，避免跨目标复用已筛选的模块。
 
