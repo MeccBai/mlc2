@@ -27,7 +27,7 @@ impl FunctionGenerator<'_> {
                     value: IrValue::Integer(0),
                 },
             ],
-            inbounds: false,
+            inbounds: true,
         });
         let tag = self.allocate();
         self.code.push(Instruction::Load {
@@ -51,7 +51,7 @@ impl FunctionGenerator<'_> {
                     value: IrValue::Integer(1),
                 },
             ],
-            inbounds: false,
+            inbounds: true,
         });
         let end = self.label("variant.end");
         let invalid = self.label("variant.invalid");

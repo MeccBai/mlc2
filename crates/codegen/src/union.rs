@@ -31,7 +31,7 @@ impl IrGenerator {
                         value: IrValue::Integer(field),
                     },
                 ],
-                inbounds: false,
+                inbounds: true,
             });
         }
         code.push(Instruction::Load {

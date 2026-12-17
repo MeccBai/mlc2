@@ -1,5 +1,6 @@
 use super::*;
 use crate::ast::linear::{ExprIdent, TempId};
+use crate::expr::access::Projection;
 
 impl Expander<'_> {
     pub(super) fn snapshot_index_base(
@@ -50,7 +51,11 @@ impl Expander<'_> {
                         ty: LlvmType::Int(32),
                         value: IrValue::Integer(*field as i128),
                     },
-                    false,
+                    if *through_ref {
+                        Projection::UncheckedAggregate
+                    } else {
+                        Projection::Object
+                    },
                 );
                 (dst.id, value)
             }
@@ -60,6 +65,7 @@ impl Expander<'_> {
                 owner,
                 through_ref,
                 index,
+                constant_index,
                 check_bounds,
                 ..
             } => {
@@ -71,7 +77,14 @@ impl Expander<'_> {
                     self.emit_index(
                         *dst,
                         *owner,
-                        *through_ref,
+                        if *through_ref {
+                            Projection::PointerOffset
+                        } else if *check_bounds || constant_index.is_some() {
+                            // Securer validates fixed indices before code generation.
+                            Projection::Object
+                        } else {
+                            Projection::UncheckedAggregate
+                        },
                         *check_bounds,
                         pointer,
                         index,
@@ -100,7 +113,7 @@ impl Expander<'_> {
         &mut self,
         dst: ExprIdent,
         owner: TypeIndex,
-        through_ref: bool,
+        projection: Projection,
         check_bounds: bool,
         mut pointer: LlvmValue,
         index: &ExprResult,
@@ -122,7 +135,7 @@ impl Expander<'_> {
         } else {
             64
         };
-        if !through_ref
+        if !matches!(projection, Projection::PointerOffset)
             && let LlvmType::Int(bits) = index.value.ty
             && bits < minimum_width
             && (check_bounds || !index.signed)
@@ -149,7 +162,7 @@ impl Expander<'_> {
                 ty: index.value.ty,
                 value: operand,
             },
-            through_ref,
+            projection,
         )
     }
 

@@ -78,7 +78,7 @@ impl Expander<'_> {
                         value: IrValue::Integer(index as i128),
                     },
                 ],
-                inbounds: false,
+                inbounds: true,
             });
             code.push(Instruction::Store {
                 pointer: IrValue::Reg(target),
@@ -187,7 +187,7 @@ impl Expander<'_> {
                         ty: LlvmType::Int(64),
                         value: IrValue::Integer(0),
                     }],
-                    inbounds: false,
+                    inbounds: true,
                 },
                 Instruction::InsertValue {
                     target: aggregate,

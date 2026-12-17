@@ -90,6 +90,17 @@ fn reference_index_snapshots_the_base_before_calling_for_the_index() {
     let address = ir[call..].find("getelementptr").expect("element address");
     assert!(load < call);
     assert!(address > 0);
+    assert!(!ir[call + address..].starts_with("getelementptr inbounds"));
+}
+
+#[test]
+fn fixed_and_unchecked_indices_have_distinct_gep_contracts() {
+    let ir = emit(
+        "func at(a:[i32:4], i:i32) -> i32 { return a[1] + a[i]; }",
+        "array-gep",
+    );
+    assert!(ir.contains("getelementptr inbounds [4 x i32]"), "{ir}");
+    assert!(ir.contains("getelementptr [4 x i32]"), "{ir}");
 }
 
 #[test]
@@ -104,6 +115,7 @@ fn nested_array_initializers_and_calls_emit_valid_llvm() {
     );
     assert_eq!(ir.matches("call i32 @").count(), 2);
     assert!(ir.contains("[2 x [2 x i32]]"));
+    assert!(ir.contains("getelementptr inbounds [2 x [2 x i32]]"));
 }
 
 #[test]

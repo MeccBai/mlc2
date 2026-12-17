@@ -1,5 +1,11 @@
 use super::*;
 
+pub(super) enum Projection {
+    Object,
+    UncheckedAggregate,
+    PointerOffset,
+}
+
 impl Expander<'_> {
     pub(super) fn address(&mut self, value: &mut LlvmValue) -> IrValue {
         let reg = value.reg.unwrap_or_else(|| unsupported("void address"));
@@ -33,10 +39,10 @@ impl Expander<'_> {
         result: TypeIndex,
         pointer: IrValue,
         index: TypedValue,
-        pointer_index: bool,
+        projection: Projection,
     ) -> Lowered {
         let target = self.allocate();
-        let indices = if pointer_index {
+        let indices = if matches!(projection, Projection::PointerOffset) {
             vec![index]
         } else {
             vec![
@@ -52,7 +58,7 @@ impl Expander<'_> {
             ty: IrGenerator::type_lowering(owner, self.symbols),
             pointer,
             indices,
-            inbounds: false,
+            inbounds: matches!(projection, Projection::Object),
         });
         Lowered {
             signed: self.signed(result),

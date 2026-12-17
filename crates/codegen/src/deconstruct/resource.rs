@@ -30,7 +30,7 @@ impl IrGenerator {
                         value: IrValue::Integer(field),
                     })
                     .to_vec(),
-                inbounds: false,
+                inbounds: true,
             },
             Instruction::Load {
                 target: count,

@@ -114,7 +114,7 @@ impl IrGenerator {
                                 value: IrValue::Integer(index as i128),
                             },
                         ],
-                        inbounds: false,
+                        inbounds: true,
                     });
                     Self::append_drop(list.element_type, element, next, code, package);
                 }
@@ -155,7 +155,7 @@ impl IrGenerator {
                                 value: IrValue::Integer(member.index as i128),
                             },
                         ],
-                        inbounds: false,
+                        inbounds: true,
                     });
                     Self::append_drop(member.ty, slot, &mut next, &mut code, package);
                 }

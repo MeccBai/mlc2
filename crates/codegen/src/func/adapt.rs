@@ -77,7 +77,7 @@ impl Adapter {
                 ty: LlvmType::Int(64),
                 value: IrValue::Integer(offset as i128),
             }],
-            inbounds: false,
+            inbounds: true,
         });
         IrValue::Reg(target)
     }

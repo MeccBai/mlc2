@@ -12,7 +12,7 @@ pub(crate) fn definition(name: &str) -> Option<(&'static str, bool)> {
     }
 }
 
-const EQ: &str = r#"define internal i1 @__mlc_str_eq({ ptr, i64 } %a, { ptr, i64 } %b) {
+const EQ: &str = r#"define internal i1 @__mlc_str_eq({ ptr, i64 } %a, { ptr, i64 } %b) memory(read) {
 entry:
   %n = extractvalue { ptr, i64 } %a, 1
   %m = extractvalue { ptr, i64 } %b, 1
@@ -27,8 +27,8 @@ loop:
   %done = icmp eq i64 %i, %n
   br i1 %done, label %equal, label %compare
 compare:
-  %ax = getelementptr i8, ptr %ap, i64 %i
-  %bx = getelementptr i8, ptr %bp, i64 %i
+  %ax = getelementptr inbounds i8, ptr %ap, i64 %i
+  %bx = getelementptr inbounds i8, ptr %bp, i64 %i
   %av = load i8, ptr %ax
   %bv = load i8, ptr %bx
   %same_byte = icmp eq i8 %av, %bv
@@ -50,7 +50,7 @@ entry:
   br i1 %ok, label %get, label %invalid
 get:
   %p = extractvalue { ptr, i64 } %text, 0
-  %slot = getelementptr i8, ptr %p, i64 %index
+  %slot = getelementptr inbounds i8, ptr %p, i64 %index
   %byte = load i8, ptr %slot
   ret i8 %byte
 invalid:
@@ -69,7 +69,7 @@ entry:
   %in_range = and i1 %start_ok, %count_ok
   br i1 %in_range, label %check_start, label %invalid
 check_start:
-  %first = getelementptr i8, ptr %p, i64 %start
+  %first = getelementptr inbounds i8, ptr %p, i64 %start
   %start_at_end = icmp eq i64 %start, %n
   br i1 %start_at_end, label %make_view, label %read_start
 read_start:
@@ -82,7 +82,7 @@ check_end:
   %end_at_end = icmp eq i64 %end, %n
   br i1 %end_at_end, label %make_view, label %read_end
 read_end:
-  %last = getelementptr i8, ptr %first, i64 %count
+  %last = getelementptr inbounds i8, ptr %first, i64 %count
   %last_byte = load i8, ptr %last
   %end_bits = and i8 %last_byte, -64
   %end_boundary = icmp ne i8 %end_bits, -128

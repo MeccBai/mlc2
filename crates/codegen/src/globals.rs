@@ -114,8 +114,13 @@ impl IrGenerator {
                     .unwrap_or_else(|| "zeroinitializer".into());
                 writeln!(
                     generator.header,
-                    "{} = global {} {value}, align {}",
+                    "{} = {} {} {value}, align {}",
                     IrValue::Global(variable.name.clone()),
+                    if variable.is_constant() {
+                        "constant"
+                    } else {
+                        "global"
+                    },
                     Self::type_lowering(variable.var_type, package),
                     variable.var_type.align(package.arenas())
                 )

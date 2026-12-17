@@ -137,6 +137,7 @@ fn static_forward_chain_needs_no_runtime_stores() {
     let (ir, inits) =
         generate("global val a = b+2; global const b = c+1; global const c = 3; func main() {}");
     assert!(inits.is_empty(), "{ir}");
+    assert!(ir.contains(r#"@"test::b" = constant i32 4,"#), "{ir}");
     assert!(ir.contains(r#"@"test::a" = global i32 6,"#), "{ir}");
     verify(ir, "forward");
 }

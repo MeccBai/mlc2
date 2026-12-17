@@ -51,7 +51,7 @@ impl Expander<'_> {
                         value: IrValue::Integer(field),
                     },
                 ],
-                inbounds: false,
+                inbounds: true,
             });
             code.push(Instruction::Store {
                 pointer: IrValue::Reg(target),

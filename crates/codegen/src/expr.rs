@@ -148,7 +148,7 @@ impl Expander<'_> {
                         ty: LlvmType::Int(32),
                         value: IrValue::Integer(0),
                     }],
-                    inbounds: false,
+                    inbounds: true,
                 }],
                 ty,
                 reg: Some(target),
