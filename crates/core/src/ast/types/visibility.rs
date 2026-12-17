@@ -1,4 +1,5 @@
 use super::{CompileType, TypeIndex, UnitType};
+use crate::ast::config::FileId;
 use crate::ast::{Config, symbols::Resolution};
 use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::parser::out::Span;
@@ -10,38 +11,54 @@ pub(crate) fn private_type(
     types: &dyn Resolution,
     viewer: Option<crate::ast::config::FileId>,
 ) -> Option<String> {
+    unavailable_type(ty, types, &|_, file, exported| {
+        exported || viewer == Some(file)
+    })
+}
+
+pub(crate) fn unavailable_type(
+    ty: TypeIndex,
+    types: &dyn Resolution,
+    available: &dyn Fn(&str, FileId, bool) -> bool,
+) -> Option<String> {
     if ty.is_empty() {
         return None; // A variadic signature marker does not denote a type.
     }
     let ty = ty.unqualified_index(types);
-    let local = |name: &str| {
-        viewer.is_some_and(|file| types.declaration_file(name).unwrap_or(ty.file_id()) == file)
-    };
+    let owner = |name: &str| types.declaration_file(name).unwrap_or(ty.file_id());
+    let nested = |ty| unavailable_type(ty, types, available);
     match types.get_type(ty).unqualified(types) {
         CompileType::Unit(unit) => {
             if let Some(application) = &unit.application {
                 let declaration = types.get_generic_unit(application.template);
-                if !declaration.exported && viewer != Some(application.template.file_id()) {
+                if !available(
+                    &declaration.name,
+                    application.template.file_id(),
+                    declaration.exported,
+                ) {
                     return Some(declaration.name.clone());
                 }
-                return application
-                    .arguments
-                    .iter()
-                    .find_map(|ty| private_type(*ty, types, viewer));
+                return application.arguments.iter().find_map(|ty| nested(*ty));
             }
-            (!unit.exported && !local(&unit.name)).then(|| unit.name.clone())
+            (!available(&unit.name, owner(&unit.name), unit.exported)).then(|| unit.name.clone())
         }
-        CompileType::Enum(enumeration) if !enumeration.exported && !local(&enumeration.name) => {
+        CompileType::Enum(enumeration)
+            if !available(
+                &enumeration.name,
+                owner(&enumeration.name),
+                enumeration.exported,
+            ) =>
+        {
             Some(enumeration.name.clone())
         }
-        CompileType::Ref(reference) => private_type(reference.base, types, viewer),
-        CompileType::List(list) => private_type(list.element_type(), types, viewer),
+        CompileType::Ref(reference) => nested(reference.base),
+        CompileType::List(list) => nested(list.element_type()),
         CompileType::Function(function) => function
             .params
             .iter()
             .copied()
             .chain(function.returns)
-            .find_map(|ty| private_type(ty, types, viewer)),
+            .find_map(nested),
         _ => None,
     }
 }

@@ -80,12 +80,14 @@ pub(super) fn discover(
     } else {
         scan.visit(entry, None)?
     };
-    Ok(BuildPlan {
+    let mut plan = BuildPlan {
         triplet: paths.map(|paths| paths.triplet.clone()),
         entry,
         targets: scan.targets,
         order: scan.order,
-    })
+    };
+    plan.expand_usings()?;
+    Ok(plan)
 }
 
 impl Scanner<'_> {
@@ -105,6 +107,8 @@ impl Scanner<'_> {
             imports: HashMap::new(),
             requires: vec![],
             reexports: vec![],
+            usings: Default::default(),
+            ctfe: None,
             supers: vec![],
         });
         self.order.push(id);
@@ -228,6 +232,8 @@ impl Scanner<'_> {
             imports: HashMap::new(),
             requires: vec![],
             reexports: vec![],
+            usings: Default::default(),
+            ctfe: None,
             supers: vec![],
         });
         self.stack.push(file.clone());
@@ -293,6 +299,34 @@ impl Scanner<'_> {
             })
             .collect::<Vec<_>>()
             .join("::")
+    }
+}
+
+impl BuildPlan {
+    /// Keep file IDs stable for CTFE requests, but select host declarations before
+    /// resolving aliases and expanding macros. Imports are unconditional.
+    pub fn host_sources(&mut self) -> Result<HashMap<usize, TempModule>, mlc_diagnostic::Report> {
+        let host = crate::paths::HOST_TRIPLET;
+        self.triplet = Some(host.into());
+        let mut modules = HashMap::new();
+        for target in &mut self.targets {
+            let items = match &mut target.input {
+                TargetInput::Source {
+                    text, module, docs, ..
+                } => {
+                    if text.contains('#') {
+                        (*module, *docs) = parse_source(&target.file, text, None, host)?;
+                    }
+                    module.clone()
+                }
+                TargetInput::Builtin(builtin) => builtin.declarations(),
+                TargetInput::Declaration(artifact) => TargetInput::declaration_module(artifact),
+            };
+            modules.insert(target.id.0, items);
+        }
+        self.expand_usings()?;
+        mlc_macros::expand(&self.macro_context(), &mut modules)?;
+        Ok(modules)
     }
 }
 

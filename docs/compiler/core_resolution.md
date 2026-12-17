@@ -42,8 +42,15 @@ let ty = resolve_type(&mut config, temp_type, &mut symbols, type_context);
 - using 优先级最低，展开后的目标仍遵守相同范围。
 - 表达式继续沿用已有 path 优先级，包括枚举值高于全局变量。
 
-`lookup_in(name, scope)` 用于受限名字搜索；旧的 `lookup(name, caller)`
-保留为 Package 的无 import 范围检查查询接口，解析流程不使用它绕过范围。
+`lookup_in(name, scope)` 先检查名字的可见性。经过验证的导出别名可以指向间接依赖中的声明。此时按别名的定义环境取得最终目标，调用方没有因此获得对间接依赖的直接访问权限。
+
+### using 展开表
+
+依赖图构建完成后，[BuildPlan](../../crates/builder/src/plan/using.rs) 按拓扑顺序为每个模块准备一张 [UsingTable](../../crates/core/src/ast/symbols/using.rs)。`UsingExpander` 沿本地别名链查找，记录当前路径以检查环，找到终点后一次填充整条路径。跨模块只查询已导入模块发布的导出别名。已知上游的最终目标后，无需在每次查找时重新走完整条链。
+
+例如 `leaf` 导出 `Base = Point`，`mid` 声明 `using Local = leaf::Base` 和 `export using Public = Local`。`mid.sym` 的 `Symbols.UsingTable` 同时保存 `mid::Local` 和 `mid::Public`，两者都指向 `leaf::Point`。仅导入 `mid` 的文件可以使用 `mid::Public`，不能直接使用 `mid::Local` 或 `leaf::Point`。
+
+表中只保存可跨进程使用的名称。原始声明保留可见性和源码位置。源码模块从 Syntax IR 展开，预构建模块从 `.sym` 直接恢复。宏展开、Core、CTFE、LSP 和接口哈希共用构建计划提供的结果。展开阶段只还原名称，目标存在性和合法性仍由 Core 在声明解析时检查。计算[接口哈希](../../crates/builder/src/artifacts/using.rs)时只取导出别名和公开声明依赖的别名，模板另外追踪自身用到的别名。
 
 已经解析的 TypeIndex、FuncIndex、InterfaceIndex 按所属表访问。
 `FileId(0)` 保留给 Package 共享类型池。基础类型、str、引用、数组、函数指针和

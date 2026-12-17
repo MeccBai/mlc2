@@ -1,0 +1,8 @@
+[package]
+name = "mlc_host"
+version.workspace = true
+edition.workspace = true
+
+[[test]]
+name = "pool"
+harness = false

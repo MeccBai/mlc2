@@ -93,7 +93,8 @@ pub fn load(path: &Path) -> Result<Artifact, String> {
                 || bundle.module_name != manifest.config.module_name
                 || (manifest.config.object == ObjectMode::Source
                     && bundle.source_file != manifest.config.source_file)
-                || super::template_hash(&bundle.module)? != manifest.config.generic_hash
+                || super::template_hash(&bundle.restore(&manifest.symbols)?, &manifest.symbols.summary.using_table)?
+                    != manifest.config.generic_hash
             {
                 return Err("Generic metadata/hash mismatch".into());
             }
@@ -282,6 +283,15 @@ fn filename(path: &Path) -> Result<String, String> {
         .map(str::to_owned)
         .ok_or("Non-UTF8 artifact filename".into())
 }
+/// Publish before the manifest so the metadata never advertises a missing host payload.
+pub(crate) fn publish_ctfe(manifest: &Path, bytes: &[u8]) -> Result<(), String> {
+    let path = manifest.with_extension(mlc_manifest::CTFE_EXTENSION);
+    if fs::read(&path).is_ok_and(|old| old == bytes) {
+        return Ok(());
+    }
+    write_atomic(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let root = path.parent().ok_or("Artifact has no parent")?;
     fs::create_dir_all(root).map_err(|e| e.to_string())?;

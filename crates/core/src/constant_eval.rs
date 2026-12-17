@@ -19,30 +19,34 @@ pub struct CtfeCall<'a> {
 }
 
 impl CtfeCall<'_> {
-    pub fn worker_source(&self, symbols: &dyn Resolution) -> Result<String, String> {
-        let arguments = self
-            .arguments
-            .iter()
-            .map(|argument| source::data_source(argument, symbols))
-            .collect::<Result<Vec<_>, _>>()?
-            .join(",");
-        let returns = source::type_source(self.result_type, symbols);
+    /// Only generic specializations need a syntax entry. Ordinary arguments
+    /// are transferred through the host ABI and never become source text.
+    pub fn instance_source(&self, symbols: &dyn Resolution) -> Result<Option<String>, String> {
         let symbol = symbols.get_function_regular(self.function);
-        let callee = if let Some((name, types, values)) = &symbol.const_instance {
-            let mut args = types
-                .iter()
-                .map(|ty| source::type_source(*ty, symbols))
-                .collect::<Vec<_>>();
-            for value in values {
-                args.push(format!("({})", source::data_source(value, symbols)?));
-            }
-            format!("{name}<{}>", args.join(","))
-        } else {
-            source::syntax_name(self.name)
+        let Some((name, types, values)) = &symbol.const_instance else {
+            return Ok(None);
         };
-        Ok(format!(
-            "func __mlc_ctfe_value()->{returns} {{return {callee}({arguments});}}"
-        ))
+        let render = |ty| source::type_in(ty, symbols, Some(self.function.file_id()));
+        let params = symbol
+            .params
+            .iter()
+            .enumerate()
+            .map(|(i, (ty, _))| format!("a{i}:{}", render(*ty)))
+            .collect::<Vec<_>>()
+            .join(",");
+        let arguments = (0..symbol.params.len())
+            .map(|i| format!("a{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let returns = render(self.result_type);
+        let mut args = types.iter().map(|ty| render(*ty)).collect::<Vec<_>>();
+        for value in values {
+            args.push(format!("({})", source::data_source(value, symbols)?));
+        }
+        let callee = format!("{name}<{}>", args.join(","));
+        Ok(Some(format!(
+            "func __mlc_ctfe_value({params})->{returns} {{return {callee}({arguments});}}"
+        )))
     }
 }
 

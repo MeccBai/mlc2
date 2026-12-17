@@ -198,7 +198,7 @@ fn constant_functions_cannot_call_imported_c_symbols() {
     success(&invoke(root.path(), &["symbols", "native.h"]));
     fs::write(
         root.path().join("app.mml"),
-        "import native;const func bad()->i32{return native::abs(-7);}func main(){}",
+        "import native;export const func bad()->i32{return native::abs(-7);}func main(){}",
     )
     .unwrap();
     let output = invoke(root.path(), &["ll", "app.mml"]);

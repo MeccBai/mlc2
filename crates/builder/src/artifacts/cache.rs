@@ -9,13 +9,18 @@ pub fn read<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("{}: {e}", path.display())),
     };
-    let Some((_, data)) = bytes
+    Ok(decode(&bytes))
+}
+
+pub fn verified_payload(bytes: &[u8]) -> Option<&[u8]> {
+    bytes
         .split_at_checked(64)
         .filter(|(hash, data)| content_hash(data).as_bytes() == *hash)
-    else {
-        return Ok(None);
-    };
-    Ok(from_binary(data).ok())
+        .map(|(_, data)| data)
+}
+
+pub fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Option<T> {
+    from_binary(verified_payload(bytes)?).ok()
 }
 
 pub fn write(path: &Path, value: &impl Serialize) -> Result<(), String> {

@@ -116,7 +116,7 @@ impl MacroValue {
 
 pub(crate) struct Evaluator<'a> {
     pub loop_values: &'a HashMap<String, MacroValue>,
-    pub aliases: &'a HashMap<String, (String, bool)>,
+    pub aliases: &'a Aliases<'a>,
     pub generic_names: &'a HashSet<String>,
     pub module: &'a str,
     pub units: &'a HashMap<String, TempUnit>,
@@ -138,12 +138,15 @@ impl Evaluator<'_> {
             TempType::Reference { .. } | TempType::Resource { .. } => "is_ref",
             TempType::Function { .. } => "is_func",
             TempType::Path(path) | TempType::Generic { base: path, .. } => {
-                let key = self.type_key(path)?;
+                let (key, _) = self.aliases.resolve(self.module, path)?;
                 if self.enums.contains_key(&key) {
                     "is_enum"
                 } else if let Some(unit) = self.units.get(&key) {
                     if unit.is_union { "is_union" } else { "is_unit" }
-                } else if let Some(name) = key.strip_prefix(&format!("{}::", self.module)) {
+                } else if let Some(name) = key
+                    .strip_prefix(&format!("{}::", self.module))
+                    .or_else(|| (!key.contains("::")).then_some(key.as_str()))
+                {
                     match name {
                         "bool" | "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64"
                         | "f32" | "f64" => "is_base",
@@ -167,37 +170,15 @@ impl Evaluator<'_> {
     }
 
     pub(crate) fn array_length(&self, expression: &Spanned<TempExpr>) -> Result<usize, String> {
-        let mut value = expression;
-        for _ in 0..64 {
-            match &value.0 {
-                TempExpr::Group(inner) => value = inner,
-                TempExpr::Path(path) if path.segments.len() == 1 => {
-                    let Some(bound) = self.constants.get(&path.segments[0]) else {
-                        break;
-                    };
-                    value = bound;
-                }
-                TempExpr::Literal {
-                    kind: TempLiteralKind::Integer,
-                    text,
-                } => {
-                    return text
-                        .parse()
-                        .map_err(|_| "Array length exceeds usize".into());
-                }
-                TempExpr::Call {
-                    callee: TempCallee::GenericPath { path, args: types },
-                    args,
-                } if path.segments == ["cast"]
-                    && matches!(types.as_slice(), [(TempType::Path(path), _)] if path.segments == ["u64"]) =>
-                {
-                    let [argument] = args.as_slice() else {
-                        break;
-                    };
-                    value = argument;
-                }
-                _ => break,
-            }
+        let value = immediate(expression, self.constants, true)?;
+        if let TempExpr::Literal {
+            kind: TempLiteralKind::Integer,
+            text,
+        } = &value.0
+        {
+            return text
+                .parse()
+                .map_err(|_| "Array length exceeds usize".into());
         }
         match self.evaluate(value, 0)? {
             MacroValue::Count(length) => {
@@ -245,34 +226,6 @@ impl Evaluator<'_> {
             MacroValue::ConcreteType(ty) => Ok(ty),
             value => Err(value.expected("std::meta::Type", "type metadata query")),
         }
-    }
-
-    fn qualified(&self, path: &TempPath) -> String {
-        let name = path.segments.join("::");
-        if path.segments.len() == 1 {
-            format!("{}::{name}", self.module)
-        } else {
-            name
-        }
-    }
-
-    fn type_key(&self, path: &TempPath) -> Result<String, String> {
-        let mut key = self.qualified(path);
-        let mut visited = HashSet::new();
-        while let Some((target, _)) = self.aliases.get(&key) {
-            if !visited.insert(key.clone()) {
-                return Err(format!("Cyclic type alias in std::meta: {key}"));
-            }
-            key = if target.contains("::") {
-                target.clone()
-            } else {
-                format!(
-                    "{}::{target}",
-                    key.rsplit_once("::").expect("qualified alias").0
-                )
-            };
-        }
-        Ok(key)
     }
 
     pub(crate) fn requirement(&self, expression: &Spanned<TempExpr>) -> Result<TempPath, String> {
@@ -419,7 +372,7 @@ impl Evaluator<'_> {
                     TempType::Path(path) | TempType::Generic { base: path, .. } => path,
                     _ => return Err(format!("std::meta::{operation} requires a named type")),
                 };
-                let key = self.type_key(path)?;
+                let (key, _) = self.aliases.resolve(self.module, path)?;
                 if operation == "variants_of" {
                     let union = self
                         .units

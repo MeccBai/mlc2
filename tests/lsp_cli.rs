@@ -185,7 +185,12 @@ fn dirty_and_invalid_files_return_no_analysis_then_recover_on_save() {
 fn editor_does_not_execute_ctfe_and_todo_fills_expected_types() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");
-    let text = "const func spin()->i32{while(true){}return 1;}func missing()->f64{return todo();}func main()->i32{const answer=spin();return answer;}";
+    fs::write(
+        root.path().join("provider.mml"),
+        "export const func spin()->i32{while(true){}return 1;}",
+    )
+    .unwrap();
+    let text = "import provider;func missing()->f64{return todo();}func main()->i32{const answer=provider::spin();return answer;}";
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
     let mut client = Client::new();
@@ -271,7 +276,10 @@ fn memory_builtins_show_individual_safety_docs() {
         ("dealloc<i32>", "consume its owner"),
     ] {
         let doc = hover_value(&mut client, &uri(&path), text, name);
-        assert!(doc.contains(summary) && doc.contains("no direct memory safety checks"), "{doc}");
+        assert!(
+            doc.contains(summary) && doc.contains("no direct memory safety checks"),
+            "{doc}"
+        );
     }
 }
 
@@ -397,7 +405,12 @@ fn println_uses_source_macro_parameter_names_and_signature() {
 fn semantic_tokens_distinguish_declarations_parameters_and_using_aliases() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");
-    let text = "unit Point{pub x:i32;};enum Color{Red,Blue};union Number[i32,f64];using P=Point;using callback=distance;func distance(point:P)->i32{return point.x;}func<T> identity(item:T)->T{return item;}func main()->i32{var p=P{1};return callback(p);}";
+    let chain: String = (0..70)
+        .map(|i| format!("using Link{i}=Link{};", i + 1))
+        .collect();
+    let text = &format!(
+        "{chain}using Link70=Point;unit Point{{pub x:i32;}};enum Color{{Red,Blue}};union Number[i32,f64];using P=Point;using callback=distance;func distance(point:P)->i32{{return point.x;}}func<T> identity(item:T)->T{{return item;}}func main()->i32{{var p=P{{1}};return callback(p);}}"
+    );
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
     let mut client = Client::new();
@@ -448,6 +461,7 @@ fn semantic_tokens_distinguish_declarations_parameters_and_using_aliases() {
         ("Red,", "enumMember"),
         ("Number[", "type"),
         ("P=Point", "class"),
+        ("Link0=Link1", "class"),
         ("callback=", "function"),
         ("distance(point", "function"),
         ("point:P", "parameter"),

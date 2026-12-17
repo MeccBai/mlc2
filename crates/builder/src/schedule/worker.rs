@@ -1,8 +1,6 @@
 use super::*;
 use crate::{
-    artifacts::{
-        self, ArtifactPaths, DependencyHash, FORMAT_VERSION, GenericBundle, Manifest, ObjectMode,
-    },
+    artifacts::{self, ArtifactPaths, DependencyHash, GenericBundle, Manifest, ObjectMode},
     plan::TargetInput,
 };
 use std::{collections::BTreeMap, fs};
@@ -43,6 +41,12 @@ pub(super) fn run(
         unreachable!()
     };
     let file_hash = artifacts::content_hash(text.as_bytes());
+    let ctfe = target
+        .ctfe
+        .as_ref()
+        .map(|path| fs::read(path).map_err(|error| format!("{}: {error}", path.display())))
+        .transpose()?;
+    let ctfe_hash = ctfe.as_deref().map(artifacts::content_hash);
     let module_options = options.module_options.get(&target.module_name);
     let mode = module_options
         .map(|module| module.mode)
@@ -59,6 +63,7 @@ pub(super) fn run(
         compiler_options,
         options.module_fingerprints.get(&target.module_name),
         &file_hash,
+        &ctfe_hash,
         &hashes,
     ))?;
     let stems = if target.artifact_stems.is_empty() {
@@ -70,9 +75,15 @@ pub(super) fn run(
         let paths = ArtifactPaths::new(stem, &options.target);
         if let Ok(artifact) = artifacts::load(&paths.manifest) {
             if artifact.manifest.config.build_key == build_key
+                && artifact.manifest.config.ctfe_hash == ctfe_hash
                 && artifact.manifest.config.object == ObjectMode::Source
                 && artifact.manifest.config.source_file == target.file.to_string_lossy()
             {
+                if let Some(bytes) = ctfe.as_deref()
+                    && artifacts::publish_ctfe(&paths.manifest, bytes).is_err()
+                {
+                    continue;
+                }
                 super::documentation::publish(target, &artifact.path)?;
                 timing.mark("cached");
                 return Ok(NodeResult::Cached(artifact));
@@ -91,20 +102,26 @@ pub(super) fn run(
     if compiled.global_init.is_some() && compiled.ir.is_none() {
         return Err("Global initialization entry requires generated IR".into());
     }
-    let mut manifest = Manifest::source_interface(module, hashes, compiled.global_init)?;
+    let mut manifest =
+        Manifest::source_interface(module, &target.usings, hashes, compiled.global_init)?;
     if manifest.symbols.summary != compiled.summary {
         manifest.symbols.summary = compiled.summary;
+        manifest
+            .symbols
+            .summary
+            .using_table
+            .clone_from(&target.usings);
         manifest.config.symbols_hash = manifest.computed_symbols_hash()?;
     }
-    let templates = artifacts::has_templates(module).then(|| GenericBundle {
-        format_version: FORMAT_VERSION,
-        source_file: target.file.to_string_lossy().into_owned(),
-        module_name: target.module_name.clone(),
-        module: module.clone(),
-    });
+    let templates = GenericBundle::collect(
+        module,
+        target.file.to_string_lossy().into_owned(),
+        target.module_name.clone(),
+    );
     manifest.config.source_file = target.file.to_string_lossy().into_owned();
     manifest.config.module_name = target.module_name.clone();
     manifest.config.file_hash = file_hash;
+    manifest.config.ctfe_hash = ctfe_hash;
     manifest.config.build_key = build_key;
     manifest.config.target = options.target.clone();
     timing.mark("metadata");
@@ -130,6 +147,7 @@ pub(super) fn run(
         manifest,
         templates,
         object.as_deref(),
+        ctfe.as_deref(),
         &options.target,
     )?;
     super::documentation::publish(target, &artifact.path)?;

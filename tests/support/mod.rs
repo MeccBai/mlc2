@@ -11,6 +11,17 @@ use std::{
 #[allow(unused_imports)]
 pub use windows::{compile_c, link, linker, runtime};
 
+/// Two-file fixtures keep the CTFE provider separate from its caller.
+pub fn write_modules(root: &Path, source: &str) {
+    let main = if let Some((provider, main)) = source.split_once("// main.mml\n") {
+        fs::write(root.join("provider.mml"), provider).unwrap();
+        main
+    } else {
+        source
+    };
+    fs::write(root.join("main.mml"), main).unwrap();
+}
+
 pub fn library() -> PathBuf {
     static INSTALLATION: OnceLock<tempfile::TempDir> = OnceLock::new();
     INSTALLATION

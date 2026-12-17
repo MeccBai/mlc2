@@ -28,6 +28,7 @@ members = [
     "crates/diagnostic",
     "crates/macros",
     "crates/ctfe",
+    "crates/host",
     "crates/codegen",
     "crates/builder",
     "crates/examples",
@@ -51,6 +52,7 @@ mlc_core = { path = "crates/core" }
 mlc_diagnostic = { path = "crates/diagnostic" }
 mlc_macros = { path = "crates/macros" }
 mlc_ctfe = { path = "crates/ctfe" }
+mlc_host = { path = "crates/host" }
 mlc_codegen = { path = "crates/codegen" }
 mlc_builder = { path = "crates/builder" }
 mlc_examples = { path = "crates/examples" }

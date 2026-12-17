@@ -10,7 +10,16 @@ fn project(root: &std::path::Path, budget: &str) {
 fn project_ctfe_budget_terminates_infinite_evaluation_without_publishing_cache() {
     let root = tempfile::tempdir().unwrap();
     project(root.path(), "0.05");
-    fs::write(root.path().join("main.mml"),"const func spin()->i32{while(true){}return 1;}func main()->i32{const result=spin();return result;}").unwrap();
+    fs::write(
+        root.path().join("provider.mml"),
+        "export const func spin()->i32{while(true){}return 1;}",
+    )
+    .unwrap();
+    fs::write(
+        root.path().join("main.mml"),
+        "import provider; func main()->i32{const result=provider::spin();return result;}",
+    )
+    .unwrap();
     let started = Instant::now();
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
@@ -36,7 +45,16 @@ fn project_ctfe_budget_terminates_infinite_evaluation_without_publishing_cache()
     for entry in fs::read_dir(directory).unwrap() {
         assert!(!entry.unwrap().path().join("cache.toml").exists());
     }
-    fs::write(root.path().join("main.mml"),"const func answer()->i32{return 42;}func main()->i32{const result=answer();return result;}").unwrap();
+    fs::write(
+        root.path().join("provider.mml"),
+        "export const func answer()->i32{return 42;}",
+    )
+    .unwrap();
+    fs::write(
+        root.path().join("main.mml"),
+        "import provider; func main()->i32{const result=provider::answer();return result;}",
+    )
+    .unwrap();
     project(root.path(), "2.0");
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())

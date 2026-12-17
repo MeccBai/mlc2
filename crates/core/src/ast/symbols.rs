@@ -39,11 +39,12 @@ pub struct SymbolTable {
     pub generics: GenericTable,
     pub exported_globals: HashSet<String>,
     pub purity: std::collections::BTreeMap<String, bool>,
+    pub ctfe_eligibility: std::collections::BTreeMap<String, bool>,
     pub globals: HashMap<String, (usize, Rc<Binding>)>,
     pub global_initializers: Result<super::linear::GlobalInitializers, super::linear::EirError>,
     pub names: HashSet<String>,
     pub(crate) declaration_spans: HashMap<String, crate::parser::out::Span>,
-    pub usings: HashMap<String, String>,
+    pub usings: UsingTable,
     pub exported_usings: HashSet<String>,
     pub(crate) instances:
         HashMap<ast::function::instantiate::InstanceKey, ast::function::instantiate::InstanceIndex>,
@@ -75,10 +76,11 @@ impl SymbolTable {
             globals: HashMap::new(),
             exported_globals: HashSet::new(),
             purity: Default::default(),
+            ctfe_eligibility: Default::default(),
             global_initializers: Ok(Default::default()),
             names: HashSet::new(),
             declaration_spans: HashMap::new(),
-            usings: HashMap::new(),
+            usings: UsingTable::new(),
             exported_usings: HashSet::new(),
             base_type_view: view,
             instances: HashMap::new(),
@@ -104,7 +106,9 @@ pub enum EnumBool<T, F> {
 
 mod concat;
 mod declarations;
+mod using;
 pub use concat::ConcatError;
+pub use using::{UsingExpander, UsingTable};
 pub(crate) mod export;
 mod import;
 pub use export::{ExportSymbol, ExportTable};

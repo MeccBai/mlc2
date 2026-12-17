@@ -273,20 +273,16 @@ impl FuncIndex {
             symbols,
         );
         let mut symbol = template;
-        if let Some((raw_params, raw_return)) = symbol.const_signature.take() {
+        // Host specialization needs all template arguments, even when the
+        // declaration only has type parameters and no deferred signature.
+        if symbol.constant {
             symbol.const_instance = Some((
                 symbol.name.clone(),
-                symbol
-                    .generics
-                    .iter()
-                    .map(|name| params[&symbol.generic_map[name]])
-                    .collect(),
-                symbol
-                    .const_generics
-                    .iter()
-                    .map(|param| config.const_arguments[&param.name].1.clone())
-                    .collect(),
+                key.types.clone(),
+                key.constants.iter().map(|(_, value)| value.clone()).collect(),
             ));
+        }
+        if let Some((raw_params, raw_return)) = symbol.const_signature.take() {
             let types = symbol
                 .generic_map
                 .iter()

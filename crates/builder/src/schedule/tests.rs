@@ -72,6 +72,43 @@ fn built(report: &BuildReport) -> usize {
 }
 
 #[test]
+fn host_sidecar_tracks_content_and_repairs_cache_hits() {
+    let project = Project::new();
+    project.write("main.mml", "func main() {}");
+    let host = project.write("host.bin", "first");
+    let mut plan = project.plan();
+    plan.targets[0].ctfe = Some(host.clone());
+    let compile = || {
+        let report = build(plan.clone(), project.options(), |_| {
+            Ok(CompileOutput {
+                summary: Default::default(),
+                ir: None,
+                global_init: None,
+            })
+        })
+        .unwrap();
+        assert!(report.succeeded(), "{report:?}");
+        let artifact = report.results[0].artifact().unwrap();
+        let path = artifact.path.with_extension(mlc_manifest::CTFE_EXTENSION);
+        let bytes = fs::read(&path).unwrap();
+        assert_eq!(bytes, fs::read(&host).unwrap());
+        assert_eq!(
+            artifact.manifest.config.ctfe_hash,
+            Some(artifacts::content_hash(&bytes))
+        );
+        (built(&report), path)
+    };
+    let (n, path) = compile();
+    assert_eq!(n, 1);
+    fs::remove_file(&path).unwrap();
+    assert_eq!(compile().0, 0);
+    fs::write(path, "damaged").unwrap();
+    assert_eq!(compile().0, 0);
+    fs::write(&host, "second").unwrap();
+    assert_eq!(compile().0, 1);
+}
+
+#[test]
 fn unchanged_build_reuses_all_artifacts() {
     let project = Project::new();
     project.write("main.mml", "import leaf; func main() {}");

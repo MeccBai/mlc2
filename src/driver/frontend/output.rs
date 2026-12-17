@@ -43,7 +43,12 @@ impl OutputPlan<'_> {
             safe,
         } = self;
         for (id, _) in &asts {
-            if package.file(FileId::from_target(id.0)).unwrap().globals.is_empty() {
+            if package
+                .file(FileId::from_target(id.0))
+                .unwrap()
+                .globals
+                .is_empty()
+            {
                 continue;
             }
             mlc_builder::eir::finalize_globals(
@@ -80,6 +85,7 @@ impl OutputPlan<'_> {
             instances.extend(
                 file.function_instances
                     .values()
+                    .filter(|f| !package.get_function(f.symbol, false).constant)
                     .cloned()
                     .map(Function::Func),
             );
@@ -116,7 +122,8 @@ impl OutputPlan<'_> {
             let regular = ast
                 .body
                 .into_iter()
-                .filter(|f| !mlc_builder::eir::is_instance(package, f));
+                .filter(|f| !mlc_builder::eir::is_instance(package, f))
+                .filter(|f| !matches!(f, Function::Func(body) if package.get_function(body.symbol,false).constant));
             if reused.is_some() {
                 if id == plan.entry {
                     entry = session.entry();
@@ -231,6 +238,7 @@ impl OutputPlan<'_> {
             startup::finish_supplement(ir, kind, entry.clone(), &initializers, has_instances)?;
         timing.mark("instance_ir");
         let generated = Generated {
+            ctfe: Default::default(),
             summaries: session.summaries(),
             modules,
             supplement,

@@ -16,7 +16,7 @@ fn parse(source: &str) -> (AbstractSyntaxTree, PackageSymbolTable) {
         ErrorHandle::new(format!("globals{}", SOURCE_SUFFIX)),
         WarningHandle::new(format!("globals{}", SOURCE_SUFFIX)),
     );
-    let mut ast = AbstractSyntaxTree::new(config, module.unwrap());
+    let mut ast = AbstractSyntaxTree::new(config, module.unwrap(), Default::default());
     let mut package = PackageSymbolTable::new();
     ast.analysis(&mut package);
     (ast, package)

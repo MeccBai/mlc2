@@ -52,14 +52,8 @@ fn duplicate_names_across_symbol_categories_are_rejected() {
 }
 
 #[test]
-fn using_cycles_and_non_path_targets_are_not_silently_ignored() {
-    for source in [
-        "using a = a;",
-        "using a = b; using b = a;",
-        "using a = $i32;",
-    ] {
-        invalid_semantics(source);
-    }
+fn non_path_using_targets_are_rejected() {
+    invalid_semantics("using a = $i32;");
 }
 
 #[test]

@@ -36,6 +36,10 @@ impl Symbols {
                     match &mut item {
                         TempGlobalStmt::Func(v) => v.body = None,
                         TempGlobalStmt::Interface(v) => v.body = None,
+                        TempGlobalStmt::MacroFunc(v) => {
+                            v.pre = None;
+                            v.body.statements.clear();
+                        }
                         _ => {}
                     }
                     symbols.inner.push((item, *span));
@@ -57,16 +61,31 @@ impl Symbols {
 
     pub(super) fn public_surface(&self) -> Result<(String, bool), String> {
         let mut value = self.clone();
-        value.inner.retain(|(item, _)| {
+        value.summary.ctfe_eligibility.clear();
+        let aliases = super::using::public_table(self);
+        value.summary.using_table = aliases.table;
+        value.inner.retain_mut(|(item, _)| {
             match item {
+                TempGlobalStmt::Using(alias) => {
+                    if alias.visibility != TempVisibility::Export {
+                        return false;
+                    }
+                    if let Some(target) = value.summary.using_table.get(&alias.name) {
+                        alias.target.0 = TempType::Path(TempPath {
+                            segments: target.split("::").map(str::to_owned).collect(),
+                        });
+                    }
+                    true
+                }
+                // An exported alias can publish a private callable independently of its name.
+                TempGlobalStmt::Func(f) => aliases.local_targets.contains(&f.symbol.name),
                 // Core derives overload visibility from the resolved owner.
                 TempGlobalStmt::Interface(interface) => interface
                     .symbol
                     .attributes
                     .iter()
                     .any(|attribute| attribute.starts_with("operator(")),
-                TempGlobalStmt::Using(_)
-                | TempGlobalStmt::MacroFunc(_)
+                TempGlobalStmt::MacroFunc(_)
                 | TempGlobalStmt::MacroBinding(_)
                 | TempGlobalStmt::MacroUnit(_)
                 | TempGlobalStmt::Unit(_)
@@ -89,7 +108,11 @@ impl Symbols {
         // be stripped as syntax metadata or interpreted as a module path.
         let summary = std::mem::take(&mut value.summary);
         let mut encoded = serde_json::to_value(&value).map_err(|e| e.to_string())?;
-        let external = has_external_path(&encoded);
+        let external = super::using::has_external_path(&value)
+            || summary
+                .using_table
+                .values()
+                .any(|target| target.contains("::"));
         super::hashes::strip_positions(&mut encoded);
         let serde_json::Value::Object(facts) =
             serde_json::to_value(summary).map_err(|e| e.to_string())?
@@ -137,33 +160,6 @@ impl Symbols {
     }
 }
 
-pub fn has_templates(module: &TempModule) -> bool {
-    module.iter().any(|(item, _)| match item {
-        TempGlobalStmt::Unit(v) => !v.generics.is_empty(),
-        TempGlobalStmt::Func(v) => v.symbol.constant || !v.symbol.generics.is_empty(),
-        TempGlobalStmt::Interface(v) => !v.symbol.generics.is_empty(),
-        TempGlobalStmt::Generic(_)
-        | TempGlobalStmt::MacroFunc(_)
-        | TempGlobalStmt::MacroBinding(_)
-        | TempGlobalStmt::MacroUnit(_) => true,
-        _ => false,
-    })
-}
 fn exported(visibility: TempVisibility) -> bool {
     matches!(visibility, TempVisibility::Export | TempVisibility::Api)
-}
-
-fn has_external_path(value: &serde_json::Value) -> bool {
-    use serde_json::Value;
-    match value {
-        Value::Object(fields) => {
-            fields
-                .get("segments")
-                .and_then(Value::as_array)
-                .is_some_and(|segments| segments.len() > 1)
-                || fields.values().any(has_external_path)
-        }
-        Value::Array(items) => items.iter().any(has_external_path),
-        _ => false,
-    }
 }

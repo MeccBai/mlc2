@@ -1,152 +1,125 @@
-use mlc_builder::artifacts::content_hash;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use std::{
-    fs,
-    io::Write,
-    path::{Path, PathBuf},
-};
+//! Separate immutable module artifacts from per-argument results. A cache hit
+//! never needs to start a worker or load LLVM.
+use super::*;
+use mlc_builder::artifacts::{content_hash, semantic_hash};
+use std::{fs, io::Write};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct Fingerprint {
-    pub version: u32,
-    pub compiler_build: u32,
-    pub compiler_hash: String,
-    pub temp_ast_hash: String,
-    pub call_hash: String,
-    pub layout_hash: String,
-    pub safe: mlc_builder::project::SafeConfig,
-    pub host: String,
-    pub target: String,
-    pub ptr_size: usize,
-    pub ptr_align: usize,
-    pub optimization: String,
-    pub library_file: String,
-}
 #[derive(Serialize, Deserialize)]
 struct Record {
-    #[serde(flatten)]
-    fingerprint: Fingerprint,
+    compiler_build: u32,
+    temp_ast_hash: String,
+    optimization: String,
+    library_file: String,
     library_hash: String,
     result_hash: String,
     output_hash: String,
 }
-pub(super) struct Entry {
-    directory: PathBuf,
-    fingerprint: Fingerprint,
+pub(super) struct ResultCache {
+    dir: PathBuf,
+    module: String,
+    library: PathBuf,
 }
-impl Entry {
-    pub fn new(root: &Path, fingerprint: Fingerprint) -> Self {
+impl ResultCache {
+    pub fn new(root: &Path, call: &str, module: &str, library: &Path) -> Self {
         Self {
-            directory: root.join(&fingerprint.host).join(&fingerprint.call_hash),
-            fingerprint,
+            dir: root.join(call),
+            module: module.into(),
+            library: library.to_owned(),
         }
     }
     pub fn load(&self) -> Option<(Value, Vec<u8>)> {
-        let record: Record = toml::from_str(
-            &fs::read_to_string(
-                self.directory
-                    .join("cache")
-                    .with_extension(mlc_manifest::TOML_EXTENSION),
-            )
-            .ok()?,
-        )
-        .ok()?;
-        if record.fingerprint != self.fingerprint {
+        let record: Record =
+            toml::from_str(&fs::read_to_string(self.dir.join("cache.toml")).ok()?).ok()?;
+        if record.compiler_build != mlc_manifest::BUILD_NUMBER
+            || record.temp_ast_hash != self.module
+            || record.optimization != "O3"
+            || self.dir.parent()?.join(&record.library_file) != self.library
+        {
             return None;
         }
-        let library = fs::read(self.directory.join(&self.fingerprint.library_file)).ok()?;
-        let result = fs::read(
-            self.directory
-                .join("result")
-                .with_extension(mlc_manifest::JSON_EXTENSION),
-        )
-        .ok()?;
-        let output = fs::read(
-            self.directory
-                .join("worker")
-                .with_extension(mlc_manifest::LOG_EXTENSION),
-        )
-        .ok()?;
-        if content_hash(&library) != record.library_hash
-            || content_hash(&result) != record.result_hash
+        let result = fs::read(self.dir.join("result.json")).ok()?;
+        let output = fs::read(self.dir.join("worker.log")).ok()?;
+        if content_hash(&result) != record.result_hash
             || content_hash(&output) != record.output_hash
+            || content_hash(&fs::read(&self.library).ok()?) != record.library_hash
         {
             return None;
         }
         Some((serde_json::from_slice(&result).ok()?, output))
     }
-    pub fn staging(&self) -> Result<tempfile::TempDir, String> {
-        fs::create_dir_all(&self.directory).map_err(|e| e.to_string())?;
-        tempfile::Builder::new()
-            .prefix(".building-")
-            .tempdir_in(&self.directory)
-            .map_err(|e| e.to_string())
-    }
-    pub fn publish(&self, staging: &Path, object: &str) -> Result<(), String> {
-        let library =
-            fs::read(staging.join(&self.fingerprint.library_file)).map_err(|e| e.to_string())?;
-        let result = fs::read(
-            staging
-                .join("result")
-                .with_extension(mlc_manifest::JSON_EXTENSION),
-        )
-        .map_err(|e| e.to_string())?;
-        let output = fs::read(
-            staging
-                .join("worker")
-                .with_extension(mlc_manifest::LOG_EXTENSION),
-        )
-        .map_err(|e| e.to_string())?;
+    pub fn publish(&self, value: &Value, output: &[u8]) -> Result<(), String> {
+        let result = serde_json::to_vec(value).map_err(|e| e.to_string())?;
         let record = Record {
-            fingerprint: self.fingerprint.clone(),
-            library_hash: content_hash(&library),
+            compiler_build: mlc_manifest::BUILD_NUMBER,
+            temp_ast_hash: self.module.clone(),
+            optimization: "O3".into(),
+            library_file: self
+                .library
+                .strip_prefix(self.dir.parent().unwrap())
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+            library_hash: content_hash(&read(&self.library)?),
             result_hash: content_hash(&result),
-            output_hash: content_hash(&output),
+            output_hash: content_hash(output),
         };
+        atomic(&self.dir.join("result.json"), &result)?;
+        atomic(&self.dir.join("worker.log"), output)?;
         atomic(
-            &self.directory.join(&self.fingerprint.library_file),
-            &library,
-        )?;
-        atomic(
-            &self
-                .directory
-                .join("result")
-                .with_extension(mlc_manifest::JSON_EXTENSION),
-            &result,
-        )?;
-        atomic(
-            &self
-                .directory
-                .join("worker")
-                .with_extension(mlc_manifest::LOG_EXTENSION),
-            &output,
-        )?;
-        let layout = format!("layout.{}", mlc_manifest::JSON_EXTENSION);
-        for file in [object, layout.as_str()] {
-            atomic(
-                &self.directory.join(file),
-                &fs::read(staging.join(file)).map_err(|e| e.to_string())?,
-            )?;
-        }
-        // Publish the record after all files it describes have reached their destinations.
-        atomic(
-            &self
-                .directory
-                .join("cache")
-                .with_extension(mlc_manifest::TOML_EXTENSION),
-            toml::to_string_pretty(&record)
+            &self.dir.join("cache.toml"),
+            toml::to_string(&record)
                 .map_err(|e| e.to_string())?
                 .as_bytes(),
         )
     }
 }
-fn atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let mut file =
-        tempfile::NamedTempFile::new_in(path.parent().ok_or("Cache file has no parent")?)
-            .map_err(|e| e.to_string())?;
+pub(super) fn read(path: &Path) -> Result<Vec<u8>, String> {
+    fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+pub(super) fn atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = path.parent().unwrap();
+    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
     file.write_all(bytes).map_err(|e| e.to_string())?;
-    file.as_file().sync_all().map_err(|e| e.to_string())?;
-    file.persist(path).map_err(|e| e.to_string())?;
-    Ok(())
+    match file.persist(path) {
+        Ok(_) => Ok(()),
+        Err(_) if fs::read(path).is_ok_and(|x| x == bytes) => Ok(()),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+impl Executor {
+    pub(super) fn fingerprint(&self, owner: usize) -> Result<String, String> {
+        self.fingerprints[owner]
+            .get_or_init(|| {
+                let compiler = self
+                    .compiler_hash
+                    .get_or_init(|| {
+                        std::env::current_exe()
+                            .map_err(|e| e.to_string())
+                            .and_then(|file| read(&file).map(|b| content_hash(&b)))
+                    })
+                    .as_ref()
+                    .map_err(Clone::clone)?;
+                let modules = self
+                    .order(owner)
+                    .iter()
+                    .map(|id| {
+                        let t = &self.plan.targets[id.0];
+                        let host = match &t.input {
+                            TargetInput::Declaration(a) => a.manifest.config.ctfe_hash.as_deref(),
+                            _ => None,
+                        };
+                        (&t.module_name, (&self.modules[&id.0], &t.usings, host))
+                    })
+                    .collect::<BTreeMap<_, _>>();
+                semantic_hash(&(
+                    compiler,
+                    mlc_manifest::BUILD_NUMBER,
+                    HOST,
+                    &self.plan.targets[owner].module_name,
+                    modules,
+                ))
+            })
+            .clone()
+    }
 }

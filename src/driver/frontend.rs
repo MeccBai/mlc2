@@ -29,6 +29,7 @@ mod test_support;
 mod tests;
 
 pub struct Generated {
+    pub ctfe: std::collections::BTreeMap<usize, std::path::PathBuf>,
     pub summaries: Vec<artifacts::InterfaceSummary>,
     pub modules: Vec<(usize, String)>,
     pub supplement: Option<String>,
@@ -129,16 +130,18 @@ pub fn generate_with_module_configs(
     timing.mark("load");
     let macro_error = mlc_macros::expand(&plan.macro_context(), &mut parsed_modules).err();
     timing.mark("macros");
+    let mut host_plan = plan.clone();
+    let host_modules = if triplet != mlc_builder::paths::HOST_TRIPLET && macro_error.is_none() {
+        host_plan.host_sources()?
+    } else {
+        parsed_modules.clone()
+    };
     let executor = std::rc::Rc::new(mlc_ctfe::Executor::new(
-        plan.clone(),
-        parsed_modules.clone(),
+        host_plan,
+        host_modules,
         mlc_ctfe::Options {
-            target: triplet.into(),
-            layout: target_layout,
             cache_root,
             max_time: ctfe_max_time,
-            safe,
-            release_build: codegen.optimized,
             show_output: ctfe_out,
         },
         mlc_ctfe::HostServices {
@@ -232,7 +235,7 @@ pub fn generate_with_module_configs(
     timing.mark("analysis");
     names::qualify(&mut package, plan, embedded_compiler.is_some())?;
     let output::Output {
-        generated,
+        mut generated,
         entry,
         any_instances,
     } = output::OutputPlan {
@@ -244,6 +247,9 @@ pub fn generate_with_module_configs(
         safe,
     }
     .emit(&mut package, asts, &mut session, &mut timing)?;
+    if kind != TargetKind::Bin {
+        generated.ctfe = executor.package_objects()?;
+    }
     session.save(
         &generated,
         entry,

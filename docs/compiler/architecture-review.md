@@ -58,14 +58,14 @@ flowchart TD
     OBJ --> EMB["Embedded 启动与链接"]
 ```
 
-LSP 共用解析、符号和检查机制，跳过原生 CTFE 执行与目标代码生成。CTFE 的宿主代码使用宿主 ABI，源码中的 `size<T>()` 通过目标布局查询。Worker 只传递可序列化的值，字符串按内容复制。宿主和目标返回布局不兼容时仍会拒绝嵌入。
+LSP 共用解析、符号和检查机制，跳过原生 CTFE 执行与目标代码生成。CTFE 固定使用宿主 ABI 和宿主布局，包括 `size<T>()`。Worker 只传递可序列化的值，字符串按内容复制，聚合值逐字段还原。
 
 ## 17 项审查结果
 
 | 编号 | 变更及边界 | 关键实现 |
 | --- | --- | --- |
 | A1、C1 | 先插入或标记保护，再优化。删除历史 CheckNonZero 指令链 | [EIR 流程](../../crates/builder/src/eir.rs) |
-| A2、C2 | 检查指针输入与结果，移除地址序列化。分离目标尺寸查询和宿主执行布局 | [边界检查](../../crates/core/src/ast/function/constant.rs)、[传输布局](../../crates/ctfe/src/layout.rs)、[尺寸查询](../../crates/core/src/ast/linear/build/builtin.rs) |
+| A2、C2 | 检查指针输入与结果，移除地址序列化。CTFE 尺寸查询与执行统一使用宿主布局 | [边界检查](../../crates/core/src/ast/function/constant.rs)、[传输布局](../../crates/ctfe/src/layout.rs)、[尺寸查询](../../crates/core/src/ast/linear/build/builtin.rs) |
 | A3 | 仅允许 global const 导出。记录常量与导出函数的 Pure 摘要，全局资源保持程序级生命周期 | [全局声明](../../crates/core/src/ast/module/global_initializer.rs)、[移动检查](../../crates/securer/src/moves.rs)、[接口摘要](../../src/driver/frontend/incremental.rs) |
 | A4 | 定义模块提供全局存储。实例通过 external global 引用它，汇入补充 LLVM 模块 | [全局 IR](../../crates/codegen/src/globals.rs)、[实例输出](../../src/driver/frontend.rs) |
 | A5 | 优化模式下统一遍历普通函数与实例的直接调用和取地址引用，保留外部入口、初始化、资源析构与实例依赖 | [可达性](../../crates/builder/src/eir/reachability.rs) |
@@ -84,7 +84,7 @@ LSP 共用解析、符号和检查机制，跳过原生 CTFE 执行与目标代�
 
 ## 配置与缓存
 
-用户通过四种互斥 profile 选择优化与调试信息。CLI 显式选择覆盖项目配置。Default 两者都关，Debug 只开调试信息，Release 只开优化，RelWithInfo 两者都开。后端仍使用派生的布尔值。CTFE 固定 O3，缓存还要区分会影响 `is_debug()` 的目标构建语义。
+用户通过四种互斥 profile 选择优化与调试信息。CLI 显式选择覆盖项目配置。Default 两者都关，Debug 只开调试信息，Release 只开优化，RelWithInfo 两者都开。后端仍使用派生的布尔值。CTFE 固定 O3，`is_debug()` 恒为 false，缓存与目标 Profile 无关。
 
 项目完整命中时可以跳过未使用的中间产物。后续需要读取它们时再验证并按需重建。包声明由 `mlc setup` 管理。编译器构建号控制序列化兼容性，升级后需重新准备旧包声明。
 

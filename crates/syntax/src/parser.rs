@@ -6,6 +6,7 @@ mod generic;
 mod glob;
 mod macros;
 pub mod out;
+pub mod visit;
 mod split;
 mod stmt;
 

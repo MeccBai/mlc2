@@ -1,6 +1,7 @@
 //! File identity, import discovery and cycle-free build dependencies.
 mod paths;
 mod scan;
+mod using;
 
 use crate::artifacts::Artifact;
 use mlc_syntax::parser::out::TempModule;
@@ -43,7 +44,11 @@ impl TargetInput {
     pub fn declaration_module(artifact: &Artifact) -> TempModule {
         artifact.templates.as_ref().map_or_else(
             || artifact.manifest.symbols.declarations(),
-            |bundle| bundle.module.clone(),
+            |bundle| {
+                bundle
+                    .restore(&artifact.manifest.symbols)
+                    .expect("validated template bundle")
+            },
         )
     }
 
@@ -62,6 +67,9 @@ pub struct Target {
     pub file: PathBuf,
     pub module_name: String,
     pub input: TargetInput,
+    pub usings: mlc_core::ast::symbols::UsingTable,
+    /// Encoded host implementation prepared independently of target codegen.
+    pub ctfe: Option<PathBuf>,
     pub imports: HashMap<Vec<String>, TargetIndex>,
     pub requires: Vec<TargetIndex>,
     pub reexports: Vec<TargetIndex>,
@@ -88,6 +96,7 @@ impl BuildPlan {
                     id: target.id.0,
                     module_name: &target.module_name,
                     file: &target.file,
+                    usings: &target.usings,
                     input: match &target.input {
                         TargetInput::Source { text, lines, .. } => {
                             MacroInput::Source { text, lines }

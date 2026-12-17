@@ -13,8 +13,8 @@ pub(super) fn parse(
     } = pending;
     global_initializer::declare(config, symbols, globals);
     let functions = bodies(config, symbols, temp_funcs, temp_interfaces);
-    if !config.is_poisoned() && !config.ctfe_worker {
-        global_initializer::check(config, symbols, &functions);
+    if !config.is_poisoned() {
+        crate::ast::eligibility::check(config, symbols, &functions);
     }
     functions
 }

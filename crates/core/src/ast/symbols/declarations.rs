@@ -11,9 +11,9 @@ impl SymbolTable {
     pub(crate) fn collect_names<'a>(
         &mut self,
         config: &mut Config,
-        module: impl Iterator<Item = &'a Spanned<TempGlobalStmt>> + Clone,
+        module: impl Iterator<Item = &'a Spanned<TempGlobalStmt>>,
     ) {
-        for (statement, _) in module.clone() {
+        for (statement, _) in module {
             let (name, span) = match statement {
                 TempGlobalStmt::Unit(v) => (config.symbol_name(&v.name), v.name_span),
                 TempGlobalStmt::Enum(v) => (config.symbol_name(&v.name), v.name_span),
@@ -90,49 +90,18 @@ impl SymbolTable {
                 self.declaration_spans.insert(member_name, span);
             }
             if let TempGlobalStmt::Using(using) = statement {
-                let TempType::Path(path) = &using.target.0 else {
+                let TempType::Path(_) = &using.target.0 else {
                     config.submit_error(
                         CompileError::IllegalUse(IllegalUseError::UnsupportedUsingTarget),
                         using.target.1,
                     );
                     return;
                 };
-                let target = SymbolName::path(&path.segments);
-                let target = if path.segments.len() == 1 {
-                    config.symbol_name(&target)
-                } else {
-                    target
-                };
                 if using.visibility == out::TempVisibility::Export {
                     self.exported_usings.insert(name.clone());
                 }
-                self.usings.insert(name, target);
             }
         }
-        for (statement, _) in module {
-            let TempGlobalStmt::Using(using) = statement else {
-                continue;
-            };
-            if self.expand_using(&config.symbol_name(&using.name)).is_err() {
-                config.submit_error(
-                    CompileError::IllegalUse(IllegalUseError::CyclicUsing),
-                    using.name_span,
-                );
-                return;
-            }
-        }
-    }
-
-    pub fn expand_using(&self, name: &str) -> Result<String, ()> {
-        let mut current = name;
-        let mut visited = std::collections::HashSet::new();
-        while let Some(target) = self.usings.get(current) {
-            if !visited.insert(current) {
-                return Err(());
-            }
-            current = target;
-        }
-        Ok(current.to_owned())
     }
 
     pub(crate) fn using_target(&self, config: &Config, name: &str) -> Option<String> {
@@ -140,7 +109,6 @@ impl SymbolTable {
         self.usings
             .get(name)
             .or_else(|| self.usings.get(&key))
-            .and_then(|target| self.expand_using(target).ok())
             .map(|target| {
                 let prefix = SymbolName::member(&config.symbol_prefix(), "");
                 target.strip_prefix(&prefix).unwrap_or(&target).to_owned()

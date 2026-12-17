@@ -5,7 +5,11 @@ use mlc_builder::{
     plan::{BuildPlan, TargetInput},
 };
 use mlc_core::{
-    ast::{config::FileId, semantic::Occurrence, symbols::PackageSymbolTable},
+    ast::{
+        config::FileId,
+        semantic::Occurrence,
+        symbols::{PackageSymbolTable, UsingTable},
+    },
     parser::out::*,
 };
 use mlc_diagnostic::{Diagnostic, Report};
@@ -45,7 +49,7 @@ pub struct Snapshot {
     module_paths: HashMap<String, usize>,
     import_paths: Vec<(Span, usize)>,
     diagnostics: Vec<Diagnostic>,
-    aliases: HashMap<String, String>,
+    usings: Vec<UsingTable>,
 }
 fn declaration(
     map: &mut HashMap<String, Declaration>,
@@ -118,7 +122,6 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
     let mut parsed_modules = HashMap::new();
     let mut declarations = HashMap::new();
     let mut documentation = HashMap::new();
-    let mut aliases = HashMap::new();
     for id in &plan.order {
         let target = &plan.targets[id.0];
         let (module, text, path) = match &target.input {
@@ -310,12 +313,6 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
                         u.name_span,
                         "type",
                     );
-                    if let TempType::Path(target) = &u.target.0 {
-                        aliases.insert(
-                            format!("{}::{}", target_module_name(&plan, id.0), u.name),
-                            target.segments.join("::"),
-                        );
-                    }
                 }
                 _ => {}
             }
@@ -537,7 +534,11 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
         module_paths,
         import_paths,
         diagnostics,
-        aliases,
+        usings: plan
+            .targets
+            .into_iter()
+            .map(|target| target.usings)
+            .collect(),
     })
 }
 impl Snapshot {
@@ -827,27 +828,18 @@ impl Snapshot {
         json!({"contents":contents,"range":positions::range(&file.text,token.1.start,token.1.end)})
     }
     fn alias_kind(&self, name: &str) -> Option<&'static str> {
-        let mut name = name.to_owned();
-        for _ in 0..64 {
-            if let Some(target) = self.aliases.get(&name) {
-                let module = name.rsplit_once("::").map(|p| p.0).unwrap_or("");
-                let local = format!("{module}::{target}");
-                name = if self.declarations.contains_key(&local)
-                    || self.aliases.contains_key(&local)
-                {
-                    local
-                } else {
-                    target.clone()
-                };
-            } else {
-                return self
-                    .declarations
-                    .get(&name)
-                    .map(|d| d.kind)
-                    .or_else(|| self.declarations.get(&format!("{name}!")).map(|d| d.kind));
-            }
-        }
-        None
+        let declaration = self.declarations.get(name);
+        let target = declaration.and_then(|d| self.usings[d.file].get(name));
+        let resolved = match target {
+            Some(target) => self.declarations.get(target),
+            None => declaration,
+        };
+        resolved
+            .or_else(|| {
+                let name = target.map(String::as_str).unwrap_or(name);
+                self.declarations.get(&format!("{name}!"))
+            })
+            .map(|d| d.kind)
     }
     fn reflection_signature(&self, index: usize) -> Option<&'static str> {
         let tokens = &self.files[&self.file].lexed.tokens;
@@ -1147,8 +1139,4 @@ pub fn diagnostic_report(report: &Report, path: &Path, text: &str) -> Value {
         }
     }
     json!({"kind":"full","items":items})
-}
-
-fn target_module_name(plan: &BuildPlan, id: usize) -> &str {
-    &plan.targets[id].module_name
 }

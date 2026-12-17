@@ -78,7 +78,7 @@ fn size_builtin_replaces_type_queries_with_target_layout_literals() {
 #[test]
 fn size_builtin_supports_generic_instantiation_and_const_function_bodies() {
     valid(
-        "const func<T> width()->u64{return size<T>();}func main(){var a=width<i32>();var b=width<$i8>();}",
+        "export const func<T> width()->u64{return size<T>();}func<T> local_width()->u64{return size<T>();}func main(){var a=local_width<i32>();var b=local_width<$i8>();}",
     );
 }
 

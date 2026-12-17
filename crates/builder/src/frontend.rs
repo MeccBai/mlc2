@@ -49,7 +49,7 @@ impl Pipeline<'_> {
                 .into_iter()
                 .map(|id| FileId::from_target(id.0)),
         );
-        let mut ast = AbstractSyntaxTree::new(config, module);
+        let mut ast = AbstractSyntaxTree::new(config, module, target.usings.clone());
         ast.export(package);
         if !ast.config.is_poisoned()
             && !package.ctfe_worker

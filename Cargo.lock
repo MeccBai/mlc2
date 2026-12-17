@@ -473,10 +473,12 @@ dependencies = [
  "mlc_codegen",
  "mlc_core",
  "mlc_diagnostic",
+ "mlc_host",
  "mlc_manifest",
  "mlc_syntax",
  "serde",
  "serde_json",
+ "stacker",
  "tempfile",
  "toml",
 ]
@@ -504,6 +506,10 @@ dependencies = [
  "mlc_manifest",
  "mlc_syntax",
 ]
+
+[[package]]
+name = "mlc_host"
+version = "0.4.1"
 
 [[package]]
 name = "mlc_interpreter"

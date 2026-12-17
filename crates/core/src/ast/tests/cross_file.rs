@@ -13,10 +13,26 @@ use crate::diagnostic::{
 use crate::parser::out::{TempPath, TempType};
 
 fn ast(id: usize, module: &str, source: &str) -> AbstractSyntaxTree {
+    ast_with_imports(id, module, source, |_| None)
+}
+
+fn ast_with_imports(
+    id: usize,
+    module: &str,
+    source: &str,
+    upstream: impl Fn(&str) -> Option<String>,
+) -> AbstractSyntaxTree {
     let tokens = crate::lexer::tokenize(source).unwrap();
     let (temp, errors) = crate::parser::parse(&tokens.tokens, source.len());
     assert!(errors.is_empty(), "{errors:?}\n{source}");
     let file = format!("{module}.mml");
+    let temp = temp.unwrap();
+    let usings = crate::ast::symbols::UsingExpander::module(
+        module,
+        temp.iter().map(|(item, _)| item),
+        upstream,
+    )
+    .unwrap();
     AbstractSyntaxTree::new(
         Config::new(
             FileId::new(id),
@@ -26,7 +42,8 @@ fn ast(id: usize, module: &str, source: &str) -> AbstractSyntaxTree {
             ErrorHandle::new(file.clone()),
             WarningHandle::new(file),
         ),
-        temp.unwrap(),
+        temp,
+        usings,
     )
 }
 fn publish(package: &mut PackageSymbolTable, ast: &mut AbstractSyntaxTree) {

@@ -109,6 +109,7 @@ pub(super) fn prepare(
             .collect::<Result<Vec<_>, _>>()?;
         let key = artifacts::semantic_hash(&(
             "package-v2",
+            mlc_builder::paths::HOST_TRIPLET,
             package
                 .profile
                 .optimized()
@@ -248,6 +249,13 @@ fn rewrite_artifacts(
             }
             if binary {
                 manifest.config.object = ObjectMode::Only;
+            }
+            if let Some(expected) = &manifest.config.ctfe_hash {
+                let host = path.with_extension(mlc_manifest::CTFE_EXTENSION);
+                let bytes = fs::read(&host).map_err(|e| format!("{}: {e}", host.display()))?;
+                if artifacts::content_hash(&bytes) != *expected {
+                    return Err(format!("CTFE artifact hash mismatch: {}", host.display()));
+                }
             }
             if let Some(name) = &manifest.config.generic {
                 let generic = path.parent().unwrap().join(name);
@@ -416,6 +424,7 @@ pub(super) fn install(
             mlc_manifest::COFF_OBJECT_EXTENSION,
             mlc_manifest::UNIX_OBJECT_EXTENSION,
             mlc_manifest::GENERIC_EXTENSION,
+            mlc_manifest::CTFE_EXTENSION,
             mlc_manifest::PDB_EXTENSION,
         ] {
             let file = entry_symbols.with_extension(suffix);

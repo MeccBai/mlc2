@@ -77,8 +77,6 @@ pub struct Config {
     statement_locations: bool,
     pub release_build: bool,
     pub ctfe_worker: bool,
-    /// Target-facing size queries in a worker whose execution ABI is the host's.
-    pub ctfe_target_layout: Option<TargetLayout>,
     pub builtin_module: Option<super::builtins::BuiltinModule>,
     file_id: FileId,
     system_path: Vec<String>,
@@ -109,7 +107,6 @@ impl Config {
             statement_locations: false,
             release_build: false,
             ctfe_worker: false,
-            ctfe_target_layout: None,
             builtin_module: None,
             file_id,
             system_path,

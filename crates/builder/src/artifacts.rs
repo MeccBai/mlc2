@@ -3,24 +3,27 @@ mod binary;
 pub mod cache;
 mod hashes;
 mod storage;
+pub(crate) use storage::publish_ctfe;
 mod summary;
 mod symbols;
 #[cfg(test)]
 mod tests;
+mod using;
 pub use binary::{from_binary, to_binary};
 pub use hashes::{content_hash, semantic_hash};
 use mlc_syntax::{ImportModule, parser::out::TempModule};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 pub use storage::{Artifact, ArtifactPaths, convert_c_header, convert_toml, load, publish};
-pub use symbols::Symbols;
 pub use summary::InterfaceSummary;
+pub use symbols::Symbols;
 /// Resolved type and optional evaluated constant fingerprint, keyed by exported name.
 pub type GlobalSignatures = BTreeMap<String, (String, Option<String>)>;
 pub type Purity = BTreeMap<String, bool>;
 /// Zero-based parameter positions including self. Absence means unknown.
 pub type ReturnSources = BTreeMap<String, Vec<usize>>;
-pub(crate) use symbols::has_templates;
+mod templates;
+pub use templates::GenericBundle;
 
 /// Existing metadata/header field name; compatibility is governed only by the
 /// compiler build number, not an independently maintained format version.
@@ -58,6 +61,7 @@ pub struct Metadata {
     pub object_hash: Option<String>,
     pub generic: Option<String>,
     pub generic_file_hash: Option<String>,
+    pub ctfe_hash: Option<String>,
     pub global_init: Option<String>,
     pub dependencies: BTreeMap<String, DependencyHash>,
 }
@@ -75,25 +79,18 @@ pub struct Manifest {
     pub requires: Vec<ImportModule>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct GenericBundle {
-    pub format_version: u32,
-    pub source_file: String,
-    pub module_name: String,
-    /// Conservative closure: retain private helpers, using and globals, too.
-    pub module: TempModule,
-}
-
 // Exported globals are tracked by resolved signatures. Their raw initializers
 // are still protected by the bundle's file hash, not its dependency hash.
-pub(crate) fn template_hash(module: &TempModule) -> Result<String, String> {
+pub(crate) fn template_hash(
+    module: &TempModule,
+    table: &mlc_core::ast::symbols::UsingTable,
+) -> Result<String, String> {
     use mlc_syntax::parser::out::TempGlobalStmt;
     let items = module
         .iter()
         .filter(|(item, _)| !matches!(item, TempGlobalStmt::Variable(v) if v.exported))
         .collect::<Vec<_>>();
-    semantic_hash(&items)
+    using::template_hash(&items, table)
 }
 
 impl Manifest {
@@ -116,15 +113,17 @@ impl Manifest {
 
     pub fn source_interface(
         module: &TempModule,
+        usings: &mlc_core::ast::symbols::UsingTable,
         dependencies: BTreeMap<String, DependencyHash>,
         global_init: Option<String>,
     ) -> Result<Self, String> {
-        let generic_hash = has_templates(module)
-            .then(|| template_hash(module))
+        let symbols = Symbols::from_module(module);
+        let generic_hash = GenericBundle::collect(module, String::new(), String::new())
+            .map(|bundle| template_hash(&bundle.restore(&symbols)?, usings))
             .transpose()?
             .unwrap_or_default();
         let mut manifest = Self {
-            symbols: Symbols::from_module(module),
+            symbols,
             requires: module
                 .iter()
                 .filter_map(|(item, _)| match item {
@@ -141,6 +140,7 @@ impl Manifest {
                 ..Default::default()
             },
         };
+        manifest.symbols.summary.using_table = usings.clone();
         manifest.config.symbols_hash = manifest.computed_symbols_hash()?;
         Ok(manifest)
     }

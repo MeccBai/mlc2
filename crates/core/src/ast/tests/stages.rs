@@ -24,6 +24,7 @@ fn ast(id: usize, name: &str, source: &str) -> AbstractSyntaxTree {
             WarningHandle::new(name.into()),
         ),
         module.unwrap(),
+        Default::default(),
     )
 }
 

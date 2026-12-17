@@ -99,6 +99,16 @@ impl FuncSymbol {
         symbols: &mut dyn Resolution,
     ) -> (Self, Span) {
         let name_span = prototype.name_span;
+        if prototype.constant && prototype.visibility != TempVisibility::Export {
+            config.submit_error(
+                CompileError::IllegalUse(
+                    crate::diagnostic::error::IllegalUseError::ConstantEvaluation {
+                        reason: "const functions must be exported".into(),
+                    },
+                ),
+                name_span,
+            );
+        }
         let mut attributes = FuncAttribute::parse(config, prototype.attributes, name_span);
         if attributes.contains(&FuncAttribute::Unlock) {
             config.submit_error(
@@ -540,6 +550,25 @@ fn plan_checked_body(
     }
     let mut eir = super::linear::LinearBody::from_statements(body)?;
     eir.parameters = parameters;
+    // Successful compile-time calls have already been replaced with data.
+    // Editor analysis defers evaluation, and the host bridge calls the entry.
+    if !config.ctfe_worker && config.semantic.is_none() {
+        for call in eir.calls() {
+            if let super::linear::Callee::Function(index) = call.callee
+                && symbols.get_function_regular(*index).constant
+            {
+                config.submit_error(
+                    CompileError::IllegalUse(
+                        crate::diagnostic::error::IllegalUseError::ConstantEvaluation {
+                            reason: "const functions cannot be called at runtime".into(),
+                        },
+                    ),
+                    call.span,
+                );
+                return Err(super::linear::EirError { span: call.span });
+            }
+        }
+    }
     if return_type.is_some() && !super::linear::tail_return::check(&eir, symbols) {
         use crate::diagnostic::error::IllegalUseError;
         config.submit_error(

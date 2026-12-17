@@ -1162,7 +1162,48 @@ C ABI 函数不允许泛型，参数中不能出现非 C ABI Unit（包含经 Re
 
 `macro<T> func dump!(self)` 声明类型绑定宏。使用 `pub Point::func dump(self) = dump!<Point>();` 生成普通接口方法。也可以用 `macro unit` 定义可复用的方法集合，在 `unit A: B && C {}` 中应用，集合里的 `dump!()` 自动使用 `A` 作为类型实参。类型绑定宏可在展开时查询 Unit 字段并检查字段类型的约束。见 [类型绑定宏](macros.md#类型绑定宏)。
 
-`const func` 可以在常量表达式中执行用户代码，支持循环、递归和泛型，并可直接调用有函数体的普通函数。编译器沿调用链检查 C FFI、间接调用和对运行期全局变量的访问限制。编译期执行允许局部引用，但参数和结果不能跨求值边界传递指针，包含指针的聚合值也受此限制。`str` 按内容传递。编译期输出可用 `std::ctfe::print!` 和 `std::ctfe::println!`。
+### 编译期入口
+
+一个模块可以定义多个 `export const func`，包括泛型入口。每个入口都必须导出，供其他模块在常量表达式中调用。定义入口的模块不能调用自己的入口。运行期调用和获取入口函数指针都不允许。
+
+例如，`math.mml` 用普通函数实现递归，向调用方提供编译期入口。
+
+```mml
+func product(n:i32) -> i32 {
+    if (n <= 1) { return 1; }
+    return n * product(n - 1);
+}
+
+export const func factorial(n:i32) -> i32 {
+    return product(n);
+}
+
+export const func<T> identity(value:T) -> T {
+    return value;
+}
+```
+
+同目录的 `main.mml` 可以调用这两个入口。
+
+```mml
+import math;
+global const total = math::factorial(5);
+
+func main() -> i32 {
+    const result = math::identity<i32>(total);
+    return result - 120;
+}
+```
+
+入口内部可以使用循环、调用普通函数、读取已求值的 `global const`。普通辅助函数可以使用已折叠的上游求值结果。入口不能递归调用自身，也不能直接调用任何其他 `const func`。
+
+泛型入口的类型实参中涉及的具名类型，必须在入口所属模块中可见。直接导入、转导出和可见的 `using` 别名都有效。依赖模块私下导入的类型仍不可见。即使 `math::width<T>()` 只返回 `size<T>()`，也不能传入只在调用方定义的 `Body` 或 `[Body:2]`。可以把 `Body` 放到双方共同导入的模块中并导出。实例化所需的函数实现也必须在入口模块或其上游可用。
+
+编译期执行禁止 C FFI、间接调用、访问 `global val`、原子存储访问和构造任意地址。局部引用可以在求值内部使用。输入和结果不能包含指针、引用、函数指针及资源，聚合值也受此限制。`str` 按内容传递。导入 `std::ctfe` 后可以用 `std::ctfe::print!` 和 `std::ctfe::println!` 输出文字。
+
+### 宿主环境
+
+入口在运行编译器的宿主机上执行，使用宿主机的类型布局、对齐和指针宽度。即使目标平台为 32 位，在 64 位宿主机上的入口内求 `size<$i32>()` 仍然得到 `8`。入口内 `std::builtin::host_os()` 返回宿主操作系统，`std::builtin::is_debug()` 始终为 `false`。项目的 Profile 和 `[Safe]` 配置不会改变这些规则。编译期执行始终开启全部安全保护，执行时限见[编译期求值预算](cli.md#编译期求值预算)。
 
 ## 23. 尚未提供的语法与边界
 

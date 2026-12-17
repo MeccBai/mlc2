@@ -34,6 +34,7 @@ fn pointers(ty: TypeIndex, symbols: &dyn Resolution, seen: &mut HashSet<TypeInde
 type Failure = (String, Span);
 
 pub(in crate::ast) fn validate_boundary(
+    owner: crate::ast::config::FileId,
     symbol: &super::FuncSymbol,
     symbols: &dyn Resolution,
     span: Span,
@@ -57,6 +58,20 @@ pub(in crate::ast) fn validate_boundary(
     {
         return Err((
             "Constant function results cannot contain pointers".into(),
+            span,
+        ));
+    }
+    if let Some((name, types, _)) = &symbol.const_instance
+        && let Some(ty) = types.iter().find_map(|ty| {
+            crate::ast::types::visibility::unavailable_type(*ty, symbols, &|name, _, _| {
+                symbols.visible_type_name(owner, name).is_some()
+            })
+        })
+    {
+        return Err((
+            format!(
+                "CTFE type argument `{ty}` is not visible in the module declaring `{name}`. Import the type or expose it through a visible alias or re-export"
+            ),
             span,
         ));
     }

@@ -1,108 +1,85 @@
-use super::*;
+use super::{Layout, WORKER_ARGUMENT};
+use serde_json::Value;
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+    time::Duration,
+};
 
-pub(super) fn failure_message(path: &Path) -> Result<String, String> {
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|file| file.take(64 * 1024).read_to_end(&mut bytes))
-        .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
-    Ok(String::from_utf8_lossy(&bytes).trim().to_owned())
+pub(super) fn execute(
+    worker: &Path,
+    library: &Path,
+    entry: &str,
+    args: &[u8],
+    layout: &Layout,
+    timeout: Duration,
+    report: fn(&[u8]),
+) -> Result<(Value, Vec<u8>), String> {
+    static POOL: OnceLock<mlc_host::Pool> = OnceLock::new();
+    let pool = POOL.get_or_init(|| mlc_host::Pool::new(worker, WORKER_ARGUMENT));
+    // The binary tail is passed to the bridge without JSON conversions.
+    let path = library.canonicalize().map_err(|e| e.to_string())?;
+    let mut request = serde_json::to_vec(&(path, entry, layout)).map_err(|e| e.to_string())?;
+    request.push(b'\n');
+    request.extend_from_slice(args);
+    read_worker_result(|| pool.execute_with_failure_output(&request, timeout, report))
 }
 
-pub(super) fn read_worker_result(
-    result: &std::path::Path,
-    mut run: impl FnMut() -> Result<(), String>,
-) -> Result<serde_json::Value, String> {
-    let read = || {
-        std::fs::read(result)
-            .map_err(|error| error.to_string())
-            .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|error| error.to_string()))
-    };
-    run()?;
-    if let Ok(value) = read() {
-        return Ok(value);
+fn read_worker_result(
+    mut run: impl FnMut() -> Result<(Vec<u8>, Vec<u8>), String>,
+) -> Result<(Value, Vec<u8>), String> {
+    let (response, log) = run()?;
+    if let Ok(value) = serde_json::from_slice(&response) {
+        return Ok((value, log));
     }
-    match std::fs::remove_file(result) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => {
-            return Err(format!(
-                "Cannot clear invalid CTFE result ({}): {error}",
-                result.display()
-            ));
-        }
-    }
-    run()?;
-    read().map_err(|error| {
-        format!(
-            "Invalid CTFE result after retry ({}): {error}",
-            result.display()
-        )
-    })
+    let (response, log) = run()?;
+    let value = serde_json::from_slice(&response)
+        .map_err(|error| format!("Invalid CTFE result after retry: {error}"))?;
+    Ok((value, log))
 }
 
-#[cfg(test)]
 #[test]
 fn retries_a_malformed_worker_result() {
-    let directory = tempfile::tempdir().unwrap();
-    let result = directory
-        .path()
-        .join("result")
-        .with_extension(mlc_manifest::JSON_EXTENSION);
-    let mut runs = 0;
-    let value = read_worker_result(&result, || {
-        assert!(!result.exists());
-        runs += 1;
-        let bytes = if runs == 1 { "{" } else { "42" };
-        std::fs::write(&result, bytes).map_err(|error| error.to_string())
-    })
-    .unwrap();
-    assert_eq!(value, serde_json::json!(42));
-    assert_eq!(runs, 2);
+    let mut responses = [(b"{".to_vec(), vec![]), (b"42".to_vec(), vec![1])].into_iter();
+    let result = read_worker_result(|| Ok(responses.next().unwrap())).unwrap();
+    assert_eq!(result, (serde_json::json!(42), vec![1]));
 }
 
 pub fn worker() -> Result<(), String> {
-    let args: Vec<_> = std::env::args_os().skip(2).collect();
-    if args.len() != 3 {
-        return Err("Invalid constant worker arguments".into());
-    }
-    let layout: Layout =
-        serde_json::from_slice(&std::fs::read(&args[1]).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?;
-    let library = platform::Library::open(Path::new(&args[0]))?;
-    let mut output = vec![0u128; layout.size().div_ceil(16).max(1)];
-    let value = unsafe {
-        let function = library.entry()?;
-        function(output.as_mut_ptr().cast(), worker_output);
-        read(&layout, output.as_ptr().cast())
-    };
-    // Copy library-backed strings before unloading the library.
-    let encoded = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
-    std::fs::write(&args[2], encoded).map_err(|e| e.to_string())?;
-    Ok(())
+    let mut libraries = HashMap::<PathBuf, mlc_host::Library>::new();
+    mlc_host::serve(|request| {
+        let end = request
+            .iter()
+            .position(|b| *b == b'\n')
+            .ok_or("Missing CTFE request header")?;
+        let (path, entry, layout): (PathBuf, String, Layout) =
+            serde_json::from_slice(&request[..end]).map_err(|e| e.to_string())?;
+        let library = match libraries.entry(path) {
+            std::collections::hash_map::Entry::Occupied(slot) => slot.into_mut(),
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                let library = mlc_host::Library::open(slot.key())?;
+                slot.insert(library)
+            }
+        };
+        let args = &request[end + 1..];
+        let mut aligned = vec![0u128; args.len().div_ceil(16).max(1)];
+        let mut output = vec![0u128; layout.size().div_ceil(16).max(1)];
+        // Bridge and layout are generated together by the compiler. Copy any
+        // library-backed strings before releasing the aligned argument storage.
+        let value = unsafe {
+            std::ptr::copy_nonoverlapping(args.as_ptr(), aligned.as_mut_ptr().cast(), args.len());
+            let function = library.entry(&entry)?;
+            function(
+                output.as_mut_ptr().cast(),
+                mlc_host::output,
+                aligned.as_ptr().cast(),
+            );
+            read(&layout, output.as_ptr().cast())
+        };
+        serde_json::to_vec(&value).map_err(|e| e.to_string())
+    })
 }
-
-extern "C" fn worker_output(text: *const u8, len: u64, newline: i32) {
-    use std::io::Write;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static REMAINING: AtomicUsize = AtomicUsize::new(64 * 1024);
-    let wanted = len.saturating_add(u64::from(newline != 0));
-    let available = REMAINING
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |budget| {
-            Some(budget.saturating_sub(wanted.min(budget as u64) as usize))
-        })
-        .unwrap_or_default();
-    let written = len.min(available as u64) as usize;
-    let mut output = std::io::stdout().lock();
-    if written != 0 {
-        let _ = output.write_all(unsafe { std::slice::from_raw_parts(text, written) });
-    }
-    if newline != 0 && written < available {
-        let _ = output.write_all(b"\n");
-    }
-    let _ = output.flush();
-}
-
 unsafe fn read(layout: &Layout, data: *const u8) -> Value {
     unsafe {
         match layout {

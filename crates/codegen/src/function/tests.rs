@@ -37,7 +37,7 @@ fn parse(source: &str) -> (AbstractSyntaxTree, PackageSymbolTable) {
                 .unwrap(),
         );
     }
-    let mut ast = AbstractSyntaxTree::new(config, module);
+    let mut ast = AbstractSyntaxTree::new(config, module, Default::default());
     let mut package = PackageSymbolTable::new();
     ast.analysis(&mut package);
     assert!(!ast.config.is_poisoned(), "{:?}", ast.config.error_handle());

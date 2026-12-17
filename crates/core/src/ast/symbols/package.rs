@@ -73,17 +73,6 @@ impl PackageSymbolTable {
     }
 
     pub fn lookup_in(&self, name: &str, scope: &super::ResolveScope) -> Option<ExportSymbol> {
-        self.lookup_alias(name, scope, 0)
-    }
-    fn lookup_alias(
-        &self,
-        name: &str,
-        scope: &super::ResolveScope,
-        depth: usize,
-    ) -> Option<ExportSymbol> {
-        if depth > 64 {
-            return None;
-        }
         self.searchable
             .get(name)
             .copied()
@@ -100,11 +89,26 @@ impl PackageSymbolTable {
                     })
             })
             .or_else(|| {
-                let (target, owner) = self.aliases.get(name)?;
-                if *owner != scope.current && !scope.imports.contains(owner) {
-                    return None;
-                }
-                self.lookup_alias(target, &self.resolve_scope(*owner), depth + 1)
+                // Only the alias needs to be visible to the caller. An intermediate
+                // module may re-export a symbol from a non-re-exported import.
+                let (target, owner) = if let Some(target) = self
+                    .file(scope.current)
+                    .and_then(|file| file.usings.get(name))
+                {
+                    (target, scope.current)
+                } else {
+                    let (target, owner) = self.aliases.get(name)?;
+                    if !scope.imports.contains(owner) {
+                        return None;
+                    }
+                    (target, *owner)
+                };
+                self.lookup(target, owner).or_else(|| {
+                    self.file(owner)?
+                        .types
+                        .get_by_name(target)
+                        .map(ExportSymbol::Type)
+                })
             })
     }
 

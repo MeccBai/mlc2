@@ -45,13 +45,19 @@ impl AnalyzedAst {
                     crate::diagnostic::warning::WarningHandle::new(builtin.name().into()),
                 );
                 builtin_config.builtin_module = Some(builtin);
-                AbstractSyntaxTree::new(builtin_config, builtin.declarations())
+                AbstractSyntaxTree::new(builtin_config, builtin.declarations(), Default::default())
                     .export(&mut package);
                 imports.push(builtin_id);
             }
         }
         package.set_imports(id, imports);
-        let mut ast = AbstractSyntaxTree::new(config, module);
+        let usings = crate::ast::symbols::UsingExpander::module(
+            &config.symbol_prefix(),
+            module.iter().map(|(item, _)| item),
+            |_| None,
+        )
+        .unwrap();
+        let mut ast = AbstractSyntaxTree::new(config, module, usings);
         ast.analysis(&mut package);
         Self {
             config: ast.config,

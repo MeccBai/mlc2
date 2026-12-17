@@ -92,23 +92,41 @@ fn quote(value: &str) -> String {
     text
 }
 
-pub(super) fn type_source(ty: TypeIndex, symbols: &dyn Resolution) -> String {
+fn type_source(ty: TypeIndex, symbols: &dyn Resolution) -> String {
+    type_in(ty, symbols, None)
+}
+
+pub(super) fn type_in(
+    ty: TypeIndex,
+    symbols: &dyn Resolution,
+    owner: Option<crate::ast::config::FileId>,
+) -> String {
+    let render = |ty| type_in(ty, symbols, owner);
+    let path = |name: &str| {
+        owner
+            .and_then(|file| symbols.visible_type_name(file, name))
+            .unwrap_or_else(|| syntax_name(name))
+    };
     let ty = symbols.get_type(ty).without_immutability(symbols);
     match ty {
-        CompileType::List(list) => format!(
-            "[{}:{}]",
-            type_source(list.element_type, symbols),
-            list.length
-        ),
+        CompileType::Enum(e) => path(&e.name),
+        CompileType::Ref(r) => {
+            use crate::ast::symbol_name::SymbolName;
+            let name = SymbolName::reference(&render(r.base), r.level, r.mut_base);
+            if r.ownership {
+                SymbolName::resource(&name)
+            } else {
+                name
+            }
+        }
+        CompileType::List(list) => format!("[{}:{}]", render(list.element_type), list.length),
         CompileType::Unit(unit) => {
-            if let Some(app) = &unit.application
-                && !app.constants.is_empty()
-            {
+            if let Some(app) = &unit.application {
                 let template = symbols.get_generic_unit(app.template);
                 let mut arguments = app
                     .arguments
                     .iter()
-                    .map(|ty| type_source(*ty, symbols))
+                    .map(|ty| render(*ty))
                     .collect::<Vec<_>>();
                 let constants = template
                     .const_generics
@@ -117,10 +135,10 @@ pub(super) fn type_source(ty: TypeIndex, symbols: &dyn Resolution) -> String {
                     .collect::<Option<Vec<_>>>();
                 if let Some(constants) = constants {
                     arguments.extend(constants);
-                    return format!("{}<{}>", app.template_name, arguments.join(","));
+                    return format!("{}<{}>", path(&app.template_name), arguments.join(","));
                 }
             }
-            syntax_name(&unit.name)
+            path(&unit.name)
         }
         _ => syntax_name(&ty.format(symbols)),
     }

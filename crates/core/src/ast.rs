@@ -58,6 +58,8 @@ impl Function {
 }
 
 mod module;
+mod eligibility;
+pub use eligibility::ctfe_eligible;
 pub use module::AbstractSyntaxTree;
 pub use symbols::{ExportSymbol, ExportTable, ImportModule};
 

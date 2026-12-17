@@ -342,33 +342,10 @@ impl Expander<'_> {
         })
     }
 
-    fn qualified(&self, path: &TempPath, owner: usize) -> String {
-        let name = path.segments.join("::");
-        if path.segments.len() == 1 {
-            format!("{}::{name}", self.plan.targets[owner].module_name)
-        } else {
-            name
-        }
-    }
-
     pub(super) fn binding_name(&self, path: &TempPath, owner: usize) -> Result<String, String> {
-        let mut name = self.qualified(path, owner);
-        let mut seen = HashSet::new();
-        while let Some((target, exported)) = self.aliases.get(&name) {
-            let (module, _) = name.rsplit_once("::").unwrap();
-            if !exported && module != self.plan.targets[owner].module_name {
-                return Err(format!("Private alias {name}"));
-            }
-            if !seen.insert(name.clone()) {
-                return Err(format!("Cyclic alias {name} in macro binding"));
-            }
-            name = if target.contains("::") {
-                target.clone()
-            } else {
-                format!("{module}::{target}")
-            };
-        }
-        Ok(name)
+        self.aliases
+            .resolve(self.plan.targets[owner].module_name, path)
+            .map(|(name, _)| name)
     }
 }
 

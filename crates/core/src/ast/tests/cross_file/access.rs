@@ -1,6 +1,83 @@
 use super::*;
 
 #[test]
+fn ctfe_entries_are_not_runtime_functions() {
+    for (source, expected) in [
+        ("func call()->i32{return dep::entry();}", "at runtime"),
+        (
+            "export const func call()->i32{return dep::entry();}",
+            "cannot call other const",
+        ),
+        (
+            "func call(){val ptr=function_get(dep::entry);}",
+            "take the address",
+        ),
+        ("func call()->i32{return dep::id<i32>(1);}", "at runtime"),
+        (
+            "func call(){val ptr=function_get<i32>(dep::id);}",
+            "take the address",
+        ),
+    ] {
+        let mut package = PackageSymbolTable::new();
+        let mut dep = ast(
+            1,
+            "dep",
+            "export const func entry()->i32{return 1;} export const func<T> id(x:T)->T{return x;}",
+        );
+        publish(&mut package, &mut dep);
+        analyze(&mut package, &mut dep);
+        package.set_imports(FileId::new(2), [FileId::new(1)]);
+        let mut user = ast(2, "user", source);
+        publish(&mut package, &mut user);
+        user.analysis(&mut package);
+        let diagnostics = format!("{:?}", user.config.error_handle());
+        assert!(diagnostics.contains(expected), "{source}: {diagnostics}");
+    }
+}
+
+#[test]
+fn long_reexport_chains_are_flat_and_do_not_import_the_original_module() {
+    let mut package = PackageSymbolTable::new();
+    let mut origin = ast(
+        1,
+        "m1",
+        "export unit Item { pub x:i32; }; export using Alias = Item; using Hidden = Item;",
+    );
+    publish(&mut package, &mut origin);
+    for i in 2..=70 {
+        let previous = i - 1;
+        let id = FileId::new(i);
+        package.set_imports(id, [FileId::new(previous)]);
+        let mut module = ast_with_imports(
+            i,
+            &format!("m{i}"),
+            &format!(
+                "import m{previous}; export using Alias = Local; using Local = m{previous}::Alias;"
+            ),
+            |name| {
+                package
+                    .file(FileId::new(previous))
+                    .unwrap()
+                    .usings
+                    .get(name)
+                    .cloned()
+            },
+        );
+        publish(&mut package, &mut module);
+        let table = &package.file(id).unwrap().usings;
+        assert_eq!(table[&format!("m{i}::Alias")], "m1::Item");
+        assert_eq!(table[&format!("m{i}::Local")], "m1::Item");
+    }
+    let scope = ResolveScope::new(FileId::new(71), [FileId::new(70)]);
+    assert!(matches!(
+        package.lookup_in("m70::Alias", &scope),
+        Some(ExportSymbol::Type(_))
+    ));
+    assert!(package.lookup_in("m70::Local", &scope).is_none());
+    assert!(package.lookup_in("m1::Item", &scope).is_none());
+}
+
+#[test]
 fn imported_types_functions_references_arrays_and_enum_values_build_real_ast() {
     let mut package = PackageSymbolTable::new();
     let mut b = ast(

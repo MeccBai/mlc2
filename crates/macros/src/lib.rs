@@ -1,9 +1,12 @@
 //! Macro expansion is a syntax-to-syntax phase, before runtime semantic analysis.
 use mlc_core::ast::builtins::BuiltinModule;
+use mlc_core::ast::symbols::UsingTable;
 use mlc_syntax::{lexer::LineTable, parser::out::*};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+mod resolution;
+use resolution::{Aliases, immediate};
 mod editor;
 mod pack;
 mod substitute;
@@ -26,6 +29,7 @@ pub struct MacroTarget<'a> {
     pub module_name: &'a str,
     pub file: &'a Path,
     pub input: TargetInput<'a>,
+    pub usings: &'a UsingTable,
     pub requires: Vec<usize>,
     pub visible_imports: HashSet<usize>,
 }
@@ -48,7 +52,7 @@ struct Expander<'a> {
     generic_names: HashSet<String>,
     meta_units: HashMap<String, TempUnit>,
     meta_enums: HashMap<String, TempEnum>,
-    aliases: HashMap<String, (String, bool)>,
+    aliases: Aliases<'a>,
     visible: HashMap<usize, HashSet<usize>>,
     generated: Vec<(usize, TempGlobalStmt)>,
     serial: usize,
@@ -97,7 +101,7 @@ pub fn expand_indexed(
         generic_names: HashSet::new(),
         meta_units: HashMap::new(),
         meta_enums: HashMap::new(),
-        aliases: HashMap::new(),
+        aliases: Aliases::default(),
         visible: HashMap::new(),
         generated: vec![],
         serial: 0,
@@ -145,17 +149,7 @@ pub fn expand_indexed(
                     ex.generic_names
                         .insert(format!("{}::{}", target.module_name, value.name));
                 }
-                TempGlobalStmt::Using(value) => {
-                    if let TempType::Path(p) = &value.target.0 {
-                        ex.aliases.insert(
-                            format!("{}::{}", target.module_name, value.name),
-                            (
-                                p.segments.join("::"),
-                                value.visibility == TempVisibility::Export,
-                            ),
-                        );
-                    }
-                }
+                TempGlobalStmt::Using(value) => ex.aliases.register(target, value),
                 _ => {}
             }
         }
@@ -242,20 +236,11 @@ impl Expander<'_> {
             Some((TempType::ConstStr, _)) => return true,
             _ => return false,
         };
-        let mut name = path.segments.join("::");
-        for _ in 0..64 {
-            if name == "str" {
-                return true;
-            }
-            if !name.contains("::") {
-                name = format!("{}::{name}", self.plan.targets[owner].module_name);
-            }
-            let Some((target, _)) = self.aliases.get(&name) else {
-                return false;
-            };
-            name = target.clone();
-        }
-        false
+        path.segments == ["str"]
+            || self
+                .aliases
+                .resolve(self.plan.targets[owner].module_name, path)
+                .is_ok_and(|(target, _)| target == "str")
     }
 
     fn scope(
@@ -455,21 +440,15 @@ fn constant_string(
     value: &Spanned<TempExpr>,
     constants: &HashMap<String, Spanned<TempExpr>>,
 ) -> Option<Spanned<TempExpr>> {
-    let mut value = value.clone();
-    for _ in 0..64 {
-        match &value.0 {
-            TempExpr::Literal {
-                kind: TempLiteralKind::String,
-                ..
-            } => return Some(value),
-            TempExpr::Group(inner) => value = (**inner).clone(),
-            TempExpr::Path(path) if path.segments.len() == 1 => {
-                value = constants.get(&path.segments[0])?.clone()
-            }
-            _ => return None,
+    let value = immediate(value, constants, false).ok()?;
+    matches!(
+        value.0,
+        TempExpr::Literal {
+            kind: TempLiteralKind::String,
+            ..
         }
-    }
-    None
+    )
+    .then(|| value.clone())
 }
 
 fn args_count(count: u64, span: Span) -> TempExpr {

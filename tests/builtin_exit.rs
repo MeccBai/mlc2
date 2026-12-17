@@ -12,7 +12,7 @@ fn invoke_with_args(source: &str, args: &[&str]) -> (tempfile::TempDir, Output) 
     static COMPILER_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = COMPILER_LOCK.lock().unwrap();
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("main.mml"), source).unwrap();
+    support::write_modules(root.path(), source);
     fs::write(root.path().join("config.toml"), "").unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
@@ -127,7 +127,7 @@ fn source_location_is_a_call_site_constant() {
 #[test]
 fn source_location_survives_ctfe_and_stdio_streams_keep_their_newlines() {
     let (_, result) = invoke(
-        "import std;\nconst func location()->str { return std::builtin::source_location(); }\nfunc main(){const at=location(); std::print!(\"out\"); std::eprint!(\"err\"); std::eprintln!(\" @ {}\",at);}",
+        "import std;\nexport const func location()->str { return std::builtin::source_location(); }\n// main.mml\nimport provider;\nimport std;func main(){const at=provider::location(); std::print!(\"out\"); std::eprint!(\"err\"); std::eprintln!(\" @ {}\",at);}",
     );
     assert!(result.status.success(), "{result:?}");
     let stdout = String::from_utf8_lossy(&result.stdout);
@@ -139,7 +139,7 @@ fn source_location_survives_ctfe_and_stdio_streams_keep_their_newlines() {
                 && line.ends_with('\n')
                 && line
                     .trim_end_matches(['\r', '\n'])
-                    .ends_with("main.mml:2:37")
+                    .ends_with("provider.mml:2:44")
         }),
         "{result:?}"
     );
@@ -148,13 +148,13 @@ fn source_location_survives_ctfe_and_stdio_streams_keep_their_newlines() {
 fn abort_fails_ctfe_with_reason() {
     for statement in ["std::builtin::abort();"] {
         let source = format!(
-            "import std::builtin;const func bad()->i32{{\n{statement}\nreturn 1;}}func main(){{const value=bad();}}"
+            "import std::builtin;export const func bad()->i32{{\n{statement}\nreturn 1;}}// main.mml\nimport provider;\nfunc main(){{const value=provider::bad();}}"
         );
         let (_, result) = invoke(&source);
         let stderr = String::from_utf8_lossy(&result.stderr);
         assert!(!result.status.success());
         assert!(
-            stderr.contains("Compile-time evaluation") && stderr.contains("main.mml:2:"),
+            stderr.contains("Compile-time evaluation") && stderr.contains("provider.mml:2:"),
             "{result:?}"
         );
     }
@@ -172,7 +172,7 @@ fn eprintln_uses_custom_display_and_evaluates_arguments_once() {
 #[test]
 fn std_string_failures_use_the_builtin_during_ctfe() {
     let (_, result) = invoke(
-        "import std;const func bad()->i32{var text=std::String::with_capacity(u64::max());return 0;}func main(){const result=bad();}",
+        "import std;export const func bad()->i32{var text=std::String::with_capacity(u64::max());return 0;}// main.mml\nimport provider;\nfunc main(){const result=provider::bad();}",
     );
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(!result.status.success());
@@ -259,7 +259,7 @@ fn builtin_configuration_queries_support_aliases_and_const_evaluation() {
         mlc_manifest::System::Macos => 33,
     };
     let (_, result) = invoke(
-        "import std;using debug=std::builtin::is_debug;using os=std::builtin::host_os;using System=std::builtin::System;const func current()->System{return os();}func main()->i32{if(!debug()){return 1;}const system=current();match(system){System::Windows=>{return 11;},System::Linux=>{return 22;},System::Macos=>{return 33;},}}",
+        "import std;using debug=std::builtin::is_debug;using os=std::builtin::host_os;using System=std::builtin::System;export const func current()->System{return os();}// main.mml\nimport provider;\nimport std;using debug=std::builtin::is_debug;using System=std::builtin::System;func main()->i32{if(!debug()){return 1;}const system=provider::current();match(system){System::Windows=>{return 11;},System::Linux=>{return 22;},System::Macos=>{return 33;},}}",
     );
     assert_eq!(result.status.code(), Some(expected), "{result:?}");
 }

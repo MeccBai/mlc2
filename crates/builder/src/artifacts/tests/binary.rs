@@ -9,12 +9,9 @@ fn binary_temp_roundtrip_preserves_recursive_nodes_and_rejects_corruption() {
     let bytes = to_binary(&module).unwrap();
     assert_eq!(&bytes[8..12], &mlc_manifest::BUILD_NUMBER.to_le_bytes());
     assert_eq!(from_binary::<TempModule>(&bytes).unwrap(), module);
-    let text = mlc_syntax::serialization::to_toml(&GenericBundle {
-        format_version: FORMAT_VERSION,
-        source_file: "test.mml".into(),
-        module_name: "test".into(),
-        module: module.clone(),
-    })
+    let text = mlc_syntax::serialization::to_toml(&std::collections::BTreeMap::from([(
+        "module", &module,
+    )]))
     .unwrap();
     assert!(bytes.len() < text.len());
     for end in [0, 8, 11, bytes.len() - 1] {

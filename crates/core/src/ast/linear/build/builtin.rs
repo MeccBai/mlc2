@@ -55,6 +55,15 @@ pub(super) fn function_address(
         ));
     };
     let symbol = symbols.get_function(index, generic).clone();
+    if symbol.constant {
+        return Err(illegal(
+            config,
+            IllegalUseError::ConstantEvaluation {
+                reason: "cannot take the address of a const function".into(),
+            },
+            arg_span,
+        ));
+    }
     if symbol.builtin().is_some() {
         return Err(illegal(
             config,
@@ -168,21 +177,7 @@ pub(super) fn resolve_builtin(
             if target.is_empty() || symbols.get_type(target).is_generic(symbols) {
                 return Err(invalid(config));
             }
-            // The worker executes with the host ABI, but size<T> describes the target.
-            struct QueryLayout<'a>(&'a dyn Resolution, crate::ast::config::TargetLayout);
-            impl crate::ast::types::TypeLookup for QueryLayout<'_> {
-                fn target_layout(&self) -> crate::ast::config::TargetLayout {
-                    self.1
-                }
-                fn get_type(&self, index: TypeIndex) -> &CompileType {
-                    self.0.get_type(index)
-                }
-            }
-            let layout = config
-                .ctfe_target_layout
-                .unwrap_or_else(|| config.target_layout());
-            let uintptr = symbols.get_base(DataType::Integer, layout.ptr_size * 8, false);
-            let value = target.size(&QueryLayout(symbols, layout)).to_string();
+            let value = target.size(symbols).to_string();
             return Ok(scalar_constant(ConstValue { ty: uintptr, value }, span));
         }
         Builtin::SourceLocation => return Ok(string(location(config, span, true), str_type, span)),

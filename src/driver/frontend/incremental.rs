@@ -25,6 +25,7 @@ struct Module {
 
 #[derive(Default, Serialize, Deserialize)]
 struct Snapshot {
+    ctfe: BTreeMap<usize, PathBuf>,
     files: Vec<Module>,
     entry: Option<(String, bool)>,
     supplement: Option<String>,
@@ -114,6 +115,7 @@ impl Session {
                 TargetInput::Source { module, .. } => {
                     let m = Manifest::source_interface(
                         module,
+                        &target.usings,
                         deps,
                         Some(SymbolName::module_initializer(&target.module_name)),
                     )?;
@@ -146,10 +148,16 @@ impl Session {
 
     pub fn record_summary(&mut self, id: usize, summary: artifacts::InterfaceSummary) {
         let file = &mut self.state.files[id];
-        if file.summary != summary {
-            file.summary = summary;
+        // Alias dependencies are already compared by source_interface. Keep the
+        // complete table for publication without invalidating on private aliases.
+        if file.summary.ctfe_eligibility != summary.ctfe_eligibility
+            || file.summary.global_signatures != summary.global_signatures
+            || file.summary.purity != summary.purity
+            || file.summary.return_sources != summary.return_sources
+        {
             self.changed_interfaces.insert(id);
         }
+        file.summary = summary;
     }
 
     // Providers precede users. Body edits can change the resolved interface
@@ -164,6 +172,13 @@ impl Session {
     }
 
     pub fn complete(&mut self, plan: &BuildPlan) -> Option<Generated> {
+        if self.state.ctfe.values().any(|p| {
+            std::fs::read(p).map_or(true, |bytes| {
+                artifacts::cache::verified_payload(&bytes).is_none()
+            })
+        }) {
+            return None;
+        }
         if self.dirty.iter().any(|&changed| changed) {
             return None;
         }
@@ -178,6 +193,7 @@ impl Session {
             }
         }
         Some(Generated {
+            ctfe: self.state.ctfe.clone(),
             summaries: self.summaries(),
             modules,
             global_inits,
@@ -281,6 +297,7 @@ impl Session {
         let Some(path) = self.path else { return Ok(()) };
         self.state.entry = entry.map(|(name, ty)| (name, ty == LlvmType::Void));
         self.state.instances = instances;
+        self.state.ctfe.clone_from(&generated.ctfe);
         for (caller, files) in dependencies {
             self.state.files[caller].ctfe_files.extend(files);
         }
@@ -305,6 +322,10 @@ mod tests {
     use mlc_builder::{plan::ImportResolver, project::TargetKind};
 
     fn build(root: &Path, expected: &[&str]) -> Generated {
+        build_with_stages(root, expected, expected)
+    }
+
+    fn build_with_stages(root: &Path, analyzed: &[&str], lowered: &[&str]) -> Generated {
         let plan =
             BuildPlan::discover(&root.join("main.mml"), &ImportResolver { lib_dirs: vec![] })
                 .unwrap();
@@ -322,7 +343,7 @@ mod tests {
             None,
         )
         .unwrap();
-        for counter in [&ANALYZED, &LOWERED] {
+        for (counter, expected) in [(&ANALYZED, analyzed), (&LOWERED, lowered)] {
             let actual = counter
                 .take()
                 .into_iter()
@@ -331,6 +352,67 @@ mod tests {
             assert_eq!(actual, expected);
         }
         generated
+    }
+
+    #[test]
+    fn private_alias_edits_stop_at_the_public_surface() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(
+            root.join("main.mml"),
+            "import data; func main() { data::read(1); }",
+        )
+        .unwrap();
+        let check =
+            |unused, used, expected: &[&str]| {
+                std::fs::write(root.join("data.mml"), format!(
+                "using Unused = {unused}; using Value = {used}; export func read(x:Value) {{}}"
+            )).unwrap();
+                let generated = build(root, expected);
+                let table = generated
+                    .summaries
+                    .iter()
+                    .find(|s| !s.using_table.is_empty())
+                    .unwrap();
+                assert_eq!(table.using_table["data::Unused"], unused);
+                assert_eq!(table.using_table["data::Value"], used);
+            };
+        check("i32", "i32", &["data", "main"]);
+        check("i64", "i32", &["data"]);
+        check("i64", "i64", &["data", "main"]);
+    }
+
+    #[test]
+    fn template_dependencies_follow_aliases_but_skip_shadowed_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(
+            root.join("main.mml"),
+            "import data; func main() { data::read(1); }",
+        )
+        .unwrap();
+        let check = |shadow, used, lowered: &[&str]| {
+            std::fs::write(
+                root.join("data.mml"),
+                format!(
+                    "using T = {shadow}; using Inner = {used}; using Value = Inner;
+                     export func<T> read(x:T) {{ val n:Value = 1; }}"
+                ),
+            )
+            .unwrap();
+            // A changed build collects instance requests from every body.
+            // Stable template hashes still let the caller reuse its LLVM IR.
+            let analyzed: &[&str] = if lowered.is_empty() {
+                &[]
+            } else {
+                &["data", "main"]
+            };
+            build_with_stages(root, analyzed, lowered);
+        };
+        check("i32", "i32", &["data", "main"]);
+        check("i64", "i32", &["data"]);
+        check("i64", "i64", &["data", "main"]);
+        check("i64", "i64", &[]);
     }
 
     #[test]

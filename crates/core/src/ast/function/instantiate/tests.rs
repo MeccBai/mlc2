@@ -293,9 +293,12 @@ fn function_constant_flag_survives_lowering_and_generic_instantiation() {
         if let TempGlobalStmt::Func(function) = item {
             assert!(!function.symbol.constant);
             function.symbol.constant = function.symbol.name != "main";
+            function.symbol.visibility = crate::parser::out::TempVisibility::Export;
         }
     }
-    let ast = AnalyzedAst::new(config(), module);
+    let mut host = config();
+    host.ctfe_worker = true;
+    let ast = AnalyzedAst::new(host, module);
     assert!(ast.config.error_handle().errors.is_empty());
     for name in ["ordinary", "main"] {
         let index = ast.symbols.functions.get_by_name(&name.to_owned()).unwrap();
@@ -305,7 +308,12 @@ fn function_constant_flag_survives_lowering_and_generic_instantiation() {
         );
     }
     let instance = ast.symbols.function_instances.values().next().unwrap();
-    assert!(ast.symbols.functions.get(instance.symbol).constant);
+    let symbol = ast.symbols.functions.get(instance.symbol);
+    assert!(symbol.constant);
+    let (name, types, constants) = symbol.const_instance.as_ref().unwrap();
+    assert_eq!(name, "identity");
+    assert_eq!(types.len(), 1);
+    assert!(constants.is_empty());
 }
 
 #[test]

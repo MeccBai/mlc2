@@ -43,13 +43,14 @@ pub struct AbstractSyntaxTree {
     imports: Vec<ImportModule>,
     pending: Option<PendingBodies>,
     prepared: bool,
+    usings: symbols::UsingTable,
     analyzed: bool,
     exported_types: HashSet<String>,
 }
 
 impl AbstractSyntaxTree {
     /// Construction only groups and retains Temp declarations.
-    pub fn new(config: Config, temp_ast: TempModule) -> Self {
+    pub fn new(config: Config, temp_ast: TempModule, usings: symbols::UsingTable) -> Self {
         let imports = temp_ast
             .iter()
             .filter_map(|(stmt, _)| match stmt {
@@ -76,6 +77,7 @@ impl AbstractSyntaxTree {
             imports,
             pending: None,
             prepared: false,
+            usings,
             analyzed: false,
             exported_types,
         }
@@ -101,12 +103,14 @@ impl AbstractSyntaxTree {
             return;
         }
         let declarations = self.declarations.take().expect("unprepared declarations");
+        let ordered = declarations.source_order();
         let symbols = package.file_mut(id).expect("registered file");
         symbols.types.layout = self.config.target_layout();
-        symbols.collect_names(&mut self.config, declarations.source_order().into_iter());
+        symbols.collect_names(&mut self.config, ordered.into_iter());
         if self.config.is_poisoned() {
             return;
         }
+        symbols.usings = std::mem::take(&mut self.usings);
         if let Err((name, span)) = package.claim_names(id) {
             self.config.submit_error(
                 CompileError::IllegalUse(

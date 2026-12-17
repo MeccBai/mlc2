@@ -25,7 +25,7 @@ fn compile(request: CompileRequest<'_>) -> Result<CompileOutput, String> {
         WarningHandle::new(file),
     );
     // All Rc values, arenas and LLVM generation state remain on this worker.
-    let mut ast = AbstractSyntaxTree::new(config, module.clone());
+    let mut ast = AbstractSyntaxTree::new(config, module.clone(), request.target.usings.clone());
     let mut package = PackageSymbolTable::new();
     ast.analysis(&mut package);
     if ast.config.is_poisoned() {
@@ -138,7 +138,7 @@ fn package_backed_cross_file_ast_and_generic_instances_emit_valid_llvm_object() 
         if id == 1 {
             package.set_imports(FileId::from_target(id), [FileId::from_target(0)]);
         }
-        let mut ast = AbstractSyntaxTree::new(config, temp.unwrap());
+        let mut ast = AbstractSyntaxTree::new(config, temp.unwrap(), Default::default());
         ast.export(&mut package);
         ast.analysis(&mut package);
         assert!(!ast.config.is_poisoned(), "{:?}", ast.config.error_handle());

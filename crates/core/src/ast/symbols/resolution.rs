@@ -33,6 +33,9 @@ pub trait Resolution: TypeStorage {
     fn imports_file(&self, _file: FileId) -> bool {
         false
     }
+    fn visible_type_name(&self, owner: FileId, name: &str) -> Option<String> {
+        (self.declaration_file(name) == Some(owner)).then(|| name.to_owned())
+    }
     fn declaration_file(&self, _name: &str) -> Option<FileId> {
         None
     }
@@ -321,6 +324,34 @@ impl Resolution for ResolveContext<'_> {
     fn imports_file(&self, file: FileId) -> bool {
         self.scope.imports.contains(&file)
     }
+    fn visible_type_name(&self, owner: FileId, name: &str) -> Option<String> {
+        let scope = self.package.resolve_scope(owner);
+        let visible = |path: &str| {
+            matches!(
+                self.package.lookup_in(path, &scope),
+                Some(ExportSymbol::Type(_) | ExportSymbol::GenericUnit(_))
+            )
+        };
+        if visible(name) || self.package.declared_file(name) == Some(owner) {
+            return Some(name.to_owned());
+        }
+        // UsingTable contains terminal names. Choose a stable spelling for the host signature.
+        self.table(owner)
+            .usings
+            .iter()
+            .filter(|(_, target)| target.as_str() == name)
+            .map(|(alias, _)| alias)
+            .chain(
+                self.package
+                    .aliases
+                    .iter()
+                    .filter(|(_, (target, file))| target == name && scope.imports.contains(file))
+                    .map(|(alias, _)| alias),
+            )
+            .filter(|alias| visible(alias))
+            .min()
+            .cloned()
+    }
     fn associated_interface(&self, owner: TypeIndex, name: &str) -> Option<InterfaceIndex> {
         let type_name = self.get_type(owner).unqualified(self).format(self);
         let file = self
@@ -379,6 +410,9 @@ impl<T: Resolution + ?Sized> Resolution for &mut T {
     }
     fn imports_file(&self, file: FileId) -> bool {
         (**self).imports_file(file)
+    }
+    fn visible_type_name(&self, owner: FileId, name: &str) -> Option<String> {
+        (**self).visible_type_name(owner, name)
     }
     fn associated_interface(&self, owner: TypeIndex, name: &str) -> Option<InterfaceIndex> {
         (**self).associated_interface(owner, name)

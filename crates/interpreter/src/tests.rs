@@ -27,7 +27,7 @@ fn analyze(
         ErrorHandle::new(path.clone()),
         WarningHandle::new(path),
     );
-    let mut ast = AbstractSyntaxTree::new(config, module.unwrap());
+    let mut ast = AbstractSyntaxTree::new(config, module.unwrap(), Default::default());
     ast.analysis(package);
     assert!(!ast.config.is_poisoned(), "{:?}", ast.config.error_handle());
     ast

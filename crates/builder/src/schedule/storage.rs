@@ -27,12 +27,20 @@ pub(super) fn publish(
     manifest: Manifest,
     templates: Option<GenericBundle>,
     object: Option<&[u8]>,
+    ctfe: Option<&[u8]>,
     target: &str,
 ) -> Result<Artifact, String> {
     let mut warnings = vec![];
     for stem in stems.iter().skip_while(|stem| stem.as_path() != chosen) {
+        let paths = ArtifactPaths::new(stem, target);
+        if let Some(bytes) = ctfe
+            && let Err(error) = artifacts::publish_ctfe(&paths.manifest, bytes)
+        {
+            warnings.push(error);
+            continue;
+        }
         match artifacts::publish(
-            &ArtifactPaths::new(stem, target),
+            &paths,
             manifest.clone(),
             templates.clone(),
             object,

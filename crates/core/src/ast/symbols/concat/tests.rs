@@ -22,7 +22,7 @@ fn unit(
         ErrorHandle::new(prefix.into()),
         WarningHandle::new(prefix.into()),
     );
-    let mut ast = AbstractSyntaxTree::new(config, module.unwrap());
+    let mut ast = AbstractSyntaxTree::new(config, module.unwrap(), Default::default());
     let exports = ast.export(package);
     assert!(
         !ast.config.is_poisoned(),

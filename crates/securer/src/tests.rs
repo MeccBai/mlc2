@@ -16,7 +16,7 @@ fn analyze(source: &str) -> Result<LinearBody, SafetyError> {
         ErrorHandle::new("test.mml".into()),
         WarningHandle::new("test.mml".into()),
     );
-    let mut ast = AbstractSyntaxTree::new(config, module.unwrap());
+    let mut ast = AbstractSyntaxTree::new(config, module.unwrap(), Default::default());
     let mut symbols = PackageSymbolTable::new();
     if source.contains("import std::mem;") {
         let builtin = mlc_core::ast::builtins::BuiltinModule::Mem;
@@ -29,7 +29,8 @@ fn analyze(source: &str) -> Result<LinearBody, SafetyError> {
             WarningHandle::new(builtin.name().into()),
         );
         config.builtin_module = Some(builtin);
-        AbstractSyntaxTree::new(config, builtin.declarations()).export(&mut symbols);
+        AbstractSyntaxTree::new(config, builtin.declarations(), Default::default())
+            .export(&mut symbols);
         symbols.set_imports(FileId::from_target(0), [FileId::from_target(1)]);
     }
     ast.analysis(&mut symbols);

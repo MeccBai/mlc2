@@ -63,7 +63,7 @@ fn hello_world_array_printf_compiles_links_runs_and_matches_stdout() {
                 .into_iter()
                 .map(|id| FileId::from_target(id.0)),
         );
-        let mut ast = AbstractSyntaxTree::new(config, module);
+        let mut ast = AbstractSyntaxTree::new(config, module, target.usings.clone());
         ast.export(&mut package);
         if matches!(target.input, TargetInput::Source { .. }) {
             ast.analysis(&mut package);

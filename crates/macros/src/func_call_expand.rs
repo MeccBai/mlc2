@@ -21,7 +21,7 @@ impl Expander<'_> {
         for arg in args.iter_mut() {
             self.expression(arg, owner, constants, depth + 1)?;
         }
-        let mut name = call.segments.join("::");
+        let name = call.segments.join("::");
         if matches!(name.as_str(), "std::ctfe::print" | "std::ctfe::println") {
             if !explicit.is_empty() || args.len() != 1 {
                 return Err(format!("{name}! expects one str argument"));
@@ -37,28 +37,9 @@ impl Expander<'_> {
             };
             return Ok(());
         }
-        let mut bridge_owner = None;
-        if call.segments.len() == 1 {
-            name = format!("{}::{name}", self.plan.targets[owner].module_name);
-        }
-        for _ in 0..64 {
-            let Some((target, exported)) = self.aliases.get(&name) else {
-                break;
-            };
-            if !exported
-                && !name.starts_with(&format!("{}::", self.plan.targets[owner].module_name))
-            {
-                return Err(format!("Private macro alias {name}"));
-            }
-            bridge_owner = self
-                .plan
-                .targets
-                .iter()
-                .filter(|module| name.starts_with(&format!("{}::", module.module_name)))
-                .max_by_key(|module| module.module_name.len())
-                .map(|module| module.id);
-            name = target.clone();
-        }
+        let (name, bridge_owner) = self
+            .aliases
+            .resolve(self.plan.targets[owner].module_name, call)?;
         let def = self
             .definitions
             .get(&name)
@@ -186,7 +167,10 @@ impl Expander<'_> {
         if let Some((mut binding, mut check)) = def.value.pre.clone() {
             let mut values = HashMap::new();
             for (i, param) in def.value.params.iter().take(fixed).enumerate() {
-                values.insert(param.name.clone(), precheck_argument(&args[i], constants));
+                values.insert(
+                    param.name.clone(),
+                    immediate(&args[i], constants, false)?.clone(),
+                );
             }
             substitute_precheck(&mut binding.initializer, &values, span);
             substitute_precheck(&mut check, &values, span);
@@ -219,7 +203,10 @@ impl Expander<'_> {
             })
             .collect();
         for (i, param) in def.value.params.iter().take(fixed).enumerate() {
-            helper_constants.insert(param.name.clone(), precheck_argument(&args[i], constants));
+            helper_constants.insert(
+                param.name.clone(),
+                immediate(&args[i], constants, false)?.clone(),
+            );
         }
         let reflection = self.reflection.take();
         let previous_pack = self.pack.take();
@@ -346,24 +333,4 @@ fn substitute_precheck(
         _ => {}
     }
     node.1 = span;
-}
-
-fn precheck_argument(
-    argument: &Spanned<TempExpr>,
-    constants: &HashMap<String, Spanned<TempExpr>>,
-) -> Spanned<TempExpr> {
-    let mut value = argument;
-    for _ in 0..64 {
-        match &value.0 {
-            TempExpr::Group(inner) => value = inner,
-            TempExpr::Path(path) if path.segments.len() == 1 => {
-                let Some(bound) = constants.get(&path.segments[0]) else {
-                    break;
-                };
-                value = bound;
-            }
-            _ => break,
-        }
-    }
-    value.clone()
 }

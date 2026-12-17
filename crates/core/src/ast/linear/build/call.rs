@@ -259,10 +259,29 @@ fn finish(
         require_unsafe(config, symbols, context, &symbol.name, span)?;
     }
     let constant = pointer.is_none() && symbol.constant;
+    if constant && (parent_is_const || (!config.ctfe_worker && index.file_id() == config.file_id()))
+    {
+        let reason = if parent_is_const {
+            "const functions cannot call other const functions or themselves"
+        } else {
+            "const functions cannot be called from their defining module"
+        };
+        return Err(illegal(
+            config,
+            IllegalUseError::ConstantEvaluation {
+                reason: reason.into(),
+            },
+            span,
+        ));
+    }
     if constant
         && !parent_is_const
-        && let Err((reason, at)) =
-            crate::ast::function::constant::validate_boundary(symbol, symbols, span)
+        && let Err((reason, at)) = crate::ast::function::constant::validate_boundary(
+            index.file_id(),
+            symbol,
+            symbols,
+            span,
+        )
     {
         return Err(illegal(
             config,

@@ -204,6 +204,9 @@ pub(super) fn build(
         return Ok(None);
     }
     timing.mark("frontend");
+    for (id, path) in generated.ctfe {
+        plan.targets[id].ctfe = Some(path);
+    }
     if isolated_target.is_some() {
         for module in &mut plan.targets {
             if !module.artifact_stems.is_empty() {

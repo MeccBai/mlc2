@@ -147,6 +147,7 @@ impl Dependencies {
         };
         let config = semantic_hash(&(
             "project-triplet-universal-v2",
+            mlc_builder::paths::HOST_TRIPLET,
             roots,
             options,
             &paths.project_root,
@@ -300,6 +301,12 @@ impl Dependencies {
             module.interface = signature.symbols_hash;
             module.generic = signature.generic_hash;
             module.object = artifact.object_hash.clone();
+            if let Some(digest) = &meta.ctfe_hash {
+                record(
+                    artifact.path.with_extension(mlc_manifest::CTFE_EXTENSION),
+                    Some(digest.clone()),
+                );
+            }
             // A source module has a single authoritative input. Its generated
             // files are validated by the worker only when compilation is needed.
             if !declaration {

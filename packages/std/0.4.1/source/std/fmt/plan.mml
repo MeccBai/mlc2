@@ -1,0 +1,41 @@
+export unit FormatPlan<const Positions: u64, const Escapes: u64> {
+    pub positions: [u64: Positions];
+    pub escapes: [u64: Escapes];
+    pub escape_count: u64;
+    pub valid: bool;
+};
+
+export const func<const Positions: u64, const Escapes: u64> scan_format(pattern: str) -> FormatPlan<Positions, Escapes> {
+    val data = str::as_ptr(pattern);
+    val length = str::len(pattern);
+    var holes = [u64: Positions]{};
+    var escaped = [u64: Escapes]{};
+    var index: u64 = 0;
+    var count: u64 = 0;
+    var escape_count: u64 = 0;
+    while (index < length) {
+        val byte = data[index];
+        if (byte == cast<i8>("{".first_byte()) || byte == cast<i8>("}".first_byte())) {
+            index += 1;
+            if (index >= length) {
+                return FormatPlan<Positions, Escapes>{holes, escaped, escape_count, false};
+            }
+            val next = data[index];
+            if (byte == cast<i8>("{".first_byte()) && next == cast<i8>("}".first_byte())) {
+                if (count >= Positions) {
+                    return FormatPlan<Positions, Escapes>{holes, escaped, escape_count, false};
+                }
+                holes[count] = index - 1;
+                count += 1;
+            } else {
+                if (byte != next) {
+                    return FormatPlan<Positions, Escapes>{holes, escaped, escape_count, false};
+                }
+                escaped[escape_count] = index - 1;
+                escape_count += 1;
+            }
+        }
+        index += 1;
+    }
+    return FormatPlan<Positions, Escapes>{holes, escaped, escape_count, count == Positions};
+}

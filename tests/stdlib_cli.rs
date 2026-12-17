@@ -15,7 +15,7 @@ fn compile_with_flags(source: &str, run: bool, flags: &[&str]) -> (tempfile::Tem
         .lock()
         .unwrap_or_else(|error| error.into_inner());
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("main.mml"), source).unwrap();
+    support::write_modules(root.path(), source);
     fs::write(root.path().join("config.toml"), "").unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
@@ -904,7 +904,7 @@ fn macro_args_accepts_an_unconstrained_pack() {
 
 #[test]
 fn macro_pre_binds_a_plan_and_checks_its_bool_member() {
-    let source = "import std::meta; unit Plan {pub count:u64;pub valid:bool;}; const func parse(n:u64)->Plan{return Plan{n,n==2};} macro func count!(args:std::meta::Args)->u64 pre plan = parse(args.count) check plan.valid {return plan.count;} func main()->i32{return cast<i32>(count!(1,true))-2;}";
+    let source = "export unit Plan {pub count:u64;pub valid:bool;}; export const func parse(n:u64)->Plan{return Plan{n,n==2};}// main.mml\nimport std::meta; import provider; macro func count!(args:std::meta::Args)->u64 pre plan = provider::parse(args.count) check plan.valid {return plan.count;} func main()->i32{return cast<i32>(count!(1,true))-2;}";
     success(&compile(source, true).1);
     for (source, reason) in [
         (source.replace("1,true", "1"), "precondition returned false"),

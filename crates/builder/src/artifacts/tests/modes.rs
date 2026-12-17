@@ -21,12 +21,12 @@ fn fixture(mode: ObjectMode) -> (tempfile::TempDir, ArtifactPaths, Manifest, Gen
         requires: vec![],
     };
     manifest.config.symbols_hash = manifest.computed_symbols_hash().unwrap();
-    let bundle = GenericBundle {
-        format_version: FORMAT_VERSION,
-        source_file: manifest.config.source_file.clone(),
-        module_name: "test".into(),
-        module,
-    };
+    let bundle = GenericBundle::collect(
+        &module,
+        manifest.config.source_file.clone(),
+        manifest.config.module_name.clone(),
+    )
+    .unwrap();
     let paths = ArtifactPaths::new(&root.path().join("test"), "windows");
     (root, paths, manifest, bundle)
 }

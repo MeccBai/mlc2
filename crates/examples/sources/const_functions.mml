@@ -1,4 +1,4 @@
-// const-functions: Evaluate loops, recursion and nested calls during compilation.
+// const-functions: Export compile-time entries and share their ordinary helpers.
 // Run: mlc run const_functions.mml
 // Expected output (/ separates lines): sum_squares(5)=30 factorial(5)=120 / runtime value=7
 import std;
@@ -12,13 +12,17 @@ func square(value: i32) -> i32 {
 }
 
 
-// Pointer parameters are allowed when called from another const function.
-const func add_square(total: $mut i32, value: i32) {
+// References stay inside the helper call chain.
+func add_square(total: $mut i32, value: i32) {
     $total += square(value);
 }
 
 
-const func sum_squares(count: i32) -> i32 {
+export const func sum_squares(count: i32) -> i32 {
+    return sum(count);
+}
+
+func sum(count: i32) -> i32 {
     var index = 0;
     var total = 0;
     while (index < count) {
@@ -29,11 +33,15 @@ const func sum_squares(count: i32) -> i32 {
 }
 
 
-const func factorial(value: i32) -> i32 {
+export const func factorial(value: i32) -> i32 {
+    return product(value);
+}
+
+func product(value: i32) -> i32 {
     if (value <= 1) {
         return 1;
     }
-    return value * factorial(value - 1);
+    return value * product(value - 1);
 }
 
 
@@ -43,16 +51,18 @@ func runtime_value() -> i32 {
 
 
 func main() -> i32 {
-    // These calls run during compilation, including in the default build profile.
-    const sum = sum_squares(5);
-    const product = factorial(5);
+    // In another file: import const_functions;
+    // const result = const_functions::sum_squares(5);
+    // This file can only call the ordinary helpers.
+    val squares = sum(5);
+    val fact = product(5);
     // val accepts a runtime initializer and makes the binding immutable.
     val runtime = runtime_value();
     // const invalid = runtime_value(); // Error: a const initializer needs a compile-time value.
     println!(
         "sum_squares(5)={} factorial(5)={}",
-        sum,
-        product
+        squares,
+        fact
     );
     println!("runtime value={}", runtime);
     return 0;

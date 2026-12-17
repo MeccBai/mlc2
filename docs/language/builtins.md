@@ -116,6 +116,7 @@ system. Release builds can eliminate branches based on this constant.
 
 `std::builtin::is_debug()` returns a compile-time `bool`.
 The default and Debug profiles return `true`. Release and RelWithInfo
-return `false`. Optimization flags are independent of the build profile.
+return `false`. Inside a compile-time entry and the helpers it executes,
+`is_debug()` always returns `false`, and `size<T>()` uses the host layout.
 
 `std::builtin::source_location()` yields the call site as a compile-time `str` in `file:line:column` format. These queries share `std::builtin` with `abort()`. Importing `std` also exposes the module. The former `std::host` module is no longer provided.
