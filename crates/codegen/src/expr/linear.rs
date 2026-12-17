@@ -227,16 +227,23 @@ impl Expander<'_> {
                 result_type,
             } => {
                 let mut indirect = None;
+                let mut direct_mlc = true;
                 let mut step_into = !pipeline;
                 let func = match callee {
                     Callee::Builtin(_) => unreachable!("builtin is handled before ABI lowering"),
                     Callee::Function(index) => {
                         let symbol = self.symbols.get_function(*index, false);
+                        direct_mlc = !symbol
+                            .attributes
+                            .contains(&crate::ast::attribute::FuncAttribute::Ffi);
                         step_into &= !symbol.name.contains("__mlc_macro_");
                         symbol.llvm_func(self.symbols)
                     }
                     Callee::Interface(index) => {
                         let symbol = self.symbols.get_interface(*index, false);
+                        direct_mlc = !symbol
+                            .attributes
+                            .contains(&crate::ast::attribute::FuncAttribute::Ffi);
                         step_into &= !symbol.macro_generated;
                         symbol.llvm_func(self.symbols)
                     }
@@ -248,7 +255,10 @@ impl Expander<'_> {
                         symbol.llvm_func(self.symbols)
                     }
                 };
-                let func = func.unwrap_or_else(|error| error.abort_generation());
+                let mut func = func.unwrap_or_else(|error| error.abort_generation());
+                if direct_mlc && indirect.is_none() {
+                    func.apply_borrow_contract(self.symbols);
+                }
                 let values: Vec<_> = args
                     .iter()
                     .map(|arg| self.linear_operand(arg, temps).value)

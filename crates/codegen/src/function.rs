@@ -122,13 +122,14 @@ impl<'a> FunctionGenerator<'a> {
     }
 
     fn generate_parts(
-        abi: LlvmFunc,
+        mut abi: LlvmFunc,
         params: &[(TypeIndex, String)],
         eir: &'a mlc_core::ast::linear::LinearBody,
         package: &'a PackageSymbolTable,
         debug: bool,
         strings: &super::memory::StringPool,
     ) -> GeneratedFunction {
+        abi.apply_borrow_contract(package);
         let mut generator = Self::new(abi, package, eir);
         generator.strings = strings.clone();
         generator.debug = debug;

@@ -306,13 +306,9 @@ fn safe_profiles_follow_final_mode_and_inherit_individual_flags() {
 [Safe]
 Divide = false
 ArrayBounds = false
-BorrowCheck = false
 [Safe.Debug]
-BorrowCheck = true
 Divide = true
 [Safe.Release]
-MoveCheck = false
-LifetimeCheck = false
 Divide = false
 [Project]
 Name = "demo"
@@ -332,9 +328,6 @@ Mode = "release"
     .unwrap();
     let release = SafeConfig {
         array_bounds: false,
-        move_check: false,
-        lifetime_check: false,
-        borrow_check: false,
         divide: false,
     };
     assert_eq!(paths.safe(), release);
@@ -354,6 +347,20 @@ Mode = "release"
             }
         };
         assert_eq!(paths.safe(), expected);
+    }
+    for key in ["MoveCheck", "LifetimeCheck", "BorrowCheck"] {
+        for section in ["Safe", "Safe.Debug", "Safe.Release"] {
+            for value in [true, false] {
+                let source = format!(
+                    "[{section}]\n{key} = {value}\n[Project]\nName=\"demo\"\nVersion=\"1\"\nOutputDir=\"out\"\nTargets=[]"
+                );
+                let error = toml::from_str::<crate::project::ProjectFile>(&source).unwrap_err();
+                assert!(
+                    error.message().starts_with("[Safe]") && error.message().contains(key),
+                    "{error}"
+                );
+            }
+        }
     }
     for invalid in [
         "IntegerOverflow = true",

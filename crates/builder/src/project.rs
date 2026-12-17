@@ -91,9 +91,6 @@ pub struct SafeProfiles {
 struct SafeOverrides {
     divide: Option<bool>,
     array_bounds: Option<bool>,
-    move_check: Option<bool>,
-    lifetime_check: Option<bool>,
-    borrow_check: Option<bool>,
 }
 
 fn deserialize_safe<'de, D: serde::Deserializer<'de>>(d: D) -> Result<SafeProfiles, D::Error> {
@@ -114,9 +111,6 @@ impl SafeProfiles {
         SafeConfig {
             divide: profile.divide.unwrap_or(base.divide),
             array_bounds: profile.array_bounds.unwrap_or(base.array_bounds),
-            move_check: profile.move_check.unwrap_or(base.move_check),
-            lifetime_check: profile.lifetime_check.unwrap_or(base.lifetime_check),
-            borrow_check: profile.borrow_check.unwrap_or(base.borrow_check),
         }
     }
 }

@@ -198,14 +198,23 @@ mlc run hello
 
 Missing imports report the actual source and symbol paths searched. Missing entries, declaration inputs, Project.toml, explicit config files and native tools/libraries include their expected paths. The optional default user configuration may still be absent.
 
-## 整数除法保护
+## 独占借用
 
-在 `Project.toml` 中配置运行期保护，默认开启。`[Safe.Debug]` 和 `[Safe.Release]` 可分别覆盖该设置。
+移动、生命周期和借用检查始终执行。编译器会利用 `$mut T` 参数和 `mut self` 接收者的独占性进行优化。`#[atomic]#` 类型的引用和接收者不参与这项优化，普通借用检查仍然适用。
+
+在函数执行期间，如果一块内存通过独占参数或从它派生的引用访问，并且在这次调用中被修改，就不能再通过独立来源的指针读写这块内存。例如，把 `@mut x` 传给函数后，不能在函数内用事先保存的地址重新构造引用来读取正在修改的 `x`。使用 `unsafe`、地址转换或外部代码时，调用者和实现者必须自行保证这一点，违反约定会导致未定义行为。
+
+## 运行期保护
+
+`Project.toml` 的 `[Safe]` 只接受 `Divide` 和 `ArrayBounds`，两项默认开启。旧项目请从所有配置段删除 `MoveCheck`、`LifetimeCheck` 和 `BorrowCheck`，即使设为 `true` 也会报错。`[Safe.Debug]` 和 `[Safe.Release]` 可分别覆盖该设置。
 
 ```toml
 [Safe]
 Divide = true
+ArrayBounds = true
 ```
+
+`ArrayBounds` 控制固定长度数组的动态下标越界保护。编译期可确定的越界始终报错。
 
 整数 `/`、`%`、`/=`、`%=` 的除数为零，或有符号整数的最小值除以 -1、对 -1 取余时，程序向标准错误打印 `[Safe]` 和原因，随后立即终止。关闭保护后，这些运算的运行期行为未定义。浮点运算不受影响。
 

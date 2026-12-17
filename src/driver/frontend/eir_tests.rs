@@ -33,6 +33,45 @@ fn generate_outputs(source: &str, safe: SafeConfig, optimized: bool) -> Result<G
 }
 
 #[test]
+fn exclusive_parameters_are_independent_of_runtime_guards() {
+    let source = r#"
+        unit Boxed { pub n:i32; };
+        #[atomic]# unit Counter { n:i32; };
+        pub Boxed::func update(mut self, x:$mut i32) { self->n = $x; }
+        Counter::func touch(mut self) {}
+        #[unsafe]# func write(x:$mut i32, y:$i32) { $x = $y; }
+        func ignore(x:$mut Counter) {}
+        func main() {
+            var x = 1;
+            var y = 2;
+            var b = Boxed{0};
+            b.update(@mut x);
+            write(@mut x, @y);
+        }
+    "#;
+    for guards in [false, true] {
+        let safe = SafeConfig {
+            divide: guards,
+            array_bounds: guards,
+        };
+        let ir = generate_eir(source, safe, false).unwrap();
+        for (name, count) in [("update", 2), ("write", 1), ("touch", 0), ("ignore", 0)] {
+            let lines: Vec<_> = ir
+                .lines()
+                .filter(|line| {
+                    line.contains(&format!("::{name}\"("))
+                        && (line.starts_with("define ") || line.contains("call void"))
+                })
+                .collect();
+            assert_eq!(lines.len(), if count > 0 { 2 } else { 1 }, "{ir}");
+            for line in lines {
+                assert_eq!(line.matches("ptr noalias").count(), count, "{line}");
+            }
+        }
+    }
+}
+
+#[test]
 fn reachability_crosses_instance_boundaries() {
     let source = "func<T> unused(x:T)->T{return x;} func dead()->i32{return unused(1);} \
         func helper()->i32{return 3;} func<T> live(x:T)->i32{return helper();} \
@@ -79,12 +118,12 @@ fn global_resources_have_program_lifetime_and_cannot_be_moved() {
         !ir.contains(r#"call void @"main::State::deconstruct""#),
         "{ir}"
     );
-    for move_check in [true, false] {
+    for guards in [true, false] {
         for from in ["state.owner", "direct"] {
             let source = format!("{declarations} func main(){{var b:res={from};}}");
             let safe = SafeConfig {
-                move_check,
-                ..SafeConfig::default()
+                divide: guards,
+                array_bounds: guards,
             };
             let error = generate_eir(&source, safe, false).unwrap_err().to_string();
             assert!(
@@ -218,17 +257,22 @@ fn static_zero_divisors_are_rejected_independently_of_runtime_guards() {
 }
 
 #[test]
-fn lifetime_check_uses_signature_and_can_be_disabled() {
+fn lifetime_check_is_mandatory() {
     let source = "func bad()->$i32{var x=1;return @x;} func main()->i32{return 0;}";
     let error = generate_eir(source, SafeConfig::default(), false)
         .unwrap_err()
         .to_string();
     assert!(error.contains("Returning a reference"), "{error}");
     let safe = SafeConfig {
-        lifetime_check: false,
-        ..SafeConfig::default()
+        divide: false,
+        array_bounds: false,
     };
-    generate_eir(source, safe, false).unwrap();
+    assert!(
+        generate_eir(source, safe, false)
+            .unwrap_err()
+            .to_string()
+            .contains("Returning a reference")
+    );
     generate_eir(
         "func pass(x:$i32)->$i32{return x;} func main()->i32{return 0;}",
         SafeConfig::default(),

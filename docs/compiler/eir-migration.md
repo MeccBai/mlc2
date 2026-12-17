@@ -26,15 +26,12 @@
 
 securer 在优化前检查资源 move 和引用返回。编译期求值检查整数溢出、除零和有符号最小值对 -1 的除法与取余。普通运行期加减乘不插入溢出检查。启用 `Divide` 时，后端在整数除法与取余前检查这三种 UB，失败时向标准错误写入 `[Safe]` 和原因，再执行 `llvm.trap`。浮点除零遵循 IEEE 754，非零有限数除以零得到带符号的无穷大，零除以零得到 NaN。引用参数、含引用的聚合参数和 receiver 都可能提供返回引用的来源。
 
-项目可以在 Project.toml 中分别控制运行时守卫和可配置的静态检查。各项默认开启。已知长度的数组下标若在编译期可确定越界，会直接报错。`ArrayBounds` 控制动态下标的运行时检查。
+Project.toml 的 `[Safe]` 仅控制运行时保护，默认全部开启。已知长度的数组下标若在编译期可确定越界，会直接报错。`ArrayBounds` 控制动态下标的运行时检查。
 
 ~~~toml
 [Safe]
 Divide = true
 ArrayBounds = true
-MoveCheck = true
-LifetimeCheck = true
-BorrowCheck = true
 
 [Safe.Debug]
 ArrayBounds = true
@@ -43,7 +40,9 @@ ArrayBounds = true
 ArrayBounds = false
 ~~~
 
-`LifetimeCheck` 检查引用是否超出来源的有效期，包括返回局部引用、向函数外写入局部引用和离开作用域后使用。`BorrowCheck` 检查活跃借用与读取、写入、移动和其他借用之间的冲突。两项可以独立关闭。
+移动、生命周期和借用检查始终执行。生命周期检查判断引用是否超出来源的有效期，包括返回局部引用、向函数外写入局部引用和离开作用域后使用。借用检查识别活跃借用与读取、写入、移动和其他借用之间的冲突。
+
+普通构建和 CTFE 共用 EIR 静态检查路径。LLVM 后端对函数定义和直接调用的 `$mut T` 与 `mut self` 参数使用 [`noalias`](https://llvm.org/docs/LangRef.html#parameter-attributes)。`unsafe` 代码也遵守该契约。共享引用、资源所有者、指向 `#[atomic]#` unit 的引用、外部 FFI 声明和间接调用点不添加此标记。指针传递方式与返回值 ABI 保持不变。
 
 各项按字段覆盖，未指定的字段继承 `[Safe]`，统一配置中未指定的字段默认开启。`default` 和 `debug` 使用 `[Safe.Debug]`，`release` 和 `rel-with-info` 使用 `[Safe.Release]`。构建模式同时确定优化、调试信息和安全配置分组。上例只在发布构建中关闭动态数组越界检查。旧配置项 `IntegerOverflow` 和 `DivisionByZero` 已删除。
 

@@ -128,48 +128,38 @@ struct Analysis<'a> {
     symbols: &'a dyn TypeLookup,
     trace: &'a RefCell<Trace>,
 }
-pub(crate) fn check(
-    body: &LinearBody,
-    symbols: &dyn TypeLookup,
-    safe: crate::SafeConfig,
-) -> Result<(), SafetyError> {
+pub(crate) fn check(body: &LinearBody, symbols: &dyn TypeLookup) -> Result<(), SafetyError> {
     let contracts = body.instruction_stream().iter().any(|i| {
         contracts::creates(i, symbols)
             || matches!(i,ExprInst::Call{callee,..} if symbols.unlocks(callee))
     });
     if !contracts
-        && (!(safe.lifetime_check || safe.borrow_check)
-            || !body.instruction_stream().iter().any(|i| {
-                matches!(
-                    i,
-                    ExprInst::RefOf { .. }
-                        | ExprInst::MutRefOf { .. }
-                        | ExprInst::SubRef { .. }
-                        | ExprInst::RefCopy { .. }
-                )
-            }))
+        && !body.instruction_stream().iter().any(|i| {
+            matches!(
+                i,
+                ExprInst::RefOf { .. }
+                    | ExprInst::MutRefOf { .. }
+                    | ExprInst::SubRef { .. }
+                    | ExprInst::RefCopy { .. }
+            )
+        })
     {
         return Ok(());
     }
-    let trace = analyze(body, symbols, safe.lifetime_check || contracts, false)?;
-    if safe.borrow_check || contracts {
-        trace.backward()?;
-    }
-    Ok(())
+    analyze(body, symbols, false)?.backward()
 }
 
 pub fn return_sources(
     body: &LinearBody,
     symbols: &dyn TypeLookup,
 ) -> Result<Vec<usize>, SafetyError> {
-    let trace = analyze(body, symbols, false, true)?;
+    let trace = analyze(body, symbols, true)?;
     Ok(trace.returned.into_iter().collect())
 }
 
 fn analyze(
     body: &LinearBody,
     symbols: &dyn TypeLookup,
-    lifetime_check: bool,
     summarizing: bool,
 ) -> Result<Trace, SafetyError> {
     let mut trace = Trace {
@@ -201,7 +191,7 @@ fn analyze(
         body,
         symbols,
         trace: &trace,
-        lifetime_check,
+        lifetime_check: !summarizing,
     }
     .run(entry)?;
     Ok(trace.into_inner())

@@ -10,7 +10,6 @@ use std::{path::Path, rc::Rc, sync::Arc};
 pub fn check_function(
     function: &Function,
     package: &PackageSymbolTable,
-    safe: SafeConfig,
     source_file: &Path,
 ) -> Result<(), Report> {
     let (result, params, receiver) = match function {
@@ -28,7 +27,7 @@ pub fn check_function(
         }
     };
     let body = function.eir().map_err(|error| error.to_string())?;
-    mlc_securer::check(body, safe, result, params, receiver, package)
+    mlc_securer::check(body, result, params, receiver, package)
         .map_err(|error| safety_report(source_file, error))
 }
 
@@ -39,7 +38,7 @@ pub fn finalize_function(
     optimized: bool,
     source_file: &Path,
 ) -> Result<(), Report> {
-    check_function(function, package, safe, source_file)?;
+    check_function(function, package, source_file)?;
     if !optimized && !safe.array_bounds && !safe.divide {
         return Ok(());
     }
@@ -67,13 +66,12 @@ fn apply_guards(body: &mut mlc_core::ast::linear::LinearBody, file: FileId, safe
 pub fn check_globals(
     package: &PackageSymbolTable,
     file: FileId,
-    safe: SafeConfig,
     source_file: &Path,
 ) -> Result<(), Report> {
     if let Some(symbols) = package.file(file)
         && let Ok(initializers) = &symbols.global_initializers
     {
-        mlc_securer::check_globals(initializers, safe, package)
+        mlc_securer::check_globals(initializers, package)
             .map_err(|error| safety_report(source_file, error))?;
     }
     Ok(())
@@ -85,7 +83,7 @@ pub fn finalize_globals(
     safe: SafeConfig,
     source_file: &Path,
 ) -> Result<(), Report> {
-    check_globals(package, file, safe, source_file)?;
+    check_globals(package, file, source_file)?;
     if let Some(symbols) = package.file_mut(file)
         && let Ok(initializers) = &mut symbols.global_initializers
     {

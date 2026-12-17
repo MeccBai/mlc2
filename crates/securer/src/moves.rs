@@ -15,25 +15,6 @@ use induction::Counter;
 
 use crate::{SafetyError, SafetyErrorKind};
 
-// Program-lifetime storage cannot transfer ownership, even when optional
-// use-after-move tracking is off. Only retain the projections within each expression.
-pub(super) fn check_global_moves(body: &LinearBody) -> Result<(), SafetyError> {
-    for expr in body.expressions() {
-        let instructions = body.instructions(expr);
-        if !instructions
-            .iter()
-            .any(|i| matches!(i, ExprInst::Move { .. }))
-        {
-            continue;
-        }
-        let mut facts = Facts::default();
-        for inst in instructions {
-            facts.instruction(inst, &mut Moved::default(), body.span(expr))?;
-        }
-    }
-    Ok(())
-}
-
 pub(super) fn check(body: &LinearBody, symbols: &dyn TypeLookup) -> Result<(), SafetyError> {
     Checker {
         body,

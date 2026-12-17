@@ -19,9 +19,6 @@ use mlc_syntax::parser::out::Span;
 pub struct SafeConfig {
     pub divide: bool,
     pub array_bounds: bool,
-    pub move_check: bool,
-    pub lifetime_check: bool,
-    pub borrow_check: bool,
 }
 
 impl Default for SafeConfig {
@@ -29,9 +26,6 @@ impl Default for SafeConfig {
         Self {
             divide: true,
             array_bounds: true,
-            move_check: true,
-            lifetime_check: true,
-            borrow_check: true,
         }
     }
 }
@@ -100,37 +94,23 @@ impl std::error::Error for SafetyError {}
 
 pub fn check(
     body: &LinearBody,
-    safe: SafeConfig,
     result: Option<TypeIndex>,
     params: &[(TypeIndex, String)],
     receiver: Option<TypeIndex>,
     symbols: &dyn TypeLookup,
 ) -> Result<(), SafetyError> {
     check_array_indices(body, symbols)?;
-    if safe.move_check {
-        moves::check(body, symbols)?;
-    } else {
-        moves::check_global_moves(body)?;
-    }
-    if safe.lifetime_check {
-        check_reference_return(body, result, params, receiver, symbols)?;
-    }
-    moves::borrow::check(body, symbols, safe)?;
-    Ok(())
+    moves::check(body, symbols)?;
+    check_reference_return(body, result, params, receiver, symbols)?;
+    moves::borrow::check(body, symbols)
 }
 
 pub fn check_globals(
     initializers: &GlobalInitializers,
-    safe: SafeConfig,
     symbols: &dyn TypeLookup,
 ) -> Result<(), SafetyError> {
     check_array_indices(&initializers.body, symbols)?;
-    if safe.move_check {
-        moves::check_globals(initializers)?;
-    } else {
-        moves::check_global_moves(&initializers.body)?;
-    }
-    Ok(())
+    moves::check_globals(initializers)
 }
 
 fn check_array_indices(body: &LinearBody, symbols: &dyn TypeLookup) -> Result<(), SafetyError> {

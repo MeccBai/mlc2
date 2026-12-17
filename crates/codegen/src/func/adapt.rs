@@ -154,6 +154,7 @@ impl LlvmFunc {
         param.lowered = parts
             .into_iter()
             .map(|ty| AbiParameter {
+                noalias: false,
                 ty,
                 mode: ParameterMode::Direct,
                 align: 1,

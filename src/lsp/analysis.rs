@@ -426,14 +426,13 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
             continue;
         }
         if let Err(report) =
-            mlc_builder::eir::check_globals(&package, FileId::from_target(*id), paths.safe(), path)
+            mlc_builder::eir::check_globals(&package, FileId::from_target(*id), path)
         {
             diagnostics.extend(report.diagnostics);
         }
         for function in &ast.body {
             if function.eir().is_ok()
-                && let Err(report) =
-                    mlc_builder::eir::check_function(function, &package, paths.safe(), path)
+                && let Err(report) = mlc_builder::eir::check_function(function, &package, path)
             {
                 diagnostics.extend(report.diagnostics);
             }

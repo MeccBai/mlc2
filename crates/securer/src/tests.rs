@@ -4,7 +4,7 @@ use mlc_core::ast::{
 };
 use mlc_diagnostic::{error::ErrorHandle, warning::WarningHandle};
 
-fn analyze(source: &str, safe: SafeConfig) -> Result<LinearBody, SafetyError> {
+fn analyze(source: &str) -> Result<LinearBody, SafetyError> {
     let tokens = mlc_syntax::lexer::tokenize(source).unwrap();
     let (module, errors) = mlc_syntax::parser::parse(&tokens.tokens, source.len());
     assert!(errors.is_empty(), "{errors:?}");
@@ -46,7 +46,7 @@ fn analyze(source: &str, safe: SafeConfig) -> Result<LinearBody, SafetyError> {
         .find(|(_, symbol)| symbol.name.ends_with("main"))
         .unwrap();
     let body = function.eir.as_ref().unwrap().as_ref().clone();
-    check(&body, safe, symbol.ret_type, &symbol.params, None, &symbols)?;
+    check(&body, symbol.ret_type, &symbol.params, None, &symbols)?;
     Ok(body)
 }
 
@@ -60,18 +60,8 @@ fn moves_follow_branches_and_loop_back_edges() {
             "func consume(p:res $mut i32) {{}}
             func main(p:res $mut i32, flag:bool) -> i32 {{ {statements} }}"
         );
-        let error = analyze(&source, SafeConfig::default()).unwrap_err();
+        let error = analyze(&source).unwrap_err();
         assert_eq!(error.kind, SafetyErrorKind::UseAfterMove);
-        assert!(
-            analyze(
-                &source,
-                SafeConfig {
-                    move_check: false,
-                    ..SafeConfig::default()
-                }
-            )
-            .is_ok()
-        );
     }
 }
 
@@ -86,10 +76,10 @@ fn moving_a_field_preserves_its_siblings_and_reassignment_restores_it() {
             q.first = replacement;
             return original + q.first[0];
         }";
-    assert!(analyze(source, SafeConfig::default()).is_ok());
+    assert!(analyze(source).is_ok());
     let source = source.replace("q.first = replacement;", "");
     assert_eq!(
-        analyze(&source, SafeConfig::default()).unwrap_err().kind,
+        analyze(&source).unwrap_err().kind,
         SafetyErrorKind::UseAfterMove
     );
 }
@@ -98,27 +88,17 @@ fn moving_a_field_preserves_its_siblings_and_reassignment_restores_it() {
 fn lifetime_check_rejects_local_storage_including_owned_allocations() {
     let source = "func main() -> $i32 { var local = 0; return @local; }";
     assert_eq!(
-        analyze(source, SafeConfig::default()).unwrap_err().kind,
+        analyze(source).unwrap_err().kind,
         SafetyErrorKind::ReferenceReturnWithoutSource
     );
-    assert!(
-        analyze(
-            source,
-            SafeConfig {
-                lifetime_check: false,
-                ..SafeConfig::default()
-            }
-        )
-        .is_ok()
-    );
     let source = "func main(p:$i32) -> $i32 { return p; }";
-    assert!(analyze(source, SafeConfig::default()).is_ok());
+    assert!(analyze(source).is_ok());
     let source = "import std::mem; #[unsafe]# func main() -> $i32 {
         var p:res = std::mem::alloc<i32>(1);
         return @p[0];
     }";
     assert_eq!(
-        analyze(source, SafeConfig::default()).unwrap_err().kind,
+        analyze(source).unwrap_err().kind,
         SafetyErrorKind::ReferenceReturnWithoutSource
     );
 }
@@ -151,21 +131,12 @@ fn global_initializers_cannot_move_from_global_storage() {
         let source = operand("source", Some(Transfer::Move { ty }));
         initializers.assignments.push((target, source));
     }
-    for move_check in [false, true] {
-        assert_eq!(
-            check_globals(
-                &initializers,
-                SafeConfig {
-                    move_check,
-                    ..SafeConfig::default()
-                },
-                &mlc_core::ast::SymbolTable::new()
-            )
+    assert_eq!(
+        check_globals(&initializers, &mlc_core::ast::SymbolTable::new())
             .unwrap_err()
             .kind,
-            SafetyErrorKind::MoveGlobal,
-        );
-    }
+        SafetyErrorKind::MoveGlobal
+    );
 }
 
 #[test]
@@ -179,7 +150,7 @@ fn loop_can_move_distinct_elements_with_a_proven_advancing_index() {
             i = i + 1;
         }
     }";
-    assert!(analyze(source, SafeConfig::default()).is_ok());
+    assert!(analyze(source).is_ok());
     for invalid in [
         source.replace("i = i + 1;", ""),
         source.replace("initial[i]", "initial[0]"),
@@ -191,7 +162,7 @@ fn loop_can_move_distinct_elements_with_a_proven_advancing_index() {
         ),
     ] {
         assert_eq!(
-            analyze(&invalid, SafeConfig::default()).unwrap_err().kind,
+            analyze(&invalid).unwrap_err().kind,
             SafetyErrorKind::UseAfterMove,
             "{invalid}"
         );
@@ -213,17 +184,16 @@ fn resource_growth_can_move_through_a_reference_field() {
         }
         buffer -> data = next;
     }";
-    assert!(analyze(source, SafeConfig::default()).is_ok());
+    assert!(analyze(source).is_ok());
 }
 
 #[test]
 fn borrow_liveness() {
     use SafetyErrorKind::*;
     let run = |body: &str| {
-        analyze(
-            &format!("func main(flag:bool) -> i32 {{ var a=1; var b=2; {body} }}"),
-            SafeConfig::default(),
-        )
+        analyze(&format!(
+            "func main(flag:bool) -> i32 {{ var a=1; var b=2; {body} }}"
+        ))
         .map(drop)
         .map_err(|e| e.kind)
     };
@@ -259,11 +229,7 @@ fn borrow_liveness() {
 #[test]
 fn projected_loans_and_parameter_aliases() {
     use SafetyErrorKind::*;
-    let run = |src: &str| {
-        analyze(src, SafeConfig::default())
-            .map(drop)
-            .map_err(|e| e.kind)
-    };
+    let run = |src: &str| analyze(src).map(drop).map_err(|e| e.kind);
     let pair = "unit Pair {pub a:i32; pub b:i32;};
  func main()->i32 {var t=Pair{1,2}; val p=@t.a; t.b=5; return $p;}";
     assert_eq!(run(pair), Ok(()));
@@ -294,11 +260,7 @@ fn projected_loans_and_parameter_aliases() {
 #[test]
 fn references_across_calls() {
     use SafetyErrorKind::*;
-    let run = |src: &str| {
-        analyze(src, SafeConfig::default())
-            .map(drop)
-            .map_err(|e| e.kind)
-    };
+    let run = |src: &str| analyze(src).map(drop).map_err(|e| e.kind);
     assert_eq!(
         run(
             "func identity(p:$i32)->$i32{return p;} func main()->i32{var a=1;val p=identity(@a);a=3;return $p;}"
@@ -324,50 +286,37 @@ fn borrowing_pointer_storage_excludes_direct_use_until_last_deref() {
         $$q=20; return $$$r;
     }";
     assert_eq!(
-        analyze(source, SafeConfig::default()).unwrap_err().kind,
+        analyze(source).unwrap_err().kind,
         SafetyErrorKind::BorrowConflict
     );
 }
 
 #[test]
-fn lifetime_and_borrow_checks_are_independent() {
+fn lifetime_and_borrow_checks_are_mandatory() {
     let expired =
         "func main(flag:bool)->i32 {var a=0; var p=@a; if(flag){var b=1; p=@b;} return $p;}";
     let conflict = "func main()->i32 {var a=0; val p=@a; a=1; return $p;}";
-    for lifetime_check in [false, true] {
-        for borrow_check in [false, true] {
-            let safe = SafeConfig {
-                lifetime_check,
-                borrow_check,
-                ..Default::default()
-            };
-            let error = |source| analyze(source, safe).err().map(|e| e.kind);
-            assert_eq!(
-                error(expired),
-                lifetime_check.then_some(SafetyErrorKind::ExpiredBorrow)
-            );
-            assert_eq!(
-                error(conflict),
-                borrow_check.then_some(SafetyErrorKind::BorrowConflict)
-            );
-        }
-    }
+    assert_eq!(
+        analyze(expired).unwrap_err().kind,
+        SafetyErrorKind::ExpiredBorrow
+    );
+    assert_eq!(
+        analyze(conflict).unwrap_err().kind,
+        SafetyErrorKind::BorrowConflict
+    );
 }
 
 #[test]
 fn call_reservations_allow_reads_but_not_aliasing_or_nested_writes() {
     let run = |body: &str| {
-        analyze(
-            &format!(
-                r#"
+        analyze(&format!(
+            r#"
             func store(dst:$mut i32, value:i32) {{ $dst=value; }}
             func modify(dst:$mut i32)->i32 {{ $dst=3; return 4; }}
             func also_read(dst:$mut i32, src:$i32) {{ $dst=$src; }}
             func main()->i32 {{var a=1; {body} return a;}}
         "#
-            ),
-            SafeConfig::default(),
-        )
+        ))
         .map(drop)
         .map_err(|e| e.kind)
     };
