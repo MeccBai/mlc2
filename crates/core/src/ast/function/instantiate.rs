@@ -221,6 +221,7 @@ impl FuncIndex {
         actives: Option<&InstantiationActives>,
         span: Span,
     ) -> FuncIndex {
+        mlc_syntax::stack::instantiation(config.current_file());
         let exported = symbols.get_function(self, true).exported;
         instantiate_in_owner(
             config,
@@ -383,6 +384,7 @@ impl InterfaceIndex {
         actives: Option<&InstantiationActives>,
         span: Span,
     ) -> InterfaceIndex {
+        mlc_syntax::stack::instantiation(config.current_file());
         let exported = symbols.get_interface(self, true).exported;
         instantiate_in_owner(
             config,

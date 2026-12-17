@@ -51,6 +51,7 @@ impl GenericIndex {
         actives: &InstantiationActives,
         span: Span,
     ) -> Option<GenericIndex> {
+        mlc_syntax::stack::instantiation(config.current_file());
         let template = symbols.get_generic(self).clone();
         if template.parameters.len() != arguments.len() {
             config.submit_error(

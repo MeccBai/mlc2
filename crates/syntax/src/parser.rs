@@ -26,6 +26,16 @@ pub use out::{TempGlobalStmt, TempModule};
 
 pub type ParseError<'tokens> = Rich<'tokens, TokenPack, Span>;
 
+fn stack_check<'tokens, I>() -> impl Parser<'tokens, I, (), extra::Err<ParseError<'tokens>>> + Clone
+where
+    I: chumsky::input::ValueInput<'tokens, Token = TokenPack, Span = Span>,
+{
+    custom(|_| {
+        crate::stack::syntax();
+        Ok(())
+    })
+}
+
 pub fn parse(
     tokens: &[SpannedToken],
     source_len: usize,

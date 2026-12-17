@@ -211,6 +211,7 @@ where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
     recursive(|ty| {
+        let ty = super::stack_check().ignore_then(ty);
         let generic_args = const_argument()
             .or(ty.clone())
             .separated_by(operator(Token::Comma))

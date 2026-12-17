@@ -16,6 +16,13 @@ fn main() {
     }
     let cli = output::parse();
     let command = output::command(&cli);
+    mlc_syntax::stack::install(move |file, phase| {
+        let message = format!(
+            "{} is too complex: insufficient stack during {phase}. Compilation failed.",
+            file.display()
+        );
+        output::finish(command, Err(message.into()));
+    });
     let result = driver::run(cli);
     std::process::exit(output::finish(command, result));
 }

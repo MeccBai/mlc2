@@ -109,6 +109,7 @@ where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
     recursive(move |expr| {
+        let expr = super::stack_check().ignore_then(expr);
         let nested = if allow_initializers {
             expr.clone().boxed()
         } else {

@@ -52,6 +52,7 @@ where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
     let terms = recursive(|terms| {
+        let terms = super::stack_check().ignore_then(terms);
         let named = path().map_with(|path, extra| {
             vec![(
                 GenericRequirement::Type {

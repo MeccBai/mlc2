@@ -16,6 +16,7 @@ where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
     recursive(|statement| {
+        let statement = super::stack_check().ignore_then(statement);
         let expression = expression_parser();
         let semicolon = keyword(Token::Semicolon);
 
@@ -66,6 +67,7 @@ where
             .delimited_by(keyword(Token::LParen), keyword(Token::RParen));
 
         let if_ = recursive(|if_statement| {
+            let if_statement = super::stack_check().ignore_then(if_statement);
             let else_scope = scope.clone().or(if_statement.map(|statement| Scope {
                 statements: vec![statement],
             }));

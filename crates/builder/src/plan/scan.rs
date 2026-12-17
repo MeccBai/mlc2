@@ -302,16 +302,28 @@ fn parse_source(
     cache: Option<&Path>,
     triplet: &str,
 ) -> Result<(TempModule, mlc_syntax::parser::documentation::DocPool), mlc_diagnostic::Report> {
-    let path = cache.map(|root| {
-        root.join(crate::artifacts::content_hash(
-            format!("{triplet}\0{text}").as_bytes(),
-        ))
+    let entry = cache.map(|root| {
+        let digest = crate::artifacts::content_hash(format!("{triplet}\0{text}").as_bytes());
+        let bucket = u8::from_str_radix(&digest[..2], 16).unwrap();
+        (root.join(digest), bucket)
     });
-    if let Some(path) = &path {
+    // Targets share content-addressed syntax entries. On Windows a second
+    // publisher can fail to replace an entry another target has just opened.
+    // Stripe cold misses by digest and recheck after the first writer exits.
+    let _publish = if let Some((path, bucket)) = &entry {
         if let Some(parsed) = crate::artifacts::cache::read(path)? {
             return Ok(parsed);
         }
-    }
+        use std::sync::Mutex;
+        static LOCKS: [Mutex<()>; 256] = [const { Mutex::new(()) }; 256];
+        let guard = LOCKS[*bucket as usize].lock().unwrap();
+        if let Some(parsed) = crate::artifacts::cache::read(path)? {
+            return Ok(parsed);
+        }
+        Some(guard)
+    } else {
+        None
+    };
     let source: std::sync::Arc<str> = text.into();
     let tokens = mlc_syntax::lexer::tokenize(text).map_err(|e| {
         mlc_diagnostic::Report::new(vec![mlc_diagnostic::Diagnostic::error(e.message()).at(
@@ -320,10 +332,11 @@ fn parse_source(
             e.span,
         )])
     })?;
-    let (module, docs, errors) =
+    let (module, docs, errors) = mlc_syntax::stack::with_source(file, || {
         mlc_syntax::parser::parse_filtered(&tokens.tokens, text.len(), |attrs| {
             crate::target_filter::matches(triplet, attrs)
-        });
+        })
+    });
     if !errors.is_empty() {
         return Err(mlc_diagnostic::Report::new(
             errors
@@ -341,8 +354,35 @@ fn parse_source(
     }
     let module = module.ok_or("Parser returned no module")?;
 
-    if let Some(path) = &path {
+    if let Some((path, _)) = &entry {
         crate::artifacts::cache::write(path, &(&module, &docs))?;
     }
     Ok((module, docs))
+}
+
+#[cfg(test)]
+#[test]
+fn parallel_targets_share_cold_syntax_entries() {
+    let root = tempfile::tempdir().unwrap();
+    let cache = root.path();
+    let start = std::sync::Barrier::new(6);
+    std::thread::scope(|scope| {
+        for _ in 0..6 {
+            scope.spawn(|| {
+                start.wait();
+                for i in 0..12 {
+                    let text = format!("func shared() -> i32 {{ return {i}; }}");
+                    let (module, _) = parse_source(
+                        Path::new("shared.mml"),
+                        &text,
+                        Some(cache),
+                        "x86_64-pc-windows-msvc",
+                    )
+                    .unwrap();
+                    assert_eq!(module.len(), 1);
+                }
+            });
+        }
+    });
+    assert_eq!(fs::read_dir(cache).unwrap().count(), 12);
 }

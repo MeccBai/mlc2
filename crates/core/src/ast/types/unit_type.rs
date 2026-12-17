@@ -314,6 +314,7 @@ impl UnitType {
         span: Span,
         owner: crate::ast::config::FileId,
     ) -> Option<TypeIndex> {
+        mlc_syntax::stack::instantiation(config.current_file());
         let exported = self.exported;
         crate::ast::symbols::owner::in_owner(
             config,

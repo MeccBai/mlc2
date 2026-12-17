@@ -42,7 +42,7 @@ ArrayBounds = false
 
 移动、生命周期和借用检查始终执行。生命周期检查判断引用是否超出来源的有效期，包括返回局部引用、向函数外写入局部引用和离开作用域后使用。借用检查识别活跃借用与读取、写入、移动和其他借用之间的冲突。
 
-普通构建和 CTFE 共用 EIR 静态检查路径。LLVM 后端对函数定义和直接调用的 `$mut T` 与 `mut self` 参数使用 [`noalias`](https://llvm.org/docs/LangRef.html#parameter-attributes)。`unsafe` 代码也遵守该契约。共享引用、资源所有者、指向 `#[atomic]#` unit 的引用、外部 FFI 声明和间接调用点不添加此标记。指针传递方式与返回值 ABI 保持不变。
+普通构建和 CTFE 共用 EIR 静态检查路径。参见[借用分析与任务解锁](borrowing.md)及其对 [LLVM 内存访问约定](borrowing.md#llvm-内存访问约定)的影响。
 
 各项按字段覆盖，未指定的字段继承 `[Safe]`，统一配置中未指定的字段默认开启。`default` 和 `debug` 使用 `[Safe.Debug]`，`release` 和 `rel-with-info` 使用 `[Safe.Release]`。构建模式同时确定优化、调试信息和安全配置分组。上例只在发布构建中关闭动态数组越界检查。旧配置项 `IntegerOverflow` 和 `DivisionByZero` 已删除。
 

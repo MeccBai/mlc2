@@ -180,7 +180,10 @@ impl Executor {
             mlc_builder::llvm::IrCompiler::with_o3(host).map_err(|error| error.to_string())?;
         let host_layout = compiler.target_layout();
         let lexed = mlc_syntax::lexer::tokenize(&source).map_err(|e| e.message())?;
-        let (wrapper, errors) = mlc_syntax::parser::parse(&lexed.tokens, source.len());
+        let (wrapper, errors) =
+            mlc_syntax::stack::with_source(&self.plan.targets[owner].file, || {
+                mlc_syntax::parser::parse(&lexed.tokens, source.len())
+            });
         if !errors.is_empty() {
             return Err(format!("Cannot construct constant entry: {errors:?}"));
         }

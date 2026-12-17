@@ -437,6 +437,7 @@ impl TypeIndex {
         actives: Option<&function::InstantiationActives>,
         span: Span,
     ) -> Option<TypeIndex> {
+        mlc_syntax::stack::instantiation(config.current_file());
         if config.is_poisoned() {
             return None;
         }
