@@ -1,5 +1,57 @@
 use super::*;
 #[test]
+fn project_target_universal_then_builtin_for_every_import() {
+    use crate::plan::TargetInput;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let paths = PathResolver::standalone(
+        &root.join("mlc.exe"),
+        root,
+        &GlobalConfig {
+            lib_dirs: Some(vec![root.join("a"), root.join("b")]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let entry = root.join("main.mml");
+    for name in [
+        "leaf",
+        "std::bit",
+        "std::meta",
+        "std::ctfe",
+        "std::atomic::intrinsics",
+    ] {
+        fs::write(&entry, format!("import {name};func main(){{}}")).unwrap();
+        let relative = name.replace("::", "/") + ".mml";
+        let candidates = [
+            root.join(&relative),
+            root.join("b").join(HOST_TRIPLET).join(&relative),
+            root.join("a/universal").join(&relative),
+            root.join("a").join(&relative),
+        ];
+        for path in &candidates {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "export func example(){}").unwrap();
+        }
+        for path in candidates {
+            let plan = BuildPlan::discover_with_paths(&entry, &paths).unwrap();
+            assert_eq!(plan.targets[1].file, path.canonicalize().unwrap());
+            assert_eq!(plan.targets[1].module_name, name);
+            fs::remove_file(path).unwrap();
+        }
+        let result = BuildPlan::discover_with_paths(&entry, &paths);
+        if name == "leaf" {
+            assert!(result.is_err());
+        } else {
+            assert!(matches!(
+                result.unwrap().targets[1].input,
+                TargetInput::Builtin(_)
+            ));
+        }
+    }
+}
+
+#[test]
 fn obsolete_installation_directories_are_not_searched() {
     let root = tempfile::tempdir().unwrap();
     fs::create_dir_all(root.path().join("lib").join(HOST_TRIPLET)).unwrap();
@@ -82,9 +134,22 @@ fn package_declarations_use_portable_inputs_and_target_overrides() {
         .iter()
         .find(|t| t.module_name == "c_std::io")
         .unwrap();
-    let artifact = crate::artifacts::load(&declaration.file).unwrap();
+    let crate::plan::TargetInput::Declaration(artifact) = &declaration.input else {
+        panic!("expected a package declaration");
+    };
     assert_eq!(artifact.manifest.symbols.functions[0].name, "targeted");
     assert_eq!(artifact.manifest.config.target, HOST_TRIPLET);
+
+    let declaration_file = &declaration.file;
+    let bytes = fs::read(declaration_file).unwrap();
+    fs::write(declaration_file, b"damaged").unwrap();
+    let error = BuildPlan::discover_with_paths(&root.path().join("main.mml"), &paths)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("mlc setup"), "{error}");
+    assert!(error.contains(&declaration_file.display().to_string()), "{error}");
+    assert_eq!(fs::read(declaration_file).unwrap(), b"damaged");
+    fs::write(declaration_file, bytes).unwrap();
 
     paths.toolchain_packages[0].package.public.clear();
     let error = BuildPlan::discover_with_paths(&root.path().join("main.mml"), &paths)

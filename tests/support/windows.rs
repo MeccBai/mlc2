@@ -10,31 +10,17 @@ use std::{
 };
 
 pub fn link(objects: &[PathBuf], executable: &Path) -> Output {
-    let linker_name = Target::default().linker();
-    let compiler = std::env::current_exe().unwrap();
-    let directory = compiler.parent().unwrap();
+    let test = std::env::current_exe().unwrap();
+    let directory = test.parent().unwrap();
     let installation = if directory.file_name().is_some_and(|name| name == "deps") {
         directory.parent().unwrap()
     } else {
         directory
     };
-    let bundled = installation
-        .join("tools")
-        .join(format!("{linker_name}.exe"));
-    let linker = std::env::var_os("MLC_TEST_LLD_LINK").unwrap_or_else(|| {
-        let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tools")
-            .join(format!("{linker_name}.exe"));
-        if repository.is_file() {
-            repository.into_os_string()
-        } else if bundled.is_file() {
-            bundled.into_os_string()
-        } else {
-            linker_name.into()
-        }
-    });
-    let runtime = runtime(installation);
-    let args = targets::profile(Target::default().triplet())
+    let target = Target::default();
+    let linker = linker(installation, target);
+    let runtime = runtime(installation, target);
+    let args = targets::profile(target.triplet())
         .unwrap()
         .arguments(&runtime, objects, executable, TargetKind::Bin)
         .unwrap();
@@ -44,19 +30,48 @@ pub fn link(objects: &[PathBuf], executable: &Path) -> Output {
         .expect("Install lld-link or set MLC_TEST_LLD_LINK")
 }
 
-fn runtime(installation: &Path) -> PathBuf {
+pub fn linker(installation: &Path, target: Target) -> std::ffi::OsString {
+    let linker_name = target.linker();
+    let bundled = installation
+        .join("tools")
+        .join(format!("{linker_name}.exe"));
+    let configured = match linker_name {
+        "lld-link" => std::env::var_os("MLC_TEST_LLD_LINK"),
+        _ => None,
+    };
+    configured.unwrap_or_else(|| {
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tools")
+            .join(format!("{linker_name}.exe"));
+        if repository.is_file() {
+            repository.into_os_string()
+        } else if bundled.is_file() {
+            bundled.into_os_string()
+        } else {
+            std::env::var_os("PATH")
+                .into_iter()
+                .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
+                .map(|dir| dir.join(format!("{linker_name}.exe")))
+                .find(|candidate| candidate.is_file())
+                .unwrap_or(bundled)
+                .into_os_string()
+        }
+    })
+}
+
+pub fn runtime(installation: &Path, target: Target) -> PathBuf {
     if let Some(path) = std::env::var_os("MLC_TEST_RUNTIME_DIR") {
         return path.into();
     }
     let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("runtimes")
-        .join(Target::default().triplet());
-    if repository.join("ucrt.lib").is_file() {
+        .join(target.triplet());
+    if repository.is_dir() && (target != Target::default() || repository.join("ucrt.lib").is_file()) {
         return repository;
     }
     let bundled = installation
         .join("runtimes")
-        .join(Target::default().triplet());
+        .join(target.triplet());
     if bundled.is_dir() {
         return bundled;
     }
@@ -64,7 +79,7 @@ fn runtime(installation: &Path) -> PathBuf {
     // Reuse that installation's CRT if mlc.exe is already available on PATH.
     if let Some(path) = std::env::var_os("PATH") {
         for root in std::env::split_paths(&path) {
-            let runtime = root.join("runtimes").join(Target::default().triplet());
+            let runtime = root.join("runtimes").join(target.triplet());
             if root.join("mlc.exe").is_file() && runtime.join("ucrt.lib").is_file() {
                 return runtime;
             }

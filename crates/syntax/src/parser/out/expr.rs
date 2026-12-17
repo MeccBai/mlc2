@@ -92,6 +92,8 @@ pub enum TempExpr {
         args: Vec<Spanned<TempExpr>>,
     },
     Member {
+        #[serde(default)]
+        generics: Vec<Spanned<TempType>>,
         base: Box<Spanned<TempExpr>>,
         indirect: bool,
         name: String,
@@ -189,10 +191,16 @@ impl TempExpr {
                 base,
                 indirect,
                 name,
+                generics,
                 ..
             } => {
                 let access = if *indirect { "->" } else { "." };
-                format!("{}{access}{name}", base.0.dump())
+                let mut text = format!("{}{access}{name}", base.0.dump());
+                if !generics.is_empty() {
+                    let args = generics.iter().map(|(arg, _)| arg.dump()).collect::<Vec<_>>();
+                    text.push_str(&format!("<{}>", args.join(", ")));
+                }
+                text
             }
             Self::MacroMember {
                 base,

@@ -13,14 +13,9 @@ pub fn read<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
         .split_at_checked(64)
         .filter(|(hash, data)| content_hash(data).as_bytes() == *hash)
     else {
-        return Err(format!(
-            "Damaged build cache {}. Run mlc clean.",
-            path.display()
-        ));
+        return Ok(None);
     };
-    from_binary(data)
-        .map(Some)
-        .map_err(|e| format!("{}: {e}", path.display()))
+    Ok(from_binary(data).ok())
 }
 
 pub fn write(path: &Path, value: &impl Serialize) -> Result<(), String> {
@@ -35,4 +30,22 @@ pub fn write(path: &Path, value: &impl Serialize) -> Result<(), String> {
         Ok(())
     };
     write().map_err(|e| format!("{}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_cache_entries_can_be_replaced() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("cached");
+        assert_eq!(read::<u32>(&path).unwrap(), None);
+        fs::write(&path, b"damaged").unwrap();
+        assert_eq!(read::<u32>(&path).unwrap(), None);
+        write(&path, &vec!["incompatible"]).unwrap();
+        assert_eq!(read::<u32>(&path).unwrap(), None);
+        write(&path, &42u32).unwrap();
+        assert_eq!(read::<u32>(&path).unwrap(), Some(42));
+    }
 }

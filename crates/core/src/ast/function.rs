@@ -67,6 +67,7 @@ pub struct Interface {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InterfaceSymbol {
+    pub const_generics: Vec<super::const_generic::ConstParam>,
     pub macro_generated: bool,
     pub span: Span,
     pub public: bool,
@@ -264,7 +265,7 @@ impl FuncBody {
 
 impl InterfaceSymbol {
     pub fn has_generics(&self) -> bool {
-        !self.generics.is_empty()
+        !self.generics.is_empty() || !self.const_generics.is_empty()
     }
 
     pub fn new(
@@ -303,8 +304,9 @@ impl InterfaceSymbol {
             .as_ref()
             .map(|(path, _)| config.symbol_name(&SymbolName::path(&path.segments)));
         let name = SymbolName::callable(owner_name.as_deref(), &prototype.name);
+        let (type_params, const_generics) = super::const_generic::split(config, prototype.generics);
         let (generics, generic_map, types) =
-            bindings::generics(config, "interface", &name, prototype.generics, symbols);
+            bindings::generics(config, "interface", &name, type_params, symbols);
         let environment = prototype
             .params
             .iter()
@@ -396,7 +398,7 @@ impl InterfaceSymbol {
         let name = if owner.is_empty() {
             name
         } else {
-            let ty = symbols.get_type(owner).unqualified();
+            let ty = symbols.get_type(owner).unqualified(symbols);
             let owner = match ty {
                 types::CompileType::Unit(unit) => unit
                     .application
@@ -410,7 +412,7 @@ impl InterfaceSymbol {
         };
 
         if !owner.is_empty()
-            && let types::CompileType::Unit(unit) = symbols.get_type(owner).unqualified()
+            && let types::CompileType::Unit(unit) = symbols.get_type(owner).unqualified(symbols)
         {
             use crate::ast::attribute::UnitAttribute;
             if unit.attributes.contains(&UnitAttribute::Cabi) {
@@ -445,7 +447,8 @@ impl InterfaceSymbol {
                 parameter_spans,
                 environment,
                 ret_type,
-                generics: generics,
+                const_generics,
+                generics,
                 generic_map: generic_map,
                 attributes,
                 public,

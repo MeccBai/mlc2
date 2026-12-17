@@ -16,19 +16,10 @@ where
                 .map_err(|_| Rich::custom(span, "Invalid resource sentinel"))?;
             Ok(Some(if sign.is_some() { -value } else { value }))
         });
-    let address = path()
-        .filter(|p| p.segments == ["std", "mem", "address"])
-        .ignore_then(
-            integer
-                .clone()
-                .filter(|v| *v == Some(0))
-                .delimited_by(keyword(Token::LParen), keyword(Token::RParen)),
-        )
-        .to(None);
     let sentinel = null
         .clone()
         .ignore_then(operator(Token::Assign))
-        .ignore_then(choice((integer, null.to(None), address)).map_with(|v, e| (v, e.span())))
+        .ignore_then(choice((integer, null.to(None))).map_with(|v, e| (v, e.span())))
         .then_ignore(keyword(Token::Semicolon));
     let release = super::super::split::ident()
         .filter(|s| s == "deconstruct")

@@ -20,11 +20,40 @@ pub enum InstanceIndex {
     Type(TypeIndex),
     Function(FuncIndex),
     Interface(InterfaceIndex),
-    Requirement,
+    Requirement(GenericIndex),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Template {
+    Function(FuncIndex),
+    Interface(InterfaceIndex),
+    Unit(crate::ast::generic::UnitIndex),
+    Requirement(GenericIndex),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct InstanceKey {
+    pub template: Template,
+    pub types: Vec<TypeIndex>,
+    pub constants: Vec<(TypeIndex, crate::ast::linear::ConstantData)>,
+}
+impl InstanceKey {
+    pub(crate) fn new(
+        template: Template,
+        types: Vec<TypeIndex>,
+        params: &[crate::ast::const_generic::ConstParam],
+        values: &crate::ast::const_generic::ConstArguments,
+    ) -> Self {
+        Self {
+            template,
+            types,
+            constants: params.iter().map(|p| values[&p.name].clone()).collect(),
+        }
+    }
 }
 
 /// A shared recursion registry. No borrow is held while parsing a nested body.
-pub type InstantiationActives = Rc<RefCell<HashMap<(FileId, String), InstanceIndex>>>;
+pub type InstantiationActives = Rc<RefCell<HashMap<InstanceKey, InstanceIndex>>>;
 
 fn arguments(
     config: &mut Config,
@@ -34,7 +63,7 @@ fn arguments(
     symbols: &mut dyn Resolution,
     actives: &InstantiationActives,
     span: Span,
-) -> Option<Vec<String>> {
+) -> Option<Vec<TypeIndex>> {
     if config.is_poisoned() {
         return None;
     }
@@ -57,7 +86,7 @@ fn arguments(
         if !index.check_bound(ty, params, config, symbols, actives, span) {
             return None;
         }
-        arguments.push(ty.format(symbols));
+        arguments.push(ty);
     }
     Some(arguments)
 }
@@ -95,6 +124,82 @@ fn signature(
     Some(())
 }
 
+fn instantiate_in_owner<T>(
+    config: &mut Config,
+    symbols: &mut dyn Resolution,
+    owner: FileId,
+    exported: bool,
+    constants: crate::ast::const_generic::ConstArguments,
+    span: Span,
+    instantiate: impl FnOnce(&mut Config, &mut dyn Resolution) -> T,
+) -> Option<T> {
+    crate::ast::symbols::owner::in_owner(
+        config,
+        symbols,
+        owner,
+        exported,
+        span,
+        |config, symbols| {
+            crate::ast::const_generic::with_arguments(config, constants, |config| {
+                instantiate(config, symbols)
+            })
+        },
+    )
+}
+
+fn callable_key(
+    config: &mut Config,
+    template: Template,
+    generics: &[String],
+    generic_map: &HashMap<String, GenericIndex>,
+    const_generics: &[crate::ast::const_generic::ConstParam],
+    params: &HashMap<GenericIndex, TypeIndex>,
+    symbols: &mut dyn Resolution,
+    actives: &InstantiationActives,
+    span: Span,
+) -> Option<InstanceKey> {
+    if const_generics.len() != config.const_arguments.len() {
+        config.submit_error(
+            CompileError::IllegalUse(IllegalUseError::GenericCountMismatch),
+            span,
+        );
+        return None;
+    }
+    let args = arguments(
+        config,
+        generics,
+        generic_map,
+        params,
+        symbols,
+        actives,
+        span,
+    )?;
+    Some(InstanceKey::new(
+        template,
+        args,
+        const_generics,
+        &config.const_arguments,
+    ))
+}
+
+fn link_name(
+    key: &InstanceKey,
+    name: &str,
+    params: &[crate::ast::const_generic::ConstParam],
+    config: &Config,
+    symbols: &dyn Resolution,
+) -> String {
+    let args =
+        key.types
+            .iter()
+            .map(|ty| ty.format(symbols))
+            .chain(params.iter().map(|param| {
+                crate::ast::const_generic::key(param, &config.const_arguments, symbols)
+            }))
+            .collect::<Vec<_>>();
+    SymbolName::generic_instance(name, &args)
+}
+
 impl FuncIndex {
     pub fn instantiation(
         self,
@@ -117,17 +222,14 @@ impl FuncIndex {
         span: Span,
     ) -> FuncIndex {
         let exported = symbols.get_function(self, true).exported;
-        crate::ast::symbols::owner::in_owner(
+        instantiate_in_owner(
             config,
             symbols,
             self.file_id(),
             exported,
+            constants,
             span,
-            |config, symbols| {
-                crate::ast::const_generic::with_arguments(config, constants, |config| {
-                    self.instantiate_local(config, params, symbols, actives, span)
-                })
-            },
+            |config, symbols| self.instantiate_local(config, params, symbols, actives, span),
         )
         .unwrap_or_else(FuncIndex::empty)
     }
@@ -143,17 +245,12 @@ impl FuncIndex {
         let local = InstantiationActives::default();
         let actives = actives.unwrap_or(&local);
         let template = symbols.get_function(self, true).clone();
-        if template.const_generics.len() != config.const_arguments.len() {
-            config.submit_error(
-                CompileError::IllegalUse(IllegalUseError::GenericCountMismatch),
-                span,
-            );
-            return FuncIndex::empty();
-        }
-        let Some(mut args) = arguments(
+        let Some(key) = callable_key(
             config,
+            Template::Function(self),
             &template.generics,
             &template.generic_map,
+            &template.const_generics,
             params,
             symbols,
             actives,
@@ -161,19 +258,19 @@ impl FuncIndex {
         ) else {
             return FuncIndex::empty();
         };
-        args.extend(
-            template.const_generics.iter().map(|param| {
-                crate::ast::const_generic::key(param, &config.const_arguments, symbols)
-            }),
-        );
-        let name = SymbolName::generic_instance(&template.name, &args);
-        let key = (self.file_id(), name.clone());
         if let Some(InstanceIndex::Function(index)) = actives.borrow().get(&key) {
             return *index;
         }
-        if let Some(index) = symbols.local().functions.get_by_name(&name) {
-            return index;
+        if let Some(InstanceIndex::Function(index)) = symbols.local().instances.get(&key) {
+            return *index;
         }
+        let name = link_name(
+            &key,
+            &template.name,
+            &template.const_generics,
+            config,
+            symbols,
+        );
         let mut symbol = template;
         if let Some((raw_params, raw_return)) = symbol.const_signature.take() {
             symbol.const_instance = Some((
@@ -241,6 +338,10 @@ impl FuncIndex {
         symbol.const_generics.clear();
         let index = symbols.local_mut().functions.insert(name.clone(), symbol);
         if symbols.get_function_regular(index).builtin().is_some() {
+            symbols
+                .local_mut()
+                .instances
+                .insert(key, InstanceIndex::Function(index));
             return index;
         }
         actives
@@ -252,6 +353,10 @@ impl FuncIndex {
             symbols.local_mut().functions.forget_name(&name);
             return FuncIndex::empty();
         }
+        symbols
+            .local_mut()
+            .instances
+            .insert(key, InstanceIndex::Function(index));
         symbols.local_mut().function_instances.insert(index, body);
         index
     }
@@ -266,12 +371,25 @@ impl InterfaceIndex {
         actives: Option<&InstantiationActives>,
         span: Span,
     ) -> InterfaceIndex {
+        self.instantiate_with_consts(config, params, Default::default(), symbols, actives, span)
+    }
+
+    pub(crate) fn instantiate_with_consts(
+        self,
+        config: &mut Config,
+        params: &HashMap<GenericIndex, TypeIndex>,
+        constants: crate::ast::const_generic::ConstArguments,
+        symbols: &mut dyn Resolution,
+        actives: Option<&InstantiationActives>,
+        span: Span,
+    ) -> InterfaceIndex {
         let exported = symbols.get_interface(self, true).exported;
-        crate::ast::symbols::owner::in_owner(
+        instantiate_in_owner(
             config,
             symbols,
             self.file_id(),
             exported,
+            constants,
             span,
             |config, symbols| self.instantiate_local(config, params, symbols, actives, span),
         )
@@ -289,10 +407,12 @@ impl InterfaceIndex {
         let local = InstantiationActives::default();
         let actives = actives.unwrap_or(&local);
         let template = symbols.get_interface(self, true).clone();
-        let Some(args) = arguments(
+        let Some(key) = callable_key(
             config,
+            Template::Interface(self),
             &template.generics,
             &template.generic_map,
+            &template.const_generics,
             params,
             symbols,
             actives,
@@ -300,14 +420,19 @@ impl InterfaceIndex {
         ) else {
             return InterfaceIndex::empty();
         };
-        let name = SymbolName::generic_instance(&template.name, &args);
-        let key = (self.file_id(), name.clone());
         if let Some(InstanceIndex::Interface(index)) = actives.borrow().get(&key) {
             return *index;
         }
-        if let Some(index) = symbols.local().interfaces.get_by_name(&name) {
-            return index;
+        if let Some(InstanceIndex::Interface(index)) = symbols.local().instances.get(&key) {
+            return *index;
         }
+        let name = link_name(
+            &key,
+            &template.name,
+            &template.const_generics,
+            config,
+            symbols,
+        );
         let mut symbol = template;
         symbol.name = name.clone();
         if signature(
@@ -343,6 +468,7 @@ impl InterfaceIndex {
 
         symbol.generics.clear();
         symbol.generic_map.clear();
+        symbol.const_generics.clear();
         let index = symbols.local_mut().interfaces.insert(name.clone(), symbol);
         actives
             .borrow_mut()
@@ -353,6 +479,10 @@ impl InterfaceIndex {
             symbols.local_mut().interfaces.forget_name(&name);
             return InterfaceIndex::empty();
         }
+        symbols
+            .local_mut()
+            .instances
+            .insert(key, InstanceIndex::Interface(index));
         symbols.local_mut().interface_instances.insert(index, body);
         index
     }

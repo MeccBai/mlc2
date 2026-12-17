@@ -19,7 +19,8 @@ pub fn type_occurrence(config: &mut Config, span: Span, ty: TypeIndex, symbols: 
     if config.semantic.is_none() || ty.is_empty() {
         return;
     }
-    let t = symbols.get_type(ty).unqualified();
+    let declaration = ty.unqualified_index(symbols);
+    let t = symbols.get_type(declaration);
     let (kind, name) = match t {
         CompileType::Unit(u) => (
             if u.variant.is_some() { "type" } else { "class" },
@@ -31,10 +32,10 @@ pub fn type_occurrence(config: &mut Config, span: Span, ty: TypeIndex, symbols: 
     let definition = name
         .and_then(|name| {
             symbols
-                .table(ty.file_id())
+                .table(declaration.file_id())
                 .declaration_span(name.split('<').next().unwrap_or(name))
         })
-        .map(|s| (ty.file_id(), s));
+        .map(|s| (declaration.file_id(), s));
     config
         .semantic
         .as_ref()
@@ -78,7 +79,8 @@ pub(super) fn property(
     projection: super::operand::Projection,
 ) {
     if let Some(semantic) = &config.semantic {
-        let CompileType::Unit(unit) = symbols.get_type(projection.owner).unqualified() else {
+        let CompileType::Unit(unit) = symbols.get_type(projection.owner).unqualified(symbols)
+        else {
             unreachable!("checked property belongs to a unit");
         };
         semantic.borrow_mut().push(Occurrence {
@@ -138,7 +140,12 @@ pub fn display_type(ty: TypeIndex, symbols: &(impl TypeLookup + ?Sized)) -> Stri
     if ty.is_empty() {
         return "void".into();
     }
-    short_name(&symbols.get_type(ty).without_immutability().format(symbols))
+    short_name(
+        &symbols
+            .get_type(ty)
+            .without_immutability(symbols)
+            .format(symbols),
+    )
 }
 pub fn function_signature(
     name: &str,

@@ -1,4 +1,4 @@
-// c_interop: C declarations are imported from .sym; C strings require NUL termination.
+// c-interop: Call C functions with a NUL-terminated format string.
 // Run: mlc run c_interop.mml
 // Expected output (/ separates lines): C printf: 42 / byte=65
 import std;
@@ -6,8 +6,10 @@ import c_std::io;
 import c_std::runtime;
 
 
+// Calling imported C functions requires an unsafe context.
+#[unsafe]#
 func main() -> i32 {
-    // printf uses C format directives; it does not understand {} placeholders.
+    // The %d directive expects a C int.
     c_std::io::printf(
         const_c_str("C printf: %d\n"),
         c_std::runtime::abs(- 42)

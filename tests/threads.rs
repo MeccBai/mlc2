@@ -28,6 +28,64 @@ fn check(source: &str, error: Option<&str>) {
     }
 }
 #[test]
+fn atomic_method_names_do_not_override_user_implementations() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("std")).unwrap();
+    fs::write(dir.path().join("std/atomic.mml"), r#"
+        export enum Order { Relaxed };
+        #[atomic]# export unit<T> AtomicNumeric { value:T; };
+        api AtomicNumeric<T>::func new(v:T)->AtomicNumeric<T>{return AtomicNumeric<T>{v};}
+        api AtomicNumeric<T>::func load(self,order:Order)->T{return cast<T>(42);}
+    "#).unwrap();
+    fs::write(dir.path().join("main.mml"), r#"
+        import std::atomic;
+        func main()->i32 {
+            val x=std::atomic::AtomicNumeric<i32>::new(2);
+            return x.load(std::atomic::Order::Relaxed)-42;
+        }
+    "#).unwrap();
+    fs::write(dir.path().join("config.toml"), "").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_mlc"))
+        .current_dir(dir.path())
+        .env("MLC", support::library())
+        .args(["run", "main.mml", "--config", "config.toml"])
+        .output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
+fn user_methods_specialize_on_constant_arguments() {
+    check(r#"
+        enum Mode { First, Second };
+        unit Example {};
+        pub Example::func<const mode:Mode> pick(self)->i32 {
+            if (mode.value()==Mode::First.value()) {return 7;}
+            return 9;
+        }
+        func main()->i32 {
+            val x=Example{};
+            val p=@x;
+            return x.pick<Mode::First>()+p->pick<Mode::Second>()-16;
+        }
+    "#, None);
+}
+
+#[test]
+fn atomic_intrinsics_work_without_the_wrapper() {
+    check(r#"
+        import std::atomic::intrinsics;
+        using Order = std::atomic::intrinsics::Order;
+        #[atomic]# unit Counter { value: i32; };
+        pub Counter::func new() -> Counter { return Counter{1}; }
+        func main() -> i32 {
+            val x = Counter::new();
+            std::atomic::intrinsics::store(@x, 5, Order::Release);
+            return std::atomic::intrinsics::load(@x, Order::Acquire) - 5;
+        }
+    "#, None);
+}
+
+#[test]
 fn shared_atomic_counter() {
     check(include_str!("../crates/examples/sources/threads.mml"), None);
 }
@@ -40,10 +98,10 @@ using Order = std::atomic::Order;
 func main()->i32 {
     val x=std::atomic::AtomicNumeric<u64>::new(2);
     const release=Order::Release;
-    x.store(4,release);
-    if(x.swap(7,Order::AcqRel)!=4){return 1;}
-    if(x.compare_exchange(8,9,Order::Acquire,Order::Relaxed)!=7 || x.load(Order::Acquire)!=7){return 2;}
-    if(x.compare_exchange(7,9,Order::SeqCst,Order::SeqCst)!=7 || x.fetch_sub(1,Order::Relaxed)!=9){return 3;}
+    x.store<release>(4);
+    if(x.swap<Order::AcqRel>(7)!=4){return 1;}
+    if(x.compare_exchange<Order::Acquire,Order::Relaxed>(8,9)!=7 || x.load<Order::Acquire>()!=7){return 2;}
+    if(x.compare_exchange<Order::SeqCst,Order::SeqCst>(7,9)!=7 || x.fetch_sub<Order::Relaxed>(1)!=9){return 3;}
     if(std::atomic::load(@x,std::atomic::Order::Acquire)!=8){return 4;}
     return 0;
 }"#,
@@ -196,7 +254,7 @@ fn atomic_snapshot_requires_load_while_shared() {
     check(
         &demo.replace(
             "val expected =",
-            "val snapshot = counter.load(Order::Acquire); val expected =",
+            "val snapshot = counter.load<Order::Acquire>(); val expected =",
         ),
         None,
     );
@@ -205,23 +263,23 @@ fn atomic_snapshot_requires_load_while_shared() {
 #[test]
 fn invalid_atomic_orders_are_rejected_at_the_call_site() {
     for (call, message) in [
-        ("x.load(Order::Release)", "Invalid atomic order"),
-        ("x.store(1,Order::AcqRel)", "Invalid atomic order"),
+        ("x.load<Order::Release>()", "Invalid atomic order"),
+        ("x.store<Order::AcqRel>(1)", "Invalid atomic order"),
         (
-            "x.compare_exchange(1,2,Order::Release,Order::Acquire)",
+            "x.compare_exchange<Order::Release,Order::Acquire>(1,2)",
             "Invalid compare_exchange failure order",
         ),
         (
-            "x.compare_exchange(1,2,Order::SeqCst,Order::Release)",
+            "x.compare_exchange<Order::SeqCst,Order::Release>(1,2)",
             "Invalid compare_exchange failure order",
         ),
         (
             "std::atomic::load(@x,Order::AcqRel)",
             "Invalid atomic order",
         ),
-        ("x.load(0)", "compile-time constant"),
-        ("var o=Order::Acquire;x.load(o)", "compile-time constant"),
-        ("x.load()", "Argument count"),
+        ("x.load<0>()", "Type mismatch"),
+        ("var o=Order::Acquire;x.load<o>()", "known at compile time"),
+        ("x.load()", "Generic argument count"),
     ] {
         let source = format!(
             "import std::atomic;using Order=std::atomic::Order;func main()->i32{{val x=std::atomic::AtomicNumeric<i32>::new(0);{call};return 0;}}"

@@ -37,6 +37,7 @@ where
         .map(|(((name, name_span), initializer), condition)| {
             (
                 super::out::TempVar {
+                    exported: false,
                     value_type: crate::ValueType::Constant,
                     name,
                     name_span,

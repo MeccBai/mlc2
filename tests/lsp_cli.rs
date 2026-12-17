@@ -239,6 +239,25 @@ fn hover_value(client: &mut Client, uri: &str, text: &str, needle: &str) -> Stri
         .to_string()
 }
 #[test]
+fn builtin_module_preserves_function_and_enum_docs() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let text = "import std::builtin;func main(){val os:std::builtin::System=std::builtin::host_os();val loc=std::builtin::source_location();if(std::builtin::is_debug()){std::builtin::abort();}}";
+    fs::write(&path, text).unwrap();
+    let mut client = Client::new();
+    for (name, summary) in [
+        ("System=", "Operating-system identifier"),
+        ("host_os()", "compiler host operating system"),
+        ("source_location()", "rendered source location"),
+        ("is_debug()", "True for non-release builds"),
+        ("abort()", "Terminate the program immediately"),
+    ] {
+        let doc = hover_value(&mut client, &uri(&path), text, name);
+        assert!(doc.contains(summary), "{name}: {doc}");
+    }
+}
+
+#[test]
 fn memory_builtins_show_individual_safety_docs() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");

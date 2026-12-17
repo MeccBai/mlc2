@@ -8,68 +8,68 @@ mlc example associated-generics > swap.mml
 mlc run swap.mml
 ```
 
-保存后的文件名可以任意指定；源码注释中的运行命令使用示例的原始文件名。
+表格按 `mlc example list` 的顺序排列。点击示例名可以查看源码。保存时可以自定文件名，运行时使用保存的文件名。
 每份源码头部列出学习要点和预期输出，正常运行的退出码均为 0。
 `mlc example <名称>` 只打印源码，不执行程序。
 
 | 阶段 | 名称 | 学习内容 |
 |---|---|---|
-| 基础 | hello-world | main、import、std::println! |
-| 基础 | variables | 可变变量、不可变绑定、常量与数值转换 |
-| 基础 | arrays | 固定数组、索引、按字节长度构造字符串视图 |
-| 基础 | control-flow | for 的半开区间、条件分支、match |
-| 基础 | while-loops | while、break、continue |
-| 基础 | references | @、@mut、$ 与引用可变性 |
-| 函数与泛型 | functions | 参数、返回值、递归 |
-| 函数与泛型 | const-functions | 编译期求值、循环与递归 |
-| 函数与泛型 | aliases | 类型别名与函数别名 |
-| 函数与泛型 | pipelines | 单值传入、参数拆分与连续调用 |
-| 函数与泛型 | function-pointers | function_get 与回调 |
-| 函数与泛型 | generics | 普通泛型函数的推断与显式参数 |
-| 函数与泛型 | associated-generics | Base::swap(...) 与 Base::swap<f64>(...) |
-| 函数与泛型 | constraints | && 合并类型、符号与位宽约束 |
-| 类型与资源 | units | 字段顺序初始化与 pub |
-| 类型与资源 | generic-units | Box<T> 构造与结构化泛型推断 |
-| 类型与资源 | methods | self、mut self、点号与箭头 |
-| 类型与资源 | enums | 枚举类型与穷举匹配 |
-| 类型与资源 | unions | 带数据的候选类型与解包 |
-| 类型与资源 | globals | 全局 const、运行期 val 与局部可变副本 |
-| 类型与资源 | memory | 分配、初始化、显式释放 |
+| 基础 | [hello-world](../../crates/examples/sources/hello_world.mml) | main、import、std::println! |
+| 基础 | [variables](../../crates/examples/sources/variables.mml) | 可变变量、不可变绑定、常量与数值转换 |
+| 基础 | [arrays](../../crates/examples/sources/arrays.mml) | 固定数组、索引、按字节长度构造字符串视图 |
+| 基础 | [control-flow](../../crates/examples/sources/control_flow.mml) | for 的半开区间、条件分支、match |
+| 基础 | [while-loops](../../crates/examples/sources/while_loops.mml) | while、break、continue |
+| 基础 | [references](../../crates/examples/sources/references.mml) | @、@mut、$ 与引用可变性 |
+| 基础 | [compound-assignment](../../crates/examples/sources/compound_assignment.mml) | 复合赋值时下标只求值一次 |
+| 函数与泛型 | [functions](../../crates/examples/sources/functions.mml) | 参数、返回值、递归 |
+| 函数与泛型 | [const-functions](../../crates/examples/sources/const_functions.mml) | 编译期求值、循环与递归 |
+| 函数与泛型 | [aliases](../../crates/examples/sources/aliases.mml) | 类型别名与函数别名 |
+| 函数与泛型 | [pipelines](../../crates/examples/sources/pipelines.mml) | 单值传入、参数拆分与连续调用 |
+| 函数与泛型 | [function-pointers](../../crates/examples/sources/function_pointers.mml) | function_get 与回调 |
+| 函数与泛型 | [generics](../../crates/examples/sources/generics.mml) | 普通泛型函数的推断与显式参数 |
+| 函数与泛型 | [associated-generics](../../crates/examples/sources/associated_generics.mml) | Base::swap(...) 与 Base::swap<f64>(...) |
+| 函数与泛型 | [constraints](../../crates/examples/sources/constraints.mml) | && 合并类型、符号与位宽约束 |
+| 函数与泛型 | [environment](../../crates/examples/sources/environment.mml) | 按名提供 env 参数，显式覆盖时传入全部参数 |
+| 函数与泛型 | [operator-env](../../crates/examples/sources/operator_env.mml) | 带环境参数的 Add 重载 |
+| 函数与泛型 | [documented-api](../../crates/examples/sources/documented_api.mml) | 泛型函数的结构化文档 |
+| 类型与资源 | [units](../../crates/examples/sources/units.mml) | 字段顺序初始化与 pub |
+| 类型与资源 | [generic-units](../../crates/examples/sources/generic_units.mml) | Box<T> 构造与结构化泛型推断 |
+| 类型与资源 | [index-operators](../../crates/examples/sources/index_operators.mml) | Index、IndexMut 与显式解引用 |
+| 类型与资源 | [methods](../../crates/examples/sources/methods.mml) | self、mut self、点号与箭头 |
+| 类型与资源 | [enums](../../crates/examples/sources/enums.mml) | 枚举类型与穷举匹配 |
+| 类型与资源 | [unions](../../crates/examples/sources/unions.mml) | 带数据的候选类型与解包 |
+| 类型与资源 | [globals](../../crates/examples/sources/globals.mml) | 全局常量、只依赖常量的初始化函数与局部可变副本 |
+| 类型与资源 | [memory](../../crates/examples/sources/memory.mml) | 分配、初始化、显式释放 |
+| 类型与资源 | [resources](../../crates/examples/sources/resources.mml) | 借用作用域、move 与自动释放 |
+| 类型与资源 | [resource](../../crates/examples/sources/resource.mml) | 自定义句柄策略和移动后的清理 |
 | 类型与资源 | [unsafe-object](../../crates/examples/sources/unsafe_object.mml) | 创建单个对象、访问字段地址、删除时释放资源成员 |
-| 类型与资源 | resources | 借用作用域、move 与自动释放 |
-| 宏 | macros | 自定义 `macro func`、固定参数、异构参数包和 `static for` |
-| 宏 | type-bound-macros | `macro<T>`、字段反射、接口绑定和 `macro unit` |
-| 标准库 | strings | std::String、append、clone、非持有字符串视图 |
-| 标准库 | formatting | format!、print!、println!、转义花括号 |
-| 标准库 | display | 自定义 format 接口与 Display 约束 |
-| 标准库 | ranges | 半开区间、步长、只读引用绑定 |
-| 标准库 | mutable-iterator | 自定义迭代器、可写引用绑定 |
-| 标准库 | iterator-constraints | 带类型参数的 Iterator<T> 约束 |
-| 标准库 | native-str | 只读字符串、可写视图、UTF-8 首字节 |
-| 标准库 | bit-operations | std::bit、位标志、整数类型上限 |
-| 基础 | compound-assignment | 复合赋值时下标只求值一次 |
-| 函数与泛型 | environment | 按名提供 env 参数，显式覆盖时传入全部参数 |
-| 函数与泛型 | operator-env | 带环境参数的 Add 重载 |
-| 函数与泛型 | documented-api | 泛型函数的结构化文档 |
-| 类型与资源 | index-operators | Index、IndexMut 与显式解引用 |
-| 类型与资源 | resource | 自定义句柄策略和移动后的清理 |
-| 类型与资源 | generic-resource | 泛型资源策略 |
-| 类型与资源 | nested-resources | 嵌套资源的空值初始化和替换 |
-| 借用 | iterator-lifetime | 迭代器最后一次使用后扩容 |
-| 借用 | two-phase-borrow | 可变调用的实参求值期间读取接收者 |
-| 并发 | threads | 显式原子内存序、线程启动和 join |
+| 类型与资源 | [generic-resource](../../crates/examples/sources/generic_resource.mml) | 泛型资源策略 |
+| 类型与资源 | [nested-resources](../../crates/examples/sources/nested_resources.mml) | 嵌套资源的空值初始化和替换 |
+| 类型与资源 | [iterator-lifetime](../../crates/examples/sources/iterator_lifetime.mml) | 迭代器最后一次使用后扩容 |
+| 类型与资源 | [two-phase-borrow](../../crates/examples/sources/two_phase_borrow.mml) | 可变调用的实参求值期间读取接收者 |
+| 并发 | [threads](../../crates/examples/sources/threads.mml) | 显式原子内存序、线程启动和 join |
 | 并发 | [shared-owners](../../crates/examples/sources/shared_owners.mml) | `Rc` 的局部共享、`Arc` 跨线程共享和引用计数 |
 | 并发 | [mutex](../../crates/examples/sources/mutex.mml) | 在同一个 `MutexRef` 作用域内更新两个字段 |
-| 宏 | operator-pack | Add 重载和带约束的 Pack |
-| 宏 | meta-options | 遍历 union 候选和枚举字面量 |
-| 宏 | meta-auto-call | 经一层引用调用 Display |
-| 标准库 | vectors | 拼接、比较、可写下标 |
-| 标准库 | option | 处理 get 的有值和空值分支 |
-| 标准库 | option-mut | 借助 get_mut 和 match 修改元素 |
-| 标准库 | result | 返回并匹配带类型的错误 |
-| 标准库 | standard-packs | 同构参数包构造向量及求和 |
-| 互操作 | c-interop | C ABI、printf、NUL 终止字符串 |
+| 宏 | [macros](../../crates/examples/sources/macros.mml) | 自定义 `macro func`、固定参数、异构参数包和 `static for` |
+| 宏 | [type-bound-macros](../../crates/examples/sources/type_bound_macros.mml) | `macro<T>`、字段反射、接口绑定和 `macro unit` |
+| 宏 | [operator-pack](../../crates/examples/sources/operator_pack.mml) | Add 重载和带约束的 Pack |
+| 宏 | [meta-options](../../crates/examples/sources/meta_options.mml) | 遍历 union 候选和枚举字面量 |
+| 宏 | [meta-auto-call](../../crates/examples/sources/meta_auto_call.mml) | 经一层引用调用 Display |
+| 标准库 | [strings](../../crates/examples/sources/strings.mml) | std::String、append、clone、非持有字符串视图 |
+| 标准库 | [vectors](../../crates/examples/sources/vectors.mml) | 拼接、比较、可写下标 |
+| 标准库 | [formatting](../../crates/examples/sources/formatting.mml) | format!、print!、println!、转义花括号 |
+| 标准库 | [display](../../crates/examples/sources/display.mml) | 自定义 format 接口与 Display 约束 |
+| 标准库 | [ranges](../../crates/examples/sources/ranges.mml) | 半开区间、步长、只读引用绑定 |
+| 标准库 | [mutable-iterator](../../crates/examples/sources/mutable_iterator.mml) | 自定义迭代器、可写引用绑定 |
+| 标准库 | [iterator-constraints](../../crates/examples/sources/iterator_constraints.mml) | 带类型参数的 Iterator<T> 约束 |
+| 标准库 | [native-str](../../crates/examples/sources/native_str.mml) | 只读字符串、可写视图、UTF-8 首字节 |
+| 标准库 | [bit-operations](../../crates/examples/sources/bit_operations.mml) | std::bit、位标志、整数类型上限 |
+| 标准库 | [option](../../crates/examples/sources/option.mml) | 处理 get 的有值和空值分支 |
+| 标准库 | [option-mut](../../crates/examples/sources/option_mut.mml) | 借助 get_mut 和 match 修改元素 |
+| 标准库 | [result](../../crates/examples/sources/result.mml) | 返回并匹配带类型的错误 |
+| 标准库 | [standard-packs](../../crates/examples/sources/standard_packs.mml) | 同构参数包构造向量及求和 |
 | 互操作 | [ffi-resource](../../crates/examples/sources/ffi_resource.mml) | 用 `ffi = only` 接管 C 分配的指针，移动后只释放一次 |
+| 互操作 | [c-interop](../../crates/examples/sources/c_interop.mml) | 在 `#[unsafe]#` 函数中调用 C 的 `printf`，传递 NUL 终止字符串 |
 
 ## 资源和并发练习
 

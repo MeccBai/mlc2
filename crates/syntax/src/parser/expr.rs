@@ -11,7 +11,7 @@ use super::{
 
 enum Postfix {
     Call(Vec<Spanned<Expr>>),
-    Member(bool, Spanned<String>),
+    Member(bool, Spanned<String>, Vec<Spanned<super::TypeExpr>>),
     MacroMember(bool, Box<Spanned<Expr>>),
     Index(Spanned<Expr>),
 }
@@ -193,9 +193,7 @@ where
             })
             .map_with(|expr, extra| (expr, extra.span()));
 
-        let generic_call = path()
-            .then(
-                super::split::const_argument()
+        let template_args = super::split::const_argument()
                     .or(type_parser())
                     .or(parenthesized
                         .clone()
@@ -203,8 +201,9 @@ where
                     .separated_by(operator(Token::Comma))
                     .at_least(1)
                     .collect::<Vec<_>>()
-                    .delimited_by(operator(Token::LAngle), operator(Token::RAngle)),
-            )
+                    .delimited_by(operator(Token::LAngle), operator(Token::RAngle)).boxed();
+        let generic_call = path()
+            .then(template_args.clone())
             .map_with(|(path, args), extra| (path, args, extra.span()))
             .then(
                 operator(Token::ColonColon)
@@ -282,7 +281,8 @@ where
             .map(|(access, binding)| Postfix::MacroMember(access, binding))
             .or(access
                 .then(spanned_ident())
-                .map(|(access, name)| Postfix::Member(access, name)));
+                .then(template_args.then_ignore(keyword(Token::LParen).rewind()).or_not())
+                .map(|((access, name), args)| Postfix::Member(access, name, args.unwrap_or_default())));
 
         let index = nested
             .clone()
@@ -297,7 +297,8 @@ where
                         callee: TempCallee::Expr(Box::new(base)),
                         args,
                     },
-                    Postfix::Member(indirect, (name, name_span)) => Expr::Member {
+                    Postfix::Member(indirect, (name, name_span), generics) => Expr::Member {
+                        generics,
                         base: Box::new(base),
                         indirect,
                         name,

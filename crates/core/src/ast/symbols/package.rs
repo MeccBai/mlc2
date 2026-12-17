@@ -29,11 +29,15 @@ impl Default for PackageSymbolTable {
 
 impl PackageSymbolTable {
     pub fn new() -> Self {
+        let mut arenas = ArenaStore::new();
+        arenas
+            .register(FileId::TYPES, SymbolTable::for_file(FileId::TYPES))
+            .unwrap();
         Self {
             function_sources: Default::default(),
             interface_sources: Default::default(),
             ctfe_worker: false,
-            arenas: ArenaStore::new(),
+            arenas,
             names: std::collections::HashMap::new(),
             configs: std::collections::HashMap::new(),
             exports: std::collections::HashMap::new(),
@@ -44,7 +48,11 @@ impl PackageSymbolTable {
     }
 
     pub fn register(&mut self, id: FileId) -> Result<(), FileId> {
-        self.arenas.register(id, SymbolTable::for_file(id))
+        let pool = self.file(FileId::TYPES).unwrap().types.pool.clone();
+        self.arenas.register(
+            id,
+            SymbolTable::from_types(crate::ast::TypeArena::with_pool(id, pool)),
+        )
     }
 
     pub fn set_imports(&mut self, current: FileId, imports: impl IntoIterator<Item = FileId>) {

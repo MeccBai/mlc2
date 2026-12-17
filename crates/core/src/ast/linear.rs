@@ -1,8 +1,11 @@
 //! Function-local expression instructions with structured statement boundaries.
 pub(super) mod build;
 pub(crate) use build::const_arguments;
+mod call_graph;
 pub(super) mod check;
 mod globals;
+pub mod visitor;
+pub use call_graph::{CallGraph, CallSite, Callable};
 mod lower;
 pub(in crate::ast) mod operands;
 mod statements;
@@ -13,6 +16,7 @@ use std::ops::Range;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct GlobalInitializers {
+    pub static_values: std::collections::HashMap<String, ConstantData>,
     pub body: LinearBody,
     pub assignments: Vec<(Expr, Expr)>,
 }
@@ -178,7 +182,7 @@ pub enum ExprResult {
 }
 
 /// Literal data with no evaluated places or temporary identifiers.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ConstantData {
     Scalar(ConstValue),
     String(String),
@@ -317,10 +321,6 @@ pub enum ExprInst {
         left: ExprResult,
         op: Operator,
         right: ExprResult,
-    },
-    CheckNonZero {
-        divisor: ExprResult,
-        span: Span,
     },
     Unary {
         dst: ExprIdent,
@@ -490,6 +490,29 @@ impl LinearBody {
         &self.expressions[expr.0].result
     }
 
+    pub fn visit_globals(&self, mut visit: impl FnMut(&VariableId)) {
+        let mut record = |value: &ExprResult| {
+            if let ExprResult::Global { id, .. } = value {
+                visit(id);
+            }
+            None::<()>
+        };
+        for inst in &self.instructions {
+            inst.find_operand(&mut record);
+        }
+        for expr in &self.expressions {
+            record(&expr.result);
+        }
+    }
+
+    pub(crate) fn global_read(&self, value: Expr) -> Option<Span> {
+        self.result(value).mutable_global_span().or_else(|| {
+            self.instructions(value)
+                .iter()
+                .find_map(ExprInst::mutable_global_span)
+        })
+    }
+
     pub fn mutable_global_span(&self) -> Option<Span> {
         self.instructions
             .iter()
@@ -524,6 +547,20 @@ impl LinearBody {
 
     pub fn expressions(&self) -> impl Iterator<Item = Expr> + '_ {
         (0..self.expressions.len()).map(Expr)
+    }
+
+    /// Replace a proven pure expression with a scalar and discard its instructions.
+    pub fn fold_scalars(&mut self, constants: Vec<(Expr, ConstValue)>) {
+        let mut keep = vec![true; self.instructions.len()];
+        for (expression, literal) in constants {
+            let info = &mut self.expressions[expression.0];
+            keep[info.instructions.clone()].fill(false);
+            info.result = ExprResult::Const {
+                literal,
+                span: info.span,
+            };
+        }
+        self.retain_instructions(|index, _| keep[index]);
     }
 
     pub fn retain_instructions(&mut self, mut keep: impl FnMut(usize, &ExprInst) -> bool) {

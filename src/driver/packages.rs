@@ -30,8 +30,6 @@ fn library_cli(
     child.debug = packages::profile(paths.mode) == mlc_builder::project::BuildMode::Debug;
     child.release = !child.debug;
     child.rel_with_info = false;
-    child.optimize = false;
-    child.no_optimize = false;
     child.kind = None;
     child.lib_dirs = paths
         .imports
@@ -98,7 +96,6 @@ pub(super) fn prepare(
             .as_ref()
             .is_some_and(|s| s.declaration_only)
         {
-            packages::prepare_declarations(&package, &paths.triplet)?;
             continue;
         }
         let dependencies = paths.packages[..i]

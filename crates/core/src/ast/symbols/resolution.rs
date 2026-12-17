@@ -131,7 +131,7 @@ pub trait Resolution: TypeStorage {
                     {
                         let name = format!(
                             "{}::{}",
-                            self.get_type(owner).unqualified().format(self),
+                            self.get_type(owner).unqualified(self).format(self),
                             path.segments.last().unwrap()
                         );
                         if let Some(index) = self.associated_interface(owner, &name) {
@@ -175,7 +175,7 @@ pub trait Resolution: TypeStorage {
             .ok_or_else(|| ResolveError::UnknownEnum {
                 name: owner.clone(),
             })?;
-        let CompileType::Enum(enumeration) = self.get_type(index).unqualified() else {
+        let CompileType::Enum(enumeration) = self.get_type(index).unqualified(self) else {
             return Err(ResolveError::NotAnEnum { name: owner });
         };
         let value = enumeration
@@ -200,6 +200,17 @@ pub trait Resolution: TypeStorage {
                 .enum_value(config, path)
                 .ok()
                 .map(PathSymbol::EnumValue);
+        }
+        if kind == PathSymbolKind::GlobalVariable {
+            let full = path.segments.join("::");
+            let owner = self.declaration_file(&full)?;
+            let table = self.table(owner);
+            let name = path.segments.last()?;
+            if self.imports_file(owner) && table.exported_globals.contains(name) {
+                let (_, binding) = table.globals.get(name)?;
+                return Some(PathSymbol::Variable(binding.clone()));
+            }
+            return None;
         }
         match (kind, self.named_export(config, &path.segments.join("::"))?) {
             (PathSymbolKind::Function, ExportSymbol::Function { index, generic }) => {
@@ -311,7 +322,7 @@ impl Resolution for ResolveContext<'_> {
         self.scope.imports.contains(&file)
     }
     fn associated_interface(&self, owner: TypeIndex, name: &str) -> Option<InterfaceIndex> {
-        let type_name = self.get_type(owner).unqualified().format(self);
+        let type_name = self.get_type(owner).unqualified(self).format(self);
         let file = self
             .package
             .declared_file(&type_name)

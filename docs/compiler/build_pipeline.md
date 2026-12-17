@@ -22,13 +22,11 @@ std/c_std 默认可导入，子模块相对于各包入口目录定位。平台�
 | 调度执行 | `schedule::build(plan, options, compile)` | 按依赖就绪顺序调度、缓存决策、失败阻断、LLVM object 输出 |
 
 `compile` 接收 `CompileRequest`，包含当前源码节点、直接依赖的
-`Artifact` 和构建选项。成功返回 `CompileOutput { ir: Some(ir), global_init: None }`
-（有模块初始化入口时填写 `global_init`），
-构建层在该工作线程中创建 LLVM target machine 并产生 object；
+`Artifact` 和构建选项。`CompileOutput` 包含 IR、模块初始化入口、返回借用来源和导出全局签名。
+构建层在该工作线程中创建 LLVM target machine 并产生 object。
 显式返回 `ir: None` 表示只发布声明，不产生 object。
 
-工作线程之间只传递声明、Temp 模板和路径，不传递带 Rc 的 AST 或符号表。
-AST、PackageSymbolTable 和 IR generator 应在回调内部创建和释放。
+CLI 在进入对象调度前统一分析模块，生成模块 IR 和实例补充 IR。调度器复用构建计划中已经校验的声明。工作线程不共享带 Rc 的 AST 或符号表。
 端到端回调和 Package 跨文件生成测试见 `tests/build_pipeline.rs`。
 构建回调示例暂仅编译独立源码，实际依赖产物装载仍由编排器提供。
 
@@ -107,7 +105,7 @@ object 和模板先写入，manifest 最后原子替换。不再被引用的旧�
 选择；triplet 不从全局配置读取，未指定时使用编译器宿主 triplet。
 配置的库根目录和缓存根目录均自动追加 `<triplet>`。
 同一级 `LibDirs` 数组按顺序查找，显式配置替换下一级目录列表。
-当前导入文件所在目录仍优先于所有库目录。
+优先查项目根目录、入口目录及项目内导入者所在目录，再跨库查当前目标目录和包的 `source/targets/<triplet>`，随后查 `LibDirs` 下的 `universal`、库根目录和包的通用源码，最后回退到内建模块。
 标准库通过注册表定位，各包内的 C 声明由 setup 预处理；实际实现和链接库由目标 C 运行时提供。
 项目配置的相对路径基于项目根目录，全局配置的相对路径基于配置文件目录。
 
@@ -138,9 +136,7 @@ Core 已通过 ResolveContext 接通 path、resolve_type、跨 arena 类型操�
 给出允许搜索的依赖 FileId，再调用 AST 的 export/analysis。
 具体可见性、inner 访问和实例归属规则见 [Core 跨文件解析](core_resolution.md)。
 
-构建回调仍需将便携声明及模板装载到自己的 Package 中，分配文件身份，
-设置各文件的 import 范围，并按需要收集新实例 body。依赖产物中的 Temp
-会重新解析，不把其他 Package 的运行期 index 直接复制过来。
+前端从构建计划读取便携声明及模板，分配文件身份，设置各文件的 import 范围。依赖产物中的 Syntax IR 在当前 Package 内重新解析，索引只在当前编译会话内有效。导出的全局变量按解析后的类型参与接口指纹，常量还包含求值结果。
 这个编排入口和最终链接没有在这里替代调用方实现。
 
 运行期 arena 文件身份不能直接持久化为外部符号。当前 CLI 的全局初始化符号
@@ -242,7 +238,11 @@ shared 和 static 均支持全局运行期初始化。
 每个编译模块生成唯一的 C ABI `void global_init(void)` 入口，实际符号名记录在
 该模块 `.sym` 元数据的 `Config.GlobalInit`。符号名由完整模块名编码生成，稳定且不依赖
 临时文件编号。入口持有私有 bool：已完成则直接返回，否则先调用依赖入口，
-再按声明顺序初始化自己的全局变量，最后设置完成标记。
+再按声明顺序执行本模块的动态初始化，最后设置完成标记。
+
+Core 用 Active 状态检测同文件的全局初值依赖环。可完整求值的初值直接写入 LLVM 全局存储，包含可求值的 const func 调用。全局 val 始终私有，其初值不参与其他全局声明的求值。混合聚合整体进入动态 EIR。没有动态赋值时省略文件初始化函数，保留模块入口来串联依赖。
+
+`global_initializer` 在优化前复用 const 检查的 EIR 全局读取和调用遍历。从动态初值与导出函数、Interface 建立调用关系，将全局 val 读取和间接调用沿反向边传播到调用者，递归环内的结果保持一致。具体泛型实例按需检查。局部变量、按值参数及被覆盖目标可能触发的资源释放函数也纳入调用链。缺少函数体和 Pure 摘要的普通调用按 Impure 处理。导出符号的 Pure 结果进入 `.sym` 及接口哈希，增量缓存恢复相同信息。
 
 bin 自动调用根入口；shared 在加载时通过 LLVM global constructors 调用根入口，
 并导出它。static 不注册自动构造器，外部使用者须在使用库前显式调用根入口；
@@ -273,7 +273,7 @@ Package 分析及 IR 生成在主线程完成，不把 Rc 送进构建线程。�
 `mlc.deps` 的前 8 字节为 `MLCDEPS1`，之后 4 字节为小端构建号，剩余部分为 MessagePack。各目标和 profile 共用一个索引。构建号变化会使旧快照失效。
 
 1. 源码模块只检查源文件。声明模块检查输入符号文件及其依赖的外部文件。最终产物和独立链接输入仍按时间戳、大小和内容哈希检查。仅时间戳改变时通过哈希确认内容，更新记录并复用产物。
-2. 项目目录按 import 的候选父目录分组，目录变化才重新检查相关绑定。库目录默认信任已有搜索结果，已选中的文件仍参加文件检查。
+2. 项目、库和包按 import 的候选父目录分组。目录变化时重新检查相关绑定，包括之前回退到内建模块的导入。已选中的文件仍参加文件检查。
 3. 部分命中时恢复有序的直接依赖、再导出和已有路径绑定。修改过的模块从语法树提取 import，新增或失效的边才触发路径解析。从入口遍历可达节点，重建反向边、检查环并生成拓扑序。前端和宏展开仍会加载可达模块的源码与语法树。
 4. 复用已验证模块的产物记录，重新采集重编或产物失效的模块。成功链接或复用链接结果后，加锁合并目标快照并原子替换整个索引。
 
@@ -303,10 +303,9 @@ MSVC 链接环境配置完成；Windows 运行测试也统一生成 MSVC 对象�
 
 编译期求值缓存独立放在 `build/ctfe/<host-triplet>/<call-hash>/`，
 与 `build/objects/` 和 `build/<profile>/` 并列。`-o custom` 时改用 `custom/ctfe/`。
-同一目标的 default、debug、release、rel-with-info 共用缓存，`--optimize` 和
-`--no-optimize` 也不改变 CTFE 的优化策略。
+同一目标的 default、debug、release、rel-with-info 共用缓存目录。缓存记录区分影响求值的调试语义。
 
-CTFE 固定开启全部 AST 优化和 LLVM O3，关闭调试信息。目录只按实际执行 CTFE 的宿主分类；目标信息仍保留在缓存校验记录中，避免
+CTFE 固定开启 EIR 优化和 LLVM O3，关闭调试信息。目录只按实际执行 CTFE 的宿主分类；目标信息仍保留在缓存校验记录中，避免
 交叉编译时混用不同的数据布局。
 
 CTFE 以常量函数定义文件为起点，沿 `BuildPlan.requires` 递归收集所有导入文件，包括私有导入。执行和语义哈希共用这份文件列表。调用参数、编译器、布局和求值配置也参与缓存校验。
@@ -314,7 +313,9 @@ CTFE 以常量函数定义文件为起点，沿 `BuildPlan.requires` 递归收�
 
 ### 内建模块
 
-`std::bit` 和 `std::mem` 是构建计划中的虚拟模块。解析导入时先查找项目、目标 triplet 专用目录和通用目录，文件均未命中时才使用内置声明。虚拟模块不生成目标文件或 `.sym`，也可通过 `export import` 转导出。调用解析到编译器提供的符号后，才按对应 builtin 生成表达式。
+`std::builtin`、`std::bit`、`std::mem` 和 `std::atomic::intrinsics` 都可由构建计划提供虚拟模块。解析导入时先查找项目、目标 triplet 专用目录和通用目录，文件均未命中时才使用内置声明。虚拟模块不生成目标文件或 `.sym`，也可通过 `export import` 转导出。只有 `TargetInput::Builtin` 生成的声明会被标记为内建函数。项目同名模块按普通源码处理。`std::builtin` 的 `System` 枚举、函数声明和悬停文档均由编译器提供。
+
+`std::atomic::intrinsics` 提供 `Order` 枚举和六个原子操作。标准库源码 `std/atomic.mml` 转导出这些符号，并用普通常量泛型方法实现 `AtomicNumeric<T>`。编译器按内建符号和 `#[atomic]#` 属性生成原子指令。
 
 ### 声明与泛型缓存格式
 

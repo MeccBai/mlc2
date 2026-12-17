@@ -51,7 +51,7 @@ fn pointer_size_and_alignment_follow_config_for_all_type_queries() {
     use crate::ast::{config::Config, function::FuncSymbol, types::FunctionType};
     use crate::diagnostic::{error::ErrorHandle, warning::WarningHandle};
     let mut config = Config::new(
-        crate::ast::config::FileId::new(0),
+        crate::ast::config::FileId::new(1),
         vec![],
         String::new(),
         String::new(),

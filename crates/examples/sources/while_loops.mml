@@ -1,4 +1,4 @@
-// while_loops: Sum the odd numbers below 6.
+// while-loops: Sum the odd numbers below 6.
 // Run: mlc run while_loops.mml
 // Expected output: sum=9
 import std;

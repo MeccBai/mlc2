@@ -170,7 +170,7 @@ pub(crate) fn resolve_type(
             let path = SymbolName::path(&path.segments);
             if policy {
                 if let Some(id) = symbols.named_type(config, &path)
-                    && matches!(symbols.get_type(id).unqualified(),CompileType::Unit(u) if u.resource.is_some())
+                    && matches!(symbols.get_type(id).unqualified(symbols),CompileType::Unit(u) if u.resource.is_some())
                 {
                     return Some(id);
                 }
@@ -189,10 +189,12 @@ pub(crate) fn resolve_type(
                 return Some(ty);
             }
             match symbols.named_type(config, &path) {
-                Some(ty) if matches!(symbols.get_type(ty).unqualified(), CompileType::Str) => {
+                Some(ty)
+                    if matches!(symbols.get_type(ty).unqualified(symbols), CompileType::Str) =>
+                {
                     Some(ty.with_immutability(true, symbols))
                 }
-                Some(ty) if matches!(symbols.get_type(ty).unqualified(),CompileType::Unit(u) if u.resource.is_some()) =>
+                Some(ty) if matches!(symbols.get_type(ty).unqualified(symbols),CompileType::Unit(u) if u.resource.is_some()) =>
                 {
                     crate::ast::types::unit_type::resource::reject(
                         config,
@@ -212,7 +214,7 @@ pub(crate) fn resolve_type(
             let path = SymbolName::path(&base.segments);
             if policy
                 && let Some(id) = symbols.named_type(config, &path)
-                && let CompileType::Unit(unit) = symbols.get_type(id).unqualified()
+                && let CompileType::Unit(unit) = symbols.get_type(id).unqualified(symbols)
                 && unit.resource.is_some()
                 && !unit.members.is_empty()
             {
@@ -269,10 +271,12 @@ pub(crate) fn resolve_type(
                 .collect::<Option<Vec<_>>>()?;
 
             if policy
-                && let CompileType::Ref(pattern) =
-                    symbols.get_type(unit.members[0].member_type).unqualified()
+                && let CompileType::Ref(pattern) = symbols
+                    .get_type(unit.members[0].member_type)
+                    .unqualified(symbols)
             {
-                let CompileType::Ref(handle) = symbols.get_type(resolved[0]).unqualified() else {
+                let CompileType::Ref(handle) = symbols.get_type(resolved[0]).unqualified(symbols)
+                else {
                     crate::ast::types::unit_type::resource::reject(
                         config,
                         span,
@@ -297,7 +301,7 @@ pub(crate) fn resolve_type(
                     return None;
                 };
                 // Match generic inference: strip the outer value qualifier, keeping mut str.
-                let ty = if matches!(symbols.get_type(ty).unqualified(), CompileType::Str) {
+                let ty = if matches!(symbols.get_type(ty).unqualified(symbols), CompileType::Str) {
                     ty.with_immutability(false, symbols)
                 } else {
                     ty
@@ -346,7 +350,7 @@ pub(crate) fn resolve_type(
         }
         TempType::Resource { inner } => {
             let index = resolve_type_with_bindings(config, *inner, symbols, bindings)?;
-            let CompileType::Ref(reference) = symbols.get_type(index).unqualified() else {
+            let CompileType::Ref(reference) = symbols.get_type(index).unqualified(symbols) else {
                 config.submit_error(
                     CompileError::IllegalUse(
                         crate::diagnostic::error::IllegalUseError::TypeMismatched {
@@ -369,7 +373,7 @@ pub(crate) fn resolve_type(
         }
         TempType::Reference { inner, mutable } => {
             let base = resolve_type_with_bindings(config, *inner, symbols, bindings)?;
-            let new_ref = match symbols.get_type(base).unqualified() {
+            let new_ref = match symbols.get_type(base).unqualified(symbols) {
                 CompileType::Ref(reference) if !reference.ownership => {
                     RefType::new(reference.base, reference.level + 1, mutable)
                 }

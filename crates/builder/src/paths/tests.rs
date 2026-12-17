@@ -11,6 +11,61 @@ fn project(root: &Path) {
 }
 
 #[test]
+fn standard_package_mode_follows_source_origin() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("project");
+    let library = root.path().join("library");
+    fs::create_dir_all(project.join("std")).unwrap();
+    fs::create_dir_all(&library).unwrap();
+    let mut paths = PathResolver::standalone(
+        &root.path().join("mlc.exe"),
+        &project,
+        &GlobalConfig::default(),
+    )
+    .unwrap();
+    paths.std_type = Some(StdType::Debug);
+    paths.configure_output(project.join("out"), BuildMode::Release);
+    let package: packages::Package = toml::from_str(concat!(
+        "Name='std'\nVersion='",
+        env!("CARGO_PKG_VERSION"),
+        "'\n[Source]"
+    ))
+    .unwrap();
+    paths.toolchain_packages.push(packages::Resolved {
+        requirement: packages::Requirement {
+            name: "std".into(),
+            version: package.version.clone(),
+            kind: packages::PackageType::Source,
+            link_type: None,
+        },
+        package,
+        root: library.clone(),
+        symbols: library.clone(),
+        library: None,
+        runtime: None,
+        profile: BuildMode::Debug,
+    });
+    let local = project
+        .join("std/atomic.mml")
+        .parent()
+        .unwrap()
+        .canonicalize()
+        .unwrap()
+        .join("atomic.mml");
+    let installed = library.canonicalize().unwrap().join("atomic.mml");
+    assert_eq!(paths.source_mode(&local), BuildMode::Release);
+    assert_eq!(paths.source_mode(&installed), BuildMode::Debug);
+    assert_eq!(
+        paths.artifact_stems(&local, "std::atomic").unwrap().len(),
+        1
+    );
+    assert!(
+        paths.artifact_stems(&installed, "std::atomic").unwrap()[0]
+            .starts_with(library.join(".compiled/objects/debug"))
+    );
+}
+
+#[test]
 fn standalone_ignores_even_malformed_project_configuration() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("Project.toml"), "invalid toml [").unwrap();
@@ -41,7 +96,7 @@ fn target_overrides_project_and_global_paths() {
     );
     assert_eq!(
         target.lib_cache,
-        Some(root.path().join("target-cache/debug/target-triplet"))
+        Some(root.path().join("target-cache/default/target-triplet"))
     );
     assert_eq!(
         target.output,
@@ -72,7 +127,7 @@ fn global_config_paths_are_relative_to_config_file() {
     );
     assert_eq!(
         paths.lib_cache,
-        Some(root.path().join("cache/debug").join(HOST_TRIPLET))
+        Some(root.path().join("cache/default").join(HOST_TRIPLET))
     );
     fs::write(path, "LibDirs=42").unwrap();
     assert!(GlobalConfig::load(&root.path().join("config.toml")).is_err());
@@ -120,7 +175,7 @@ fn imports_and_cache_fallback_are_target_specific() {
     .unwrap();
     let plan = BuildPlan::discover_with_paths(&root.path().join("main.mml"), &paths).unwrap();
     let options = BuildOptions {
-        optimize: false,
+        mode: Default::default(),
         module_options: Default::default(),
         output: paths.output.clone(),
         target: paths.triplet.clone(),
@@ -131,7 +186,7 @@ fn imports_and_cache_fallback_are_target_specific() {
     };
     let report = schedule::build(plan.clone(), options.clone(), |_| {
         Ok(CompileOutput {
-            return_sources: Default::default(),
+            summary: Default::default(),
             ir: None,
             global_init: None,
         })
@@ -300,8 +355,15 @@ Mode = "release"
         };
         assert_eq!(paths.safe(), expected);
     }
-    for invalid in ["IntegerOverflow = true", "DivisionByZero = false", "Divide = 1", "[Safe.Debug]\nDivide = 1"] {
-        let source = format!("[Safe]\n{invalid}\n[Project]\nName='demo'\nVersion='1'\nOutputDir='out'\nTargets=[]");
+    for invalid in [
+        "IntegerOverflow = true",
+        "DivisionByZero = false",
+        "Divide = 1",
+        "[Safe.Debug]\nDivide = 1",
+    ] {
+        let source = format!(
+            "[Safe]\n{invalid}\n[Project]\nName='demo'\nVersion='1'\nOutputDir='out'\nTargets=[]"
+        );
         let error = toml::from_str::<crate::project::ProjectFile>(&source).unwrap_err();
         assert!(error.message().starts_with("[Safe]"), "{error}");
     }

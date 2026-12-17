@@ -167,7 +167,10 @@ fn native_str_bindings_distinguish_immutability_and_constantness() {
             panic!("variable expected")
         };
         assert!(matches!(
-            ast.symbols.types.get(variable.var_type).unqualified(),
+            ast.symbols
+                .types
+                .get(variable.var_type)
+                .unqualified(&ast.symbols.types),
             types::CompileType::Str
         ));
         assert_eq!(variable.var_type.is_immutable(&ast.symbols.types), true);

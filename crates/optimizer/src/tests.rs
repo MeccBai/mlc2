@@ -93,17 +93,6 @@ fn keeps_owned_bindings_and_trapping_expressions() {
         &mut body,
         binary(Operator::Divide, integer(4, 32), integer(0, 32)),
     );
-    body.insert_instructions_before(vec![(
-        body.range(divide).start,
-        ExprInst::CheckNonZero {
-            divisor: ExprResult::WideInt {
-                value: 0,
-                bits: 32,
-                span: span(),
-            },
-            span: span(),
-        },
-    )]);
     body.statements_mut().extend([
         Stmt::Declare {
             binding: binding("resource", owned),
@@ -117,13 +106,10 @@ fn keeps_owned_bindings_and_trapping_expressions() {
     assert_eq!(body.statements().len(), 2);
     assert!(matches!(
         body.instructions(divide),
-        [
-            ExprInst::CheckNonZero { .. },
-            ExprInst::Binary {
-                op: Operator::Divide,
-                ..
-            },
-        ]
+        [ExprInst::Binary {
+            op: Operator::Divide,
+            ..
+        },]
     ));
 }
 

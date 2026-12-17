@@ -15,9 +15,9 @@ mod access;
 mod builtins;
 mod calls;
 mod composite;
-mod safety;
 mod init;
 mod linear;
+mod safety;
 mod variant;
 
 #[cfg(test)]
@@ -83,7 +83,7 @@ impl IrGenerator {
 }
 
 impl Expander<'_> {
-    fn emit_move(&mut self, mut source: Lowered, ty:TypeIndex) -> Lowered {
+    fn emit_move(&mut self, mut source: Lowered, ty: TypeIndex) -> Lowered {
         let slot = self.address(&mut source.value);
         self.load(&mut source.value);
         // Reset every nested owner to its policy's empty state.
@@ -91,7 +91,8 @@ impl Expander<'_> {
             pointer: slot,
             value: TypedValue {
                 ty: source.value.ty.clone(),
-                value: IrGenerator::nonzero_null(ty,self.symbols).unwrap_or(IrValue::ZeroInitializer),
+                value: IrGenerator::nonzero_null(ty, self.symbols)
+                    .unwrap_or(IrValue::ZeroInitializer),
             },
             align: None,
         });
@@ -126,10 +127,10 @@ impl Expander<'_> {
     }
 
     fn signed(&self, ty: TypeIndex) -> bool {
-        if let CompileType::Enum(e) = self.symbols.get_type(ty).unqualified() {
+        if let CompileType::Enum(e) = self.symbols.get_type(ty).unqualified(self.symbols) {
             return self.signed(e.underlying);
         }
-        matches!(self.symbols.get_type(ty).unqualified(), CompileType::Base(base)
+        matches!(self.symbols.get_type(ty).unqualified(self.symbols), CompileType::Base(base)
             if base.data_type() == DataType::Integer && base.signed())
     }
 
@@ -183,36 +184,7 @@ impl Expander<'_> {
             unsupported("untyped null");
         }
         let ty = IrGenerator::type_lowering(constant.ty, self.symbols);
-        let invalid = || -> ! { fail(&format!("Invalid checked literal: {}", constant.value)) };
-        let value = match ty {
-            LlvmType::Int(1) => IrValue::Bool(match constant.value.as_str() {
-                "true" | "1" => true,
-                "false" | "0" => false,
-                _ => return invalid(),
-            }),
-            LlvmType::Int(_) => {
-                IrValue::Integer(constant.value.parse().unwrap_or_else(|_| invalid()))
-            }
-            LlvmType::Float | LlvmType::Double => {
-                let number: f64 = constant.value.parse().unwrap_or_else(|_| invalid());
-                let number = if ty == LlvmType::Float {
-                    number as f32 as f64
-                } else {
-                    number
-                };
-                IrValue::Val(format!("0x{:016X}", number.to_bits()))
-            }
-            LlvmType::Ptr => {
-                let address: u128 = constant.value.parse().unwrap_or_else(|_| invalid());
-                let bits =
-                    mlc_core::ast::types::TypeLookup::target_layout(self.symbols).ptr_size * 8;
-                IrValue::Val(format!("inttoptr (i{bits} {address} to ptr)"))
-            }
-            _ => {
-                unsupported("non-scalar literal");
-            }
-        };
-
+        let value = scalar_literal(constant, &ty, self.symbols);
         let reg = self.allocate();
         Lowered {
             signed: self.signed(constant.ty),
@@ -255,5 +227,37 @@ impl Expander<'_> {
         value.reg = Some(target);
         value.in_reg = true;
         IrValue::Reg(target)
+    }
+}
+pub(super) fn scalar_literal(
+    constant: &ConstValue,
+    ty: &LlvmType,
+    symbols: &PackageSymbolTable,
+) -> IrValue {
+    let invalid = || -> ! { fail(&format!("Invalid checked literal: {}", constant.value)) };
+    match ty {
+        LlvmType::Int(1) => IrValue::Bool(match constant.value.as_str() {
+            "true" | "1" => true,
+            "false" | "0" => false,
+            _ => return invalid(),
+        }),
+        LlvmType::Int(_) => IrValue::Integer(constant.value.parse().unwrap_or_else(|_| invalid())),
+        LlvmType::Float | LlvmType::Double => {
+            let number: f64 = constant.value.parse().unwrap_or_else(|_| invalid());
+            let number = if *ty == LlvmType::Float {
+                number as f32 as f64
+            } else {
+                number
+            };
+            IrValue::Val(format!("0x{:016X}", number.to_bits()))
+        }
+        LlvmType::Ptr => {
+            let address: u128 = constant.value.parse().unwrap_or_else(|_| invalid());
+            let bits = mlc_core::ast::types::TypeLookup::target_layout(symbols).ptr_size * 8;
+            IrValue::Val(format!("inttoptr (i{bits} {address} to ptr)"))
+        }
+        _ => {
+            unsupported("non-scalar literal");
+        }
     }
 }

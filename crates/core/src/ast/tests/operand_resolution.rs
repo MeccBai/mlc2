@@ -35,7 +35,7 @@ fn global_bindings_reject_mutability_and_direct_reference_types() {
         ("global val p:$mut i32 = null;", "$mut i32"),
         ("global val p:$$i32 = null;", "$$i32"),
     ] {
-        let source = format!("global val n = 1; {declaration}");
+        let source = format!("global const n = 1; {declaration}");
         assert_error(
             &source,
             at,
@@ -43,11 +43,43 @@ fn global_bindings_reject_mutability_and_direct_reference_types() {
         );
     }
     valid(
-        "unit View { pub ptr:$i32; }; global val n = 1; global val view = View{@n}; func main() {}",
+        "unit View { pub ptr:$i32; }; global const n = 1; global val view = View{@n}; func main() {}",
     );
     valid(
         "global val fixed = 1; global const k = 2; func main() { val p = @fixed; var local = k; val q = @mut local; }",
     );
+}
+
+#[test]
+fn global_initialization_rejects_transitive_reads_and_indirect_calls() {
+    assert_error(
+        "export global val state=1;",
+        "state",
+        CompileError::IllegalUse(IllegalUseError::ExportGlobalVal),
+    );
+    for expr in ["state", "@state"] {
+        invalid_semantics(&format!("global val state=1; global val copy={expr};"));
+    }
+    let cycle = "func a()->i32{return b()+state;} func b()->i32{return a();}";
+    invalid_semantics(&format!("global val state=1;global val x=b();{cycle}"));
+    valid(&format!(
+        "global val state=1;{cycle} export func read()->i32{{return b();}}"
+    ));
+    valid(
+        "global val x=f(3);func f(n:i32)->i32{if(n==0){return 1;}return g(n-1);}func g(n:i32)->i32{return f(n);}",
+    );
+    invalid_semantics(
+        "func f()->i32{return 1;}func invoke()->i32{val p=function_get(f);return function_call(p);}global val x=invoke();",
+    );
+    invalid_semantics(
+        "global val state=1;func<T> f(v:T)->i32{return state;}global val x=f<i32>(1);",
+    );
+    invalid_semantics(
+        "global val state=1;unit U{};pub U::func read(self)->i32{return state;}func start()->i32{val u=U{};return u.read();}global val x=start();",
+    );
+    let resource = "resource Handle:i32{null=-1;deconstruct=release(self);}global val state=1;func release(n:i32)->i32{return state;}func start()->i32{var h:res<Handle> = 2;return 0;}";
+    valid(resource);
+    invalid_semantics(&format!("{resource}global val x=start();"));
 }
 
 #[test]
@@ -253,8 +285,10 @@ fn index_operands_keep_element_types_and_pointee_mutability() {
         else {
             panic!("expected EIR index");
         };
-        assert!(matches!(ast.symbols.types.get(*element_type).unqualified(),
-            CompileType::Base(base) if base.data_type() == DataType::Integer && base.bits() == 32 && base.signed()));
+        assert!(
+            matches!(ast.symbols.types.get(*element_type).unqualified(&ast.symbols.types),
+            CompileType::Base(base) if base.data_type() == DataType::Integer && base.bits() == 32 && base.signed())
+        );
         assert_eq!((*indirect, *place), (through_ref, writable));
         if through_ref {
             assert_eq!(element_type.is_immutable(&ast.symbols.types), !writable);
@@ -286,10 +320,10 @@ fn reference_operations_keep_referent_qualification() {
     };
     assert_ne!(shared, exclusive);
     assert!(
-        matches!(ast.symbols.types.get(*shared).unqualified(), CompileType::Ref(reference) if !reference.mut_base)
+        matches!(ast.symbols.types.get(*shared).unqualified(&ast.symbols.types), CompileType::Ref(reference) if !reference.mut_base)
     );
     assert!(
-        matches!(ast.symbols.types.get(*exclusive).unqualified(), CompileType::Ref(reference) if reference.mut_base)
+        matches!(ast.symbols.types.get(*exclusive).unqualified(&ast.symbols.types), CompileType::Ref(reference) if reference.mut_base)
     );
     assert_error(
         "func main(){val fixed=1;var write=@mut fixed;}",

@@ -6,7 +6,7 @@ pub(super) fn constant_data(
     symbols: &dyn Resolution,
 ) -> Result<mlc_core::ast::linear::ConstantData, String> {
     use mlc_core::ast::linear::ConstantData;
-    Ok(match symbols.get_type(ty).unqualified() {
+    Ok(match symbols.get_type(ty).unqualified(symbols) {
         CompileType::Str => {
             ConstantData::String(value.as_str().ok_or("Invalid string result")?.into())
         }

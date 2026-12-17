@@ -1,6 +1,6 @@
 //! Portable keys are semantic names before linkage qualification.
 use crate::artifacts::ReturnSources;
-use mlc_core::ast::linear::{Callee, ExprInst};
+use mlc_core::ast::linear::Callable;
 use mlc_core::ast::types::TypeLookup;
 use mlc_core::ast::{Function, config::FileId, symbols::PackageSymbolTable};
 use mlc_diagnostic::Report;
@@ -12,8 +12,7 @@ fn instances(
     functions: &[Function],
 ) -> Result<Vec<Function>, Report> {
     let mut found = vec![];
-    let mut funcs = std::collections::HashSet::new();
-    let mut methods = std::collections::HashSet::new();
+    let mut seen = std::collections::HashSet::new();
     let mut cursor = 0;
     while cursor < functions.len() + found.len() {
         let f = if cursor < functions.len() {
@@ -23,40 +22,18 @@ fn instances(
         };
         cursor += 1;
         let mut next = vec![];
-        for inst in f.eir().map_err(|e| e.to_string())?.instruction_stream() {
-            let ExprInst::Call {
-                callee,
-                result_type: Some(ty),
-                ..
-            } = inst
-            else {
+        for call in f.eir().map_err(|e| e.to_string())?.calls() {
+            let Some(ty) = call.result_type else {
                 continue;
             };
-            if package.return_sources(callee).is_some() || !mlc_securer::carries(*ty, package) {
+            if package.return_sources(call.callee).is_some() || !mlc_securer::carries(ty, package) {
                 continue;
             }
-            match callee {
-                Callee::Function(id) if funcs.insert(*id) => {
-                    if let Some(body) = package
-                        .file(id.file_id())
-                        .unwrap()
-                        .function_instances
-                        .get(id)
-                    {
-                        next.push(Function::Func(body.clone()));
-                    }
-                }
-                Callee::Interface(id) if methods.insert(*id) => {
-                    if let Some(body) = package
-                        .file(id.file_id())
-                        .unwrap()
-                        .interface_instances
-                        .get(id)
-                    {
-                        next.push(Function::Interface(body.clone()));
-                    }
-                }
-                _ => {}
+            if let Some(node) = Callable::from_call(call.callee)
+                && seen.insert(node)
+                && let Some(instance) = node.instance(package.file(node.file()).unwrap())
+            {
+                next.push(instance);
             }
         }
         found.extend(next);
@@ -109,39 +86,27 @@ pub fn infer(
             let body = f.eir().map_err(|e| e.to_string())?;
             let sources = mlc_securer::return_sources(body, package)
                 .map_err(|e| crate::eir::safety_report(path, e))?;
-            match f {
-                Function::Func(b) => {
-                    if package.function_sources.get(&b.symbol) == Some(&sources) {
+            let node = Callable::of(f);
+            let (name, exported_symbol) = match node {
+                Callable::Function(id) => {
+                    if package.function_sources.get(&id) == Some(&sources) {
                         continue;
                     }
-                    let symbol = package.get_function(b.symbol, false);
-                    if symbol.exported
-                        && !package
-                            .file(b.symbol.file_id())
-                            .unwrap()
-                            .function_instances
-                            .contains_key(&b.symbol)
-                    {
-                        exported.insert(symbol.name.clone(), sources.clone());
-                    }
-                    package.function_sources.insert(b.symbol, sources);
+                    package.function_sources.insert(id, sources.clone());
+                    let symbol = package.get_function(id, false);
+                    (&symbol.name, symbol.exported)
                 }
-                Function::Interface(b) => {
-                    if package.interface_sources.get(&b.symbol) == Some(&sources) {
+                Callable::Interface(id) => {
+                    if package.interface_sources.get(&id) == Some(&sources) {
                         continue;
                     }
-                    let symbol = package.get_interface(b.symbol, false);
-                    if symbol.exported
-                        && !package
-                            .file(b.symbol.file_id())
-                            .unwrap()
-                            .interface_instances
-                            .contains_key(&b.symbol)
-                    {
-                        exported.insert(symbol.name.clone(), sources.clone());
-                    }
-                    package.interface_sources.insert(b.symbol, sources);
+                    package.interface_sources.insert(id, sources.clone());
+                    let symbol = package.get_interface(id, false);
+                    (&symbol.name, symbol.exported)
                 }
+            };
+            if exported_symbol && !node.is_instance(package.file(node.file()).unwrap()) {
+                exported.insert(name.clone(), sources);
             }
             changed = true;
         }

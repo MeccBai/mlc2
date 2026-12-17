@@ -12,7 +12,7 @@ use crate::parser::out::{TempExpr, TempLiteralKind, TempPath, TempVar};
 #[test]
 fn const_requires_constant_initializer() {
     let mut config = Config::new(
-        crate::ast::config::FileId::new(0),
+        crate::ast::config::FileId::new(1),
         Vec::new(),
         "test".into(),
         "test".into(),
@@ -36,6 +36,7 @@ fn const_requires_constant_initializer() {
     );
     let span = (0..1).into();
     let declaration = |name: &str, initializer| TempVar {
+        exported: false,
         name: name.into(),
         name_span: span,
         ty: None,

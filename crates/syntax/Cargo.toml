@@ -4,7 +4,6 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-mlc_manifest.workspace = true
 logos.workspace = true
 chumsky.workspace = true
 stacker = "0.1"

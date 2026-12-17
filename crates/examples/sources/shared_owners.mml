@@ -1,4 +1,4 @@
-// shared_owners: Clone an Rc locally and send an Arc clone to a worker.
+// shared-owners: Clone an Rc locally and send an Arc clone to a worker.
 // Run: mlc run shared_owners.mml
 // Expected output (/ separates lines): local owners=2 / sum=42 owners=1
 import std;

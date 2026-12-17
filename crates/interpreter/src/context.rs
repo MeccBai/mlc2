@@ -194,11 +194,12 @@ impl<'i, 'm> Execution<'i, 'm> {
             ));
         }
         let types = self.interpreter.symbols;
-        let expected = types.get_type(ty).unqualified();
+        let expected = types.get_type(ty).unqualified(types);
         let matches_type = |actual: TypeIndex| {
             !actual.is_empty()
                 && types.file(actual.file_id()).is_some_and(|file| {
-                    file.types.contains(actual) && types.get_type(actual).unqualified() == expected
+                    file.types.contains(actual)
+                        && types.get_type(actual).unqualified(types) == expected
                 })
         };
         Ok(match (expected, value) {
@@ -214,7 +215,7 @@ impl<'i, 'm> Execution<'i, 'm> {
             (CompileType::Ref(reference), StringPointer(text))
                 if reference.level == 1
                     && !reference.mut_base
-                    && matches!(types.get_type(reference.base).unqualified(), CompileType::Base(base) if base.bits() == 8 && base.data_type() == mlc_core::ast::types::base_type::DataType::Integer) =>
+                    && matches!(types.get_type(reference.base).unqualified(types), CompileType::Base(base) if base.bits() == 8 && base.data_type() == mlc_core::ast::types::base_type::DataType::Integer) =>
             {
                 Value::StringPointer(text.clone())
             }
@@ -277,7 +278,7 @@ impl<'i, 'm> Execution<'i, 'm> {
 
     fn run(
         &mut self,
-        callable: crate::Callable<'_>,
+        callable: crate::CallFrame<'_>,
         args: Vec<Value>,
     ) -> Result<Option<Value>, EvalError> {
         let mut frame = Frame::new(callable.eir);
@@ -519,45 +520,52 @@ impl<'i, 'm> Execution<'i, 'm> {
 
     pub(crate) fn zero(&mut self, ty: TypeIndex) -> Result<Value, EvalError> {
         self.step()?;
-        Ok(match self.interpreter.symbols.get_type(ty).unqualified() {
-            CompileType::Base(base) => Value::scalar(
-                ty,
-                if base.data_type() == mlc_core::ast::types::base_type::DataType::Boolean {
-                    "false".into()
-                } else {
-                    "0".into()
+        Ok(
+            match self
+                .interpreter
+                .symbols
+                .get_type(ty)
+                .unqualified(self.interpreter.symbols)
+            {
+                CompileType::Base(base) => Value::scalar(
+                    ty,
+                    if base.data_type() == mlc_core::ast::types::base_type::DataType::Boolean {
+                        "false".into()
+                    } else {
+                        "0".into()
+                    },
+                ),
+                CompileType::Enum(_) => Value::scalar(ty, "0".into()),
+                CompileType::Str => Value::String(String::new()),
+                CompileType::Ref(_) => Value::Scalar(mlc_core::ast::operand::ConstValue::null()),
+                CompileType::List(list) => {
+                    let values = (0..list.length)
+                        .map(|_| self.zero(list.element_type))
+                        .collect::<Result<_, _>>()?;
+                    Value::Aggregate {
+                        ty,
+                        structure: false,
+                        values,
+                    }
+                }
+                CompileType::Unit(unit) if unit.variant.is_some() => Value::Variant {
+                    tag: 0,
+                    payload: Box::new(Value::Void),
                 },
-            ),
-            CompileType::Enum(_) => Value::scalar(ty, "0".into()),
-            CompileType::Str => Value::String(String::new()),
-            CompileType::Ref(_) => Value::Scalar(mlc_core::ast::operand::ConstValue::null()),
-            CompileType::List(list) => {
-                let values = (0..list.length)
-                    .map(|_| self.zero(list.element_type))
-                    .collect::<Result<_, _>>()?;
-                Value::Aggregate {
-                    ty,
-                    structure: false,
-                    values,
+                CompileType::Unit(unit) => {
+                    let values = unit
+                        .members
+                        .iter()
+                        .map(|member| self.zero(member.member_type))
+                        .collect::<Result<_, _>>()?;
+                    Value::Aggregate {
+                        ty,
+                        structure: true,
+                        values,
+                    }
                 }
-            }
-            CompileType::Unit(unit) if unit.variant.is_some() => Value::Variant {
-                tag: 0,
-                payload: Box::new(Value::Void),
+                _ => return Err(EvalError::Unsupported("zero initialization for this type")),
             },
-            CompileType::Unit(unit) => {
-                let values = unit
-                    .members
-                    .iter()
-                    .map(|member| self.zero(member.member_type))
-                    .collect::<Result<_, _>>()?;
-                Value::Aggregate {
-                    ty,
-                    structure: true,
-                    values,
-                }
-            }
-            _ => return Err(EvalError::Unsupported("zero initialization for this type")),
-        })
+        )
     }
 }

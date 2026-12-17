@@ -1,45 +1,23 @@
 use super::*;
 use mlc_core::ast::{
     Function,
-    arena::{FuncIndex, InterfaceIndex},
+    arena::FuncIndex,
     attribute::FuncAttribute,
     builtins::Builtin,
-    linear::{Callee, ExprInst, Intrinsic},
+    linear::{Callable, Callee, ExprInst, Intrinsic},
 };
 use std::collections::HashSet;
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Callable {
-    Function(FuncIndex),
-    Interface(InterfaceIndex),
-}
 
 pub(super) fn collect(
     entry: FuncIndex,
     asts: Vec<AbstractSyntaxTree>,
     package: &PackageSymbolTable,
 ) -> Result<Vec<Function>, String> {
-    let key = |function: &Function| match function {
-        Function::Func(body) => Callable::Function(body.symbol),
-        Function::Interface(body) => Callable::Interface(body.symbol),
-    };
     let mut bodies: HashMap<_, _> = asts
         .into_iter()
         .flat_map(|ast| ast.body)
-        .map(|function| (key(&function), function))
+        .map(|function| (Callable::of(&function), function))
         .collect();
-    for (_, file) in package.arenas().iter() {
-        for body in file.function_instances.values() {
-            bodies
-                .entry(Callable::Function(body.symbol))
-                .or_insert_with(|| Function::Func(body.clone()));
-        }
-        for body in file.interface_instances.values() {
-            bodies
-                .entry(Callable::Interface(body.symbol))
-                .or_insert_with(|| Function::Interface(body.clone()));
-        }
-    }
     let mut pending = vec![(Callable::Function(entry), Vec::new())];
     let mut visited = HashSet::new();
     let mut reachable = Vec::new();
@@ -70,6 +48,7 @@ pub(super) fn collect(
         }
         let function = bodies
             .remove(&callable)
+            .or_else(|| callable.instance(package.file(callable.file()).unwrap()))
             .ok_or_else(|| reject("CTFE requires a function body"))?;
         let eir = function.eir().map_err(|error| error.to_string())?;
         if eir.mutable_global_span().is_some() {
@@ -77,18 +56,14 @@ pub(super) fn collect(
         }
         for instruction in eir.instruction_stream() {
             match instruction {
-                ExprInst::Call { callee, .. } => match callee {
-                    Callee::Indirect { .. } => {
+                ExprInst::Call { callee, .. } => {
+                    if matches!(callee, Callee::Indirect { .. }) {
                         return Err(reject("CTFE cannot make indirect calls"));
                     }
-                    Callee::Function(index) => {
-                        pending.push((Callable::Function(*index), chain.clone()))
+                    if let Some(target) = Callable::from_call(callee) {
+                        pending.push((target, chain.clone()));
                     }
-                    Callee::Interface(index) => {
-                        pending.push((Callable::Interface(*index), chain.clone()))
-                    }
-                    Callee::Builtin(_) => {}
-                },
+                }
                 ExprInst::Intrinsic {
                     op: Intrinsic::Atomic { .. },
                     ..

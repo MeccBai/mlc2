@@ -6,7 +6,7 @@ use crate::diagnostic::{
 
 fn config() -> Config {
     Config::new(
-        crate::ast::config::FileId::new(0),
+        crate::ast::config::FileId::new(1),
         Vec::new(),
         String::new(),
         String::new(),

@@ -36,9 +36,25 @@ fn header_generates_targeted_symbols_and_imports_raw_c_names() {
     for function in &artifact.manifest.symbols.functions {
         assert_eq!(function.attributes, ["ffi"]);
     }
+    for body in [
+        "return native::abs(-7);",
+        "var p=function_get(native::abs);return function_call(p,-7);",
+    ] {
+        fs::write(
+            root.path().join("app.mml"),
+            format!("import native;func main()->i32{{{body}}}"),
+        )
+        .unwrap();
+        let out = invoke(root.path(), &["ll", "app.mml", "-o", "ir"]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && stderr.contains("requires #[unsafe]#"),
+            "{stderr}"
+        );
+    }
     fs::write(
         root.path().join("app.mml"),
-        "import native;func main()->i32{return native::abs(-7);}",
+        "import native;#[unsafe]# func main()->i32{return native::abs(-7);}",
     )
     .unwrap();
     success(&invoke(root.path(), &["ll", "app.mml", "-o", "ir"]));
@@ -149,7 +165,7 @@ fn universal_fixed_width_headers_import_across_supported_targets() {
     assert!(artifact.manifest.config.target.is_empty());
     fs::write(
         root.path().join("main.mml"),
-        "import native;func main()->i32{return native::atoi(const_c_str(\"42\"));}",
+        "import native;#[unsafe]# func main()->i32{return native::atoi(const_c_str(\"42\"));}",
     )
     .unwrap();
     for target in [

@@ -9,17 +9,17 @@ import system::pthread;
 using Arc = std::rc::Arc;
 
 #[os(windows)]#
-func init(lock:$mut u64) {
+#[unsafe]# func init(lock:$mut u64) {
     system::windows::InitializeSRWLock(lock);
 }
 
 #[os(windows)]#
-func acquire(lock:$mut u64) {
+#[unsafe]# func acquire(lock:$mut u64) {
     system::windows::AcquireSRWLockExclusive(lock);
 }
 
 #[os(windows)]#
-func unlock(lock:$mut u64) {
+#[unsafe]# func unlock(lock:$mut u64) {
     system::windows::ReleaseSRWLockExclusive(lock);
 }
 
@@ -27,22 +27,22 @@ func unlock(lock:$mut u64) {
 func destroy(lock:$mut u64) {}
 
 #[os(linux,macos)]#
-func init(lock:$mut u64) {
+#[unsafe]# func init(lock:$mut u64) {
     if (system::pthread::pthread_mutex_init(lock, 0) != 0) { std::builtin::abort(); }
 }
 
 #[os(linux,macos)]#
-func acquire(lock:$mut u64) {
+#[unsafe]# func acquire(lock:$mut u64) {
     if (system::pthread::pthread_mutex_lock(lock) != 0) { std::builtin::abort(); }
 }
 
 #[os(linux,macos)]#
-func unlock(lock:$mut u64) {
+#[unsafe]# func unlock(lock:$mut u64) {
     if (system::pthread::pthread_mutex_unlock(lock) != 0) { std::builtin::abort(); }
 }
 
 #[os(linux,macos)]#
-func destroy(lock:$mut u64) {
+#[unsafe]# func destroy(lock:$mut u64) {
     if (system::pthread::pthread_mutex_destroy(lock) != 0) { std::builtin::abort(); }
 }
 

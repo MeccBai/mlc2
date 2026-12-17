@@ -1,20 +1,14 @@
 use super::positions;
 use mlc_builder::{
-    artifacts,
     config::GlobalConfig,
     paths::PathResolver,
     plan::{BuildPlan, TargetInput},
 };
 use mlc_core::{
-    ast::{
-        AbstractSyntaxTree,
-        config::{Config, FileId},
-        semantic::Occurrence,
-        symbols::PackageSymbolTable,
-    },
+    ast::{config::FileId, semantic::Occurrence, symbols::PackageSymbolTable},
     parser::out::*,
 };
-use mlc_diagnostic::{Diagnostic, Report, error::ErrorHandle, warning::WarningHandle};
+use mlc_diagnostic::{Diagnostic, Report};
 use mlc_syntax::lexer::{self, Lexed, TokenPack};
 use mlc_syntax::parser::documentation::{DocBlock, DocKey};
 use serde_json::{Value, json};
@@ -134,12 +128,9 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
             TargetInput::Source { module, text, .. } => {
                 (module.clone(), text.clone(), target.file.clone())
             }
-            TargetInput::Declaration(manifest) => {
-                let artifact = artifacts::load(&target.file)?;
-                let module = artifact
-                    .templates
-                    .map(|b| b.module)
-                    .unwrap_or_else(|| manifest.symbols.declarations());
+            TargetInput::Declaration(artifact) => {
+                let manifest = &artifact.manifest;
+                let module = TargetInput::declaration_module(artifact);
                 let path = if manifest.config.source_file.is_empty() {
                     target.file.clone()
                 } else {
@@ -147,7 +138,11 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
                 };
                 (
                     module,
-                    std::fs::read_to_string(&path).unwrap_or_default(),
+                    artifact
+                        .source_text
+                        .as_deref()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| std::fs::read_to_string(&path).unwrap_or_default()),
                     path,
                 )
             }
@@ -196,6 +191,12 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
                         e.name_span,
                         "enum",
                     );
+                    if let TargetInput::Builtin(module) = &target.input
+                        && let Some(d) =
+                            declarations.get_mut(&format!("{}::{}", target.module_name, e.name))
+                    {
+                        d.builtin_doc = module.documentation(&e.name).map(Rc::from);
+                    }
                     for (name, span) in &e.variants {
                         declaration(
                             &mut declarations,
@@ -364,53 +365,32 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
     let mut package = PackageSymbolTable::new();
     let mut asts = vec![];
     let mut indexes = HashMap::new();
+    let pipeline = mlc_builder::frontend::Pipeline {
+        plan: &plan,
+        layout,
+    };
     for id in &plan.order {
-        let target = &plan.targets[id.0];
         let file = &files[&id.0];
         let index = Rc::new(RefCell::new(vec![]));
-        let mut config = Config::new(
-            FileId::new(id.0),
-            vec![],
-            target.module_name.clone(),
-            file.path.to_string_lossy().into(),
-            ErrorHandle::new(file.path.to_string_lossy().into()),
-            WarningHandle::new(file.path.to_string_lossy().into()),
+        let ast = pipeline.export(
+            &mut package,
+            *id,
+            parsed_modules.remove(&id.0).unwrap(),
+            file.path.to_string_lossy().into_owned(),
+            paths.mode.optimized(),
+            |config| {
+                config.set_source_lines(file.lexed.lines.clone());
+                config.semantic = Some(index.clone());
+            },
         );
-        config.set_target_layout(layout);
-        if target.module_name == "std::builtin" {
-            config.builtin_module = Some(mlc_core::ast::builtins::BuiltinModule::Builtin);
-        }
-        config.release_build = paths.mode.optimized();
-        if let TargetInput::Builtin(module) = target.input {
-            config.builtin_module = Some(module);
-        }
-        config.set_source_lines(file.lexed.lines.clone());
-        config.semantic = Some(index.clone());
         indexes.insert(id.0, index);
-        package.set_imports(
-            FileId::new(id.0),
-            plan.visible_imports(*id)
-                .into_iter()
-                .map(|id| FileId::new(id.0)),
-        );
-        let mut ast = AbstractSyntaxTree::new(config, parsed_modules.remove(&id.0).unwrap());
-        ast.export(&mut package);
-        if !ast.config.is_poisoned()
-            && let TargetInput::Declaration(m) = &target.input
-        {
-            mlc_builder::eir_sources::install(
-                &mut package,
-                FileId::new(id.0),
-                &m.symbols.return_sources,
-            );
-        }
         asts.push((id.0, ast));
     }
     // There is deliberately no constant executor, optimizer or IR generation here.
     for (id, ast) in &mut asts {
         if !ast.config.is_poisoned() {
             if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                ast.analysis(&mut package)
+                pipeline.analyze(&mut package, ast)
             })) {
                 let message = panic
                     .downcast_ref::<String>()
@@ -446,7 +426,7 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
             continue;
         }
         if let Err(report) =
-            mlc_builder::eir::check_globals(&package, FileId::new(*id), paths.safe(), path)
+            mlc_builder::eir::check_globals(&package, FileId::from_target(*id), paths.safe(), path)
         {
             diagnostics.extend(report.diagnostics);
         }
@@ -471,7 +451,7 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
                 span: call.span,
                 ty: call.signature,
                 kind: "macro",
-                definition: Some((FileId::new(call.definition.0), call.definition.1)),
+                definition: Some((FileId::from_target(call.definition.0), call.definition.1)),
                 parameters: call.parameters,
             },
         );
@@ -498,7 +478,7 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
                     (
                         "std::meta::Arg",
                         "variable",
-                        Some((FileId::new(id), binding.1)),
+                        Some((FileId::from_target(id), binding.1)),
                     )
                 })
             };
@@ -678,7 +658,7 @@ impl Snapshot {
             );
         }
         let (id, mut span) = o?.definition?;
-        let target = self.files.get(&id.index())?;
+        let target = self.files.get(&id.target_index())?;
         if span.end == 0 {
             let name = token.0.to_string();
             span = target
@@ -742,7 +722,7 @@ impl Snapshot {
                     || o.span.end > range_end
                     || o.kind != "variable"
                     || o.span.end > file.text.len()
-                    || o.definition != Some((FileId::new(self.file), o.span))
+                    || o.definition != Some((FileId::from_target(self.file), o.span))
                     || file.text[o.span.end..].trim_start().starts_with(':')
                 {
                     continue;
@@ -787,8 +767,10 @@ impl Snapshot {
                     .map(|o| {
                         if matches!(o.kind, "variable" | "parameter") {
                             if let Some((file, span)) = o.definition {
-                                if let Some(declaration) =
-                                    self.occurrences.get(&file.index()).and_then(|items| {
+                                if let Some(declaration) = self
+                                    .occurrences
+                                    .get(&file.target_index())
+                                    .and_then(|items| {
                                         items.iter().find(|d| {
                                             d.span == span
                                                 && d.kind == "variable"
@@ -821,7 +803,7 @@ impl Snapshot {
             return Value::Null;
         };
         let doc = if let Some((id, span)) = occurrence.and_then(|o| o.definition) {
-            self.documentation.get(&(id.index(), span.start))
+            self.documentation.get(&(id.target_index(), span.start))
         } else if let Some(symbol) = occurrence.and_then(|o| o.symbol.as_ref()) {
             self.declarations
                 .get(symbol)

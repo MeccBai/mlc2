@@ -66,7 +66,6 @@ pub(super) struct Dependencies {
     pub resolved: plan::ResolvedImports,
     verified: BTreeMap<PathBuf, Stamp>,
     dirty: std::collections::HashSet<PathBuf>,
-    project_root: PathBuf,
     started: SystemTime,
     path: PathBuf,
     target: String,
@@ -147,7 +146,7 @@ impl Dependencies {
             Vec::new()
         };
         let config = semantic_hash(&(
-            "source-authoritative-v1",
+            "project-triplet-universal-v2",
             roots,
             options,
             &paths.project_root,
@@ -169,7 +168,6 @@ impl Dependencies {
             resolved: Default::default(),
             verified: Default::default(),
             dirty: Default::default(),
-            project_root: paths.project_root.clone(),
             started: SystemTime::now(),
             path,
             target,
@@ -241,6 +239,7 @@ impl Dependencies {
 
     pub fn publish(
         self,
+        paths: &PathResolver,
         pending: Pending,
         report: &BuildReport,
         objects: Vec<(PathBuf, String)>,
@@ -358,7 +357,7 @@ impl Dependencies {
             })
             .collect();
         let mut snapshot = Snapshot {
-            directories: self.directories(&modules)?,
+            directories: self.directories(paths, &modules)?,
             stamps: BTreeMap::new(),
             entry: self.entry.clone(),
             output: self.output.clone(),

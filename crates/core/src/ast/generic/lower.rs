@@ -241,8 +241,8 @@ fn types_compatible(a: TypeIndex, b: TypeIndex, symbols: &dyn Resolution, exact:
         return true;
     }
     match (
-        symbols.get_type(a).unqualified(),
-        symbols.get_type(b).unqualified(),
+        symbols.get_type(a).unqualified(symbols),
+        symbols.get_type(b).unqualified(symbols),
     ) {
         (CompileType::Ref(a), CompileType::Ref(b)) => {
             a.level == b.level

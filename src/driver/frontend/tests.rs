@@ -238,6 +238,46 @@ fn array_initializers_allow_missing_elements_and_reject_braces_and_excess() {
 }
 
 #[test]
+fn exported_globals_use_resolved_signatures_and_shared_instance_storage() {
+    let root = tempfile::tempdir().unwrap();
+    let entry = root.path().join("main.mml");
+    let data = root.path().join("data.mml");
+    std::fs::write(
+        &entry,
+        "import data; func main()->i32{return data::k-data::read<i32>(0);}",
+    )
+    .unwrap();
+    let build = |value, constant: &str| {
+        std::fs::write(&data, format!(
+            "global val x:i32={value}; export global const k={constant}; global val private_value=42; export func<T> read(v:T)->i32{{return private_value;}}"
+        )).unwrap();
+        let plan = super::test_support::plan(&entry);
+        let output = generate(
+            &plan,
+            mlc_manifest::Target::default().triplet(),
+            TargetKind::Bin,
+        )
+        .unwrap();
+        let supplement = output.supplement.unwrap();
+        assert!(
+            supplement.contains(r#"@"data::private_value" = external global i32"#),
+            "{supplement}"
+        );
+        let signatures = output
+            .summaries
+            .into_iter()
+            .map(|s| s.global_signatures)
+            .find(|m| !m.is_empty())
+            .unwrap();
+        assert_eq!(signatures.len(), 1);
+        signatures
+    };
+    let before = build(41, "1+2");
+    assert_eq!(before, build(40, "3"));
+    assert_ne!(before, build(40, "4"));
+}
+
+#[test]
 fn local_generic_instance_is_defined_only_in_supplement() {
     let root = tempfile::tempdir().unwrap();
     let entry = root.path().join("main.mml");

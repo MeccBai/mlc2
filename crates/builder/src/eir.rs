@@ -1,7 +1,10 @@
 //! Final EIR passes shared by the normal backend and native CTFE.
+mod evaluation;
+mod reachability;
 use crate::project::SafeConfig;
 use mlc_core::ast::{Function, config::FileId, symbols::PackageSymbolTable};
 use mlc_diagnostic::{Diagnostic, Report};
+pub use reachability::{is_instance, reachable};
 use std::{path::Path, rc::Rc, sync::Arc};
 
 pub fn check_function(
@@ -45,10 +48,11 @@ pub fn finalize_function(
         Function::Interface(function) => (&mut function.eir, function.symbol.file_id()),
     };
     let body = Rc::make_mut(body.as_mut().map_err(|error| error.to_string())?);
+    apply_guards(body, file, safe);
     if optimized {
+        evaluation::fold_constants(body, file, package);
         mlc_optimizer::eliminate_dead_code(body, package);
     }
-    apply_guards(body, file, safe);
     Ok(())
 }
 

@@ -31,7 +31,7 @@ impl Statement {
             );
             return Self::Poison;
         }
-        let CompileType::Ref(reference) = symbols.get_type(ty).unqualified() else {
+        let CompileType::Ref(reference) = symbols.get_type(ty).unqualified(symbols) else {
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::InvalidUnion {
                     reason: "Union match requires a reference to a union".into(),
@@ -52,7 +52,7 @@ impl Statement {
         }
         let owner = reference.base;
         let mutable = reference.mut_base;
-        let Some((unit, variant)) = (match symbols.get_type(owner).unqualified() {
+        let Some((unit, variant)) = (match symbols.get_type(owner).unqualified(symbols) {
             CompileType::Unit(unit) => unit.variant.as_ref().map(|variant| (unit, variant)),
             _ => None,
         }) else {
@@ -116,10 +116,13 @@ impl Statement {
                 return Self::Poison;
             };
             let Some(tag) = variant.candidates.iter().position(|ty| {
-                symbols.get_type(*ty).without_immutability().format(symbols)
+                symbols
+                    .get_type(*ty)
+                    .without_immutability(symbols)
+                    .format(symbols)
                     == symbols
                         .get_type(candidate)
-                        .without_immutability()
+                        .without_immutability(symbols)
                         .format(symbols)
             }) else {
                 config.submit_error(

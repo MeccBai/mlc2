@@ -448,7 +448,16 @@ impl<'a> Hints<'a> {
                     self.expr(value);
                 }
             }
-            TempExpr::Member { base, .. } | TempExpr::MacroMember { base, .. } => self.expr(base),
+            TempExpr::Member { base, generics, .. } => {
+                self.expr(base);
+                if let Some(first) = generics.first() {
+                    self.before(first.1.start, Token::LAngle, Style::Vertical);
+                }
+                for argument in generics {
+                    self.ty(argument);
+                }
+            }
+            TempExpr::MacroMember { base, .. } => self.expr(base),
             TempExpr::MacroLiteral { literal, .. } => self.expr(literal),
             TempExpr::MacroRequire { .. }
             | TempExpr::MacroAutoCall { .. }

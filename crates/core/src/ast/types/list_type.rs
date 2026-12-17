@@ -79,11 +79,7 @@ impl ListType {
         let name = instance.format(symbols);
         let ident = get_ident(&name);
 
-        if let Some(index) = symbols.local().types.get_by_name(&ident) {
-            return Some(index);
-        }
-
-        Some(symbols.local_mut().types.insert(ident, List(instance)))
+Some(symbols.local_mut().types.insert(ident, List(instance)))
     }
 
     pub fn type_check(

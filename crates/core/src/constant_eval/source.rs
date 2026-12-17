@@ -8,7 +8,7 @@ fn scalar_source(value: &ConstValue, symbols: &dyn Resolution) -> Result<String,
     Ok(if value.ty.is_empty() {
         "null".into()
     } else {
-        match symbols.get_type(value.ty).unqualified() {
+        match symbols.get_type(value.ty).unqualified(symbols) {
             CompileType::Base(base) if base.data_type() == DataType::Boolean => value.value.clone(),
             // The positive magnitude of MIN cannot be negated in its signed width.
             CompileType::Base(base)
@@ -93,7 +93,7 @@ fn quote(value: &str) -> String {
 }
 
 pub(super) fn type_source(ty: TypeIndex, symbols: &dyn Resolution) -> String {
-    let ty = symbols.get_type(ty).without_immutability();
+    let ty = symbols.get_type(ty).without_immutability(symbols);
     match ty {
         CompileType::List(list) => format!(
             "[{}:{}]",
@@ -130,7 +130,7 @@ fn generic_literal(value: &ConstantData, symbols: &dyn Resolution) -> Option<Str
     match value {
         ConstantData::String(text) => Some(quote(text)),
         ConstantData::Scalar(value) if value.ty.is_empty() => Some("null".into()),
-        ConstantData::Scalar(value) => match symbols.get_type(value.ty).unqualified() {
+        ConstantData::Scalar(value) => match symbols.get_type(value.ty).unqualified(symbols) {
             CompileType::Base(base) => {
                 let mut text = value.value.clone();
                 if base.data_type() == DataType::Float && !text.contains(['.', 'e', 'E']) {

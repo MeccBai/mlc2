@@ -5,11 +5,11 @@ use super::{
 use crate::ast::{
     TypeIndex,
     symbols::PackageSymbolTable,
-    types::{CompileType, UnitType},
+    types::{CompileType, UnitType, unit_type::resource::DropAction},
 };
+mod policy;
 #[path = "deconstruct/resource.rs"]
 mod resource;
-mod policy;
 
 impl IrGenerator {
     pub(super) fn append_drop(
@@ -19,7 +19,7 @@ impl IrGenerator {
         code: &mut Vec<Instruction>,
         package: &PackageSymbolTable,
     ) {
-        match package.get_type(ty).unqualified() {
+        match package.get_type(ty).unqualified(package) {
             CompileType::Ref(reference) if reference.ownership => {
                 let resource_type = Self::type_lowering(ty, package);
                 let pointer = *next;
@@ -132,31 +132,33 @@ impl IrGenerator {
         }
         let mut code = Vec::new();
         let mut next = 1;
-        if let Some(policy) = &unit.resource {
-            self.drop_handle(unit, policy, &mut code, package);
-        } else if unit.variant.is_some() {
-            Self::variant_deconstruct(unit, &mut next, &mut code, package);
-        } else {
-            for member in &body.members {
-                let slot = next;
-                next += 1;
-                code.push(Instruction::Gep {
-                    target: slot,
-                    ty: Self::unit_lowering(unit, package),
-                    pointer: IrValue::Reg(0),
-                    indices: vec![
-                        TypedValue {
-                            ty: LlvmType::Int(32),
-                            value: IrValue::Integer(0),
-                        },
-                        TypedValue {
-                            ty: LlvmType::Int(32),
-                            value: IrValue::Integer(member.index as i128),
-                        },
-                    ],
-                    inbounds: false,
-                });
-                Self::append_drop(member.ty, slot, &mut next, &mut code, package);
+        match unit.drop_action().expect("prepared destructor") {
+            DropAction::Release(policy) => self.drop_handle(unit, policy, &mut code, package),
+            DropAction::Variant(fields) => {
+                Self::variant_deconstruct(unit, fields, &mut next, &mut code, package)
+            }
+            DropAction::Fields(fields) => {
+                for member in fields {
+                    let slot = next;
+                    next += 1;
+                    code.push(Instruction::Gep {
+                        target: slot,
+                        ty: Self::unit_lowering(unit, package),
+                        pointer: IrValue::Reg(0),
+                        indices: vec![
+                            TypedValue {
+                                ty: LlvmType::Int(32),
+                                value: IrValue::Integer(0),
+                            },
+                            TypedValue {
+                                ty: LlvmType::Int(32),
+                                value: IrValue::Integer(member.index as i128),
+                            },
+                        ],
+                        inbounds: false,
+                    });
+                    Self::append_drop(member.ty, slot, &mut next, &mut code, package);
+                }
             }
         }
         code.push(Instruction::Return { value: None });

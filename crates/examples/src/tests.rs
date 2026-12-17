@@ -12,6 +12,35 @@ fn listing_contains_each_unique_example() {
 }
 
 #[test]
+fn example_headers_match_cli_names_and_source_files() {
+    let mut files = std::collections::HashSet::new();
+    for example in EXAMPLES {
+        let mut lines = example.source.lines();
+        let header = lines.next().unwrap();
+        assert!(
+            header.starts_with(&format!("// {}:", example.name)),
+            "{header}"
+        );
+        let file = format!(
+            "{}{}",
+            example.name.replace('-', "_"),
+            mlc_manifest::SOURCE_SUFFIX
+        );
+        let run = format!("// Run: mlc run {file}");
+        assert_eq!(lines.next(), Some(run.as_str()), "{}", example.name);
+        assert!(files.insert(file));
+    }
+    let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("sources");
+    for entry in std::fs::read_dir(sources).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        if name.ends_with(mlc_manifest::SOURCE_SUFFIX) {
+            assert!(files.remove(&name), "unlisted source: {name}");
+        }
+    }
+    assert!(files.is_empty(), "missing sources: {files:?}");
+}
+
+#[test]
 fn unknown_example_reports_how_to_list() {
     assert!(render("missing").unwrap_err().contains("mlc example list"));
 }

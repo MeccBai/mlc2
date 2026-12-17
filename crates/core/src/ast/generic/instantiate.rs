@@ -64,7 +64,12 @@ impl GenericIndex {
             .map(|argument| argument.format(symbols))
             .collect::<Vec<_>>();
         let name = SymbolName::generic_instance(&format!("$require.{self:?}"), &arguments_names);
-        let key = (self.file_id(), name.clone());
+        use crate::ast::function::instantiate::{InstanceKey, Template};
+        let key = InstanceKey {
+            template: Template::Requirement(self),
+            types: arguments.to_vec(),
+            constants: vec![],
+        };
         if actives.borrow().contains_key(&key) {
             config.submit_error(
                 CompileError::Resolve(ResolveError::Constraint(
@@ -76,12 +81,12 @@ impl GenericIndex {
             );
             return None;
         }
-        if let Some(index) = symbols.local().generics.requires.get_by_name(&name) {
-            return Some(index);
+        if let Some(InstanceIndex::Requirement(index)) = symbols.local().instances.get(&key) {
+            return Some(*index);
         }
         actives
             .borrow_mut()
-            .insert(key.clone(), InstanceIndex::Requirement);
+            .insert(key.clone(), InstanceIndex::Requirement(self));
         let result = (|| {
             let bindings = template
                 .parameters
@@ -110,6 +115,12 @@ impl GenericIndex {
             Some(symbols.local_mut().generics.requires.insert(name, instance))
         })();
         actives.borrow_mut().remove(&key);
+        if let Some(id) = result {
+            symbols
+                .local_mut()
+                .instances
+                .insert(key, InstanceIndex::Requirement(id));
+        }
         result
     }
 }

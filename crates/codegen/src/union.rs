@@ -7,6 +7,7 @@ use crate::ast::{symbols::PackageSymbolTable, types::UnitType};
 impl IrGenerator {
     pub(super) fn variant_deconstruct(
         unit: &UnitType,
+        fields: &[crate::ast::types::unit_type::DropMember],
         next: &mut usize,
         code: &mut Vec<Instruction>,
         package: &PackageSymbolTable,
@@ -39,18 +40,13 @@ impl IrGenerator {
             pointer: IrValue::Reg(tag_slot),
             align: None,
         });
-        let body = unit
-            .deconstruct
-            .as_ref()
-            .expect("generated union destructor");
         code.push(Instruction::Switch {
             value: TypedValue {
                 ty: LlvmType::Int(32),
                 value: IrValue::Reg(tag),
             },
             default: "destroy.end".into(),
-            cases: body
-                .members
+            cases: fields
                 .iter()
                 .map(|member| {
                     (
@@ -62,7 +58,7 @@ impl IrGenerator {
                 })
                 .collect(),
         });
-        for member in &body.members {
+        for member in fields {
             code.push(Instruction::BasicBlock {
                 label: format!("destroy.{}", member.index),
             });

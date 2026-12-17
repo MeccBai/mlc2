@@ -1,4 +1,4 @@
-// ffi_resource: Adopt a direct C allocation with an ffi-only resource policy.
+// ffi-resource: Adopt a direct C allocation with an ffi-only resource policy.
 // Run: mlc run ffi_resource.mml
 // Expected output (/ separates lines): acquired / freed
 import std;
@@ -10,6 +10,8 @@ resource Buffer: $mut i8 {
     deconstruct = release(self);
 }
 
+// Both the allocation and its matching C release require an unsafe context.
+#[unsafe]#
 func release(p: $mut i8) {
     c_std::lib::free(p);
     std::println!("freed");
@@ -20,6 +22,7 @@ func consume(owner: res<Buffer>) {
     // The owner leaves scope here. A null handle skips release.
 }
 
+#[unsafe]#
 func main() -> i32 {
     // Bind the C return value immediately. A saved pointer cannot be promoted later.
     var buffer: res<Buffer> = c_std::lib::malloc(32);

@@ -49,21 +49,19 @@ fn hello_world_array_printf_compiles_links_runs_and_matches_stdout() {
         };
         let file = target.file.to_string_lossy().into_owned();
         let mut config = Config::new(
-            FileId::new(id.0),
+            FileId::from_target(id.0),
             vec![],
             target.module_name.clone(),
             file.clone(),
             ErrorHandle::new(file.clone()),
             WarningHandle::new(file),
         );
-        if let TargetInput::Builtin(module) = target.input {
-            config.builtin_module = Some(module);
-        }
+        target.input.configure_builtins(&mut config);
         package.set_imports(
-            FileId::new(id.0),
+            FileId::from_target(id.0),
             plan.visible_imports(*id)
                 .into_iter()
-                .map(|id| FileId::new(id.0)),
+                .map(|id| FileId::from_target(id.0)),
         );
         let mut ast = AbstractSyntaxTree::new(config, module);
         ast.export(&mut package);

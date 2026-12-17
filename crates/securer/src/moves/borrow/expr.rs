@@ -74,7 +74,9 @@ impl Eval<'_> {
             }
             // A by-value copy reads the representation without an atomic load.
             let exclusive = write || contracts::copies_atomic(r, self.symbols);
-            self.node.effects.push(Effect::Access(path, exclusive, span))
+            self.node
+                .effects
+                .push(Effect::Access(path, exclusive, span))
         }
         self.demand(&v.ids, span)?;
         Ok(v)
@@ -218,7 +220,7 @@ pub fn carries(ty: TypeIndex, s: &dyn TypeLookup) -> bool {
     if ty.is_empty() {
         return false;
     }
-    match s.get_type(ty).unqualified() {
+    match s.get_type(ty).unqualified(s) {
         CompileType::Ref(_) => !ty.is_resource(s),
         CompileType::Str => true,
         CompileType::Unit(u) => u.variant.as_ref().map_or_else(
@@ -351,10 +353,7 @@ impl Analysis<'_> {
                     ev.consume(right, false, fallback)?;
                     (*dst, Value::default())
                 }
-                CheckNonZero { divisor, span } => {
-                    ev.consume(divisor, false, *span)?;
-                    continue;
-                }
+
                 InitializeUnion {
                     dst, payload, span, ..
                 } => (*dst, ev.consume(payload, false, *span)?),

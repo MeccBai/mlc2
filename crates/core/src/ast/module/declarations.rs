@@ -122,7 +122,7 @@ pub(super) fn parse(
             break;
         }
         let unit = match index {
-            EnumBool::True(index) => match symbols.get_type(index).unqualified() {
+            EnumBool::True(index) => match symbols.get_type(index).unqualified(symbols) {
                 Unit(unit) => unit,
                 _ => unreachable!("registered Unit declaration"),
             },
@@ -301,7 +301,7 @@ pub(super) fn parse(
                 recursive = true;
                 break;
             }
-            match symbols.get_type(cursor).unqualified() {
+            match symbols.get_type(cursor).unqualified(symbols) {
                 CompileType::Enum(e) => cursor = e.underlying,
                 _ => break,
             }
@@ -317,7 +317,7 @@ pub(super) fn parse(
             );
             continue;
         }
-        let mut enumeration = match symbols.get_type(index).unqualified() {
+        let mut enumeration = match symbols.get_type(index).unqualified(symbols) {
             CompileType::Enum(e) => e.clone(),
             _ => unreachable!(),
         };

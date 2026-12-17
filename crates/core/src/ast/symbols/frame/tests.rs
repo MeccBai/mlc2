@@ -16,7 +16,7 @@ fn variable(name: &str) -> Rc<Binding> {
 #[test]
 fn shadowing_is_rejected_and_existing_binding_survives() {
     let mut config = Config::new(
-        crate::ast::config::FileId::new(0),
+        crate::ast::config::FileId::new(1),
         Vec::new(),
         String::new(),
         String::new(),
@@ -44,7 +44,7 @@ fn shadowing_is_rejected_and_existing_binding_survives() {
 #[test]
 fn lookup_includes_receiver_generics_and_parameters_and_blocks_shadowing() {
     let mut config = Config::new(
-        crate::ast::config::FileId::new(0),
+        crate::ast::config::FileId::new(1),
         Vec::new(),
         String::new(),
         String::new(),

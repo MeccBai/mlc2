@@ -1,6 +1,7 @@
+use super::scalar;
 use crate::ast::{
     Config, TypeIndex,
-    linear::ConstantData,
+    linear::{ConstantData, EirError},
     operand::{ConstValue, InfixStep, infix_steps},
     symbols::Resolution,
     types::{CompileType, base_type::DataType},
@@ -85,7 +86,7 @@ impl ConstantValue {
                     }
                     (Builtin::StrLen, ConstantData::String(text)) => text.len().to_string(),
                     (Builtin::StrFirstByte, ConstantData::String(text)) => {
-                        text.as_bytes().first().copied().unwrap_or(0).to_string()
+                        scalar::first_byte(&text).to_string()
                     }
                     (Builtin::Cast, ConstantData::Scalar(value)) => {
                         cast_scalar(value, ty, symbols)?
@@ -132,7 +133,7 @@ impl ConstantValue {
                         ],
                     ) => index(start)
                         .zip(index(length))
-                        .and_then(|(start, length)| text.get(start..start.checked_add(length)?))
+                        .and_then(|(start, length)| scalar::string_view(text, start, length))
                         .map(|view| ConstantData::String(view.into())),
                     _ => None,
                 }
@@ -153,7 +154,8 @@ impl ConstantValue {
             }
             Self::BitPattern(value, ty) => {
                 let input = value.evaluate_scalar(config, symbols, required)?;
-                let CompileType::Base(base) = symbols.get_type(input.ty).unqualified() else {
+                let CompileType::Base(base) = symbols.get_type(input.ty).unqualified(symbols)
+                else {
                     return None;
                 };
                 let bits = base.bits();
@@ -162,16 +164,13 @@ impl ConstantValue {
                     DataType::Integer => ((input.value.parse::<i128>().ok()? as u128)
                         & ((1u128 << bits) - 1))
                         .to_string(),
-                    DataType::Float if bits == 32 => {
-                        input.value.parse::<f32>().ok()?.to_bits().to_string()
-                    }
-                    DataType::Float => input.value.parse::<f64>().ok()?.to_bits().to_string(),
+                    DataType::Float => scalar::float_bits(&input.value, base)?.to_string(),
                 };
                 Some(ConstantData::Scalar(ConstValue { ty, value }))
             }
             Self::BitNot(value) => {
                 let ConstValue { ty, value } = value.evaluate_scalar(config, symbols, required)?;
-                let CompileType::Base(base) = symbols.get_type(ty).unqualified() else {
+                let CompileType::Base(base) = symbols.get_type(ty).unqualified(symbols) else {
                     return None;
                 };
                 let value = match base.data_type() {
@@ -200,7 +199,8 @@ impl ConstantValue {
                 let result_type = symbol.ret_type?;
                 if symbol
                     .attributes
-                    .iter().any(crate::ast::attribute::FuncAttribute::uses_c_abi)
+                    .iter()
+                    .any(crate::ast::attribute::FuncAttribute::uses_c_abi)
                 {
                     config.submit_error(
                         CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
@@ -249,7 +249,7 @@ impl ConstantValue {
             }
             Self::ConvertScalar(value, target) => {
                 let literal = value.evaluate_scalar(config, symbols, required)?;
-                super::numeric::normalize_scalar(&literal, target, symbols)
+                crate::infer::numeric::normalize_scalar(&literal, target, symbols)
                     .map(ConstantData::Scalar)
             }
             Self::Negated(value) => {
@@ -257,7 +257,8 @@ impl ConstantValue {
                 if scalar.ty.is_empty() {
                     return None;
                 }
-                let CompileType::Base(base) = symbols.get_type(scalar.ty).unqualified() else {
+                let CompileType::Base(base) = symbols.get_type(scalar.ty).unqualified(symbols)
+                else {
                     return None;
                 };
                 scalar.value = match base.data_type() {
@@ -343,7 +344,7 @@ impl ConstantValue {
                 else {
                     return None;
                 };
-                let CompileType::List(array) = symbols.get_type(ty).unqualified() else {
+                let CompileType::List(array) = symbols.get_type(ty).unqualified(symbols) else {
                     return None;
                 };
                 if index < 0 || index >= array.length as i128 {
@@ -383,26 +384,16 @@ impl ConstantValue {
 }
 
 fn cast_scalar(value: ConstValue, ty: TypeIndex, symbols: &dyn Resolution) -> Option<String> {
-    let CompileType::Base(target) = symbols.get_type(ty).unqualified() else {
+    let CompileType::Base(target) = symbols.get_type(ty).unqualified(symbols) else {
         return None;
     };
-    let bits = target.bits();
-    match target.data_type() {
-        DataType::Integer => {
-            let modulus = 1i128 << bits;
-            let mut n = value.value.parse::<i128>().ok()? & (modulus - 1);
-            if target.signed() && n >= 1i128 << (bits - 1) {
-                n -= modulus;
-            }
-            Some(n.to_string())
-        }
-        DataType::Float => {
-            let n = value.value.parse::<f64>().ok()?;
-            let n = if bits == 32 { (n as f32) as f64 } else { n };
-            Some(n.to_string())
-        }
-        DataType::Boolean => None,
+    if value.ty.is_empty() {
+        return None;
     }
+    let CompileType::Base(source) = symbols.get_type(value.ty).unqualified(symbols) else {
+        return None;
+    };
+    scalar::Number::parse(&value.value, source)?.cast(target)
 }
 
 pub(crate) fn check_integer_range(
@@ -412,25 +403,90 @@ pub(crate) fn check_integer_range(
     symbols: &dyn Resolution,
     span: Span,
 ) -> bool {
-    let CompileType::Base(ty) = symbols.get_type(target).unqualified() else {
-        unreachable!("integer target has a base type");
-    };
-    debug_assert_eq!(ty.data_type(), DataType::Integer);
-    let bits = ty.bits();
-    let (min, max) = if ty.signed() {
-        (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1)
-    } else {
-        (0, (1i128 << bits) - 1)
-    };
-    if (min..=max).contains(&value) {
-        return true;
+    if let Err(error) = crate::infer::numeric::integer_range(value, target, symbols) {
+        config.submit_error(CompileError::IllegalUse(error), span);
+        return false;
     }
-    config.submit_error(
-        CompileError::IllegalUse(IllegalUseError::IntegerConstantOutOfRange {
-            value: value.to_string(),
-            target: ty.format(),
-        }),
-        span,
-    );
-    false
+    true
+}
+
+pub(crate) fn check_arithmetic(
+    config: &mut Config,
+    operand: impl Fn(usize) -> (Option<ConstantValue>, Span),
+    operators: &[Operator],
+    symbols: &dyn Resolution,
+) -> Result<(), EirError> {
+    if !operators.iter().any(|op| {
+        matches!(
+            op,
+            Operator::Add
+                | Operator::Subtract
+                | Operator::Multiply
+                | Operator::Divide
+                | Operator::Remainder
+        )
+    }) {
+        return Ok(());
+    }
+    let mut stack: Vec<(Option<ConstantValue>, Span)> = Vec::new();
+    for step in infix_steps(operators) {
+        match step {
+            InfixStep::Operand(index) => {
+                stack.push(operand(index));
+            }
+            InfixStep::BeforeRight(_) => {}
+            InfixStep::Apply(op) => {
+                let (right, right_span) = stack.pop().unwrap();
+                let (left, left_span) = stack.pop().unwrap();
+                reject_zero_divisor(config, op, right.as_ref(), right_span, symbols)?;
+                let result = left
+                    .zip(right)
+                    .map(|(left, right)| ConstantValue::Infix(vec![left, right], vec![op.clone()]));
+                let span = Span::from(left_span.start..right_span.end);
+                let result = match result {
+                    Some(recipe) if recipe.is_inline() => {
+                        let value = recipe.evaluate(config, symbols, Some(span));
+                        if config.is_poisoned() {
+                            return Err(EirError { span });
+                        }
+                        value.map(ConstantValue::Immediate)
+                    }
+                    other => other,
+                };
+                stack.push((result, span));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn reject_zero_divisor(
+    config: &mut Config,
+    op: &Operator,
+    recipe: Option<&ConstantValue>,
+    span: Span,
+    symbols: &dyn Resolution,
+) -> Result<(), EirError> {
+    if !matches!(op, Operator::Divide | Operator::Remainder) {
+        return Ok(());
+    }
+    let Some(recipe) = recipe.filter(|recipe| recipe.is_inline()) else {
+        return Ok(());
+    };
+    let literal = recipe.clone().scalar(config, symbols);
+    if config.is_poisoned() {
+        return Err(EirError { span });
+    }
+    if let Some(literal) = literal
+        && let CompileType::Base(base) = symbols.get_type(literal.ty).unqualified(symbols)
+    {
+        if base.data_type() == DataType::Integer && literal.value.parse::<i128>() == Ok(0) {
+            config.submit_error(
+                CompileError::IllegalUse(IllegalUseError::DivisionByZero),
+                span,
+            );
+            return Err(EirError { span });
+        }
+    }
+    Ok(())
 }

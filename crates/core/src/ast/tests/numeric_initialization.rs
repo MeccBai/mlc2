@@ -99,7 +99,7 @@ fn size_builtin_uses_target_pointer_width_instead_of_host_width() {
         ast.symbols
             .types
             .get(value.ty)
-            .unqualified()
+            .unqualified(&ast.symbols.types)
             .format(&ast.symbols.types),
         "u32"
     );

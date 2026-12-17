@@ -1,4 +1,4 @@
-// associated_generics: Base is an ordinary unit; the type parameter T belongs to swap.
+// associated-generics: Base is an ordinary unit; the type parameter T belongs to swap.
 // Run: mlc run associated_generics.mml
 // Expected output: a=100 b=10 fa=80 fb=20
 import std;

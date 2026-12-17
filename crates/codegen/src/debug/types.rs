@@ -18,7 +18,7 @@ impl DebugInfoBuilder {
         if let Some(id) = self.types.get(&ty) {
             return Some(*id);
         }
-        let source = package.get_type(ty).unqualified();
+        let source = package.get_type(ty).unqualified(package);
         if matches!(source, CompileType::MacroType(_) | CompileType::Generic(_)) {
             return None;
         }

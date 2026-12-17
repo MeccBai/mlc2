@@ -9,7 +9,7 @@ use mlc_syntax::operators::Operator as AstOp;
 
 fn setup(signed: bool) -> (PackageSymbolTable, TypeIndex) {
     let mut package = PackageSymbolTable::new();
-    let id = FileId::new(0);
+    let id = FileId::from_target(0);
     package.register(id).unwrap();
     let ty = package
         .file_mut(id)
@@ -78,7 +78,7 @@ fn emit(
 #[test]
 fn reference_index_loads_pointer_and_uses_single_gep_index() {
     let (mut package, element) = setup(true);
-    let symbols = package.file_mut(FileId::new(0)).unwrap();
+    let symbols = package.file_mut(FileId::from_target(0)).unwrap();
     let reference = crate::ast::types::ref_type::RefType::new(element, 1, true);
     let ty = symbols.types.insert(
         reference.format(&symbols.types),
@@ -237,10 +237,11 @@ fn invalid_llvm_operations_and_overflow_are_collected() {
 #[test]
 fn nested_short_circuit_and_float_pass_llvm_verification() {
     let (mut package, _) = setup(true);
-    let bool_ty = package
-        .file_mut(FileId::new(0))
-        .unwrap()
-        .get_base(DataType::Boolean, 8, false);
+    let bool_ty =
+        package
+            .file_mut(FileId::from_target(0))
+            .unwrap()
+            .get_base(DataType::Boolean, 8, false);
     let nested = composite(
         vec![literal(bool_ty, "true"), literal(bool_ty, "false")],
         vec![AstOp::LogicalOr],
@@ -269,10 +270,11 @@ fn nested_short_circuit_and_float_pass_llvm_verification() {
         }),
     });
     let bool_ir = format!("define i1 @logic() {{\n{}\n}}", buffer.format());
-    let float_ty = package
-        .file_mut(FileId::new(0))
-        .unwrap()
-        .get_base(DataType::Float, 32, true);
+    let float_ty =
+        package
+            .file_mut(FileId::from_target(0))
+            .unwrap()
+            .get_base(DataType::Float, 32, true);
     let float_expr = composite(
         vec![literal(float_ty, "1.25"), literal(float_ty, "2.5")],
         vec![AstOp::Add],
@@ -330,7 +332,7 @@ fn generated_arithmetic_passes_llvm_verification() {
 fn array_index_and_call_pass_llvm_verification() {
     use crate::ast::{function::FuncSymbol, types::ListType};
     let (mut package, ty) = setup(true);
-    let symbols = package.file_mut(FileId::new(0)).unwrap();
+    let symbols = package.file_mut(FileId::from_target(0)).unwrap();
     let array_ty = symbols
         .types
         .insert("array".into(), CompileType::List(ListType::new(ty, 2)));

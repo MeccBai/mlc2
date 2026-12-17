@@ -1,8 +1,8 @@
-use super::paths::ImportSearch;
+use super::paths::ResolvedModule;
 use super::*;
 use crate::paths::PathResolver;
 use mlc_core::ast::builtins::BuiltinModule;
-use mlc_syntax::{ImportModule, parser::out::TempGlobalStmt};
+use mlc_syntax::parser::out::TempGlobalStmt;
 use std::{collections::HashMap, fs};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -132,11 +132,39 @@ impl Scanner<'_> {
             .extension()
             .is_some_and(|ext| ext == mlc_manifest::SYMBOL_EXTENSION)
         {
-            let manifest = crate::artifacts::load(&file)?.manifest;
+            let artifact = crate::artifacts::load(&file)
+                .and_then(|artifact| {
+                    let target = &artifact.manifest.config.target;
+                    if !target.is_empty()
+                        && let Some(paths) = self.paths
+                        && target != &paths.triplet
+                    {
+                        return Err(format!(
+                            "declaration target '{target}' does not match '{}'",
+                            paths.triplet
+                        ));
+                    }
+                    Ok(artifact)
+                })
+                .map_err(|error| {
+                    if self
+                        .paths
+                        .is_some_and(|paths| paths.is_package_declaration(&file))
+                    {
+                        format!(
+                            "Invalid package declaration: {}: {error}. Run mlc setup.",
+                            file.display()
+                        )
+                    } else {
+                        format!("{}: {error}", file.display())
+                    }
+                })?;
+            let imports = artifact.manifest.requires.clone();
+            let name = artifact.manifest.config.module_name.clone();
             (
-                TargetInput::Declaration(manifest.clone()),
-                manifest.requires.clone(),
-                Some(manifest.config.module_name),
+                TargetInput::Declaration(Box::new(artifact)),
+                imports,
+                Some(name),
             )
         } else {
             let text = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -204,26 +232,18 @@ impl Scanner<'_> {
         });
         self.stack.push(file.clone());
         for import in imports {
-            let builtin = BuiltinModule::for_import(import.path());
             let edge = self
                 .resolved
                 .and_then(|graph| graph.get(&file))
                 .and_then(|node| node.bindings.get(import.path()));
-            let path = match edge {
-                Some(path) => path.clone(),
-                None => resolve_dependency(
-                    self.paths,
-                    self.resolver,
-                    &self.project,
-                    &file,
-                    &import,
-                    builtin,
-                )?,
-            };
-            let dependency = match path {
-                Some(path) => self.visit(path, builtin)?,
-                None => self.visit_builtin(builtin.unwrap()),
-            };
+            let dependency =
+                match self
+                    .resolver
+                    .module(self.paths, &self.project, &file, &import, edge)?
+                {
+                    ResolvedModule::File(path, shadow) => self.visit(path, shadow)?,
+                    ResolvedModule::Builtin(module) => self.visit_builtin(module),
+                };
             self.targets[id.0]
                 .imports
                 .insert(import.path().to_vec(), dependency);
@@ -246,7 +266,12 @@ impl Scanner<'_> {
             return name;
         }
         // Canonical paths also normalize relative library roots and Windows prefixes.
-        let library_relative = self.resolver.source_roots().iter().find_map(|root| {
+        let roots = if self.paths.is_some() {
+            self.resolver.source_roots()
+        } else {
+            self.resolver.lib_dirs.clone()
+        };
+        let library_relative = roots.iter().find_map(|root| {
             let root = root.canonicalize().ok()?;
             file.strip_prefix(root).ok().map(Path::to_owned)
         });
@@ -320,74 +345,4 @@ fn parse_source(
         crate::artifacts::cache::write(path, &(&module, &docs))?;
     }
     Ok((module, docs))
-}
-
-pub fn resolve_import(
-    paths: &PathResolver,
-    project: &Path,
-    file: &Path,
-    import: &ImportModule,
-) -> Result<Option<PathBuf>, String> {
-    resolve_dependency(
-        Some(paths),
-        &paths.imports,
-        project,
-        file,
-        import,
-        BuiltinModule::for_import(import.path()),
-    )
-}
-
-fn resolve_dependency(
-    paths: Option<&PathResolver>,
-    resolver: &ImportResolver,
-    project: &Path,
-    file: &Path,
-    import: &ImportModule,
-    builtin: Option<BuiltinModule>,
-) -> Result<Option<PathBuf>, String> {
-    let cached_declarations = paths
-        .map(|paths| paths.cached_declaration_roots(&import.path().join("::")))
-        .unwrap_or_default();
-
-    let local = if builtin.is_some()
-        && !matches!(builtin, Some(BuiltinModule::Meta | BuiltinModule::Ctfe))
-    {
-        let roots = paths
-            .map(|paths| paths.project_root.as_path())
-            .into_iter()
-            .chain(std::iter::once(project))
-            .chain(resolver.lib_dirs.iter().map(PathBuf::as_path));
-        match resolver.resolve_in_roots(import, roots, &[], true)? {
-            ImportSearch::Found(path) => Some(path),
-            ImportSearch::Missing(_) => None,
-        }
-    } else {
-        None
-    };
-    let dependency = match local {
-        Some(path) => Some(path),
-        None => paths
-            .map(|paths| paths.package_import(file, import))
-            .transpose()?
-            .flatten(),
-    };
-    let dependency = match dependency {
-        Some(path) => ImportSearch::Found(path),
-        None => {
-            let mut roots = Vec::new();
-            if builtin.is_none() {
-                roots.push(file.parent().ok_or("Importing file has no directory")?);
-                roots.extend(resolver.lib_dirs.iter().map(PathBuf::as_path));
-            } else if paths.is_some() {
-                roots.extend(resolver.lib_dirs.iter().filter_map(|root| root.parent()));
-            }
-            resolver.resolve_in_roots(import, roots, &cached_declarations, builtin.is_some())?
-        }
-    };
-
-    match (dependency, builtin) {
-        (ImportSearch::Missing(_), Some(_)) => Ok(None),
-        (search, _) => search.require(file, import).map(Some),
-    }
 }

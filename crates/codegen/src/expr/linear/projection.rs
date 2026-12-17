@@ -111,7 +111,8 @@ impl Expander<'_> {
         let mut operand = self.load(&mut index.value);
         // LLVM GEP sign-extends narrow indices. Preserve unsigned source values.
         let length = check_bounds.then(|| {
-            let CompileType::List(array) = self.symbols.get_type(owner).unqualified() else {
+            let CompileType::List(array) = self.symbols.get_type(owner).unqualified(self.symbols)
+            else {
                 unreachable!("bounds check requires a fixed array");
             };
             array.length

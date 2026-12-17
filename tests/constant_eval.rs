@@ -26,6 +26,46 @@ fn compile(source: &str, triplet: &str) -> (tempfile::TempDir, Output) {
 const HOST: &str = mlc_manifest::Target::host().triplet();
 
 #[test]
+fn global_val_folds_const_calls_before_dynamic_initialization() {
+    let (root, output) = compile(
+        "global val answer=twice(base)+2;global const base=20;const func twice(n:i32)->i32{return n*2;}func main()->i32{return answer;}",
+        HOST,
+    );
+    success(&output);
+    let text = ir(&root, HOST);
+    assert!(
+        text.contains("global i32 42,") && !text.contains(".mlc.init.1"),
+        "{text}"
+    );
+}
+
+#[test]
+fn ctfe_size_matches_the_target_in_the_host_worker() {
+    let target = "i686-pc-windows-msvc";
+    let (root, output) = compile(
+        "const func width()->u64{return size<$i8>();} func main()->i32{const n=width();return cast<i32>(n);}",
+        target,
+    );
+    success(&output);
+    assert!(ir(&root, target).contains("store i64 4,"));
+}
+
+#[test]
+fn ctfe_rejects_pointer_results_before_execution() {
+    for source in [
+        "const func p()->$i32{return null;} func main(){const x=p();}",
+        "unit Box{pub p:$i32;}; const func f()->Box{return Box{null};} func main(){const x=f();}",
+    ] {
+        let (_, output) = compile(source, HOST);
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("results cannot contain pointers"),
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
 fn ctfe_updates_string_view_slots_in_a_stack_array() {
     let source = r#"const func<T> split(pattern:str, seed:T)->T {
             var parts=seed;
@@ -552,7 +592,7 @@ fn reference_const_calls_do_not_fall_back_to_runtime() {
 }
 
 #[test]
-fn ctfe_cache_tracks_debug_semantics_and_ignores_optimization_overrides() {
+fn ctfe_cache_tracks_debug_semantics_across_profiles() {
     let (root, output) = compile(
         "import std::builtin;const func answer()->i32{if(std::builtin::is_debug()){return 42;}return 43;}func main()->i32{const result=answer();return result;}",
         HOST,
@@ -575,7 +615,7 @@ fn ctfe_cache_tracks_debug_semantics_and_ignores_optimization_overrides() {
             .map(|name| fs::metadata(entry.join(name)).unwrap().modified().unwrap())
     };
     let debug_times = times();
-    for flag in ["--debug", "--default", "--no-optimize", "--optimize"] {
+    for flag in ["--debug", "--default"] {
         success(&invoke_cached(root.path(), &["ll", "main.mml", flag]));
         assert_eq!(cache_directories(root.path()), entries);
         assert_eq!(debug_times, times(), "{flag}");
@@ -601,7 +641,6 @@ fn ctfe_cache_tracks_debug_semantics_and_ignores_optimization_overrides() {
     for args in [
         vec!["ll", "main.mml", "--release"],
         vec!["ll", "main.mml", "--rel-with-info"],
-        vec!["ll", "main.mml", "--release", "--no-optimize"],
     ] {
         success(&invoke_cached(root.path(), &args));
         assert_eq!(release_times, times(), "{args:?}");
@@ -619,7 +658,6 @@ fn ctfe_cache_tracks_debug_semantics_and_ignores_optimization_overrides() {
             .join("ctfe")
             .exists()
     );
-    // Importing std::builtin also exposes panic formatting; use a supported std target.
     let target = "x86_64-pc-windows-gnu";
     success(&invoke_cached(
         root.path(),
@@ -708,7 +746,13 @@ func main()->i32{
     );
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
-    for message in ["[Safe] integer overflow", "[Safe] division by zero", "MIN / -1", "MIN % -1", "4 errors generated"] {
+    for message in [
+        "[Safe] integer overflow",
+        "[Safe] division by zero",
+        "MIN / -1",
+        "MIN % -1",
+        "4 errors generated",
+    ] {
         assert_eq!(errors.matches(message).count(), 1, "{errors}");
     }
     assert!(!errors.contains("MaxTime"), "{errors}");

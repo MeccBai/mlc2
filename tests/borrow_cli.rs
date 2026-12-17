@@ -143,7 +143,7 @@ api Pair::func read(self,b:$i32)->$i32 {return self->x;}
         .join("build/objects/default")
         .join(mlc_manifest::Target::default().triplet());
     let mut m = artifacts::load(&objects.join("leaf.sym")).unwrap().manifest;
-    let sources = &m.symbols.return_sources;
+    let sources = &m.symbols.summary.return_sources;
     for (name, expected) in [
         ("first", vec![0]),
         ("choose", vec![0, 1]),

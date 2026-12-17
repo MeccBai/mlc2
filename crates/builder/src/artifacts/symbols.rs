@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct Symbols {
-    pub return_sources: super::ReturnSources,
+    #[serde(flatten)]
+    pub summary: super::InterfaceSummary,
     pub units: Vec<TempUnit>,
     pub enums: Vec<TempEnum>,
     pub functions: Vec<TempFuncSymbol>,
@@ -29,7 +30,7 @@ impl Symbols {
                 TempGlobalStmt::Generic(v) if exported(v.visibility) => {
                     symbols.generics.push(v.clone())
                 }
-                TempGlobalStmt::Import(_) | TempGlobalStmt::Variable(_) => {}
+                TempGlobalStmt::Import(_) => {}
                 item => {
                     let mut item = item.clone();
                     match &mut item {
@@ -84,8 +85,19 @@ impl Symbols {
         value.inner = keyed.into_iter().map(|(_, item)| item).collect();
         // A qualified path in an unresolved signature can carry an imported layout
         // (including via aliases). Keep the dependency closure in that case.
-        let encoded = serde_json::to_value(&value).map_err(|e| e.to_string())?;
-        Ok((super::semantic_hash(&encoded)?, has_external_path(&encoded)))
+        // Summary keys are user symbols. A name such as read_span must not
+        // be stripped as syntax metadata or interpreted as a module path.
+        let summary = std::mem::take(&mut value.summary);
+        let mut encoded = serde_json::to_value(&value).map_err(|e| e.to_string())?;
+        let external = has_external_path(&encoded);
+        super::hashes::strip_positions(&mut encoded);
+        let serde_json::Value::Object(facts) =
+            serde_json::to_value(summary).map_err(|e| e.to_string())?
+        else {
+            unreachable!("InterfaceSummary serializes as a field map")
+        };
+        encoded.as_object_mut().unwrap().extend(facts);
+        Ok((super::hashes::canonical_hash(&encoded)?, external))
     }
 
     pub fn declarations(&self) -> TempModule {

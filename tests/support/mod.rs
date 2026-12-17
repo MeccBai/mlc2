@@ -9,7 +9,7 @@ use std::{
 };
 #[cfg(windows)]
 #[allow(unused_imports)]
-pub use windows::{compile_c, link};
+pub use windows::{compile_c, link, linker, runtime};
 
 pub fn library() -> PathBuf {
     static INSTALLATION: OnceLock<tempfile::TempDir> = OnceLock::new();

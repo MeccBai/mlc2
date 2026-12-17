@@ -1,9 +1,5 @@
 //! Shared typed operands and infix evaluation order.
-use crate::ast::{
-    TypeIndex,
-    symbols::Resolution,
-    types::{CompileType, base_type::DataType},
-};
+use crate::ast::{TypeIndex, symbols::Resolution, types::base_type::DataType};
 use crate::diagnostic::ice::ice;
 use crate::parser::out::TempLiteralKind;
 use mlc_syntax::operators::Operator;
@@ -40,7 +36,7 @@ pub struct EnumValue {
     pub value: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ConstValue {
     pub value: String,
     pub ty: TypeIndex,
@@ -55,43 +51,6 @@ pub struct Projection {
 }
 
 impl ConstValue {
-    pub fn compare_numeric(
-        &self,
-        op: &Operator,
-        other: &Self,
-        left: &crate::ast::types::BaseType,
-        right: &crate::ast::types::BaseType,
-    ) -> Option<bool> {
-        fn compare<T: PartialOrd>(op: &Operator, a: T, b: T) -> Option<bool> {
-            use Operator::*;
-            Some(match op {
-                Equal => a == b,
-                NotEqual => a != b,
-                Less => a < b,
-                LessOrEqual => a <= b,
-                Greater => a > b,
-                GreaterOrEqual => a >= b,
-                _ => return None,
-            })
-        }
-        fn widen(text: &str, ty: &crate::ast::types::BaseType) -> Option<f64> {
-            match ty.data_type() {
-                DataType::Integer => Some(text.parse::<i128>().ok()? as f64),
-                DataType::Float if ty.bits() == 32 => text.parse::<f32>().ok().map(f64::from),
-                DataType::Float => text.parse().ok(),
-                DataType::Boolean => None,
-            }
-        }
-        if left.data_type() == DataType::Integer && right.data_type() == DataType::Integer {
-            return compare(
-                op,
-                self.value.parse::<i128>().ok()?,
-                other.value.parse::<i128>().ok()?,
-            );
-        }
-        compare(op, widen(&self.value, left)?, widen(&other.value, right)?)
-    }
-
     pub fn null() -> Self {
         ConstValue {
             value: String::new(),
@@ -114,42 +73,4 @@ impl ConstValue {
 
         ConstValue { value: text, ty }
     }
-}
-
-pub(crate) fn operator_type(
-    op: &Operator,
-    operand: TypeIndex,
-    symbols: &mut dyn Resolution,
-) -> crate::infer::Inferred {
-    use crate::infer::ValueCategory;
-    let mut category = ValueCategory::Value;
-    let ty = match op {
-        Operator::EnumValue => match symbols.get_type(operand).unqualified() {
-            CompileType::Enum(value) => value.underlying,
-            _ => unreachable!("enum value requires an enum"),
-        },
-        Operator::BitPattern => {
-            let CompileType::Base(base) = symbols.get_type(operand).unqualified() else {
-                unreachable!("bit pattern requires a base type")
-            };
-            if base.data_type() == DataType::Boolean {
-                operand.with_immutability(false, symbols)
-            } else {
-                symbols.get_base(DataType::Integer, base.bits(), false)
-            }
-        }
-        Operator::AddressOf => operand.make_ref(symbols, false),
-        Operator::MutOf => operand.make_ref(symbols, true),
-        Operator::Dereference => {
-            let CompileType::Ref(reference) = symbols.get_type(operand).unqualified() else {
-                unreachable!("checked dereference requires a reference");
-            };
-            category = ValueCategory::Place {
-                mutable: reference.mut_base,
-            };
-            operand.deref(symbols).expect("checked reference base")
-        }
-        _ => operand,
-    };
-    crate::infer::Inferred { ty, category }
 }

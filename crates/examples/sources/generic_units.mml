@@ -1,4 +1,4 @@
-// generic_units: Construct Box with explicit type arguments; read infers T from Box<i32>.
+// generic-units: Construct Box with explicit type arguments; read infers T from Box<i32>.
 // Run: mlc run generic_units.mml
 // Expected output: value=42
 import std;

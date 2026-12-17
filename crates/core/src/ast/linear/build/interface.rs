@@ -1,5 +1,5 @@
 use super::*;
-use crate::ast::symbols::expression_lookup::{
+use crate::ast::symbols::resolver::{
     associated_candidate, bound_method_accessible, interface_accessible, interface_accessible_from,
 };
 use crate::ast::{
@@ -54,32 +54,15 @@ pub(super) fn associated(
     )?;
     let index = if generic {
         let symbol = symbol.clone();
-        let mut bindings = HashMap::new();
-        infer_binding(
+        let bindings = crate::infer::associated_bindings(
             config,
-            symbol.owner,
+            &symbol,
             owner,
-            &mut bindings,
-            &symbol.generic_map,
+            args.iter().map(|(_, arg)| arg.ty),
             span,
             symbols,
         )?;
-        for ((expected, _), (_, arg)) in symbol.params.iter().zip(&args) {
-            // Owner arguments are fixed. Normal argument checking handles numeric conversions.
-            if bindings.len() == symbol.generic_map.len() {
-                break;
-            }
-            infer_binding(
-                config,
-                *expected,
-                arg.ty,
-                &mut bindings,
-                &symbol.generic_map,
-                span,
-                symbols,
-            )?;
-        }
-        instantiate(config, index, &bindings, span, symbols, context)?
+        instantiate(config, index, &bindings, vec![], span, symbols, context)?
     } else {
         index
     };
@@ -92,6 +75,7 @@ pub(super) fn member(
     name: &str,
     name_span: Span,
     indirect: bool,
+    constants: Vec<Spanned<TempType>>,
     args: Vec<Spanned<TempExpr>>,
     callee_span: Span,
     span: Span,
@@ -119,9 +103,10 @@ pub(super) fn member(
         return Err(EirError { span });
     }
     use crate::ast::types::{CompileType, base_type::DataType};
-    if name == "value"
+    if constants.is_empty()
+        && name == "value"
         && !indirect
-        && let CompileType::Enum(enumeration) = symbols.get_type(owner).unqualified()
+        && let CompileType::Enum(enumeration) = symbols.get_type(owner).unqualified(symbols)
     {
         if !args.is_empty() {
             return Err(illegal(
@@ -152,7 +137,13 @@ pub(super) fn member(
         value.constant = constant;
         return Ok(value);
     }
-    if name == "first_byte" && matches!(symbols.get_type(owner).unqualified(), CompileType::Str) {
+    if constants.is_empty()
+        && name == "first_byte"
+        && matches!(
+            symbols.get_type(owner).unqualified(symbols),
+            CompileType::Str
+        )
+    {
         if !args.is_empty() {
             return Err(illegal(
                 config,
@@ -190,7 +181,7 @@ pub(super) fn member(
             ty,
         ));
     }
-    if matches!(symbols.get_type(owner).unqualified(), crate::ast::types::CompileType::Unit(unit) if unit.get_member(name).is_some())
+    if matches!(symbols.get_type(owner).unqualified(symbols), crate::ast::types::CompileType::Unit(unit) if unit.get_member(name).is_some())
     {
         let pointer = project_member(
             config,
@@ -205,7 +196,7 @@ pub(super) fn member(
         )?;
         let error = if !pointer.ty.is_empty()
             && matches!(
-                symbols.get_type(pointer.ty).unqualified(),
+                symbols.get_type(pointer.ty).unqualified(symbols),
                 crate::ast::types::CompileType::Function(_)
             ) {
             IllegalUseError::ExplicitFunctionCallRequired
@@ -235,6 +226,7 @@ pub(super) fn member(
         index,
         generic,
         indirect,
+        constants,
         args,
         callee_span.start > span.start,
         span,
@@ -322,6 +314,7 @@ pub(super) fn auto_call(
         generic,
         indirect,
         Vec::new(),
+        Vec::new(),
         false,
         span,
         symbols,
@@ -336,6 +329,7 @@ fn method(
     index: InterfaceIndex,
     generic: bool,
     indirect: bool,
+    constants: Vec<Spanned<TempType>>,
     args: Vec<Spanned<TempExpr>>,
     pipeline: bool,
     span: Span,
@@ -344,7 +338,8 @@ fn method(
 ) -> Result<ResolvedOperand, EirError> {
     let args = resolve_arguments(config, args, symbols, context)?;
     method_values(
-        config, base, base_span, index, generic, indirect, args, pipeline, span, symbols, context,
+        config, base, base_span, index, generic, indirect, constants, args, pipeline, span,
+        symbols, context,
     )
 }
 
@@ -355,6 +350,7 @@ pub(super) fn method_values(
     index: InterfaceIndex,
     generic: bool,
     indirect: bool,
+    constants: Vec<Spanned<TempType>>,
     mut args: Vec<(Span, ResolvedOperand)>,
     pipeline: bool,
     span: Span,
@@ -400,19 +396,14 @@ pub(super) fn method_values(
         context,
     )?;
     values.extend(args);
-    if let Some(op) = super::atomic::method(&symbol.name) {
-        return super::atomic::lower(
-            config,
-            op,
-            values.into_iter().map(|(at, v)| (v, at)).collect(),
-            span,
-            symbols,
-        );
+    if !generic && !constants.is_empty() {
+        return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
     }
     let index = if generic {
         infer_instance(
             config,
             index,
+            constants,
             values.iter().map(|(_, value)| value.ty),
             span,
             symbols,
@@ -442,12 +433,13 @@ pub(super) fn path_call(
             span,
         ));
     }
-    if let Some(explicit) = explicit {
+    if let Some(mut explicit) = explicit {
         let symbol = symbols.get_interface(index, true).clone();
-        if explicit.len() != symbol.generics.len() {
+        if explicit.len() != symbol.generics.len() + symbol.const_generics.len() {
             return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
         }
         let mut bindings = HashMap::new();
+        let constants = explicit.split_off(symbol.generics.len());
         for (name, arg) in symbol.generics.iter().zip(explicit) {
             let at = arg.1;
             let ty = resolve_type(
@@ -459,7 +451,7 @@ pub(super) fn path_call(
             .ok_or(EirError { span: at })?;
             bindings.insert(symbol.generic_map[name], ty);
         }
-        let index = instantiate(config, index, &bindings, span, symbols, context)?;
+        let index = instantiate(config, index, &bindings, constants, span, symbols, context)?;
         let mut values = resolve_arguments(config, args, symbols, context)?;
         let symbol = symbols.get_interface_regular(index);
         super::environment::complete(
@@ -474,6 +466,7 @@ pub(super) fn path_call(
         )?;
         return finish(config, index, values, pipeline, span, symbols);
     }
+    let constants = vec![];
     let mut values = resolve_arguments(config, args, symbols, context)?;
     let symbol = symbols.get_interface(index, generic);
     super::environment::complete(
@@ -490,6 +483,7 @@ pub(super) fn path_call(
         infer_instance(
             config,
             index,
+            constants,
             values.iter().map(|(_, value)| value.ty),
             span,
             symbols,
@@ -504,90 +498,57 @@ pub(super) fn path_call(
 pub(in crate::ast) fn infer_instance(
     config: &mut Config,
     index: InterfaceIndex,
+    constants: Vec<Spanned<TempType>>,
     values: impl ExactSizeIterator<Item = TypeIndex>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<InterfaceIndex, EirError> {
     let symbol = symbols.get_interface(index, true).clone();
-    let variadic = symbol.params.last().is_some_and(|(_, name)| name == "...");
-    let fixed =
-        symbol.params.len() - usize::from(variadic) + usize::from(symbol.receiver_type.is_some());
-    if values.len() < fixed || (!variadic && values.len() != fixed) {
-        return Err(illegal(
-            config,
-            IllegalUseError::ArgumentCountMismatch,
-            span,
-        ));
-    }
-    let mut bindings = HashMap::new();
-    let expected = symbol.receiver_type.into_iter().chain(
-        symbol
-            .params
-            .iter()
-            .filter(|(_, name)| name != "...")
-            .map(|(ty, _)| *ty),
-    );
-    for (expected, value) in expected.zip(values) {
-        if symbol.receiver_type.is_some() && bindings.len() == symbol.generic_map.len() {
-            break;
-        }
-        if !value.is_empty() && expected.is_integer(symbols) && value.is_integer(symbols) {
-            continue;
-        }
-        infer_binding(
-            config,
-            expected,
-            value,
-            &mut bindings,
-            &symbol.generic_map,
-            span,
-            symbols,
-        )?;
-    }
-    for name in &symbol.generics {
-        if !bindings.contains_key(&symbol.generic_map[name]) {
-            return Err(illegal(
-                config,
-                IllegalUseError::GenericInferenceMissing { name: name.clone() },
-                span,
-            ));
-        }
-    }
-    instantiate(config, index, &bindings, span, symbols, context)
-}
-
-fn infer_binding(
-    config: &mut Config,
-    expected: TypeIndex,
-    actual: TypeIndex,
-    bindings: &mut HashMap<crate::ast::GenericIndex, TypeIndex>,
-    generics: &HashMap<String, crate::ast::GenericIndex>,
-    span: Span,
-    symbols: &mut dyn Resolution,
-) -> Result<(), EirError> {
-    if actual.is_empty() {
-        return Err(illegal(
-            config,
-            IllegalUseError::ArgumentCountMismatch,
-            span,
-        ));
-    }
-    crate::infer::generics::infer(expected, actual, bindings, generics, symbols)
-        .map_err(|error| illegal(config, error, span))
+    let bindings = crate::infer::call_bindings(
+        config,
+        &symbol.params,
+        symbol.receiver_type,
+        &symbol.generics,
+        &symbol.generic_map,
+        HashMap::new(),
+        values,
+        span,
+        symbols,
+    )?;
+    instantiate(config, index, &bindings, constants, span, symbols, context)
 }
 
 fn instantiate(
     config: &mut Config,
     index: InterfaceIndex,
     bindings: &HashMap<crate::ast::GenericIndex, TypeIndex>,
+    constants: Vec<Spanned<TempType>>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<InterfaceIndex, EirError> {
-    let index = index.instantiation(
+    let constants = if constants.is_empty() {
+        Default::default()
+    } else {
+        let template = symbols.get_interface(index, true).clone();
+        call::resolve_constants(
+            config,
+            index.file_id(),
+            template.exported,
+            &template.generic_map,
+            bindings,
+            &template.const_generics,
+            constants,
+            span,
+            symbols,
+            context,
+        )?
+    };
+    let index = index.instantiate_with_consts(
         config,
         bindings,
+        constants,
         symbols,
         context.and_then(|cx| cx.instantiation_actives()),
         span,

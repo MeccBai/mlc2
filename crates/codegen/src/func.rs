@@ -195,7 +195,7 @@ fn check_c_type(
 ) -> Result<(), DeclarationError> {
     if c_abi
         && !matches!(
-            symbols.get_type(ty).unqualified(),
+            symbols.get_type(ty).unqualified(symbols),
             CompileType::Base(_) | CompileType::Ref(_)
         )
     {

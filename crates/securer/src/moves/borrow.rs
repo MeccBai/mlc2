@@ -181,7 +181,7 @@ fn analyze(
         if param.ty.is_empty() {
             continue;
         }
-        let reference = match symbols.get_type(param.ty).unqualified() {
+        let reference = match symbols.get_type(param.ty).unqualified(symbols) {
             CompileType::Ref(r) if !r.ownership => Some(r),
             _ => None,
         };

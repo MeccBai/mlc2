@@ -3,6 +3,11 @@ use crate::ast::linear::{ExprInst, Stmt};
 use mlc_syntax::operators::Operator;
 
 #[test]
+fn resource_null_sentinel_is_not_a_function_call() {
+    invalid_syntax("resource Handle:$i32{null=std::mem::address(0);deconstruct=release(self);}");
+}
+
+#[test]
 fn eir_constants_preserve_precedence_and_grouping() {
     let ast = valid("func main(){const a=1+2*3;const b=20/3%2;const c=10-3-2;const d=(1+2)*3;}");
     for (statement, expected) in main_body(&ast).iter().zip(["7", "0", "5", "9"]) {
@@ -22,7 +27,11 @@ fn eir_constant_float_operations_preserve_width() {
 
 #[test]
 fn eir_retains_unfolded_runtime_arithmetic() {
-    let ast = valid("func main(divisor:i32){var a=2+3;var b=1/divisor;var c=2147483647+1;}");
+    let source = "func main(){var c=2147483647+1;}";
+    let diagnostics = build(source).config.error_handle().diagnostics(source);
+    assert_eq!(diagnostics.len(), 1);
+    assert!(diagnostics[0].message.contains("[Safe] integer overflow"));
+    let ast = valid("func main(divisor:i32){var a=2+3;var b=1/divisor;var c=2147483647+divisor;}");
     let body = ast.body[0].eir().unwrap();
     for (statement, expected) in body
         .statements()

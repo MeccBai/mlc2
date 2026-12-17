@@ -104,7 +104,7 @@ fn json_build_and_run_keep_program_output_inside_the_document() {
     assert_eq!(document(&output)["artifacts"][0]["kind"], "symbols");
     fs::write(
         root.path().join("main.mml"),
-        "import native;func main()->i32{native::putchar(65);return 7;}",
+        "import native;#[unsafe]# func main()->i32{native::putchar(65);return 7;}",
     )
     .unwrap();
     let output = invoke(root.path(), &["build", "main.mml", "--json"]);

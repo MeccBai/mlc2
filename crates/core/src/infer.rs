@@ -1,11 +1,15 @@
-//! Type resolution and constant evaluation for EIR.
+//! Type inference for operations, generic calls and aggregate initializers.
 use crate::ast::TypeIndex;
 
-mod arithmetic;
-pub(crate) mod constant_value;
-pub(crate) mod generics;
+mod calls;
+mod generics;
 pub(crate) mod numeric;
-pub(crate) mod resolve;
+use crate::ast::{
+    symbols::Resolution,
+    types::{CompileType, base_type::DataType},
+};
+pub(crate) use calls::{aggregate_bindings, associated_bindings, call_bindings};
+use mlc_syntax::operators::Operator;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValueCategory {
@@ -17,4 +21,58 @@ pub enum ValueCategory {
 pub struct Inferred {
     pub ty: TypeIndex,
     pub category: ValueCategory,
+}
+
+pub(crate) fn operator_type(
+    op: &Operator,
+    operand: TypeIndex,
+    symbols: &mut dyn Resolution,
+) -> Inferred {
+    let mut category = ValueCategory::Value;
+    let ty = match op {
+        Operator::EnumValue => match symbols.get_type(operand).unqualified(symbols) {
+            CompileType::Enum(value) => value.underlying,
+            _ => unreachable!("enum value requires an enum"),
+        },
+        Operator::BitPattern => {
+            let CompileType::Base(base) = symbols.get_type(operand).unqualified(symbols) else {
+                unreachable!("bit pattern requires a base type")
+            };
+            if base.data_type() == DataType::Boolean {
+                operand.with_immutability(false, symbols)
+            } else {
+                symbols.get_base(DataType::Integer, base.bits(), false)
+            }
+        }
+        Operator::AddressOf => operand.make_ref(symbols, false),
+        Operator::MutOf => operand.make_ref(symbols, true),
+        Operator::Dereference => {
+            let CompileType::Ref(reference) = symbols.get_type(operand).unqualified(symbols) else {
+                unreachable!("checked dereference requires a reference");
+            };
+            category = ValueCategory::Place {
+                mutable: reference.mut_base,
+            };
+            operand.deref(symbols).expect("checked reference base")
+        }
+        _ => operand,
+    };
+    Inferred { ty, category }
+}
+
+pub(crate) fn binary_result(
+    operators: &[Operator],
+    first: TypeIndex,
+    symbols: &dyn Resolution,
+) -> TypeIndex {
+    if operators
+        .iter()
+        .rev()
+        .min_by_key(|op| op.precedence())
+        .is_some_and(|op| op.changes_binary_result_type())
+    {
+        symbols.get_base(DataType::Boolean, 1, false)
+    } else {
+        first
+    }
 }

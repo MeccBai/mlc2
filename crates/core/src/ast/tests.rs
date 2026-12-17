@@ -41,7 +41,7 @@ fn pipeline(source: &str) -> Outcome {
         let module = module.expect("successful parsing must produce a module");
         Outcome::Ast(AnalyzedAst::new(
             Config::new(
-                crate::ast::config::FileId::new(0),
+                crate::ast::config::FileId::new(1),
                 Vec::new(),
                 String::new(),
                 format!("integration{}", SOURCE_SUFFIX),

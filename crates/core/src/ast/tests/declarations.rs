@@ -59,7 +59,7 @@ syntax_case!(
 syntax_case!(no_parameter_after_variadic, "func wrong(..., value:i32);");
 syntax_case!(no_duplicate_variadic_markers, "func wrong(...,...);");
 syntax_case!(parameter_requires_postfix_type, "func wrong(i32 value);");
-syntax_case!(no_exported_global_variable, "export global val a:i32 = 1;");
+syntax_case!(no_exported_global_var, "export global var a:i32 = 1;");
 syntax_case!(no_api_global_variable, "api global const a:i32 = 1;");
 
 semantic_case!(unknown_member_type, "unit Point { x:Missing; };");

@@ -11,6 +11,16 @@ use std::rc::Rc;
 pub struct FileId(usize);
 
 impl FileId {
+    pub const TYPES: Self = Self(0);
+    pub const fn from_target(index: usize) -> Self {
+        Self(index + 1)
+    }
+    pub const fn target_index(self) -> usize {
+        self.0
+            .checked_sub(1)
+            .expect("reserved type table has no build target")
+    }
+
     pub const fn new(value: usize) -> Self {
         Self(value)
     }
@@ -35,7 +45,7 @@ impl GlobalConfig {
         let next = self.next_file_id.get();
         assert!(next < usize::MAX, "file identity space exhausted");
         self.next_file_id.set(next + 1);
-        FileId::new(next)
+        FileId::from_target(next)
     }
 
     pub fn config(
@@ -67,6 +77,8 @@ pub struct Config {
     statement_locations: bool,
     pub release_build: bool,
     pub ctfe_worker: bool,
+    /// Target-facing size queries in a worker whose execution ABI is the host's.
+    pub ctfe_target_layout: Option<TargetLayout>,
     pub builtin_module: Option<super::builtins::BuiltinModule>,
     file_id: FileId,
     system_path: Vec<String>,
@@ -97,6 +109,7 @@ impl Config {
             statement_locations: false,
             release_build: false,
             ctfe_worker: false,
+            ctfe_target_layout: None,
             builtin_module: None,
             file_id,
             system_path,

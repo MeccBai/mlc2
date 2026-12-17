@@ -147,7 +147,7 @@ import c_std::math;
 import c_std::runtime;
 import c_std::time;
 import c_std::lib_platform;
-func main()->i32 {
+#[unsafe]# func main()->i32 {
     if(c_std::lib::atoi(const_c_str("42"))!=42){return 1;}
     var marker:i8=0;
     var end=@mut marker;
@@ -180,22 +180,16 @@ func main()->i32 {
 "#,
     )
     .unwrap();
-    let result = std::process::Command::new(env!("CARGO_BIN_EXE_mlc"))
+    let compiler = std::path::Path::new(env!("CARGO_BIN_EXE_mlc"));
+    let installation = compiler.parent().unwrap();
+    let result = std::process::Command::new(compiler)
         .current_dir(root.path())
         .args(["run", "main.mml", "--triplet", target])
         .env("MLC", support::library())
         .arg("--linker")
-        .arg(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tools")
-                .join(format!("{}{}", config.linker(), mlc_manifest::EXE_SUFFIX)),
-        )
+        .arg(support::linker(installation, config))
         .arg("--runtime-dir")
-        .arg(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("runtimes")
-                .join(target),
-        )
+        .arg(support::runtime(installation, config))
         .output()
         .unwrap();
     assert!(

@@ -1,4 +1,5 @@
-pub(in crate::ast) mod expression_lookup;
+pub(in crate::ast) mod resolver;
+mod type_resolution;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -36,12 +37,16 @@ pub struct SymbolTable {
     pub(crate) operator_interfaces:
         HashMap<(String, mlc_syntax::operators::Operator), Vec<(InterfaceIndex, bool)>>,
     pub generics: GenericTable,
+    pub exported_globals: HashSet<String>,
+    pub purity: std::collections::BTreeMap<String, bool>,
     pub globals: HashMap<String, (usize, Rc<Binding>)>,
     pub global_initializers: Result<super::linear::GlobalInitializers, super::linear::EirError>,
     pub names: HashSet<String>,
     pub(crate) declaration_spans: HashMap<String, crate::parser::out::Span>,
     pub usings: HashMap<String, String>,
     pub exported_usings: HashSet<String>,
+    pub(crate) instances:
+        HashMap<ast::function::instantiate::InstanceKey, ast::function::instantiate::InstanceIndex>,
     pub function_instances: HashMap<FuncIndex, FuncBody>,
     pub interface_instances: HashMap<InterfaceIndex, Interface>,
 }
@@ -51,11 +56,15 @@ impl SymbolTable {
         self.declaration_spans.get(name).copied()
     }
     pub fn new() -> Self {
-        Self::for_file(ast::config::FileId::new(0))
+        Self::for_file(ast::config::FileId::new(1))
     }
 
     pub fn for_file(file_id: ast::config::FileId) -> Self {
-        let (types, view) = TypeArena::new_for_file(file_id);
+        Self::from_types(TypeArena::for_file(file_id))
+    }
+    pub(super) fn from_types(arena: TypeArena) -> Self {
+        let file_id = arena.file_id();
+        let (types, view) = TypeArena::initialize(arena);
         Self {
             types,
             functions: FuncArena::for_file(file_id),
@@ -64,12 +73,15 @@ impl SymbolTable {
             operator_interfaces: HashMap::new(),
             generics: GenericTable::for_file(file_id),
             globals: HashMap::new(),
+            exported_globals: HashSet::new(),
+            purity: Default::default(),
             global_initializers: Ok(Default::default()),
             names: HashSet::new(),
             declaration_spans: HashMap::new(),
             usings: HashMap::new(),
             exported_usings: HashSet::new(),
             base_type_view: view,
+            instances: HashMap::new(),
             function_instances: HashMap::new(),
             interface_instances: HashMap::new(),
         }

@@ -372,7 +372,26 @@ fn dependency_edits_prune_removed_modules_and_reject_cycles_before_commit() {
 }
 
 #[test]
-fn local_shadow_rebinds_but_new_library_candidates_are_trusted() {
+fn damaged_dependency_index_is_rebuilt() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    fs::write(root.join("config.toml"), "").unwrap();
+    fs::write(root.join("main.mml"), "export func entry() -> i32 { return 3; }").unwrap();
+    run(root);
+    let deps = root.join("out").join(mlc_manifest::DEPS_FILE);
+    let valid = fs::read(&deps).unwrap();
+    let mut malformed = valid[..12].to_vec();
+    malformed.push(0xc1);
+    for bytes in [b"damaged".as_slice(), b"MLCDEPS1", malformed.as_slice()] {
+        fs::write(&deps, bytes).unwrap();
+        run(root);
+        let rebuilt = fs::read(&deps).unwrap();
+        assert!(rebuilt.starts_with(b"MLCDEPS1") && rebuilt.len() > 12);
+    }
+}
+
+#[test]
+fn higher_priority_imports_rebind_cached_dependencies() {
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
     let library = |name: &str| {
@@ -412,11 +431,23 @@ fn local_shadow_rebinds_but_new_library_candidates_are_trusted() {
     )
     .unwrap();
     run(root);
-    assert!(selected() == library("b").join("leaf.mml").canonicalize().unwrap());
+    assert!(selected() == library("a").join("leaf.mml").canonicalize().unwrap());
     fs::write(root.join("leaf.mml"), "export func f()->i32 {return 3;}").unwrap();
     run(root);
     assert_eq!(selected(), root.join("leaf.mml").canonicalize().unwrap());
     fs::remove_file(root.join("leaf.mml")).unwrap();
     run(root);
     assert!(selected() == library("a").join("leaf.mml").canonicalize().unwrap());
+    let universal = root.join("a/universal/leaf.mml");
+    fs::create_dir_all(universal.parent().unwrap()).unwrap();
+    fs::write(&universal, "export func f()->i32 {return 4;}").unwrap();
+    fs::remove_file(library("a").join("leaf.mml")).unwrap();
+    run(root);
+    assert_eq!(selected(), library("b").join("leaf.mml").canonicalize().unwrap());
+    fs::remove_file(library("b").join("leaf.mml")).unwrap();
+    run(root);
+    assert_eq!(selected(), universal.canonicalize().unwrap());
+    fs::write(library("b").join("leaf.mml"), "export func f()->i32 {return 5;}").unwrap();
+    run(root);
+    assert_eq!(selected(), library("b").join("leaf.mml").canonicalize().unwrap());
 }

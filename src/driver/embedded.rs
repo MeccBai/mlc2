@@ -115,7 +115,7 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &ProjectFile) -> Result<i32, 
                 .or(project.mode)
                 .unwrap_or(BuildMode::Default),
         );
-        let optimize = !cli.no_optimize && (cli.optimize || mode.optimized());
+        let optimize = mode.optimized();
         let compiler =
             IrCompiler::for_embedded(triplet, cpu, optimize).map_err(|e| e.to_string())?;
         let plan = BuildPlan::discover(
@@ -130,7 +130,6 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &ProjectFile) -> Result<i32, 
                 debug_info: false,
                 optimized: optimize,
             },
-            mode.optimized(),
             &HashMap::new(),
             Some(staging.path().join("ctfe")),
             ctfe.max_time,

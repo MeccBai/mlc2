@@ -52,12 +52,6 @@ pub struct Cli {
     /// Build with optimization and debugging information.
     #[arg(long, global = true, conflicts_with = "release")]
     pub rel_with_info: bool,
-    /// Override the mode to enable AST and LLVM code-generation optimizations.
-    #[arg(long, global = true, conflicts_with = "no_optimize")]
-    pub optimize: bool,
-    /// Override the mode to disable optional AST and LLVM optimizations.
-    #[arg(long, global = true)]
-    pub no_optimize: bool,
     #[command(subcommand)]
     pub command: Commands,
     /// Build output directory.
@@ -206,6 +200,9 @@ mod tests {
             default.build_mode(BuildMode::RelWithInfo),
             BuildMode::RelWithInfo
         );
+        for removed in ["--optimize", "--no-optimize"] {
+            assert!(Cli::try_parse_from(["mlc", "build", "main.mml", removed]).is_err());
+        }
         for (flag, mode) in modes {
             let cli = Cli::try_parse_from(["mlc", "build", "main.mml", flag]).unwrap();
             assert_eq!(cli.build_mode(BuildMode::Debug), mode);

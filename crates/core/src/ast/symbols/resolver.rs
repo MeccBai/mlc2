@@ -1,3 +1,5 @@
+//! Semantic queries shared by expression checking, inference and iteration.
+pub(in crate::ast) use super::type_resolution::{generic_unit, resolve_type};
 use crate::ast::{
     arena::InterfaceIndex,
     config::Config,
@@ -78,7 +80,8 @@ pub(in crate::ast) fn associated_candidate(
         .associated_interface(owner_type, &interface_name)
         .map(|index| (index, false))
         .or_else(|| {
-            let types::CompileType::Unit(unit) = symbols.get_type(owner_type).unqualified() else {
+            let types::CompileType::Unit(unit) = symbols.get_type(owner_type).unqualified(symbols)
+            else {
                 return None;
             };
             let app = unit.application.as_ref()?;
@@ -160,7 +163,8 @@ pub(in crate::ast) fn enum_constant(
             return None;
         }
     };
-    let types::CompileType::Enum(enumeration) = symbols.get_type(value.enum_type).unqualified()
+    let types::CompileType::Enum(enumeration) =
+        symbols.get_type(value.enum_type).unqualified(symbols)
     else {
         unreachable!("enum lookup returned a non-enum type");
     };

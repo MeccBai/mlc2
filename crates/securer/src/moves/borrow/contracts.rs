@@ -107,7 +107,7 @@ fn contains_atomic(ty: TypeIndex, symbols: &dyn TypeLookup) -> bool {
     if ty.is_empty() {
         return false;
     }
-    match symbols.get_type(ty).unqualified() {
+    match symbols.get_type(ty).unqualified(symbols) {
         CompileType::Unit(u) => {
             u.attributes.contains(&UnitAttribute::Atomic)
                 || u.variant.as_ref().map_or_else(

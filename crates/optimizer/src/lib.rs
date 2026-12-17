@@ -1,7 +1,9 @@
 //! Optimization passes over checked EIR.
 
 use mlc_core::ast::{
-    linear::{Callee, Expr, ExprInst, ExprResult, Intrinsic, LinearBody, Stmt, TempId},
+    linear::{
+        Expr, ExprInst, ExprResult, Intrinsic, LinearBody, Stmt, TempId, visitor::visit_expressions,
+    },
     types::TypeLookup,
 };
 use mlc_syntax::operators::Operator;
@@ -139,71 +141,6 @@ fn retain_optional(
         .is_none_or(|stmt| statement_falls_through(stmt, keep))
 }
 
-fn visit_expressions(scope: &[Stmt], visit: &mut impl FnMut(Expr)) {
-    for statement in scope {
-        match statement {
-            Stmt::Declare { initializer, .. } => visit(*initializer),
-            Stmt::Assign { left, right, .. } => {
-                visit(*left);
-                visit(*right);
-            }
-            Stmt::Evaluate(expr) | Stmt::Return(Some(expr)) => visit(*expr),
-            Stmt::If {
-                condition,
-                then_branch,
-                else_branch,
-            } => {
-                visit(*condition);
-                visit_expressions(then_branch, visit);
-                if let Some(branch) = else_branch {
-                    visit_expressions(branch, visit);
-                }
-            }
-            Stmt::While { condition, body } => {
-                visit(*condition);
-                visit_expressions(body, visit);
-            }
-            Stmt::For {
-                init,
-                condition,
-                execution,
-                body,
-            } => {
-                for part in [init, execution].into_iter().flatten() {
-                    visit_expressions(std::slice::from_ref(part.as_ref()), visit);
-                }
-                visit(*condition);
-                visit_expressions(body, visit);
-            }
-            Stmt::Match { value, branches } => {
-                visit(*value);
-                for (pattern, body) in branches {
-                    if let Some(pattern) = pattern {
-                        visit(*pattern);
-                    }
-                    visit_expressions(body, visit);
-                }
-            }
-            Stmt::VariantMatch {
-                value,
-                branches,
-                default,
-                ..
-            } => {
-                visit(*value);
-                for (_, _, body) in branches {
-                    visit_expressions(body, visit);
-                }
-                if let Some(body) = default {
-                    visit_expressions(body, visit);
-                }
-            }
-            Stmt::Block(body) => visit_expressions(body, visit),
-            Stmt::Return(None) | Stmt::Break | Stmt::Continue | Stmt::SourcePosition(_) => {}
-        }
-    }
-}
-
 fn variable_uses(body: &LinearBody, expr: Expr) -> Vec<&str> {
     fn name(operand: &ExprResult) -> Option<&str> {
         match operand {
@@ -214,7 +151,7 @@ fn variable_uses(body: &LinearBody, expr: Expr) -> Vec<&str> {
     let mut uses = Vec::new();
     uses.extend(name(body.result(expr)));
     for instruction in body.instructions(expr) {
-        visit_operands(instruction, &mut |operand| uses.extend(name(operand)));
+        instruction.visit_operands(|operand| uses.extend(name(operand)));
     }
     uses
 }
@@ -267,7 +204,7 @@ fn mark_instructions(body: &LinearBody, expr: Expr, keep: &mut [bool]) {
             keep[index] = true;
             // Copy writes a common short-circuit result from both branches. Marking the
             // destination live without killing it keeps every reaching definition.
-            visit_operands(instruction, &mut |operand| {
+            instruction.visit_operands(|operand| {
                 if let Some(temp) = temp_id(operand) {
                     live[temp.0 - start] = true;
                 }
@@ -310,50 +247,8 @@ fn destination(instruction: &ExprInst) -> Option<TempId> {
         | ExprInst::SubRef { dst, .. }
         | ExprInst::RefCopy { dst, .. }
         | ExprInst::Move { dst, .. } => dst.id,
-        ExprInst::ShortCircuit { .. } | ExprInst::CheckNonZero { .. } => return None,
+        ExprInst::ShortCircuit { .. } => return None,
     })
-}
-
-fn visit_operands<'a>(instruction: &'a ExprInst, visit: &mut impl FnMut(&'a ExprResult)) {
-    match instruction {
-        ExprInst::Intrinsic { args, .. } | ExprInst::Initialize { values: args, .. } => {
-            args.iter().for_each(visit);
-        }
-        ExprInst::Call { callee, args, .. } => {
-            if let Callee::Indirect { pointer, .. } = callee {
-                visit(pointer);
-            }
-            args.iter().for_each(visit);
-        }
-        ExprInst::Binary { left, right, .. } => {
-            visit(left);
-            visit(right);
-        }
-        ExprInst::IndexBase { source, .. }
-        | ExprInst::DerefAddress { source, .. }
-        | ExprInst::Prepare { source, .. }
-        | ExprInst::Read { source, .. }
-        | ExprInst::Copy { source, .. }
-        | ExprInst::EnumPayload { source, .. }
-        | ExprInst::RefCopy { source, .. }
-        | ExprInst::Move { source, .. }
-        | ExprInst::IndexAddress { index: source, .. }
-        | ExprInst::MemberAddress { base: source, .. }
-        | ExprInst::Unary { input: source, .. }
-        | ExprInst::RefOf { place: source, .. }
-        | ExprInst::MutRefOf { place: source, .. }
-        | ExprInst::SubRef { place: source, .. }
-        | ExprInst::InitializeUnion {
-            payload: source, ..
-        }
-        | ExprInst::ShortCircuit {
-            condition: source, ..
-        }
-        | ExprInst::CheckNonZero {
-            divisor: source, ..
-        } => visit(source),
-        ExprInst::FunctionAddress { .. } | ExprInst::Todo { .. } => {}
-    }
 }
 
 #[cfg(test)]

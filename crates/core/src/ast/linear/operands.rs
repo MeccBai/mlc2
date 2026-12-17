@@ -11,12 +11,26 @@ impl ExprResult {
 
 impl ExprInst {
     pub(super) fn mutable_global_span(&self) -> Option<Span> {
-        let global = ExprResult::mutable_global_span;
+        self.find_operand(ExprResult::mutable_global_span)
+    }
+
+    pub(super) fn find_operand<'a, T>(
+        &'a self,
+        mut visit: impl FnMut(&'a ExprResult) -> Option<T>,
+    ) -> Option<T> {
         match self {
-            ExprInst::Intrinsic { args, .. }
-            | ExprInst::Call { args, .. }
-            | ExprInst::Initialize { values: args, .. } => args.iter().find_map(global),
-            ExprInst::Binary { left, right, .. } => global(left).or_else(|| global(right)),
+            ExprInst::Call { callee, args, .. } => {
+                if let super::Callee::Indirect { pointer, .. } = callee
+                    && let Some(hit) = visit(pointer)
+                {
+                    return Some(hit);
+                }
+                args.iter().find_map(visit)
+            }
+            ExprInst::Intrinsic { args, .. } | ExprInst::Initialize { values: args, .. } => {
+                args.iter().find_map(visit)
+            }
+            ExprInst::Binary { left, right, .. } => visit(left).or_else(|| visit(right)),
             ExprInst::Read { source, .. }
             | ExprInst::Copy { source, .. }
             | ExprInst::Prepare { source, .. }
@@ -30,16 +44,13 @@ impl ExprInst {
             | ExprInst::MutRefOf { place: source, .. }
             | ExprInst::SubRef { place: source, .. }
             | ExprInst::MemberAddress { base: source, .. }
-            | ExprInst::CheckNonZero {
-                divisor: source, ..
-            }
             | ExprInst::Unary { input: source, .. }
             | ExprInst::InitializeUnion {
                 payload: source, ..
             }
             | ExprInst::ShortCircuit {
                 condition: source, ..
-            } => global(source),
+            } => visit(source),
             ExprInst::FunctionAddress { .. } | ExprInst::Todo { .. } => None,
         }
     }
@@ -107,8 +118,8 @@ pub(in crate::ast) fn transfer(
         return Some(Transfer::Move { ty: source });
     }
     match (
-        symbols.get_type(target).unqualified(),
-        symbols.get_type(source).unqualified(),
+        symbols.get_type(target).unqualified(symbols),
+        symbols.get_type(source).unqualified(symbols),
     ) {
         (CompileType::Ref(destination), CompileType::Ref(source))
             if !destination.ownership && source.ownership =>

@@ -308,6 +308,7 @@ fn large_return_then_receiver_then_explicit_parameters() {
     let (mut package, small, large, _) = setup();
     let receiver_type = large.make_ref(package.file_mut(large.file_id()).unwrap(), true);
     let func = InterfaceSymbol {
+        const_generics: vec![],
         macro_generated: false,
         environment: 0,
         parameter_spans: Vec::new(),

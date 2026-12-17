@@ -89,7 +89,7 @@ impl<T> NamedArena<T> {
     }
 
     pub fn empty() -> Self {
-        Self::for_file(FileId::new(0))
+        Self::for_file(FileId::new(1))
     }
 
     pub fn for_file(file_id: FileId) -> Self {
@@ -162,7 +162,8 @@ pub fn get_ident(name: &String) -> Ident {
     name.clone()
 }
 
-pub type TypeArena = NamedArena<CompileType>;
+mod types;
+pub use types::TypeArena;
 pub type TypeIndex = ArenaIndex<CompileType>;
 
 pub type GenericArena = NamedArena<GenericRequire>;

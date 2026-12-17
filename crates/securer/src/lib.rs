@@ -39,6 +39,7 @@ impl Default for SafeConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SafetyErrorKind {
     UseAfterMove,
+    MoveGlobal,
     BorrowConflict,
     PendingTask,
     LockedTransfer,
@@ -86,6 +87,7 @@ impl fmt::Display for SafetyError {
                 "Cannot store a reference to local storage outside the function"
             }
             SafetyErrorKind::ExpiredBorrow => "The borrowed value has gone out of scope",
+            SafetyErrorKind::MoveGlobal => "Cannot move a resource out of global storage",
             SafetyErrorKind::UseAfterMove => "Use of a moved value",
             SafetyErrorKind::ReferenceReturnWithoutSource => {
                 "Returning a reference requires a source that outlives this function"
@@ -107,6 +109,8 @@ pub fn check(
     check_array_indices(body, symbols)?;
     if safe.move_check {
         moves::check(body, symbols)?;
+    } else {
+        moves::check_global_moves(body)?;
     }
     if safe.lifetime_check {
         check_reference_return(body, result, params, receiver, symbols)?;
@@ -123,6 +127,8 @@ pub fn check_globals(
     check_array_indices(&initializers.body, symbols)?;
     if safe.move_check {
         moves::check_globals(initializers)?;
+    } else {
+        moves::check_global_moves(&initializers.body)?;
     }
     Ok(())
 }
@@ -136,7 +142,7 @@ fn check_array_indices(body: &LinearBody, symbols: &dyn TypeLookup) -> Result<()
             index_span,
             ..
         } = instruction
-            && let CompileType::List(array) = symbols.get_type(*owner).unqualified()
+            && let CompileType::List(array) = symbols.get_type(*owner).unqualified(symbols)
             && (*index < 0 || *index >= array.length as i128)
         {
             return Err(SafetyError {

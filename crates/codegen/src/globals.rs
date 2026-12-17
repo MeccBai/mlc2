@@ -4,7 +4,89 @@ use super::{IrGenerator, error::fail, function::FunctionGenerator, instruction::
 use crate::ast::{config::FileId, symbol_name::SymbolName, symbols::PackageSymbolTable};
 use std::{collections::HashSet, fmt::Write};
 
+use super::instruction::Instruction;
+use mlc_core::ast::{arena::TypeIndex, linear::ConstantData, types::CompileType};
 impl IrGenerator {
+    fn static_literal(
+        &mut self,
+        data: &ConstantData,
+        target: TypeIndex,
+        package: &PackageSymbolTable,
+    ) -> String {
+        match data {
+            ConstantData::Scalar(c) => {
+                super::expr::scalar_literal(c, &Self::type_lowering(target, package), package)
+                    .to_string()
+            }
+            ConstantData::String(text) | ConstantData::StringPointer(text) => {
+                let mut bytes = text.as_bytes().to_vec();
+                bytes.push(0);
+                let name = self.strings.name(&bytes);
+                self.add_resources(
+                    &[Instruction::StringConstant {
+                        name: name.clone(),
+                        bytes,
+                    }],
+                    &[],
+                    package,
+                );
+                let ptr = IrValue::Global(name);
+                if matches!(data, ConstantData::StringPointer(_)) {
+                    ptr.to_string()
+                } else {
+                    format!("{{ ptr {ptr}, i64 {} }}", text.len())
+                }
+            }
+            ConstantData::Unit { ty, values } | ConstantData::Array { ty, values } => {
+                if values.is_empty() {
+                    return "zeroinitializer".into();
+                }
+                let kind = package.get_type(*ty).unqualified(package);
+                let (open, n, close) = match kind {
+                    CompileType::Unit(u) => ("{", u.members.len(), "}"),
+                    CompileType::List(a) => ("[", a.length, "]"),
+                    _ => unreachable!(),
+                };
+                let mut fields = Vec::with_capacity(n);
+                for i in 0..n {
+                    let field = match kind {
+                        CompileType::Unit(u) => u.members[i].member_type,
+                        CompileType::List(a) => a.element_type,
+                        _ => unreachable!(),
+                    };
+                    let value = values
+                        .get(i)
+                        .map(|v| self.static_literal(v, field, package))
+                        .unwrap_or_else(|| "zeroinitializer".into());
+                    fields.push(format!("{} {value}", Self::type_lowering(field, package)));
+                }
+                format!("{open}{}{close}", fields.join(", "))
+            }
+        }
+    }
+    pub(super) fn declare_globals(
+        &mut self,
+        body: &mlc_core::ast::linear::LinearBody,
+        package: &PackageSymbolTable,
+    ) {
+        let mut visited = HashSet::new();
+        body.visit_globals(|id| {
+            let key = format!("global::{}", id.name);
+            if self.remember_symbol(key.clone()) {
+                self.ensure_type(id.ty, package, &mut visited);
+                let start = self.defines.len();
+                writeln!(
+                    self.defines,
+                    "{} = external global {}",
+                    IrValue::Global(id.name.clone()),
+                    Self::type_lowering(id.ty, package)
+                )
+                .unwrap();
+                self.declarations.push((key, start..self.defines.len()));
+            }
+        });
+    }
+
     pub fn global_initializers(&self) -> &[String] {
         &self.initializers
     }
@@ -20,18 +102,29 @@ impl IrGenerator {
             {
                 return;
             }
+            let initializers = symbols.global_initializers.as_ref().unwrap();
             let mut visited = HashSet::new();
             for variable in symbols.ordered_globals() {
+                generator.remember_symbol(format!("definition::global::{}", variable.name));
                 generator.ensure_type(variable.var_type, package, &mut visited);
+                let value = initializers
+                    .static_values
+                    .get(&variable.name)
+                    .map(|v| generator.static_literal(v, variable.var_type, package))
+                    .unwrap_or_else(|| "zeroinitializer".into());
                 writeln!(
                     generator.header,
-                    "{} = internal global {} zeroinitializer, align {}",
+                    "{} = global {} {value}, align {}",
                     IrValue::Global(variable.name.clone()),
                     Self::type_lowering(variable.var_type, package),
                     variable.var_type.align(package.arenas())
                 )
                 .expect("String write");
             }
+            if initializers.assignments.is_empty() {
+                return;
+            }
+            generator.declare_globals(&initializers.body, package);
             let generated = FunctionGenerator::globals(file, package, &generator.strings);
             generator.add_resources(&generated.resources, &generated.intrinsics, package);
             for call in &generated.calls {

@@ -112,7 +112,7 @@ pub enum CompileType {
     Generic(GenericIndex),
     /// Write protection only; compile-time availability belongs to values and bindings.
     Qualified {
-        base: Box<CompileType>,
+        base: TypeIndex,
         immut: bool,
     },
 }
@@ -128,33 +128,35 @@ impl CompileType {
     }
 
     pub(crate) fn mutable_str(arena: &mut (impl TypeStorage + ?Sized)) -> TypeIndex {
-        arena.insert_type(
-            "mut str".to_owned(),
-            Self::Qualified {
-                base: Box::new(Self::Str),
-                immut: false,
-            },
-        )
+        let base = arena.insert_type("str".into(), Self::Str);
+        arena.insert_type("mut str".to_owned(), Self::Qualified { base, immut: false })
     }
 
-    pub fn is_mutable_str(&self) -> bool {
+    pub fn is_mutable_str(&self, arena: &(impl TypeLookup + ?Sized)) -> bool {
         match self {
-            Self::Qualified { base, immut: false } if matches!(base.as_ref(), Self::Str) => true,
-            Self::Qualified { base, .. } => base.is_mutable_str(),
+            Self::Qualified { base, immut: false }
+                if matches!(arena.get_type(*base), Self::Str) =>
+            {
+                true
+            }
+            Self::Qualified { base, .. } => arena.get_type(*base).is_mutable_str(arena),
             _ => false,
         }
     }
 
-    pub(crate) fn without_immutability(&self) -> &Self {
+    pub(crate) fn without_immutability<'a>(
+        &'a self,
+        arena: &'a (impl TypeLookup + ?Sized),
+    ) -> &'a Self {
         match self {
-            Self::Qualified { base, immut: true } => base,
+            Self::Qualified { base, immut: true } => arena.get_type(*base),
             ty => ty,
         }
     }
 
-    pub fn unqualified(&self) -> &Self {
+    pub fn unqualified<'a>(&'a self, arena: &'a (impl TypeLookup + ?Sized)) -> &'a Self {
         match self {
-            Self::Qualified { base, .. } => base.unqualified(),
+            Self::Qualified { base, .. } => arena.get_type(*base).unqualified(arena),
             _ => self,
         }
     }
@@ -181,7 +183,7 @@ impl CompileType {
                     "{}{}",
                     if *immut {
                         "val "
-                    } else if matches!(base.as_ref(), Self::Str) {
+                    } else if matches!(arena.get_type(*base), Self::Str) {
                         "mut "
                     } else {
                         ""
@@ -208,7 +210,7 @@ impl CompileType {
                     "{}{}",
                     if *immut {
                         "val "
-                    } else if matches!(base.as_ref(), Self::Str) {
+                    } else if matches!(arena.get_type(*base), Self::Str) {
                         "mut "
                     } else {
                         ""
@@ -248,12 +250,15 @@ impl CompileType {
 
 impl TypeArena {
     pub fn new() -> (Self, HashMap<usize, TypeIndex>) {
-        Self::new_for_file(crate::ast::config::FileId::new(0))
+        Self::new_for_file(crate::ast::config::FileId::new(1))
     }
 
     pub fn new_for_file(file_id: crate::ast::config::FileId) -> (Self, HashMap<usize, TypeIndex>) {
+        Self::initialize(Self::for_file(file_id))
+    }
+
+    pub(crate) fn initialize(mut arena: Self) -> (Self, HashMap<usize, TypeIndex>) {
         let mut view = HashMap::<usize, TypeIndex>::new();
-        let mut arena = Self::for_file(file_id);
         for (index, ty) in BaseType::base_types() {
             let name = match &ty {
                 Base(base) => get_ident(&base.name()),
@@ -268,6 +273,13 @@ impl TypeArena {
 }
 
 impl TypeIndex {
+    pub(crate) fn unqualified_index(mut self, arena: &(impl TypeLookup + ?Sized)) -> Self {
+        while let CompileType::Qualified { base, .. } = arena.get_type(self) {
+            self = *base;
+        }
+        self
+    }
+
     pub fn is_immutable(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> bool {
         arena.get_type(*self).is_immutable()
     }
@@ -280,20 +292,18 @@ impl TypeIndex {
         if self.is_empty() || self.is_immutable(arena) == immut {
             return self;
         }
-        let base = arena.get_type(self).without_immutability().clone();
-        let qualified = if immut {
-            CompileType::Qualified {
-                base: Box::new(base),
-                immut: true,
-            }
-        } else {
-            base
-        };
+        if !immut {
+            let CompileType::Qualified { base, .. } = arena.get_type(self) else {
+                unreachable!()
+            };
+            return *base;
+        }
+        let qualified = CompileType::Qualified { base: self, immut };
         let name = qualified.format(arena);
         arena.insert_type(get_ident(&name), qualified)
     }
     pub fn size(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> usize {
-        let ty = arena.get_type(*self).unqualified();
+        let ty = arena.get_type(*self).unqualified(arena);
         match ty {
             CompileType::MacroType(_) => panic!("Macro metadata has no runtime size"),
             CompileType::Str => arena
@@ -315,7 +325,7 @@ impl TypeIndex {
     }
 
     pub fn align(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> usize {
-        let ty = arena.get_type(*self).unqualified();
+        let ty = arena.get_type(*self).unqualified(arena);
         match ty {
             CompileType::MacroType(_) => panic!("Macro metadata has no runtime alignment"),
             CompileType::Str => arena.target_layout().ptr_align.max(8),
@@ -370,12 +380,12 @@ impl TypeIndex {
     }
 
     pub fn is_generic(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> bool {
-        let ty = arena.get_type(*self).unqualified();
+        let ty = arena.get_type(*self).unqualified(arena);
         ty.is_generic(arena)
     }
 
     pub fn has_generic(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> bool {
-        let ty = arena.get_type(*self).unqualified();
+        let ty = arena.get_type(*self).unqualified(arena);
         match ty {
             CompileType::MacroType(_) | CompileType::Str | Base(_) | Enum(_) => false,
             CompileType::Function(function) => function.is_generic(arena),
@@ -388,16 +398,16 @@ impl TypeIndex {
     }
 
     pub fn is_base(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> bool {
-        matches!(arena.get_type(*self).unqualified(), Base(_))
+        matches!(arena.get_type(*self).unqualified(arena), Base(_))
     }
 
     pub fn is_ref(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> bool {
-        matches!(arena.get_type(*self).unqualified(), Ref(_))
+        matches!(arena.get_type(*self).unqualified(arena), Ref(_))
     }
 
     pub fn is_resource(&self, arena: &(impl TypeLookup + ?Sized)) -> bool {
         !self.is_empty()
-            && matches!(arena.get_type(*self).unqualified(), Ref(reference) if reference.ownership)
+            && matches!(arena.get_type(*self).unqualified(arena), Ref(reference) if reference.ownership)
     }
 
     /// 普通引用不会传播所有权，聚合类型由内部析构体标记。
@@ -405,7 +415,7 @@ impl TypeIndex {
         if self.is_empty() {
             return false;
         }
-        match arena.get_type(*self).unqualified() {
+        match arena.get_type(*self).unqualified(arena) {
             Ref(reference) => reference.ownership,
             Unit(unit) => unit.deconstruct.is_some(),
             List(list) => list.element_type.has_res(arena),
@@ -414,31 +424,31 @@ impl TypeIndex {
     }
 
     pub fn is_unit(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> bool {
-        matches!(arena.get_type(*self).unqualified(), Unit(_))
+        matches!(arena.get_type(*self).unqualified(arena), Unit(_))
     }
 
     pub fn is_async(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> bool {
         !self.is_empty()
-            && matches!(arena.get_type(*self).unqualified(), Unit(u) if u.attributes.contains(&crate::ast::attribute::UnitAttribute::Async))
+            && matches!(arena.get_type(*self).unqualified(arena), Unit(u) if u.attributes.contains(&crate::ast::attribute::UnitAttribute::Async))
     }
 
     pub fn is_integer(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> bool {
-        matches!(arena.get_type(*self).unqualified(), Base(base) if base.data_type() == base_type::DataType::Integer)
+        matches!(arena.get_type(*self).unqualified(arena), Base(base) if base.data_type() == base_type::DataType::Integer)
     }
 
     pub fn is_float(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> bool {
-        matches!(arena.get_type(*self).unqualified(), Base(base) if base.data_type() == base_type::DataType::Float)
+        matches!(arena.get_type(*self).unqualified(arena), Base(base) if base.data_type() == base_type::DataType::Float)
     }
 
     pub fn is_signed(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> bool {
-        matches!(arena.get_type(*self).unqualified(), Base(base) if base.signed())
+        matches!(arena.get_type(*self).unqualified(arena), Base(base) if base.signed())
     }
 
     pub fn get_generic_index(
         &self,
         arena: &(impl crate::ast::types::TypeLookup + ?Sized),
     ) -> GenericIndex {
-        let ty = arena.get_type(*self).unqualified();
+        let ty = arena.get_type(*self).unqualified(arena);
         match ty {
             Generic(index) => *index,
             _ => {
@@ -461,7 +471,7 @@ impl TypeIndex {
         params: &HashMap<GenericIndex, TypeIndex>,
     ) -> String {
         if self.has_generic(arena) {
-            let ty = arena.get_type(*self).unqualified();
+            let ty = arena.get_type(*self).unqualified(arena);
             match ty {
                 Ref(ref_type) => ref_type.generic_instance_name(arena, params),
                 Unit(unit) => unit.generic_instance_name(arena, params),
@@ -488,7 +498,7 @@ impl TypeIndex {
     }
 
     pub fn deref(&self, arena: &mut (impl TypeStorage + ?Sized)) -> Option<TypeIndex> {
-        let ty = arena.get_type(*self).unqualified();
+        let ty = arena.get_type(*self).unqualified(arena);
         match ty {
             Ref(ref_type) => {
                 let mutable = ref_type.mut_base;
@@ -507,7 +517,7 @@ impl TypeIndex {
         mut_base: bool,
     ) -> TypeIndex {
         let base = self.with_immutability(false, arena);
-        let ty = arena.get_type(base).unqualified();
+        let ty = arena.get_type(base).unqualified(arena);
         match ty {
             Ref(ref_type) if !ref_type.ownership && ref_type.mut_base == mut_base => {
                 let new_ref = RefType::new(ref_type.base, ref_type.level + 1, mut_base);
@@ -534,24 +544,21 @@ impl TypeIndex {
             return true;
         }
 
-        let target = arena.get_type(*self);
-        let other = arena.get_type(*other);
-        if target.is_mutable_str() && !other.is_mutable_str() {
+        if arena.get_type(*self).is_mutable_str(arena)
+            && !arena.get_type(*other).is_mutable_str(arena)
+        {
             return false;
         }
-        let target = target.unqualified();
-        let other = other.unqualified();
-        match (target, other) {
+        let target = self.unqualified_index(arena);
+        let other = other.unqualified_index(arena);
+        match (arena.get_type(target), arena.get_type(other)) {
             (CompileType::Str, CompileType::Str) => true,
             (CompileType::MacroType(a), CompileType::MacroType(b)) => a == b,
-            (CompileType::Function(a), CompileType::Function(b)) => {
-                a.format(arena) == b.format(arena)
-            }
+            (CompileType::Function(a), CompileType::Function(b)) => a == b,
             (Base(base), Base(other)) => base.type_check(tolerance, other),
             (Ref(ref_t), Ref(ref2)) => ref_t.type_check(ref2, arena),
             (List(list), List(list2)) => list.type_check(list2, arena),
-            (Unit(unit), Unit(other)) => unit.format() == other.format(),
-            (Enum(enm), Enum(other)) => enm.name == other.name,
+            (Unit(_), Unit(_)) | (Enum(_), Enum(_)) => target == other,
             (Generic(index), Generic(other)) => index == other,
             _ => false,
         }

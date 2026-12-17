@@ -20,7 +20,7 @@ fn analyze(
     assert!(errors.is_empty(), "{errors:?}");
     let path = format!("{namespace}.mml");
     let config = Config::new(
-        FileId::new(file),
+        FileId::from_target(file),
         vec![],
         namespace.into(),
         path.clone(),
@@ -55,7 +55,7 @@ fn scalar(symbols: &PackageSymbolTable, value: &str) -> ConstantData {
     ConstantData::Scalar(ConstValue {
         value: value.into(),
         ty: symbols
-            .file(FileId::new(0))
+            .file(FileId::from_target(0))
             .unwrap()
             .get_base(DataType::Integer, 32, true),
     })
@@ -229,7 +229,7 @@ fn rejects_other_modules_and_c_abi_even_when_the_function_has_a_body() {
     let mut body = LinearBody::default();
     let expression = body.append_operand(OperandInput {
         source: OperandSource::Call {
-            result_type: Some(symbols.file(FileId::new(0)).unwrap().get_base(
+            result_type: Some(symbols.file(FileId::from_target(0)).unwrap().get_base(
                 DataType::Integer,
                 32,
                 true,

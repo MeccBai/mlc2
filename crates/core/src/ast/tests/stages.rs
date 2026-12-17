@@ -149,7 +149,17 @@ fn recursion_registry_does_not_reuse_another_files_same_named_instance() {
     let generic = symbols.generics.functions.get(template).generic_map["T"];
     let concrete = symbols.get_base(DataType::Integer, 32, true);
     let actives = InstantiationActives::default();
-    let foreign_key = (FileId::new(10), "identity<i32>".into());
+    use crate::ast::function::instantiate::{InstanceKey, Template};
+    let mut foreign = crate::ast::arena::FuncArena::for_file(FileId::new(10));
+    let foreign_id = foreign.insert(
+        "identity".into(),
+        symbols.generics.functions.get(template).clone(),
+    );
+    let foreign_key = InstanceKey {
+        template: Template::Function(foreign_id),
+        types: vec![concrete],
+        constants: vec![],
+    };
     actives.borrow_mut().insert(
         foreign_key.clone(),
         InstanceIndex::Function(FuncIndex::empty()),

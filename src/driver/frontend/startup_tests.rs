@@ -7,20 +7,23 @@ fn static_initializers_follow_dependencies_and_run_only_once() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(
         root.path().join("dep.mml"),
-        "global val value = initialize(); func initialize() -> i32 { return 7; } \
-         export func get() -> i32 { return value; }",
+        "global val value = [initialize(), 2]; \
+         global const offset = base+1; global const base = 5; \
+         func initialize() -> i32 { return 7; } \
+         export func read() -> i32 { return offset+1; } \
+         export func get() -> i32 { return value[0]; }",
     )
     .unwrap();
     std::fs::write(
         root.path().join("middle.mml"),
-        "import dep; global val value = dep::get(); export func get() -> i32 { return value; }",
+        "import dep; global val value = dep::read(); export func get() -> i32 { return value; }",
     )
     .unwrap();
     let entry = root.path().join("library.mml");
     std::fs::write(
         &entry,
-        "import dep; import middle; global val value = middle::get()+dep::get(); \
-         #[c_abi]# export func answer() -> i32 { return value; }",
+        "import dep; import middle; global val value = dep::read(); \
+         #[c_abi]# export func answer() -> i32 { return middle::get()+dep::get()+value-7; }",
     )
     .unwrap();
     let plan = BuildPlan::discover(&entry, &ImportResolver { lib_dirs: vec![] }).unwrap();
@@ -109,7 +112,7 @@ fn prebuilt_imports_keep_global_init_metadata_and_startup_calls() {
     let source = root.path().join("library.mml");
     std::fs::write(
         &source,
-        "global val value = 7; export func get() -> i32 { return value; }",
+        "global val value = 7; export func get() -> i32 { return value; } export func pure_value()->i32{return 7;}",
     )
     .unwrap();
     let resolver = ImportResolver { lib_dirs: vec![] };
@@ -126,7 +129,7 @@ fn prebuilt_imports_keep_global_init_metadata_and_startup_calls() {
     let report = schedule::build(
         plan,
         BuildOptions {
-            optimize: false,
+            mode: Default::default(),
             module_options: Default::default(),
             output: output.clone(),
             target: mlc_manifest::Target::default().triplet().into(),
@@ -137,7 +140,7 @@ fn prebuilt_imports_keep_global_init_metadata_and_startup_calls() {
         },
         move |request| {
             Ok(CompileOutput {
-                return_sources: Default::default(),
+                summary: generated.summaries[request.target.id.0].clone(),
                 ir: modules.get(&request.target.id.0).cloned(),
                 global_init: inits.get(&request.target.id.0).cloned(),
             })
@@ -152,7 +155,24 @@ fn prebuilt_imports_keep_global_init_metadata_and_startup_calls() {
     let entry = output.join("main.mml");
     std::fs::write(
         &entry,
-        "import library; func main() -> i32 { return library::get(); }",
+        "import library; global val invalid=library::get();func main(){}",
+    )
+    .unwrap();
+    let invalid = BuildPlan::discover(&entry, &resolver).unwrap();
+    let err = generate(
+        &invalid,
+        mlc_manifest::Target::default().triplet(),
+        TargetKind::Bin,
+    )
+    .err()
+    .unwrap();
+    assert!(
+        err.to_string().contains("Global initializer cannot call"),
+        "{err}"
+    );
+    std::fs::write(
+        &entry,
+        "import library; global val ok=library::pure_value(); func main() -> i32 { return library::get()+ok; }",
     )
     .unwrap();
     let plan = BuildPlan::discover(&entry, &resolver).unwrap();

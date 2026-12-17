@@ -30,6 +30,7 @@ pub struct Artifact {
     pub templates: Option<GenericBundle>,
     pub object: Option<PathBuf>,
     pub object_hash: Option<String>,
+    pub source_text: Option<std::sync::Arc<str>>,
 }
 
 pub fn load(path: &Path) -> Result<Artifact, String> {
@@ -43,13 +44,16 @@ pub fn load(path: &Path) -> Result<Artifact, String> {
     {
         return Err("Declaration hash mismatch".into());
     }
-    if manifest.config.object == ObjectMode::Source {
+    let source_text = if manifest.config.object == ObjectMode::Source {
         let source = fs::read(&manifest.config.source_file)
             .map_err(|e| format!("Source unavailable: {e}"))?;
         if content_hash(&source) != manifest.config.file_hash {
             return Err("Source hash mismatch".into());
         }
-    }
+        Some(String::from_utf8(source).map_err(|e| format!("Invalid source: {e}"))?.into())
+    } else {
+        None
+    };
     let root = path.parent().ok_or("Manifest has no parent")?;
     if manifest.config.global_init.is_some() && manifest.config.object_file.is_none() {
         return Err("Global initialization entry requires an object artifact".into());
@@ -65,35 +69,31 @@ pub fn load(path: &Path) -> Result<Artifact, String> {
     {
         return Err("Declaration-only artifacts cannot contain objects or templates".into());
     }
-    let object = match &manifest.config.object_file {
+    let (object, object_hash) = match &manifest.config.object_file {
         Some(name) => {
             let file = referenced_file(root, name)?;
-            if manifest.config.object == ObjectMode::Source {
-                let hash = manifest
-                    .config
-                    .object_hash
-                    .as_deref()
-                    .ok_or("Missing object hash")?;
-                checked_file(root, name, hash)?;
+            let contents = fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+            let hash = content_hash(&contents);
+            if manifest.config.object == ObjectMode::Source
+                && manifest.config.object_hash.as_deref() != Some(hash.as_str())
+            {
+                return Err(format!("Artifact hash mismatch: {}", file.display()));
             }
-            Some(file)
+            (Some(file), Some(hash))
         }
-        None => None,
+        None => (None, None),
     };
     let templates = match &manifest.config.generic {
         Some(name) => {
-            let file = referenced_file(root, name)?;
-            if let Some(hash) = &manifest.config.generic_file_hash {
-                checked_file(root, name, hash)?;
-            } else {
-                return Err("Missing generic file hash".into());
-            }
-            let bundle: GenericBundle = from_binary(&fs::read(file).map_err(|e| e.to_string())?)?;
+            let hash = manifest.config.generic_file_hash.as_deref()
+                .ok_or("Missing generic file hash")?;
+            let bytes = checked_file(root, name, hash)?;
+            let bundle: GenericBundle = from_binary(&bytes)?;
             if bundle.format_version != FORMAT_VERSION
                 || bundle.module_name != manifest.config.module_name
                 || (manifest.config.object == ObjectMode::Source
                     && bundle.source_file != manifest.config.source_file)
-                || semantic_hash(&bundle.module)? != manifest.config.generic_hash
+                || super::template_hash(&bundle.module)? != manifest.config.generic_hash
             {
                 return Err("Generic metadata/hash mismatch".into());
             }
@@ -106,14 +106,6 @@ pub fn load(path: &Path) -> Result<Artifact, String> {
         }
         _ => return Err("Incomplete generic metadata".into()),
     };
-    let object_hash = object
-        .as_ref()
-        .map(|file| {
-            fs::read(file)
-                .map(|bytes| content_hash(&bytes))
-                .map_err(|e| e.to_string())
-        })
-        .transpose()?;
     Ok(Artifact {
         warnings: vec![],
         path: path.to_owned(),
@@ -121,16 +113,17 @@ pub fn load(path: &Path) -> Result<Artifact, String> {
         templates,
         object,
         object_hash,
+        source_text,
     })
 }
 
-fn checked_file(root: &Path, name: &str, expected: &str) -> Result<PathBuf, String> {
+fn checked_file(root: &Path, name: &str, expected: &str) -> Result<Vec<u8>, String> {
     let path = referenced_file(root, name)?;
     let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     if content_hash(&bytes) != expected {
         return Err(format!("Artifact hash mismatch: {}", path.display()));
     }
-    Ok(path)
+    Ok(bytes)
 }
 
 fn referenced_file(root: &Path, name: &str) -> Result<PathBuf, String> {

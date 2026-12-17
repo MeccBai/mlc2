@@ -26,7 +26,7 @@ func<F> check_holder(ptr:F)->i32 {
     if(function_call(borrowed->callback,4,7)!=11){return 6;}
     return 0;
 }
-func main()->i32 {
+#[unsafe]# func main()->i32 {
     if(function_call(global_ptr,4,7)!=7){return 8;}
     var ptr:func(i32,i32)->i32=make();
     if(apply(ptr)!=7){return 9;}

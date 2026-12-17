@@ -19,6 +19,7 @@ use crate::ast::{
 use crate::parser::out::TempVar;
 
 pub(crate) struct VariableDeclaration {
+    pub global_recipe: Option<crate::constant_eval::ConstantValue>,
     pub binding: Rc<Binding>,
     pub initializer: Result<crate::ast::linear::OperandInput, crate::ast::linear::EirError>,
 }
@@ -38,7 +39,7 @@ impl Binding {
         !matches!(self.constant, BindingConstant::Runtime)
     }
 
-    pub(crate) fn constant_value(&self) -> Option<&crate::ast::linear::ConstantData> {
+    pub fn constant_value(&self) -> Option<&crate::ast::linear::ConstantData> {
         match &self.constant {
             BindingConstant::Value(value) => Some(value),
             _ => None,
@@ -84,7 +85,7 @@ impl Binding {
             || matches!(temp_var.ty, Some((out::TempType::ConstStr, _)));
         let array = declared.filter(|ty| {
             matches!(
-                symbols.get_type(*ty).unqualified(),
+                symbols.get_type(*ty).unqualified(symbols),
                 types::CompileType::List(_)
             )
         });
@@ -121,8 +122,7 @@ impl Binding {
         config.set_suppress_pointer_warning(previous_pointer_warning);
         let value = value.ok()?;
         let inferred = value.ty;
-        if (ctxt.is_none() || constant)
-            && (inferred.has_res(symbols) || declared.is_some_and(|ty| ty.has_res(symbols)))
+        if constant && (inferred.has_res(symbols) || declared.is_some_and(|ty| ty.has_res(symbols)))
         {
             config.submit_error(
                 error::CompileError::IllegalUse(IllegalUseError::UnsupportedResourceOperation),
@@ -164,7 +164,8 @@ impl Binding {
                     );
                     return None;
                 }
-                let types::CompileType::Ref(reference) = symbols.get_type(inferred).unqualified()
+                let types::CompileType::Ref(reference) =
+                    symbols.get_type(inferred).unqualified(symbols)
                 else {
                     unreachable!()
                 };
@@ -177,9 +178,12 @@ impl Binding {
             }
             (_, None) => inferred,
         };
-        let mutable_str = symbols.get_type(ty).is_mutable_str();
-        let immutable_str =
-            !mutable_str && matches!(symbols.get_type(ty).unqualified(), types::CompileType::Str);
+        let mutable_str = symbols.get_type(ty).is_mutable_str(symbols);
+        let immutable_str = !mutable_str
+            && matches!(
+                symbols.get_type(ty).unqualified(symbols),
+                types::CompileType::Str
+            );
         let ty = ty.with_immutability(
             constant || immutable_str || temp_var.value_type != ValueType::Flex,
             symbols,
@@ -189,12 +193,15 @@ impl Binding {
         let (mut initializer, recipe) =
             build::prepare_binding(config, value, initializer_type, var_span, symbols).ok()?;
         initializer.target = Some(ty);
+        let mut recipe = recipe;
         let constant_value = if constant {
             let can_defer = recipe.as_ref().is_some_and(|recipe| {
                 (config.ctfe_worker && ctxt.is_some())
                     || (config.semantic.is_some() && !recipe.is_inline())
             });
-            let data = recipe.and_then(|recipe| recipe.evaluate(config, symbols, Some(var_span)));
+            let data = recipe
+                .take()
+                .and_then(|recipe| recipe.evaluate(config, symbols, Some(var_span)));
             if config.is_poisoned() {
                 return None;
             }
@@ -210,7 +217,7 @@ impl Binding {
                     ConstantData::Scalar(literal) => {
                         let mut literal = literal.clone();
                         if matches!(
-                            symbols.get_type(ty).unqualified(),
+                            symbols.get_type(ty).unqualified(symbols),
                             types::CompileType::Enum(_)
                         ) {
                             literal.ty = initializer_type;
@@ -244,6 +251,7 @@ impl Binding {
             symbols,
         );
         Some(VariableDeclaration {
+            global_recipe: if ctxt.is_none() { recipe } else { None },
             binding: Rc::new(Self {
                 constant: BindingConstant::new(constant, constant_value),
                 read_count: Default::default(),

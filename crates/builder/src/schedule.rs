@@ -17,7 +17,7 @@ pub struct BuildOptions {
     #[serde(default)]
     pub module_options: std::collections::HashMap<String, ModuleOptions>,
     #[serde(default)]
-    pub optimize: bool,
+    pub mode: crate::project::BuildMode,
     pub output: PathBuf,
     pub target: String,
     pub compiler_id: String,
@@ -30,7 +30,7 @@ pub struct BuildOptions {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModuleOptions {
-    pub optimize: bool,
+    pub mode: crate::project::BuildMode,
     pub compiler_options: Vec<String>,
 }
 
@@ -43,7 +43,7 @@ pub struct CompileRequest<'a> {
 /// Compilation belongs to the caller: no Rc AST/package crosses worker boundaries.
 /// Returning no IR explicitly creates a declarations-only artifact.
 pub struct CompileOutput {
-    pub return_sources: crate::artifacts::ReturnSources,
+    pub summary: crate::artifacts::InterfaceSummary,
     pub ir: Option<String>,
     pub global_init: Option<String>,
 }
@@ -169,7 +169,7 @@ pub fn build_with_progress(
         &serde_json::to_vec(&(
             &options.target,
             &options.compiler_id,
-            options.optimize,
+            options.mode,
             &options.compiler_options,
             link_inputs,
         ))

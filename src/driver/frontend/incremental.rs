@@ -14,13 +14,12 @@ use std::{
 
 #[derive(Default, Serialize, Deserialize)]
 struct Module {
-    return_sources: artifacts::ReturnSources,
+    summary: artifacts::InterfaceSummary,
     input: String,
     interface: DependencyHash,
     expanded: String,
     ir: String,
     warnings: Vec<(String, usize, usize)>,
-    local_instances: bool,
     ctfe_files: BTreeSet<usize>,
 }
 
@@ -36,7 +35,7 @@ pub(super) struct Session {
     path: Option<PathBuf>,
     state: Snapshot,
     dirty: Vec<bool>,
-    changed_sources: BTreeSet<usize>,
+    changed_interfaces: BTreeSet<usize>,
 }
 
 impl Session {
@@ -51,7 +50,7 @@ impl Session {
                 files: (0..plan.targets.len()).map(|_| Module::default()).collect(),
                 ..Default::default()
             },
-            changed_sources: BTreeSet::new(),
+            changed_interfaces: BTreeSet::new(),
             dirty: vec![true; plan.targets.len()],
         };
         let Some(root) = root else { return Ok(session) };
@@ -101,7 +100,7 @@ impl Session {
             let source = match &target.input {
                 TargetInput::Source { text, .. } => content_hash(text.as_bytes()),
                 TargetInput::Declaration(manifest) => {
-                    content_hash(&artifacts::to_binary(manifest)?)
+                    content_hash(&artifacts::to_binary(&manifest.manifest)?)
                 }
                 TargetInput::Builtin(_) => target.module_name.clone(),
             };
@@ -120,48 +119,47 @@ impl Session {
                     )?;
                     m.dependency_hash()?
                 }
-                TargetInput::Declaration(m) => m.dependency_hash()?,
+                TargetInput::Declaration(m) => m.manifest.dependency_hash()?,
                 TargetInput::Builtin(_) => DependencyHash::default(),
             };
         }
         Ok(session)
     }
 
-    pub fn sources(&self) -> Vec<artifacts::ReturnSources> {
+    pub fn summaries(&self) -> Vec<artifacts::InterfaceSummary> {
         self.state
             .files
             .iter()
-            .map(|f| f.return_sources.clone())
+            .map(|file| file.summary.clone())
             .collect()
     }
 
-    pub fn restore_sources(
+    pub fn restore_summary(
         &self,
         package: &mut mlc_core::ast::symbols::PackageSymbolTable,
         id: usize,
     ) {
-        mlc_builder::eir_sources::install(
-            package,
-            mlc_core::ast::config::FileId::new(id),
-            &self.state.files[id].return_sources,
-        )
+        self.state.files[id]
+            .summary
+            .install(package, mlc_core::ast::config::FileId::from_target(id));
     }
 
-    pub fn record_sources(&mut self, id: usize, sources: artifacts::ReturnSources) {
-        if self.state.files[id].return_sources != sources {
-            self.state.files[id].return_sources = sources;
-            self.changed_sources.insert(id);
+    pub fn record_summary(&mut self, id: usize, summary: artifacts::InterfaceSummary) {
+        let file = &mut self.state.files[id];
+        if file.summary != summary {
+            file.summary = summary;
+            self.changed_interfaces.insert(id);
         }
     }
 
-    // Providers are visited before users. A body edit can change a borrow
-    // contract even if every parameter and the result type stayed identical.
+    // Providers precede users. Body edits can change the resolved interface
+    // even if all declared types remain identical.
     pub fn refresh_imports(&mut self, plan: &BuildPlan, id: usize) {
-        if !self.dirty[id] && !self.changed_sources.is_empty() {
+        if !self.dirty[id] && !self.changed_interfaces.is_empty() {
             self.dirty[id] = plan
                 .visible_imports(plan.targets[id].id)
                 .iter()
-                .any(|dep| self.changed_sources.contains(&dep.0));
+                .any(|dep| self.changed_interfaces.contains(&dep.0));
         }
     }
 
@@ -180,7 +178,7 @@ impl Session {
             }
         }
         Some(Generated {
-            return_sources: self.sources(),
+            summaries: self.summaries(),
             modules,
             global_inits,
             supplement: self.state.supplement.take(),
@@ -236,14 +234,11 @@ impl Session {
         self.dirty[id] || self.state.instances
     }
 
-    pub fn reuse(&mut self, id: usize, local: bool) -> Option<String> {
+    pub fn reuse(&mut self, id: usize) -> Option<String> {
         if self.dirty[id] {
             return None;
         }
         let file = &mut self.state.files[id];
-        if local || file.local_instances {
-            return None;
-        }
         Some(std::mem::take(&mut file.ir))
     }
 
@@ -261,12 +256,11 @@ impl Session {
         }
     }
 
-    pub fn record(&mut self, id: usize, ast: &mlc_core::ast::AbstractSyntaxTree, local: bool) {
+    pub fn record(&mut self, id: usize, ast: &mlc_core::ast::AbstractSyntaxTree) {
         if self.path.is_none() {
             return;
         }
         let file = &mut self.state.files[id];
-        file.local_instances = local;
         file.ctfe_files.clear();
         file.warnings = ast
             .config
@@ -319,7 +313,6 @@ mod tests {
             mlc_manifest::Target::default().triplet(),
             TargetKind::Bin,
             Default::default(),
-            false,
             &Default::default(),
             Some(root.join("build")),
             std::time::Duration::from_secs(3),
@@ -338,6 +331,59 @@ mod tests {
             assert_eq!(actual, expected);
         }
         generated
+    }
+
+    #[test]
+    fn global_interface_tracks_exported_constants_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let data = root.join("data.mml");
+        std::fs::write(
+            root.join("main.mml"),
+            "import data; func main()->i32{return data::k;}",
+        )
+        .unwrap();
+        let check = |value: &str, constant: &str, expected: &[&str]| {
+            std::fs::write(
+                &data,
+                format!("global val x={value};export global const k={constant};"),
+            )
+            .unwrap();
+            build(root, expected);
+        };
+        check("1", "1+2", &["data", "main"]);
+        check("2", "3", &["data"]);
+        check("2", "4", &["data", "main"]);
+        check("true", "4", &["data"]);
+    }
+
+    #[test]
+    fn changed_purity_propagates_through_reexports_and_cached_callers() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(
+            root.join("main.mml"),
+            "import mid;func main()->i32{return mid::f();}",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("mid.mml"),
+            "import dep;export func f()->i32{return dep::get();}",
+        )
+        .unwrap();
+        let edit = |value: &str| {
+            std::fs::write(
+                root.join("dep.mml"),
+                format!("global val x=1;export func get()->i32{{return {value};}}"),
+            )
+            .unwrap()
+        };
+        edit("1");
+        build(root, &["dep", "mid", "main"]);
+        edit("x");
+        build(root, &["dep", "mid", "main"]);
+        edit("x+1");
+        build(root, &["dep"]);
     }
 
     #[test]
@@ -372,6 +418,56 @@ mod tests {
         .unwrap();
         build(root, &["leaf", "middle"]);
         build(root, &[]);
+    }
+
+    #[test]
+    fn cached_entry_keeps_its_optimized_instances_after_dependency_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(
+            root.join("main.mml"),
+            "import dep; func<T> id(x:T)->T{return x;} func main()->i32{return id(dep::get());}",
+        )
+        .unwrap();
+        let compile = |value| {
+            std::fs::write(
+                root.join("dep.mml"),
+                format!("export func get()->i32{{return {value};}}"),
+            )
+            .unwrap();
+            let plan =
+                BuildPlan::discover(&root.join("main.mml"), &ImportResolver { lib_dirs: vec![] })
+                    .unwrap();
+            let result = generate_with_module_configs(
+                &plan,
+                mlc_manifest::Target::default().triplet(),
+                TargetKind::Bin,
+                mlc_codegen::CodegenConfig {
+                    optimized: true,
+                    debug_info: false,
+                },
+                &Default::default(),
+                Some(root.join("build")),
+                std::time::Duration::from_secs(3),
+                Default::default(),
+                false,
+                Some(root),
+                None,
+            )
+            .unwrap();
+            ANALYZED.take();
+            let lowered = LOWERED.take();
+            assert_eq!(lowered.contains(&plan.entry.0), value == 1);
+            assert!(
+                result
+                    .supplement
+                    .unwrap()
+                    .lines()
+                    .any(|line| line.starts_with("define ") && line.contains("main::id<i32>"))
+            );
+        };
+        compile(1);
+        compile(2);
     }
 
     #[test]

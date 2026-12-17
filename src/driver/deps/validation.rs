@@ -1,6 +1,5 @@
 use super::*;
-use mlc_core::ast::builtins::BuiltinModule;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 
 fn modified(path: &Path) -> Result<Option<SystemTime>, String> {
     match fs::metadata(path) {
@@ -8,37 +7,32 @@ fn modified(path: &Path) -> Result<Option<SystemTime>, String> {
             .modified()
             .map(Some)
             .map_err(|e| format!("{}: {e}", path.display())),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(None),
         Err(e) => Err(format!("{}: {e}", path.display())),
     }
 }
 
 impl Dependencies {
-    // Only local candidates can shadow a cached binding. Installed library search
-    // is trusted until the search configuration changes or the selected file vanishes.
+    fn import_root(&self) -> &Path {
+        if self.entry.is_dir() {
+            &self.entry
+        } else {
+            self.entry.parent().unwrap()
+        }
+    }
+
+    // Watch candidate directories even when the current binding is a builtin.
     pub(super) fn directories(
         &self,
+        paths: &PathResolver,
         modules: &[Module],
     ) -> Result<BTreeMap<PathBuf, Directory>, String> {
         let mut dirs = BTreeMap::new();
         for (id, module) in modules.iter().enumerate() {
             let Some(file) = &module.file else { continue };
             for name in module.imports.keys() {
-                let parts = name.split("::").map(str::to_owned).collect::<Vec<_>>();
-                let roots = match BuiltinModule::for_import(&parts) {
-                    Some(BuiltinModule::Meta | BuiltinModule::Ctfe) => continue,
-                    Some(_) => {
-                        BTreeSet::from([self.project_root.as_path(), self.entry.parent().unwrap()])
-                    }
-                    None if file.starts_with(&self.project_root)
-                        || file.starts_with(self.entry.parent().unwrap()) =>
-                    {
-                        BTreeSet::from([file.parent().unwrap()])
-                    }
-                    None => continue,
-                };
-                for root in roots {
-                    let path = root.join(parts[..parts.len() - 1].iter().collect::<PathBuf>());
+                let import = ImportModule::new(name.split("::").map(str::to_owned).collect(), false);
+                for path in plan::import_candidate_directories(paths, self.import_root(), file, &import) {
                     let dir = match dirs.entry(path) {
                         std::collections::btree_map::Entry::Vacant(e) => {
                             let modified = modified(e.key())?;
@@ -98,8 +92,7 @@ impl Dependencies {
                 let import =
                     ImportModule::new(name.split("::").map(str::to_owned).collect(), false);
                 let file = module.file.as_ref().unwrap();
-                let dest =
-                    plan::resolve_import(paths, self.entry.parent().unwrap(), file, &import)?;
+                let dest = plan::resolve_import(paths, self.import_root(), file, &import)?;
                 if dest != snapshot.modules[index].file {
                     self.dirty.insert(file.clone());
                     break;

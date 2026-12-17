@@ -1,4 +1,4 @@
-// function_pointers: Pass a function pointer as an ordinary parameter.
+// function-pointers: Pass a function pointer as an ordinary parameter.
 // Run: mlc run function_pointers.mml
 // Expected output: answer=42
 import std;

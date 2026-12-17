@@ -2,7 +2,7 @@
 use mlc_core::ast::{
     AbstractSyntaxTree, Function, TypeIndex,
     attribute::FuncAttribute,
-    linear::{Callee, ConstantData, Expr, LinearBody},
+    linear::{Callable, Callee, ConstantData, Expr, LinearBody},
     operand::ConstValue,
     symbols::PackageSymbolTable,
     types::base_type::DataType,
@@ -18,7 +18,8 @@ const STEP_LIMIT: usize = 100_000;
 const CALL_LIMIT: usize = 64;
 
 pub struct Interpreter<'a> {
-    module: &'a AbstractSyntaxTree,
+    module: Option<&'a AbstractSyntaxTree>,
+    file: mlc_core::ast::config::FileId,
     symbols: &'a PackageSymbolTable,
 }
 
@@ -51,7 +52,23 @@ impl std::error::Error for EvalError {}
 
 impl<'a> Interpreter<'a> {
     pub fn new(module: &'a AbstractSyntaxTree, symbols: &'a PackageSymbolTable) -> Self {
-        Self { module, symbols }
+        Self {
+            module: Some(module),
+            file: module.config.file_id(),
+            symbols,
+        }
+    }
+
+    /// Evaluate standalone expressions without access to any callable bodies.
+    pub fn for_constants(
+        file: mlc_core::ast::config::FileId,
+        symbols: &'a PackageSymbolTable,
+    ) -> Self {
+        Self {
+            module: None,
+            file,
+            symbols,
+        }
     }
 
     /// Execute a function in this interpreter's module with constant arguments.
@@ -78,27 +95,22 @@ impl<'a> Interpreter<'a> {
 
     fn base(&self, data: DataType, bits: usize, signed: bool) -> TypeIndex {
         self.symbols
-            .file(self.module.config.file_id())
+            .file(self.file)
             .expect("analyzed module")
             .get_base(data, bits, signed)
     }
 
-    fn function(&self, callee: &Callee) -> Result<Callable<'_>, EvalError> {
-        let file_id = self.module.config.file_id();
+    fn function(&self, callee: &Callee) -> Result<CallFrame<'_>, EvalError> {
+        let target = Callable::from_call(callee)
+            .filter(|target| target.file() == self.file)
+            .ok_or(EvalError::ExternalCall)?;
         let body = self
             .module
+            .ok_or(EvalError::ExternalCall)?
             .body
             .iter()
-            .find(|function| match (function, callee) {
-                (Function::Func(function), Callee::Function(index)) => {
-                    index.file_id() == file_id && function.symbol == *index
-                }
-                (Function::Interface(function), Callee::Interface(index)) => {
-                    index.file_id() == file_id && function.symbol == *index
-                }
-                _ => false,
-            });
-        let body = body.ok_or(EvalError::ExternalCall)?;
+            .find(|function| Callable::of(function) == target)
+            .ok_or(EvalError::ExternalCall)?;
         let (params, receiver, returns, attributes) = match body {
             Function::Func(function) => {
                 let symbol = self.symbols.get_function(function.symbol, false);
@@ -125,7 +137,7 @@ impl<'a> Interpreter<'a> {
         let eir = body
             .eir()
             .map_err(|_| EvalError::Invalid("function has no EIR"))?;
-        Ok(Callable {
+        Ok(CallFrame {
             eir,
             params,
             receiver,
@@ -134,7 +146,7 @@ impl<'a> Interpreter<'a> {
     }
 }
 
-struct Callable<'a> {
+struct CallFrame<'a> {
     eir: &'a LinearBody,
     params: &'a [(TypeIndex, String)],
     receiver: Option<TypeIndex>,

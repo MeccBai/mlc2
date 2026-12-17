@@ -7,7 +7,7 @@ use crate::diagnostic::{
 
 fn config() -> Config {
     Config::new(
-        FileId::new(0),
+        FileId::new(1),
         vec![],
         "test".into(),
         "test".into(),

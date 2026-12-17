@@ -14,19 +14,13 @@ pub(super) fn read(path: &Path) -> Result<Index, String> {
         Err(e) => return Err(format!("{}: {e}", path.display())),
     };
     timer.mark("read");
-    if !bytes.starts_with(MAGIC) {
-        return Err(format!(
-            "Invalid dependency index: {}. Run mlc clean --all.",
-            path.display()
-        ));
-    }
-    let (header, payload) = bytes
-        .split_at_checked(12)
-        .ok_or_else(|| format!("Truncated dependency header: {}", path.display()))?;
+    let Some((header, payload)) = bytes.split_at_checked(12).filter(|(header, _)| header.starts_with(MAGIC)) else {
+        return Ok(empty());
+    };
     if header[8..] != mlc_manifest::BUILD_NUMBER.to_le_bytes() {
         return Ok(empty());
     }
-    let index = rmp_serde::from_slice(payload).map_err(|e| format!("{}: {e}", path.display()))?;
+    let index = rmp_serde::from_slice(payload).unwrap_or_else(|_| empty());
     timer.mark("decode");
     Ok(index)
 }

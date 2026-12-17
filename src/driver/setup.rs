@@ -120,8 +120,6 @@ pub(super) fn run(cli: &Cli, selected: &[String], progress: &Progress) -> Result
             job.debug = mode == BuildMode::Debug;
             job.release = mode == BuildMode::Release;
             job.rel_with_info = false;
-            job.optimize = false;
-            job.no_optimize = false;
             build(
                 &job,
                 &GlobalConfig::default(),

@@ -38,7 +38,7 @@ impl Project {
     }
     fn options(&self) -> BuildOptions {
         BuildOptions {
-            optimize: false,
+            mode: Default::default(),
             module_options: Default::default(),
             output: self.root.path().join("out"),
             target: mlc_manifest::Target::default().triplet().into(),
@@ -52,7 +52,7 @@ impl Project {
         build(self.plan(), self.options(), move |_| {
             calls.fetch_add(1, Ordering::SeqCst);
             Ok(CompileOutput {
-                return_sources: Default::default(),
+                summary: Default::default(),
                 ir: None,
                 global_init: None,
             })
@@ -161,7 +161,7 @@ fn per_module_fingerprints_do_not_invalidate_unrelated_nodes() {
     }
     let compile = |_: CompileRequest<'_>| {
         Ok(CompileOutput {
-            return_sources: Default::default(),
+            summary: Default::default(),
             ir: None,
             global_init: None,
         })
@@ -230,7 +230,7 @@ fn compiler_options_invalidate_cache() {
     options.compiler_options.push("optimize".into());
     let report = build(project.plan(), options, |_| {
         Ok(CompileOutput {
-            return_sources: Default::default(),
+            summary: Default::default(),
             ir: None,
             global_init: None,
         })
@@ -292,7 +292,7 @@ fn result_failure_blocks_dependants_but_not_independent_tasks() {
             Err("intentional semantic failure".into())
         } else {
             Ok(CompileOutput {
-                return_sources: Default::default(),
+                summary: Default::default(),
                 ir: None,
                 global_init: None,
             })
@@ -329,7 +329,7 @@ fn llvm_emits_object_cache_detects_corruption_and_link_key_tracks_body() {
         };
         let value = if text.contains("return 2") { 2 } else { 1 };
         Ok(CompileOutput {
-            return_sources: Default::default(),
+            summary: Default::default(),
             global_init: None,
             ir: Some(format!("define i32 @main() {{ ret i32 {value} }}")),
         })
@@ -391,7 +391,7 @@ fn local_directory_wins_and_library_fallback_is_deduplicated() {
 }
 
 #[test]
-fn system_source_wins_over_local_declaration() {
+fn local_declaration_wins_over_library_source() {
     let project = Project::new();
     project.write("main.mml", "func main() {}");
     let artifact = project.build(count()).results[0]
@@ -408,12 +408,7 @@ fn system_source_wins_over_local_declaration() {
         resolver
             .resolve(&project.root.path().join("main.mml"), &import)
             .unwrap(),
-        project
-            .root
-            .path()
-            .join("lib/leaf.mml")
-            .canonicalize()
-            .unwrap()
+        project.root.path().join("leaf.sym").canonicalize().unwrap()
     );
 }
 

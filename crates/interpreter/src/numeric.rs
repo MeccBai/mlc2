@@ -4,6 +4,7 @@ use mlc_core::ast::{
     operand::ConstValue,
     types::{BaseType, CompileType, base_type::DataType},
 };
+use mlc_core::constant_eval::scalar::{Number, float_bits, float_text, wrap};
 use mlc_syntax::operators::Operator;
 
 impl Interpreter<'_> {
@@ -27,7 +28,7 @@ impl Interpreter<'_> {
     }
 
     pub(crate) fn scalar_type(&self, ty: TypeIndex) -> Result<&BaseType, EvalError> {
-        match self.symbols.get_type(ty).unqualified() {
+        match self.symbols.get_type(ty).unqualified(self.symbols) {
             CompileType::Base(base) => Ok(base),
             CompileType::Enum(kind) => self.scalar_type(kind.underlying),
             _ => Err(EvalError::Unsupported("non-scalar numeric operation")),
@@ -48,46 +49,28 @@ impl Interpreter<'_> {
         if input.ty.is_empty() || input.ty == target {
             return Ok(Value::Scalar(input));
         }
-        if self.symbols.get_type(input.ty).unqualified()
-            == self.symbols.get_type(target).unqualified()
+        if self.symbols.get_type(input.ty).unqualified(self.symbols)
+            == self.symbols.get_type(target).unqualified(self.symbols)
         {
             return Ok(Value::scalar(target, input.value));
         }
         let source = self.scalar_type(input.ty)?;
         let output = self.scalar_type(target)?;
-        match (source.data_type(), output.data_type()) {
-            (DataType::Float, DataType::Float) => {
-                float_value(target, output, parse_float(&input, source)?)
-            }
-            (DataType::Float, _) => {
-                let value = parse_float(&input, source)?.trunc();
-                let limit = (1_u128 << (output.bits() - usize::from(output.signed()))) as f64;
-                let min = if output.signed() { -limit } else { 0.0 };
-                if !value.is_finite() || value < min || value >= limit {
-                    return Err(EvalError::Undefined(
-                        "float is outside the integer cast range",
-                    ));
-                }
-                self.integer_cast(value as i128, target)
-            }
-            (_, DataType::Float) => {
-                let value = parse_integer(&input)?;
-                if output.bits() == 32 {
-                    let result = value as f32;
-                    return Ok(Value::scalar(target, result.to_string()));
-                }
-                float_value(target, output, value as f64)
-            }
-            _ => self.integer_cast(parse_integer(&input)?, target),
-        }
+        let value = Number::parse(&input.value, source)
+            .ok_or(EvalError::Invalid("expected scalar"))?
+            .cast(output)
+            .ok_or(EvalError::Undefined(
+                "float is outside the integer cast range",
+            ))?;
+        Ok(Value::scalar(target, value))
     }
 
     fn integer_cast(&self, value: i128, target: TypeIndex) -> Result<Value, EvalError> {
         let output = self.scalar_type(target)?;
-        if output.data_type() == DataType::Boolean {
-            return Ok(Value::scalar(target, ((value & 1) != 0).to_string()));
-        }
-        Ok(Value::scalar(target, wrap(value, output).to_string()))
+        Ok(Value::scalar(
+            target,
+            Number::Integer(value).cast(output).unwrap(),
+        ))
     }
 
     pub(crate) fn unary(
@@ -105,12 +88,8 @@ impl Interpreter<'_> {
             (BitNot, _) => self.integer_cast(!parse_integer(&input)?, ty),
             (LogicalNot, _) => Ok(Value::scalar(ty, (!truth(&input)?).to_string())),
             (BitPattern, DataType::Float) => {
-                let value = parse_float(&input, source)?;
-                let bits = if source.bits() == 32 {
-                    (value as f32).to_bits() as i128
-                } else {
-                    value.to_bits() as i128
-                };
+                let bits =
+                    float_bits(&input.value, source).ok_or(EvalError::Invalid("expected float"))?;
                 self.integer_cast(bits, ty)
             }
             (BitPattern, _) => self.integer_cast(parse_integer(&input)?, ty),
@@ -149,10 +128,16 @@ impl Interpreter<'_> {
                 float_value(
                     left.ty,
                     base,
-                    float_operation(op, a as f32, b as f32)? as f64,
+                    mlc_core::constant_eval::float_operation(op, a as f32, b as f32)
+                        .map_err(EvalError::Unsupported)? as f64,
                 )
             } else {
-                float_value(left.ty, base, float_operation(op, a, b)?)
+                float_value(
+                    left.ty,
+                    base,
+                    mlc_core::constant_eval::float_operation(op, a, b)
+                        .map_err(EvalError::Unsupported)?,
+                )
             };
         }
         let a = parse_integer(&left)?;
@@ -161,25 +146,10 @@ impl Interpreter<'_> {
             return Ok(self.boolean(result));
         }
         let result = match op {
-            Add | Subtract | Multiply => {
-                let value = match op {
-                    Add => a.checked_add(b),
-                    Subtract => a.checked_sub(b),
-                    _ => a.checked_mul(b),
-                };
-                value.filter(|v| wrap(*v, base) == *v)
-                    .ok_or(EvalError::Undefined("integer overflow"))?
+            Add | Subtract | Multiply | Divide | Remainder => {
+                mlc_core::constant_eval::checked_integer(op, a, b, base)
+                    .map_err(EvalError::Undefined)?
             }
-            Divide | Remainder if b == 0 => return Err(EvalError::Undefined("division by zero")),
-            Divide | Remainder if base.signed() && a == -(1_i128 << (base.bits() - 1)) && b == -1 => {
-                return Err(EvalError::Undefined(if matches!(op, Divide) {
-                    "signed division overflow (MIN / -1)"
-                } else {
-                    "signed remainder overflow (MIN % -1)"
-                }));
-            }
-            Divide => a / b,
-            Remainder => a % b,
             BitAnd => a & b,
             BitOr => a | b,
             BitXor => a ^ b,
@@ -195,16 +165,6 @@ impl Interpreter<'_> {
 
     pub(crate) fn boolean(&self, value: bool) -> Value {
         Value::scalar(self.base(DataType::Boolean, 8, false), value.to_string())
-    }
-
-    pub(crate) fn is_zero(&self, value: Value) -> Result<bool, EvalError> {
-        let scalar = value.scalar_value()?;
-        let base = self.scalar_type(scalar.ty)?;
-        if base.data_type() == DataType::Float {
-            Ok(false)
-        } else {
-            Ok(parse_integer(&scalar)? == 0)
-        }
     }
 }
 
@@ -231,24 +191,8 @@ fn parse_float(value: &ConstValue, base: &BaseType) -> Result<f64, EvalError> {
     parsed.map_err(|_| EvalError::Invalid("expected float"))
 }
 
-fn wrap(value: i128, base: &BaseType) -> i128 {
-    let width = base.bits();
-    let range = 1_i128 << width;
-    let value = value & (range - 1);
-    if base.signed() && value >= range / 2 {
-        value - range
-    } else {
-        value
-    }
-}
-
 fn float_value(ty: TypeIndex, base: &BaseType, value: f64) -> Result<Value, EvalError> {
-    let value = if base.bits() == 32 {
-        f64::from(value as f32)
-    } else {
-        value
-    };
-    Ok(Value::scalar(ty, value.to_string()))
+    Ok(Value::scalar(ty, float_text(value, base)))
 }
 
 fn compare<T: PartialOrd>(op: &Operator, left: &T, right: &T) -> Option<bool> {
@@ -261,24 +205,5 @@ fn compare<T: PartialOrd>(op: &Operator, left: &T, right: &T) -> Option<bool> {
         Greater => left > right,
         GreaterOrEqual => left >= right,
         _ => return None,
-    })
-}
-
-fn float_operation<T>(op: &Operator, left: T, right: T) -> Result<T, EvalError>
-where
-    T: std::ops::Add<Output = T>
-        + std::ops::Sub<Output = T>
-        + std::ops::Mul<Output = T>
-        + std::ops::Div<Output = T>
-        + std::ops::Rem<Output = T>,
-{
-    use Operator::*;
-    Ok(match op {
-        Add => left + right,
-        Subtract => left - right,
-        Multiply => left * right,
-        Divide => left / right,
-        Remainder => left % right,
-        _ => return Err(EvalError::Unsupported("floating-point operator")),
     })
 }

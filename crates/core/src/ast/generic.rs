@@ -122,7 +122,7 @@ fn supports_operator(
             Some([_])
         );
     }
-    match symbols.get_type(ty).unqualified() {
+    match symbols.get_type(ty).unqualified(symbols) {
         CompileType::List(_) => matches!(op, Index | IndexMut),
         CompileType::Ref(r) => matches!(op, Index) || (*op == IndexMut && r.mut_base),
         Base(_) if ty.is_integer(symbols) || ty.is_float(symbols) => {
@@ -384,7 +384,7 @@ pub struct GenericTable {
 
 impl GenericTable {
     pub fn new() -> Self {
-        Self::for_file(config::FileId::new(0))
+        Self::for_file(config::FileId::new(1))
     }
 
     pub fn for_file(file_id: config::FileId) -> Self {
@@ -441,7 +441,7 @@ impl TypeIndex {
             return None;
         }
         let value = self.is_immutable(symbols);
-        let ty = symbols.get_type(self).unqualified().clone();
+        let ty = symbols.get_type(self).unqualified(symbols).clone();
         match ty {
             CompileType::MacroType(_) => panic!("Macro metadata reached runtime generic matching"),
             CompileType::Str | Base(_) | Enum(_) => Some(self),

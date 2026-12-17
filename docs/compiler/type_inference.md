@@ -59,11 +59,13 @@ validation and monomorphization remain in the instantiation layer.
 
 ## Layout and migration
 
-Implementation lives in `crates/core/src/infer/`, split by responsibility:
-expression, place, check, constants, constantness, numeric, range, generics, and
-resolve. Existing AST convenience methods delegate here instead of containing
-separate algorithms. Structural leaf-type compatibility remains on the types.
-No additional persistent AST representation or global inference cache is added.
+[Type inference](../../crates/core/src/infer.rs) determines operator results and value categories.
+[Call inference](../../crates/core/src/infer/calls.rs) binds type parameters for ordinary calls,
+methods, associated functions and aggregate initializers. It delegates recursive matching to
+[generics](../../crates/core/src/infer/generics.rs). [Numeric inference](../../crates/core/src/infer/numeric.rs)
+selects integer targets, checks representability and handles literal widening.
 
-Core's mandatory constant evaluation for `const`, range checking and annotations
-still runs during semantic analysis.
+[Symbol resolution](../../crates/core/src/ast/symbols/resolver.rs) resolves names and type syntax.
+[Constant evaluation](../../crates/core/src/constant_eval.rs) materializes values during semantic analysis.
+The EIR builder supplies source spans and emits the resulting operands. These stages share the
+package type pool and do not maintain a separate inference cache.

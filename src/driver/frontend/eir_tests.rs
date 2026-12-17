@@ -2,11 +2,19 @@ use super::*;
 use mlc_builder::{llvm::IrCompiler, paths::HOST_TRIPLET, project::SafeConfig};
 
 fn generate_eir(source: &str, safe: SafeConfig, optimized: bool) -> Result<String, Report> {
+    Ok(generate_outputs(source, safe, optimized)?
+        .modules
+        .into_iter()
+        .map(|(_, ir)| ir)
+        .collect())
+}
+
+fn generate_outputs(source: &str, safe: SafeConfig, optimized: bool) -> Result<Generated, Report> {
     let root = tempfile::tempdir().unwrap();
     let entry = root.path().join("main.mml");
     std::fs::write(&entry, source).unwrap();
     let plan = super::test_support::plan(&entry);
-    let generated = generate_with_module_configs(
+    generate_with_module_configs(
         &plan,
         HOST_TRIPLET,
         TargetKind::Bin,
@@ -14,7 +22,6 @@ fn generate_eir(source: &str, safe: SafeConfig, optimized: bool) -> Result<Strin
             debug_info: false,
             optimized,
         },
-        optimized,
         &HashMap::new(),
         None,
         std::time::Duration::from_secs(3),
@@ -22,8 +29,94 @@ fn generate_eir(source: &str, safe: SafeConfig, optimized: bool) -> Result<Strin
         false,
         None,
         None,
-    )?;
-    Ok(generated.modules.into_iter().map(|(_, ir)| ir).collect())
+    )
+}
+
+#[test]
+fn reachability_crosses_instance_boundaries() {
+    let source = "func<T> unused(x:T)->T{return x;} func dead()->i32{return unused(1);} \
+        func helper()->i32{return 3;} func<T> live(x:T)->i32{return helper();} \
+        func main()->i32{return live(1);}";
+    for optimized in [false, true] {
+        let output = generate_outputs(source, SafeConfig::default(), optimized).unwrap();
+        let ir = output
+            .modules
+            .iter()
+            .map(|(_, ir)| ir.as_str())
+            .chain(output.supplement.as_deref())
+            .collect::<Vec<_>>();
+        for (name, expected) in [
+            ("unused<i32>", !optimized),
+            ("dead", !optimized),
+            ("helper", true),
+            ("live<i32>", true),
+        ] {
+            assert_eq!(
+                ir.iter()
+                    .flat_map(|module| module.lines())
+                    .any(|line| line.starts_with("define ")
+                        && line.contains(&format!("main::{name}"))),
+                expected,
+                "{name}: {ir:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn global_resources_have_program_lifetime_and_cannot_be_moved() {
+    let declarations = r#"
+        import std::mem;
+        unit State { pub owner:res $mut i32; };
+        #[unsafe]# func make()->res $mut i32 {return std::mem::alloc<i32>(1);}
+        global val state=State{make()};
+        global val direct:res=make();
+    "#;
+    let valid = format!("{declarations} func main(){{val p=@state;val q=direct;}}");
+    let ir = generate_eir(&valid, SafeConfig::default(), false).unwrap();
+    assert!(ir.contains(r#"@"main::state" = global"#), "{ir}");
+    assert!(
+        !ir.contains(r#"call void @"main::State::deconstruct""#),
+        "{ir}"
+    );
+    for move_check in [true, false] {
+        for from in ["state.owner", "direct"] {
+            let source = format!("{declarations} func main(){{var b:res={from};}}");
+            let safe = SafeConfig {
+                move_check,
+                ..SafeConfig::default()
+            };
+            let error = generate_eir(&source, safe, false).unwrap_err().to_string();
+            assert!(
+                error.contains("Cannot move a resource out of global storage"),
+                "{error}"
+            );
+        }
+    }
+}
+
+#[test]
+fn folds_only_safe_constant_expressions_and_keeps_runtime_guards() {
+    let source = "export func with_divisor(d:i32,i:i32)->i32{var a=[4,5];val x=1/d;val y=a[i];return 2+3;} func main()->i32{return 0;}";
+    for optimized in [false, true] {
+        let ir = generate_eir(source, SafeConfig::default(), optimized).unwrap();
+        assert!(ir.contains("sdiv i32") && ir.contains("llvm.trap"), "{ir}");
+        assert!(ir.contains("icmp ult"), "{ir}");
+        assert_eq!(ir.contains(" = add i32"), !optimized, "{ir}");
+    }
+}
+
+#[test]
+fn reachability_keeps_callbacks_and_drops_unused_functions() {
+    let source = "func dead()->i32{return dead();} func init_value()->i32{return 4;} global val value=init_value(); func callback()->i32{return 8;} export func external()->i32{return 11;} func main()->i32{val p=function_get(callback);return function_call(p)+value;}";
+    let ir = generate_eir(source, SafeConfig::default(), true).unwrap();
+    assert!(!ir.contains("main::dead"), "{ir}");
+    assert!(
+        ir.contains("main::callback")
+            && ir.contains("main::external")
+            && ir.contains("main::init_value"),
+        "{ir}"
+    );
 }
 
 #[test]
@@ -48,9 +141,9 @@ fn float_division_is_unguarded() {
 
 #[test]
 fn division_and_remainder_respect_divide_guards() {
-    let source = "func divide(x:f64,y:f64)->f64{return x/y;} \
-        func test(x:i32,y:i32)->bool{return y!=0 && x%y!=0;} \
-        func discarded(x:i32,y:i32){val unused = x/y;} \
+    let source = "export func divide(x:f64,y:f64)->f64{return x/y;} \
+        export func test(x:i32,y:i32)->bool{return y!=0 && x%y!=0;} \
+        export func discarded(x:i32,y:i32){val unused = x/y;} \
         func main()->i32{return 0;}";
     let safe = SafeConfig::default();
     let ir = generate_eir(source, safe, true).unwrap();
@@ -109,7 +202,10 @@ fn static_zero_divisors_are_rejected_independently_of_runtime_guards() {
         let source = format!("func main()->i32{{return {expr};}}");
         let report = generate_eir(&source, safe, false).unwrap_err();
         let message = &report.diagnostics[0].message;
-        assert!(message.starts_with("[Safe]") && message.contains(reason), "{message}");
+        assert!(
+            message.starts_with("[Safe]") && message.contains(reason),
+            "{message}"
+        );
     }
 
     // The zero in the following multiplication is not the divisor.
@@ -211,7 +307,7 @@ fn array_bounds_check_constant_indices_without_a_runtime_guard() {
             "2",
         ),
         (
-            "global val a=[1,2];global val x=a[3];func main()->i32{return x;}",
+            "global const a=[1,2];global val x=a[3];func main()->i32{return x;}",
             "3",
         ),
     ] {
@@ -230,7 +326,7 @@ fn array_bounds_check_constant_indices_without_a_runtime_guard() {
 
 #[test]
 fn dynamic_array_indices_are_guarded_only_when_enabled() {
-    let source = "func at(index:i32)->i32{var a=[1,2];return a[index];}         func pointer_at(p:$i32,index:i32)->i32{return p[index];}         func main()->i32{var a=[1,2];return a[1];}";
+    let source = "export func at(index:i32)->i32{var a=[1,2];return a[index];}         export func pointer_at(p:$i32,index:i32)->i32{return p[index];}         func main()->i32{var a=[1,2];return a[1];}";
     let safe = SafeConfig::default();
     let guarded = generate_eir(source, safe, true).unwrap();
     assert_eq!(

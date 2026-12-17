@@ -21,7 +21,7 @@ impl Statement {
         function: bool,
     ) -> Option<Self> {
         let span = value.1;
-        let expression = build::resolve(config, value.clone(), symbols, Some(context)).ok()?;
+        let expression = build::resolve(config, value, symbols, Some(context)).ok()?;
         let fail = |config: &mut Config, reason: &str| {
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
@@ -32,7 +32,7 @@ impl Statement {
         };
         let ty = expression.ty;
         if ty.is_empty()
-            || !matches!(symbols.get_type(ty).unqualified(), types::CompileType::Base(base) if base.data_type() == types::base_type::DataType::Boolean)
+            || !matches!(symbols.get_type(ty).unqualified(symbols), types::CompileType::Base(base) if base.data_type() == types::base_type::DataType::Boolean)
         {
             fail(config, "check requires a bool condition");
             return None;
@@ -41,52 +41,34 @@ impl Statement {
             if !config.ctfe_worker {
                 return None;
             }
-            use crate::parser::out::{TempCallee, TempExpr, TempLiteralKind, TempPath, TempScope};
-            let literal = |text: String| {
-                (
-                    TempExpr::Literal {
-                        kind: TempLiteralKind::String,
-                        text: serde_json::to_string(&text).expect("string literal"),
-                    },
-                    span,
-                )
+            // A compiler-generated check must not depend on imports or module shadowing.
+            use crate::ast::linear::{Intrinsic, OperandInput, OperandSource};
+            let input = |source| OperandInput {
+                source,
+                target: None,
+                transfer: None,
             };
-            let reason = (
-                TempExpr::Call {
-                    callee: TempCallee::Expr(Box::new((
-                        TempExpr::Path(TempPath {
-                            segments: ["std", "builtin", "__panic"].map(str::to_owned).to_vec(),
-                        }),
-                        span,
-                    ))),
-                    args: vec![
-                        literal("precondition returned false".into()),
-                        literal(config.current_file().into()),
-                    ],
-                },
-                span,
-            );
-            return Some(Self::new(
-                config,
-                (
-                    TempStmt::If {
-                        condition: (
-                            TempExpr::Unary {
-                                op: mlc_syntax::operators::Operator::LogicalNot,
-                                value: Box::new(value),
-                            },
-                            span,
-                        ),
-                        then_scope: TempScope {
-                            statements: vec![(TempStmt::Expression(reason), span)],
-                        },
-                        else_scope: None,
-                    },
+            let text = |value| {
+                input(OperandSource::String {
+                    value,
+                    expected: None,
                     span,
-                ),
-                symbols,
-                Some(context),
-            ));
+                })
+            };
+            let failure = input(OperandSource::Intrinsic {
+                op: Intrinsic::Panic,
+                result_type: None,
+                values: vec![
+                    text("precondition returned false".into()),
+                    text(config.current_file().into()),
+                ],
+                span,
+            });
+            return Some(Self::IfBlock(super::IfStatement {
+                condition: expression.into_input(span).ok()?,
+                then_branch: vec![],
+                else_branch: Some(vec![Self::Evaluate(failure)]),
+            }));
         }
         if !expression.has_constant_recipe() {
             fail(config, "check requires a compile-time condition");
@@ -177,7 +159,7 @@ impl Statement {
                     let reason = match value.into_constant(config, symbols) {
                         Some(ConstantData::Scalar(value))
                             if !ty.is_empty()
-                                && matches!(symbols.get_type(ty).unqualified(), types::CompileType::Base(base) if base.data_type() == types::base_type::DataType::Boolean) =>
+                                && matches!(symbols.get_type(ty).unqualified(symbols), types::CompileType::Base(base) if base.data_type() == types::base_type::DataType::Boolean) =>
                         {
                             if value.value == "true" || value.value == "1" {
                                 None

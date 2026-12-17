@@ -23,8 +23,7 @@ pub(super) fn run(
             ))
         })
         .collect::<Result<_, String>>()?;
-    if let TargetInput::Declaration(_) = &target.input {
-        let artifact = artifacts::load(&target.file)?;
+    if let TargetInput::Declaration(artifact) = &target.input {
         if artifact.manifest.config.object == ObjectMode::Source
             && artifact.manifest.config.dependencies != hashes
         {
@@ -38,23 +37,24 @@ pub(super) fn run(
             return Err("Prebuilt object target does not match build target".into());
         }
         timing.mark("declaration");
-        return Ok(NodeResult::Declaration(artifact));
+        return Ok(NodeResult::Declaration((**artifact).clone()));
     }
     let TargetInput::Source { text, module, .. } = &target.input else {
         unreachable!()
     };
     let file_hash = artifacts::content_hash(text.as_bytes());
     let module_options = options.module_options.get(&target.module_name);
-    let optimize = module_options
-        .map(|module| module.optimize)
-        .unwrap_or(options.optimize);
+    let mode = module_options
+        .map(|module| module.mode)
+        .unwrap_or(options.mode);
+    let optimize = mode.optimized();
     let compiler_options = module_options
         .map(|module| &module.compiler_options)
         .unwrap_or(&options.compiler_options);
     let build_key = artifacts::semantic_hash(&(
         &options.target,
         &options.compiler_id,
-        optimize,
+        mode,
         optimize.then_some(crate::llvm::OPTIMIZATION_PIPELINE),
         compiler_options,
         options.module_fingerprints.get(&target.module_name),
@@ -92,8 +92,8 @@ pub(super) fn run(
         return Err("Global initialization entry requires generated IR".into());
     }
     let mut manifest = Manifest::source_interface(module, hashes, compiled.global_init)?;
-    if !compiled.return_sources.is_empty() {
-        manifest.symbols.return_sources = compiled.return_sources;
+    if manifest.symbols.summary != compiled.summary {
+        manifest.symbols.summary = compiled.summary;
         manifest.config.symbols_hash = manifest.computed_symbols_hash()?;
     }
     let templates = artifacts::has_templates(module).then(|| GenericBundle {

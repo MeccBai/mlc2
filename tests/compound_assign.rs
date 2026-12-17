@@ -1,3 +1,5 @@
+#[cfg(windows)]
+mod support;
 use std::{fs, process::Command};
 
 fn compile(source: &str) -> std::process::Output {
@@ -30,6 +32,37 @@ fn immutable_and_invalid_places_are_rejected() {
         assert!(error.contains("error:"), "{error}");
         assert!(!error.contains("panicked"), "{error}");
     }
+}
+
+#[test]
+fn compound_assignment_rejects_mutation_of_its_borrowed_left_operand() {
+    let scalar = compile(
+        "func change(p:$mut i32)->i32{$p=100;return 2;} func main(){var x=1;x+=change(@mut x);}",
+    );
+    assert!(!scalar.status.success());
+    assert!(
+        String::from_utf8_lossy(&scalar.stderr).contains("Access conflicts with a live borrow"),
+        "{scalar:?}"
+    );
+    let output = compile(
+        r#"
+        unit Pair { pub value:i32; }
+        #[operator(Add)]#
+        pub Pair::func add(self, other:$Pair)->Pair {
+            return Pair{self->value + other->value};
+        }
+        func change_pair(p:$mut Pair)->Pair { $p=Pair{100}; return Pair{2}; }
+        func main() {
+            var pair=Pair{1};
+            pair += change_pair(@mut pair);
+        }
+    "#,
+    );
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && error.contains("Access conflicts with a live borrow"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -83,8 +116,8 @@ func main()->i32 {
     var count=0; var a:[i32:1]=[10];
     a[index(@mut count)]+=2+3;
     if(count!=1 || a[0]!=15){return 6;}
-    x=1; x+=change(@mut x);
-    if(x!=3){return 9;}
+    x=1; var separate=0; x+=change(@mut separate);
+    if(x!=3 || separate!=100){return 9;}
     var alias = [1,2];
     alias = [alias[1],alias[0]];
     if(alias[0]!=2 || alias[1]!=1){return 10;}
@@ -99,8 +132,9 @@ func main()->i32 {
         pairs[index(@mut pair_index_calls)] += rhs;
         if(pairs[0].value!=10 || pair_index_calls!=1){return 14;}
         var changed=Pair{1};
-        changed += change_pair(@mut changed);
-        if(changed.value!=6){return 16;}
+        var touched=Pair{0};
+        changed += change_pair(@mut touched);
+        if(changed.value!=6 || touched.value!=100){return 16;}
     }
     if(pairs[0].add(@rhs,4).value!=16){return 15;}
     return 0;
@@ -108,7 +142,10 @@ func main()->i32 {
 "#,
     )
     .unwrap();
-    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let installation = std::path::Path::new(env!("CARGO_BIN_EXE_mlc"))
+        .parent()
+        .unwrap();
+    let target = mlc_manifest::Target::default();
     for mode in ["--default", "--release", "--debug"] {
         let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
             .current_dir(root.path())
@@ -120,16 +157,9 @@ func main()->i32 {
                 mode,
                 "--linker",
             ])
-            .arg(repository.join("tools").join(format!(
-                "{}{}",
-                mlc_manifest::Target::default().linker(),
-                mlc_manifest::EXE_SUFFIX
-            )))
+            .arg(support::linker(installation, target))
             .arg("--runtime-dir")
-            .arg(repository.join(format!(
-                "runtimes/{}",
-                mlc_manifest::Target::default().triplet()
-            )))
+            .arg(support::runtime(installation, target))
             .args(["--triplet", mlc_manifest::Target::default().triplet()])
             .output()
             .unwrap();

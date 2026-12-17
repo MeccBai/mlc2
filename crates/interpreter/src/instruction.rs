@@ -96,13 +96,7 @@ impl Execution<'_, '_> {
                     Operand::Value(self.interpreter.binary(op, left, right)?),
                 )
             }
-            CheckNonZero { divisor, .. } => {
-                let value = self.value(frame, divisor)?;
-                if self.interpreter.is_zero(value)? {
-                    return Err(EvalError::Undefined("division by zero"));
-                }
-                return Ok(None);
-            }
+
             Unary { dst, op, input, .. } => {
                 let input = self.value(frame, input)?;
                 (
@@ -200,7 +194,12 @@ impl Execution<'_, '_> {
                 "owned type requires destructor execution",
             ));
         }
-        match self.interpreter.symbols.get_type(ty).unqualified() {
+        match self
+            .interpreter
+            .symbols
+            .get_type(ty)
+            .unqualified(self.interpreter.symbols)
+        {
             CompileType::List(list) if !structure && values.len() <= list.length => {
                 for _ in values.len()..list.length {
                     values.push(self.zero(list.element_type)?);
@@ -287,7 +286,7 @@ impl Execution<'_, '_> {
                         Ok(Value::scalar(ty, value.len().to_string()))
                     }
                     StrFirstByte => {
-                        let byte = value.as_bytes().first().copied().unwrap_or_default();
+                        let byte = mlc_core::constant_eval::scalar::first_byte(&value);
                         Ok(Value::scalar(required_type(ty)?, byte.to_string()))
                     }
                     StrPtr => Ok(Value::StringPointer(value)),
@@ -321,9 +320,7 @@ impl Execution<'_, '_> {
                     return Ok(Value::scalar(required_type(ty)?, byte.to_string()));
                 }
                 let length = index()?;
-                let view = start
-                    .checked_add(length)
-                    .and_then(|end| text.get(start..end))
+                let view = mlc_core::constant_eval::scalar::string_view(&text, start, length)
                     .ok_or(EvalError::Undefined(
                         "string view is outside valid UTF-8 boundaries",
                     ))?;

@@ -210,7 +210,7 @@ impl UnitType {
                 return *visiting;
             }
             active.insert(ty, true);
-            let cyclic = match symbols.get_type(ty).unqualified() {
+            let cyclic = match symbols.get_type(ty).unqualified(symbols) {
                 super::CompileType::Unit(unit) => unit
                     .members
                     .iter()
@@ -405,6 +405,31 @@ impl UnitType {
             }
         }
 
+        let template = symbols
+            .local()
+            .generics
+            .units
+            .get_by_name(&self.name)
+            .unwrap_or_else(|| {
+                symbols
+                    .local_mut()
+                    .generics
+                    .units
+                    .insert(self.name.clone(), self.clone())
+            });
+        use crate::ast::function::instantiate::{InstanceIndex, InstanceKey, Template};
+        let active_key = InstanceKey::new(
+            Template::Unit(template),
+            arguments.clone(),
+            &self.const_generics,
+            &config.const_arguments,
+        );
+        if let Some(InstanceIndex::Type(id)) = temp_actives.borrow().get(&active_key) {
+            return Some(*id);
+        }
+        if let Some(InstanceIndex::Type(id)) = symbols.local().instances.get(&active_key) {
+            return Some(*id);
+        }
         let mut instance_args = arguments
             .iter()
             .map(|ty| ty.format(symbols))
@@ -415,12 +440,8 @@ impl UnitType {
             }),
         );
         let instance_name = SymbolName::generic_instance(&self.name, &instance_args);
-        let active_key = (config.file_id(), instance_name.clone());
-        let ident = get_ident(&instance_name);
 
-        if let Some(instance_index) = symbols.local().types.get_by_name(&ident) {
-            return Some(instance_index);
-        }
+        let ident = get_ident(&instance_name);
 
         let mut temp_instance = UnitType::empty();
         temp_instance.name = instance_name.clone();
@@ -479,18 +500,6 @@ impl UnitType {
             return None;
         };
 
-        let template = symbols
-            .local()
-            .generics
-            .units
-            .get_by_name(&self.name)
-            .unwrap_or_else(|| {
-                symbols
-                    .local_mut()
-                    .generics
-                    .units
-                    .insert(self.name.clone(), self.clone())
-            });
         let mut instance = UnitType {
             resource: self.resource.as_ref().map(|p| p.declaration.clone().into()),
             const_generics: vec![],
@@ -513,7 +522,7 @@ impl UnitType {
                     .collect(),
                 concrete: true,
             }),
-            name: instance_name,
+            name: instance_name.clone(),
             members: new_members,
             attributes: self.attributes.clone(),
             generics: Vec::new(),
@@ -545,10 +554,14 @@ impl UnitType {
         if !self.const_generics.is_empty() {
             Self::check_layout(holder_index, config, symbols, span);
             if config.is_poisoned() {
-                symbols.local_mut().types.forget_name(&active_key.1);
+                symbols.local_mut().types.forget_name(&instance_name);
                 return None;
             }
         }
+        symbols
+            .local_mut()
+            .instances
+            .insert(active_key, InstanceIndex::Type(holder_index));
         Some(holder_index)
     }
 

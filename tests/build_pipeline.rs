@@ -4,12 +4,10 @@ use mlc_builder::{
     schedule::{self, BuildOptions, CompileOutput, CompileRequest, NodeResult},
 };
 use mlc_codegen::IrGenerator;
-use mlc_core::{
-    ast::{
-        AbstractSyntaxTree,
-        config::{Config, FileId},
-        symbols::PackageSymbolTable,
-    },
+use mlc_core::ast::{
+    AbstractSyntaxTree,
+    config::{Config, FileId},
+    symbols::PackageSymbolTable,
 };
 use mlc_diagnostic::{error::ErrorHandle, warning::WarningHandle};
 
@@ -19,7 +17,7 @@ fn compile(request: CompileRequest<'_>) -> Result<CompileOutput, String> {
     };
     let file = request.target.file.to_string_lossy().into_owned();
     let config = Config::new(
-        FileId::new(request.target.id.0),
+        FileId::from_target(request.target.id.0),
         vec![],
         request.target.module_name.clone(),
         file.clone(),
@@ -41,7 +39,7 @@ fn compile(request: CompileRequest<'_>) -> Result<CompileOutput, String> {
     generator
         .finish()
         .map(|ir| CompileOutput {
-            return_sources: Default::default(),
+            summary: Default::default(),
             ir: Some(ir),
             global_init: None,
         })
@@ -59,7 +57,7 @@ fn text_to_ast_to_ir_to_object_and_incremental_cache() {
     .unwrap();
     let resolver = ImportResolver { lib_dirs: vec![] };
     let options = BuildOptions {
-        optimize: false,
+        mode: Default::default(),
         module_options: Default::default(),
         output: root.path().join("out"),
         target: mlc_manifest::Target::default().triplet().into(),
@@ -94,7 +92,7 @@ fn semantic_error_is_a_node_result_and_publishes_no_manifest() {
     std::fs::write(&entry, "func main() -> i32 { return unknown; }").unwrap();
     let plan = BuildPlan::discover(&entry, &ImportResolver { lib_dirs: vec![] }).unwrap();
     let options = BuildOptions {
-        optimize: false,
+        mode: Default::default(),
         module_options: Default::default(),
         output: root.path().join("out"),
         target: mlc_manifest::Target::default().triplet().into(),
@@ -130,7 +128,7 @@ fn package_backed_cross_file_ast_and_generic_instances_emit_valid_llvm_object() 
         assert!(errors.is_empty());
         let file = format!("{module}.mml");
         let config = Config::new(
-            FileId::new(id),
+            FileId::from_target(id),
             vec![],
             module.into(),
             file.clone(),
@@ -138,7 +136,7 @@ fn package_backed_cross_file_ast_and_generic_instances_emit_valid_llvm_object() 
             WarningHandle::new(file),
         );
         if id == 1 {
-            package.set_imports(FileId::new(id), [FileId::new(0)]);
+            package.set_imports(FileId::from_target(id), [FileId::from_target(0)]);
         }
         let mut ast = AbstractSyntaxTree::new(config, temp.unwrap());
         ast.export(&mut package);

@@ -13,7 +13,7 @@ CLI 由同目录的 `mlc`、`mlc-build`、`mlc-fmt` 组成，用户仍统一调�
 
 增量构建先比较 `mlc.deps` 记录的修改时间和文件大小。两者都相同时跳过内容读取，否则校验内容哈希。若只有时间戳变化，更新记录即可复用原产物。若外部工具修改了内容却保留相同大小和时间戳，请运行 `mlc clean --all` 后重建。
 
-源码未变化且最终产物可复用时，构建器信任自产的对象、符号、泛型和文档文件。手动删除中间产物不会触发重建。如需恢复，可执行 `mlc clean` 后重新构建。库搜索默认信任上次选中的路径。项目目录新增同名模块会触发重新绑定。仅在更高优先级的库目录新增同名文件时，可用 `mlc clean --all` 强制重新搜索。旧 JSON 格式的 `mlc.deps` 需要先删除或使用该命令清理。
+源码未变化且最终产物可复用时，构建器信任自产的对象、符号、泛型和文档文件。手动删除中间产物不会触发重建。如需恢复，可执行 `mlc clean` 后重新构建。项目或库目录新增、删除同名模块时，增量构建会重新检查受影响的导入。损坏或不兼容的项目缓存会在下次读取时自动重建，包含旧 JSON 格式的 `mlc.deps`。通过 `mlc setup` 安装的包声明若缺失或损坏，请按报错中的路径检查并运行 `mlc setup`。
 
 `build` 和 `fmt` 在交互终端的 stderr 显示分阶段进度条，结束后输出总耗时，
 失败也输出耗时。重定向或管道中不输出动态进度控制字符，保留普通结果摘要。
@@ -114,7 +114,7 @@ mlc example ffi-resource > ffi_resource.mml
 mlc run ffi_resource.mml
 mlc ll main.mml             # 仅生成 LLVM IR，默认 build/ll/<mode>/<triplet>
 mlc ll main.mml -o ir       # 指定 .ll 输出目录
-mlc symbols packages/c_std/0.4.0/source/c_std/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
+mlc symbols packages/c_std/0.4.1/source/c_std/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
 mlc symbols c_api.toml -o declarations/c_api.sym
 mlc symbols native.h       # 固定宽度 C 声明 → native.sym
 mlc symbols native.h --module c_std::native --triplet x86_64-pc-windows-msvc
@@ -143,6 +143,8 @@ TOML 沿用原有字段和 `$none` 表示法。
 
 Type 仅为 bin/static/shared。project target 的 Triplet、LibDirs、LibCacheDir
 覆盖项目与全局配置；CLI 的 --triplet、--lib-dir、-o 优先于配置。
+
+所有导入都依次查找项目、当前目标 triplet、通用目录和编译器内建模块。同一层内按 `LibDirs` 的配置顺序查找。例如 `LibDirs = ["a", "b"]` 时，`b/<triplet>/leaf.mml` 优先于 `a/universal/leaf.mml`。通用目录也支持直接放在库根目录的模块。项目中的 `std/atomic.mml` 可以覆盖标准库的同名模块。
 可用 --config 指定全局配置文件。用 -j 或 --jobs 设置构建并发数。
 
 ## 链接选项
@@ -170,7 +172,7 @@ target Mode > Project Mode > default。省略 Profile 的现有项目仍可使�
 显式 Profile="default" 也会覆盖旧 Mode。`mlc build` 构建全部 target 时分别使用各自配置。
 显式 `.mml` 入口仍不读取 Project.toml。
 
-Use `--default` (neither optimization nor debug information), `--debug` (debug information only), `--release` (optimization only), or `--rel-with-info` (both). These flags are mutually exclusive. Project and target tables accept the matching `Mode = "default"`, `"debug"`, `"release"`, or `"rel-with-info"`; explicit flags take precedence. `--optimize` / `--no-optimize` override the optimization setting only. Standalone source files ignore Project.toml. The default is no optimization and no debug information. See [basic debugging information](debug-info.md) for PDB output and stepping rules.
+Use `--default` (neither optimization nor debug information), `--debug` (debug information only), `--release` (optimization only), or `--rel-with-info` (both). These flags are mutually exclusive. Project and target tables accept the matching `Mode = "default"`, `"debug"`, `"release"`, or `"rel-with-info"`; explicit flags take precedence. Standalone source files ignore Project.toml. The default is no optimization and no debug information. See [basic debugging information](debug-info.md) for PDB output and stepping rules.
 
 构建目录按模式隔离：对象为 `build/objects/<mode>/<triplet>/`，IR 为 `build/ll/<mode>/<triplet>/`，最终产物为 `build/<mode>/main.exe`（PDB 同目录）。`-o` 替换整个 build 根目录。
 

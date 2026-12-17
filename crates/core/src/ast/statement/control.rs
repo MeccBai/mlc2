@@ -143,20 +143,23 @@ impl Statement {
             );
             return Self::Poison;
         }
-        if matches!(symbols.get_type(ty).unqualified(), CompileType::Base(base)
+        if matches!(symbols.get_type(ty).unqualified(symbols), CompileType::Base(base)
             if base.data_type() == types::base_type::DataType::Boolean)
         {
-            config.submit_error(CompileError::IllegalUse(IllegalUseError::BooleanMatch), span);
+            config.submit_error(
+                CompileError::IllegalUse(IllegalUseError::BooleanMatch),
+                span,
+            );
             return Self::Poison;
         }
         let mut default_seen = false;
-        if matches!(symbols.get_type(ty).unqualified(), types::CompileType::Unit(unit) if unit.variant.is_some())
+        if matches!(symbols.get_type(ty).unqualified(symbols), types::CompileType::Unit(unit) if unit.variant.is_some())
         {
             config.submit_error(CompileError::IllegalUse(IllegalUseError::InvalidUnion { reason: "Union match requires a binding and a reference: match (y = reference); by-value match is not supported".into() }), span);
             return Self::Poison;
         }
         if matches!(
-            symbols.get_type(ty).unqualified(),
+            symbols.get_type(ty).unqualified(symbols),
             types::CompileType::Function(_)
         ) {
             config.submit_error(
@@ -211,7 +214,7 @@ impl Statement {
             parsed.push((pattern, body));
         }
         if !default_seen {
-            let error = match symbols.get_type(ty).unqualified() {
+            let error = match symbols.get_type(ty).unqualified(symbols) {
                 CompileType::Enum(enumeration) => {
                     let missing = enumeration
                         .variants

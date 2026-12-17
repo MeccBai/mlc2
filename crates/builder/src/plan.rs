@@ -2,10 +2,9 @@
 mod paths;
 mod scan;
 
-use crate::artifacts::Manifest;
+use crate::artifacts::Artifact;
 use mlc_syntax::parser::out::TempModule;
-pub use paths::ImportResolver;
-pub use scan::resolve_import;
+pub use paths::{ImportResolver, import_candidate_directories, resolve_import};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -36,8 +35,24 @@ pub enum TargetInput {
         docs: mlc_syntax::parser::documentation::DocPool,
         lines: mlc_syntax::lexer::LineTable,
     },
-    Declaration(Manifest),
+    Declaration(Box<Artifact>),
     Builtin(mlc_core::ast::builtins::BuiltinModule),
+}
+
+impl TargetInput {
+    pub fn declaration_module(artifact: &Artifact) -> TempModule {
+        artifact.templates.as_ref().map_or_else(
+            || artifact.manifest.symbols.declarations(),
+            |bundle| bundle.module.clone(),
+        )
+    }
+
+    pub fn configure_builtins(&self, config: &mut mlc_core::ast::config::Config) {
+        config.builtin_module = match self {
+            Self::Builtin(module) => Some(*module),
+            _ => None,
+        };
+    }
 }
 
 #[derive(Debug, Clone)]

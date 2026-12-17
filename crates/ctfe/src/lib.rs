@@ -18,10 +18,7 @@ use mlc_core::ast::{
     symbols::{PackageSymbolTable, Resolution},
     types::{CompileType, TypeLookup, base_type::DataType},
 };
-use mlc_diagnostic::{
-    error::ErrorHandle,
-    warning::{Warning, WarningHandle},
-};
+use mlc_diagnostic::warning::Warning;
 use mlc_syntax::parser::out::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -189,6 +186,10 @@ impl Executor {
         }
         let mut package = PackageSymbolTable::new();
         package.ctfe_worker = true;
+        let pipeline = mlc_builder::frontend::Pipeline {
+            plan: &self.plan,
+            layout: host_layout,
+        };
         let mut asts = Vec::new();
         for id in self.order(owner) {
             let target = &self.plan.targets[id.0];
@@ -196,49 +197,27 @@ impl Executor {
             if id.0 == owner {
                 module.extend(wrapper.clone().unwrap());
             }
-            let file = target.file.to_string_lossy().into_owned();
-            let mut config = Config::new(
-                FileId::new(id.0),
-                vec![],
-                target.module_name.clone(),
-                file.clone(),
-                ErrorHandle::new(file.clone()),
-                WarningHandle::new(file),
+            let ast = pipeline.export(
+                &mut package,
+                *id,
+                module,
+                target.file.to_string_lossy().into_owned(),
+                self.release_build,
+                |config| config.ctfe_target_layout = Some(self.layout),
             );
-            config.set_target_layout(host_layout);
-            if let mlc_builder::plan::TargetInput::Source { lines, .. } = &target.input {
-                config.set_source_lines(lines.clone());
-            }
-            config.ctfe_worker = true;
-            config.release_build = self.release_build;
-            if target.module_name == "std::builtin" {
-                config.builtin_module = Some(ast::builtins::BuiltinModule::Builtin);
-            }
-            if let mlc_builder::plan::TargetInput::Builtin(module) = target.input {
-                config.builtin_module = Some(module);
-            }
-            package.set_imports(
-                FileId::new(id.0),
-                self.plan
-                    .visible_imports(*id)
-                    .into_iter()
-                    .map(|id| FileId::new(id.0)),
-            );
-            let mut ast = AbstractSyntaxTree::new(config, module);
-            ast.export(&mut package);
             if ast.config.is_poisoned() {
                 (self.services.check)(&ast)?;
             }
             asts.push(ast);
         }
         for ast in &mut asts {
-            ast.analysis(&mut package);
+            pipeline.analyze(&mut package, ast);
             if ast.config.is_poisoned() {
                 (self.services.check)(ast)?;
             }
         }
         let wrapper_index = package
-            .file(FileId::new(owner))
+            .file(FileId::from_target(owner))
             .unwrap()
             .functions
             .get_by_name(&"__mlc_ctfe_value".to_string())
@@ -255,7 +234,7 @@ impl Executor {
         }
         // The generated bridge calls this function outside the analyzed AST.
         package
-            .file_mut(FileId::new(owner))
+            .file_mut(FileId::from_target(owner))
             .unwrap()
             .functions
             .get_mut(wrapper_index)
@@ -283,7 +262,7 @@ impl Executor {
                 &package,
                 self.safe,
                 true,
-                &self.plan.targets[file.index()].file,
+                &self.plan.targets[file.target_index()].file,
             )
             .map_err(|error| error.to_string())?;
             generator.generate(&package, function);
@@ -436,9 +415,6 @@ impl mlc_core::constant_eval::Executor for Executor {
         let result_type = call.result_type;
         let span = call.span;
         let layout = Layout::of(result_type, symbols)?;
-        if layout.pointers() {
-            config.submit_warning(Warning::ConstantPointer, span);
-        }
         if self.target != mlc_builder::paths::HOST_TRIPLET {
             config.submit_warning(
                 Warning::ConstantTarget {
@@ -449,10 +425,10 @@ impl mlc_core::constant_eval::Executor for Executor {
             );
         }
         let source = call.worker_source(symbols)?;
-        let file = call.function.file_id().index();
+        let file = call.function.file_id().target_index();
         self.dependencies
             .borrow_mut()
-            .entry(config.file_id().index())
+            .entry(config.file_id().target_index())
             .or_default()
             .extend(self.order(file).iter().map(|id| id.0));
         let key = format!("{file}:{source}");

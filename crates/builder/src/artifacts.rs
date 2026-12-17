@@ -3,6 +3,7 @@ mod binary;
 pub mod cache;
 mod hashes;
 mod storage;
+mod summary;
 mod symbols;
 #[cfg(test)]
 mod tests;
@@ -13,6 +14,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 pub use storage::{Artifact, ArtifactPaths, convert_c_header, convert_toml, load, publish};
 pub use symbols::Symbols;
+pub use summary::InterfaceSummary;
+/// Resolved type and optional evaluated constant fingerprint, keyed by exported name.
+pub type GlobalSignatures = BTreeMap<String, (String, Option<String>)>;
+pub type Purity = BTreeMap<String, bool>;
 /// Zero-based parameter positions including self. Absence means unknown.
 pub type ReturnSources = BTreeMap<String, Vec<usize>>;
 pub(crate) use symbols::has_templates;
@@ -80,6 +85,17 @@ pub struct GenericBundle {
     pub module: TempModule,
 }
 
+// Exported globals are tracked by resolved signatures. Their raw initializers
+// are still protected by the bundle's file hash, not its dependency hash.
+pub(crate) fn template_hash(module: &TempModule) -> Result<String, String> {
+    use mlc_syntax::parser::out::TempGlobalStmt;
+    let items = module
+        .iter()
+        .filter(|(item, _)| !matches!(item, TempGlobalStmt::Variable(v) if v.exported))
+        .collect::<Vec<_>>();
+    semantic_hash(&items)
+}
+
 impl Manifest {
     pub fn computed_symbols_hash(&self) -> Result<String, String> {
         let (public, external) = self.symbols.public_surface()?;
@@ -104,7 +120,7 @@ impl Manifest {
         global_init: Option<String>,
     ) -> Result<Self, String> {
         let generic_hash = has_templates(module)
-            .then(|| semantic_hash(module))
+            .then(|| template_hash(module))
             .transpose()?
             .unwrap_or_default();
         let mut manifest = Self {

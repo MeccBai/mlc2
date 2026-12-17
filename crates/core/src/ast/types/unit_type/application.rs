@@ -29,6 +29,16 @@ impl UnitType {
         symbols: &mut dyn Resolution,
     ) -> TypeIndex {
         let source = symbols.get_generic_unit(template);
+        use crate::ast::function::instantiate::{InstanceIndex, InstanceKey, Template};
+        let key = InstanceKey::new(
+            Template::Unit(template),
+            arguments.clone(),
+            &source.const_generics,
+            &constants,
+        );
+        if let Some(InstanceIndex::Type(id)) = symbols.local().instances.get(&key) {
+            return *id;
+        }
         let const_keys = source
             .const_generics
             .iter()
@@ -40,9 +50,7 @@ impl UnitType {
             .chain(const_keys.iter().cloned())
             .collect::<Vec<_>>();
         let name = SymbolName::generic_instance(&source.name, &args);
-        if let Some(index) = symbols.local().types.get_by_name(&name) {
-            return index;
-        }
+
         let mut unit = UnitType::empty();
         unit.resource = source.resource.clone();
         unit.name = name.clone();
@@ -56,10 +64,15 @@ impl UnitType {
             const_keys,
             concrete: false,
         });
-        symbols
+        let id = symbols
             .local_mut()
             .types
-            .insert(name, CompileType::Unit(unit))
+            .insert(name, CompileType::Unit(unit));
+        symbols
+            .local_mut()
+            .instances
+            .insert(key, InstanceIndex::Type(id));
+        id
     }
 }
 

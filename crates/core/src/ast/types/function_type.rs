@@ -35,7 +35,7 @@ impl FunctionType {
             signature: FuncIndex::empty(),
         };
         let key = ty.format(symbols);
-        if let Some(index) = symbols.local().types.get_by_name(&key) {
+        if let Some(index) = symbols.local().types.function_index(&ty) {
             return index;
         }
         let name = crate::ast::symbol_name::SymbolName::function_signature(&key);
@@ -110,7 +110,8 @@ impl FunctionType {
             returns: symbol.ret_type,
             c_abi: symbol
                 .attributes
-                .iter().any(crate::ast::attribute::FuncAttribute::uses_c_abi),
+                .iter()
+                .any(crate::ast::attribute::FuncAttribute::uses_c_abi),
             variadic: symbol.params.last().is_some_and(|(_, name)| name == "..."),
             signature,
         }
@@ -152,7 +153,7 @@ impl TypeIndex {
             if ty.is_empty() || !visited.insert(ty) {
                 return false;
             }
-            match types.get_type(ty).unqualified() {
+            match types.get_type(ty).unqualified(types) {
                 super::CompileType::Function(_) => true,
                 super::CompileType::List(list) => visit(list.element_type, types, visited),
                 super::CompileType::Unit(unit) => unit

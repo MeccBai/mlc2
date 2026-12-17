@@ -10,11 +10,15 @@ pub fn content_hash(bytes: &[u8]) -> String {
 pub fn semantic_hash(value: &impl Serialize) -> Result<String, String> {
     let mut value = serde_json::to_value(value).map_err(|e| e.to_string())?;
     strip_positions(&mut value);
-    let bytes = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
+    canonical_hash(&value)
+}
+
+pub(super) fn canonical_hash(value: &Value) -> Result<String, String> {
+    let bytes = serde_json::to_vec(value).map_err(|e| e.to_string())?;
     Ok(content_hash(&bytes))
 }
 
-fn strip_positions(value: &mut Value) {
+pub(super) fn strip_positions(value: &mut Value) {
     match value {
         Value::Object(fields)
             if fields.len() == 3

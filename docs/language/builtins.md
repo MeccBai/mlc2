@@ -107,6 +107,8 @@ func main() -> i32 {
 
 ## Builtin configuration queries
 
+Import `std::builtin` directly or through `std` before calling its functions, including `abort()`. A project module at `std/builtin.mml` overrides the built-in module and uses ordinary function semantics.
+
 `import std::builtin;` exposes `std::builtin::System` with the variants `Windows`,
 `Linux`, and `Macos`. The constant function `std::builtin::host_os()` returns the
 system running the compiler. During cross-compilation it still returns the host

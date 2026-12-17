@@ -45,9 +45,11 @@ let ty = resolve_type(&mut config, temp_type, &mut symbols, type_context);
 `lookup_in(name, scope)` 用于受限名字搜索；旧的 `lookup(name, caller)`
 保留为 Package 的无 import 范围检查查询接口，解析流程不使用它绕过范围。
 
-已经解析的 TypeIndex、FuncIndex、InterfaceIndex 按 file id 访问原始 arena，
-不再通过当前文件 arena 读取外部 index。`TypeLookup` 用于只读类型访问，
-`TypeStorage` 将新的引用、数组、值限定类型存入当前活动 arena。
+已经解析的 TypeIndex、FuncIndex、InterfaceIndex 按所属表访问。
+`FileId(0)` 保留给 Package 共享类型池。基础类型、str、引用、数组、函数指针和
+限定类型由 `TypeStorage` 按结构驻留。文件名称表保存这些类型的索引。
+命名类型的索引仍指向声明文件。`TypeLookup` 负责跨表读取。
+`Qualified` 只保存基础类型索引和限定标记，查找声明位置时先去限定。
 
 名字权限不会截断已知类型的内部依赖。例如公开函数可以返回一个不可直接
 搜索的私有类型，类型检查仍可访问这个 index；其成员访问仍检查 pub。
@@ -64,8 +66,9 @@ let ty = resolve_type(&mut config, temp_type, &mut symbols, type_context);
 开始实例化后，使用定义文件的 Config、名字空间和 import 范围解析参数、
 类型与 body，因此导出模板可以使用自己的私有 helper 和内部类型。
 
-实例及 body 存入定义文件的原始 arena，多个调用方按相同名字和类型参数
-复用同一个实例。递归实例化仍共用 actives 表。符号参数继续保留模板身份，
+实例及 body 存入定义文件的原始 arena。多个调用方按模板类别和索引、
+有序类型索引及带类型的常量值复用实例。递归登记和已完成缓存共用
+`InstanceKey`，显示名称只用于名称查找、诊断和链接。符号参数继续保留模板身份，
 直到具体参数可用时再实例化。
 
 返回调用方时恢复查询范围。外部模板产生错误时，将错误归类保留并定位到

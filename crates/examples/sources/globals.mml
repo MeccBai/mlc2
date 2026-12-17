@@ -1,25 +1,29 @@
-// globals: Use global const for constants, global val for runtime initialization, and var for local updates.
+// globals: Combine static and runtime initialization, then update a local copy.
 // Run: mlc run globals.mml
 // Expected output: counter=42
 import std;
 
 using println = std::println;
 
+// A global initializer can read a global const declared later in the file.
+global val step: i32 = base / 20;
 global const base: i32 = 40;
 
 
+// An initializer's helpers may read global const but cannot read global val.
 func initial() -> i32 {
     return base;
 }
 
 
+// This ordinary function runs once before main. Both global val bindings are private.
 global val start: i32 = initial();
 
 
 func main() -> i32 {
     // Global bindings cannot be reassigned. Update a local copy.
     var counter = start;
-    counter += 2;
+    counter += step;
     println!("counter={}", counter);
     return 0;
 }

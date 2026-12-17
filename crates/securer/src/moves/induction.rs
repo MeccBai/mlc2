@@ -28,7 +28,8 @@ pub(super) fn prove<'a>(
     };
     let bound_type = result_type(original(ops, bound))?;
     if !binding.ty.is_integer(symbols)
-        || symbols.get_type(binding.ty).unqualified() != symbols.get_type(bound_type).unqualified()
+        || symbols.get_type(binding.ty).unqualified(symbols)
+            != symbols.get_type(bound_type).unqualified(symbols)
     {
         return None;
     }
@@ -58,13 +59,11 @@ pub(super) fn prove<'a>(
         Stmt::SourcePosition(_) | Stmt::Declare { .. } | Stmt::Evaluate(_) => true,
         Stmt::Assign { left, .. } => !is_binding(body.result(*left), binding),
         _ => false,
-    }) || body
-        .instruction_stream()
-        .iter()
-        .any(|inst| matches!(inst,
+    }) || body.instruction_stream().iter().any(|inst| {
+        matches!(inst,
             ExprInst::RefOf { place, .. } | ExprInst::MutRefOf { place, .. }
-            if is_binding(place, binding)))
-    {
+            if is_binding(place, binding))
+    }) {
         return None;
     }
 

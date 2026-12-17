@@ -19,7 +19,7 @@ pub(in crate::ast) fn member_projection(
         return Err(MemberAccessError::MissingMember);
     }
     let (owner, writable) = if indirect {
-        let CompileType::Ref(reference) = symbols.get_type(source).unqualified() else {
+        let CompileType::Ref(reference) = symbols.get_type(source).unqualified(symbols) else {
             return Err(MemberAccessError::MissingReference);
         };
         let writable = reference.mut_base;
@@ -30,7 +30,7 @@ pub(in crate::ast) fn member_projection(
     } else {
         (source, base_writable)
     };
-    let CompileType::Unit(unit) = symbols.get_type(owner).unqualified() else {
+    let CompileType::Unit(unit) = symbols.get_type(owner).unqualified(symbols) else {
         return Err(MemberAccessError::MissingMember);
     };
     if unit
@@ -74,7 +74,7 @@ pub(in crate::ast) fn validate_unary(
     }
     let reference_operator = matches!(op, Operator::AddressOf | Operator::MutOf);
     if !ty.is_empty() && !reference_operator {
-        match symbols.get_type(ty).unqualified() {
+        match symbols.get_type(ty).unqualified(symbols) {
             CompileType::Function(_) => {
                 return Err(IllegalUseError::InvalidFunctionPointerOperation);
             }
@@ -100,7 +100,8 @@ pub(in crate::ast) fn index_projection(
     if base.is_empty() || !index.is_integer(symbols) {
         return None;
     }
-    let (owner, element, writable, through_ref) = match symbols.get_type(base).unqualified() {
+    let (owner, element, writable, through_ref) = match symbols.get_type(base).unqualified(symbols)
+    {
         CompileType::List(list) => (base, list.element_type, base_writable, false),
         CompileType::Ref(reference) => {
             let writable = reference.mut_base;

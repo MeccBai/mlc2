@@ -3,7 +3,7 @@ use crate::ast::{
     attribute::{invalid_operator, validate::unit_origin},
     generic::{Constraints, GenericTypeRequire},
     operand::{InfixStep, infix_steps},
-    symbols::expression_lookup::{bound_accessible, interface_accessible},
+    symbols::resolver::{bound_accessible, interface_accessible},
     types::CompileType,
 };
 
@@ -75,7 +75,7 @@ pub(super) fn resolve(
         return reject(config, span, "the overload requires an anonymous env scope");
     }
     if matches!(
-        symbols.get_type(method.params[0].0).unqualified(),
+        symbols.get_type(method.params[0].0).unqualified(symbols),
         CompileType::Ref(_)
     ) {
         let ty = right.ty.make_ref(symbols, false);
@@ -97,6 +97,7 @@ pub(super) fn resolve(
         index,
         generic,
         false,
+        vec![],
         vec![(right_span, right)],
         false,
         span,
@@ -143,7 +144,7 @@ pub(super) fn infix(
 
 pub(super) fn unit(ty: TypeIndex, symbols: &dyn Resolution) -> bool {
     !ty.is_empty()
-        && matches!(symbols.get_type(ty).unqualified(), CompileType::Unit(unit) if unit.variant.is_none())
+        && matches!(symbols.get_type(ty).unqualified(symbols), CompileType::Unit(unit) if unit.variant.is_none())
 }
 
 fn reject<T>(config: &mut Config, span: Span, reason: impl Into<String>) -> Result<T, EirError> {

@@ -176,38 +176,31 @@ impl PathResolver {
             .and_then(|path| path.parent())
             .and_then(|path| path.parent())
         {
-            self.lib_cache = Some(cache.join(self.std_mode().directory()).join(&self.triplet));
+            self.lib_cache = Some(cache.join(self.mode.directory()).join(&self.triplet));
         }
     }
 
-    pub fn is_std_module(module: &str) -> bool {
-        module == "std" || module.starts_with("std::")
+    fn toolchain_package(&self, file: &Path) -> Option<&packages::Resolved> {
+        self.toolchain_packages.iter().find(|package| {
+            package.root.canonicalize().is_ok_and(|root| file.starts_with(root))
+        })
     }
 
-    pub(crate) fn cached_declaration_roots(&self, module: &str) -> Vec<PathBuf> {
-        let Some(cache) = self
-            .lib_cache
-            .as_ref()
-            .and_then(|path| path.parent())
-            .and_then(|path| path.parent())
-        else {
-            return vec![];
-        };
-        let mode = if Self::is_std_module(module) {
+    pub fn source_mode(&self, file: &Path) -> BuildMode {
+        if self.toolchain_package(file).is_some() {
             self.std_mode()
         } else {
             self.mode
-        };
-        vec![cache.join(mode.directory()).join(&self.triplet)]
+        }
+    }
+
+    pub(crate) fn cached_declaration_roots(&self) -> Vec<PathBuf> {
+        self.lib_cache.iter().cloned().collect()
     }
 
     pub fn artifact_stems(&self, file: &Path, module: &str) -> Result<Vec<PathBuf>, String> {
         let relative = module_path(module)?;
-        if let Some(package) = self
-            .toolchain_packages
-            .iter()
-            .find(|p| p.root.canonicalize().is_ok_and(|r| file.starts_with(r)))
-        {
+        if let Some(package) = self.toolchain_package(file) {
             return Ok(vec![
                 package
                     .root
@@ -222,14 +215,9 @@ impl PathResolver {
         let library = self
             .imports
             .source_roots()
-            .iter()
-            .find(|root| root.canonicalize().is_ok_and(|root| file.starts_with(root)))
-            .cloned();
-        let mode = if Self::is_std_module(module) {
-            self.std_mode()
-        } else {
-            self.mode
-        };
+            .into_iter()
+            .find(|root| root.canonicalize().is_ok_and(|root| file.starts_with(root)));
+        let mode = self.mode;
         let fallback = self
             .build_root
             .join("objects")
@@ -365,44 +353,96 @@ impl PathResolver {
         &self,
         root: &Path,
         relative: &Path,
-        builtin: bool,
+        targeted: bool,
     ) -> Result<PathBuf, String> {
-        for directory in [root.join("targets").join(&self.triplet), root.to_owned()] {
-            let source = directory
-                .join(relative)
-                .with_extension(mlc_manifest::SOURCE_EXTENSION);
-            let declaration = [
-                mlc_manifest::C_HEADER_EXTENSION,
-                mlc_manifest::TOML_EXTENSION,
-            ]
-            .into_iter()
-            .any(|ext| source.with_extension(ext).is_file());
-            if source.is_file() && !(builtin && declaration) {
-                return Ok(source);
-            }
-            if declaration {
-                let symbol = root
-                    .join(".compiled/declarations")
-                    .join(&self.triplet)
-                    .join(relative)
-                    .with_extension(mlc_manifest::SYMBOL_EXTENSION);
-                if !symbol.is_file() {
-                    return Err(format!(
-                        "Package declaration is not prepared. Run mlc setup.\nExpected path: {}",
-                        symbol.display()
-                    ));
-                }
-                return Ok(symbol);
-            }
-        }
-        Ok(root
+        let directory = if targeted {
+            root.join("targets").join(&self.triplet)
+        } else {
+            root.to_owned()
+        };
+        let source = directory
             .join(relative)
-            .with_extension(mlc_manifest::SOURCE_EXTENSION))
+            .with_extension(mlc_manifest::SOURCE_EXTENSION);
+        let declaration = [
+            mlc_manifest::C_HEADER_EXTENSION,
+            mlc_manifest::TOML_EXTENSION,
+        ]
+        .into_iter()
+        .any(|ext| source.with_extension(ext).is_file());
+        if source.is_file() {
+            return Ok(source);
+        }
+        if declaration {
+            let symbol = root
+                .join(".compiled/declarations")
+                .join(&self.triplet)
+                .join(relative)
+                .with_extension(mlc_manifest::SYMBOL_EXTENSION);
+            if !symbol.is_file() {
+                return Err(format!(
+                    "Package declaration is not prepared. Run mlc setup.\nExpected path: {}",
+                    symbol.display()
+                ));
+            }
+            return Ok(symbol);
+        }
+        Ok(source)
     }
+    pub(crate) fn package_import_roots(&self, import: &mlc_syntax::ImportModule) -> Vec<PathBuf> {
+        let Some(name) = import.path().first() else {
+            return vec![];
+        };
+        let source_roots = |root: &Path| vec![
+            root.to_owned(),
+            root.join("targets").join(&self.triplet),
+            root.join(".compiled/declarations").join(&self.triplet),
+        ];
+        if let Some((root, own_name)) = &self.package_identity
+            && own_name == name
+        {
+            return source_roots(root);
+        }
+        self.packages.iter().chain(&self.toolchain_packages)
+            .find(|package| &package.requirement.name == name)
+            .map(|package| {
+                if package.library.is_some() {
+                    vec![package.symbols.clone()]
+                } else {
+                    source_roots(&package.root)
+                }
+            })
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn is_package_declaration(&self, file: &Path) -> bool {
+        if self.package_root.join("packages").canonicalize()
+            .is_ok_and(|packages| file.starts_with(packages))
+        {
+            return true;
+        }
+        self.packages.iter().chain(&self.toolchain_packages).any(|package| {
+            [&package.root, &package.symbols].into_iter().any(|root| {
+                root.canonicalize().is_ok_and(|root| file.starts_with(root))
+            })
+        })
+    }
+
     pub fn package_import(
         &self,
         importer: &Path,
         import: &mlc_syntax::ImportModule,
+    ) -> Result<Option<PathBuf>, String> {
+        match self.package_import_at(importer, import, true)? {
+            Some(path) => Ok(Some(path)),
+            None => self.package_import_at(importer, import, false),
+        }
+    }
+
+    pub(crate) fn package_import_at(
+        &self,
+        importer: &Path,
+        import: &mlc_syntax::ImportModule,
+        targeted: bool,
     ) -> Result<Option<PathBuf>, String> {
         let segments = import.path();
         let Some(first) = segments.first() else {
@@ -412,8 +452,7 @@ impl PathResolver {
             && first == name
         {
             let relative = segments.iter().collect::<PathBuf>();
-            let builtin = mlc_core::ast::builtins::BuiltinModule::for_import(segments).is_some();
-            let candidate = self.package_source(root, &relative, builtin)?;
+            let candidate = self.package_source(root, &relative, targeted)?;
             if candidate.is_file() {
                 return candidate
                     .canonicalize()
@@ -463,14 +502,19 @@ impl PathResolver {
                     .join(relative)
                     .with_extension(mlc_manifest::SYMBOL_EXTENSION)
             } else {
-                self.package_source(&package.root, &relative, builtin)?
+                self.package_source(&package.root, &relative, targeted)?
             };
             if !candidate.is_file() {
-                if builtin {
+                if builtin || (targeted && package.library.is_none()) {
                     return Ok(None);
                 }
+                let repair = if package.library.is_some() {
+                    "\nRun mlc setup."
+                } else {
+                    ""
+                };
                 return Err(format!(
-                    "Package module not found\nExpected path: {}",
+                    "Package module not found\nExpected path: {}{repair}",
                     candidate.display()
                 ));
             }

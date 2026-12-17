@@ -10,10 +10,6 @@ pub(super) enum Layout {
     Float {
         size: usize,
     },
-    Pointer {
-        size: usize,
-        align: usize,
-    },
     String,
     Aggregate {
         size: usize,
@@ -22,7 +18,7 @@ pub(super) enum Layout {
 }
 impl Layout {
     pub(super) fn of(ty: TypeIndex, symbols: &(impl TypeLookup + ?Sized)) -> Result<Self, String> {
-        Ok(match symbols.get_type(ty).unqualified() {
+        Ok(match symbols.get_type(ty).unqualified(symbols) {
             CompileType::Base(base) => match base.data_type() {
                 DataType::Float => Self::Float { size: base.size() },
                 _ => Self::Integer {
@@ -31,15 +27,10 @@ impl Layout {
                     boolean: base.data_type() == DataType::Boolean,
                 },
             },
-            CompileType::Enum(_) => Self::Integer {
-                size: ty.size(symbols),
-                signed: false,
-                boolean: false,
-            },
-            CompileType::Ref(_) | CompileType::Function(_) => Self::Pointer {
-                size: symbols.target_layout().ptr_size,
-                align: symbols.target_layout().ptr_align,
-            },
+            CompileType::Enum(e) => Self::of(e.underlying, symbols)?,
+            CompileType::Ref(_) | CompileType::Function(_) => {
+                return Err("Constant function results cannot contain pointers".into());
+            }
             CompileType::Str => Self::String,
             CompileType::List(list) => Self::Aggregate {
                 size: ty.size(symbols),
@@ -73,15 +64,7 @@ impl Layout {
             Self::Integer { size, .. } | Self::Float { size } | Self::Aggregate { size, .. } => {
                 *size
             }
-            Self::Pointer { size, .. } => *size,
             Self::String => std::mem::size_of::<usize>() + 8,
-        }
-    }
-    pub(super) fn pointers(&self) -> bool {
-        match self {
-            Self::Pointer { .. } => true,
-            Self::Aggregate { fields, .. } => fields.iter().any(|(_, l)| l.pointers()),
-            _ => false,
         }
     }
 }

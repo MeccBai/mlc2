@@ -229,7 +229,7 @@ fn declaration_only_source_never_creates_an_archive_or_requires_an_archiver() {
     fs::write(consumer.path().join("Project.toml"),format!("[Project]\nName='app'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='app'\nEntry='main.mml'\nType='bin'\n[[Project.Targets.Requires]]\nName='c_std'\nVersion='{}'\nType='Source'\n",env!("CARGO_PKG_VERSION"))).unwrap();
     fs::write(
         consumer.path().join("main.mml"),
-        "import c_std::lib;func main()->i32{return c_std::lib::abs(-9);}",
+        "import c_std::lib;#[unsafe]# func main()->i32{return c_std::lib::abs(-9);}",
     )
     .unwrap();
     let result = invoke(
@@ -250,4 +250,19 @@ fn declaration_only_source_never_creates_an_archive_or_requires_an_archiver() {
     }
     assert_no_archive(installation.path());
     assert!(!source.join("c_std.mml").exists());
+
+    let declaration = source
+        .join(".compiled/declarations")
+        .join(mlc_manifest::Target::default().triplet())
+        .join("c_std/lib.sym");
+    fs::write(&declaration, b"damaged").unwrap();
+    let result = invoke(
+        consumer.path(),
+        installation.path(),
+        &["build", "app", "--archiver", "missing-archiver"],
+    );
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success() && stderr.contains("mlc setup"), "{result:?}");
+    assert!(stderr.contains("lib.sym"), "{stderr}");
+    assert_eq!(fs::read(declaration).unwrap(), b"damaged");
 }

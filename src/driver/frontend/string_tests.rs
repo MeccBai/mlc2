@@ -107,7 +107,7 @@ fn const_c_str_static_utf8_empty_and_deduplicated_strings_print() {
         r#"
         import c_std::io;
         func text(_source:$i8) -> $i8 { return const_c_str("Hello World!\n"); }
-        #[c_abi]# func main() -> i32 {
+        #[c_abi,unsafe]# func main() -> i32 {
             const message = const_c_str("Hello World!\n");
             c_std::io::printf(message);
             c_std::io::printf(text(message));

@@ -1,15 +1,9 @@
 use super::*;
+use crate::ast::function::{FuncBody, Interface};
 use crate::ast::symbols::Resolution;
-use crate::ast::types::ValueType;
-use crate::ast::{
-    function::{FuncBody, Interface},
-    statement::Binding,
-};
-use crate::diagnostic::error::{CompileError, IllegalUseError};
-
 pub(super) fn parse(
-    mut config: &mut Config,
-    mut symbols: &mut dyn Resolution,
+    config: &mut Config,
+    symbols: &mut dyn Resolution,
     pending: PendingBodies,
 ) -> Vec<Function> {
     let PendingBodies {
@@ -17,59 +11,21 @@ pub(super) fn parse(
         functions: temp_funcs,
         interfaces: temp_interfaces,
     } = pending;
+    global_initializer::declare(config, symbols, globals);
+    let functions = bodies(config, symbols, temp_funcs, temp_interfaces);
+    if !config.is_poisoned() && !config.ctfe_worker {
+        global_initializer::check(config, symbols, &functions);
+    }
+    functions
+}
+
+fn bodies(
+    mut config: &mut Config,
+    mut symbols: &mut dyn Resolution,
+    temp_funcs: Vec<PendingFunction>,
+    temp_interfaces: Vec<PendingInterface>,
+) -> Vec<Function> {
     let mut body = Vec::new();
-    let mut initializers = Ok(crate::ast::linear::GlobalInitializers::default());
-    for (order, mut variable) in globals.into_iter().enumerate() {
-        if config.is_poisoned() {
-            break;
-        }
-        let kind = variable.value_type;
-        if kind == ValueType::Flex {
-            config.submit_error(
-                CompileError::IllegalUse(IllegalUseError::MutableGlobal),
-                variable.name_span,
-            );
-            break;
-        }
-        let type_span = variable
-            .ty
-            .as_ref()
-            .map_or(variable.initializer.1, |ty| ty.1);
-        let qualified = config.symbol_name(&variable.name);
-        let name = std::mem::replace(&mut variable.name, qualified);
-        let Some(declaration) = Binding::declare(config, variable, symbols, None) else {
-            break;
-        };
-        if declaration.binding.var_type.is_async(symbols) {
-            config.submit_error(
-                CompileError::IllegalUse(IllegalUseError::AsyncStorage),
-                type_span,
-            );
-            break;
-        }
-        if kind == ValueType::Final && declaration.binding.var_type.is_ref(symbols) {
-            config.submit_error(
-                CompileError::IllegalUse(IllegalUseError::GlobalReference),
-                type_span,
-            );
-            break;
-        }
-        if let Ok(globals) = &mut initializers {
-            match declaration.initializer {
-                Ok(initializer) => globals.push(&declaration.binding, initializer),
-                Err(error) => initializers = Err(error),
-            }
-        }
-        symbols
-            .local_mut()
-            .globals
-            .insert(name, (order, declaration.binding));
-    }
-
-    if !config.is_poisoned() {
-        symbols.local_mut().global_initializers = initializers;
-    }
-
     temp_funcs.into_iter().for_each(|(index, temp_body)| {
         if config.is_poisoned() {
             return;

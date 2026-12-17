@@ -20,7 +20,7 @@ pub fn from_binary<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
     if bytes[8..12] != super::FORMAT_VERSION.to_le_bytes() {
         let found = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
         return Err(format!(
-            "Unsupported artifact build number {found} (expected {}). Run `mlc setup` for standard packages, regenerate external .sym files, and rebuild the project with `mlc clean` and `mlc build`.",
+            "Unsupported artifact build number {found} (expected {}). Run `mlc setup` for standard packages, regenerate external .sym files, and rebuild the project with `mlc build`.",
             super::FORMAT_VERSION
         ));
     }

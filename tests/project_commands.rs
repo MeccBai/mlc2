@@ -127,7 +127,7 @@ fn setup_prepares_packages_and_reuses_objects() {
     .unwrap();
     fs::write(
         source.join("demo.mml"),
-        "import demo::native;export func value()->i32{return demo::native::abs(-3);}",
+        "import demo::native;#[unsafe]# export func value()->i32{return demo::native::abs(-3);}",
     )
     .unwrap();
     fs::create_dir_all(source.join("demo")).unwrap();

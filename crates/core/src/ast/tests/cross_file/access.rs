@@ -79,7 +79,7 @@ fn foreign_reference_resolution_preserves_original_base_index() {
     let CompileType::Ref(reference) = view.get_type(index) else {
         panic!("reference expected")
     };
-    assert_eq!(index.file_id(), FileId::new(2));
+    assert_eq!(index.file_id(), FileId::TYPES);
     assert_eq!(reference.base.file_id(), FileId::new(1));
     assert_eq!(index.format(&view), "$b::P");
 }
@@ -91,7 +91,10 @@ fn imported_public_interfaces_work_but_private_members_stay_inaccessible() {
             "func main() -> i32 { var p = b::P::new(1); return p.get(); }",
             true,
         ),
-        ("func main() -> i32 { var p = b::P::new(1); return p.x; }", false),
+        (
+            "func main() -> i32 { var p = b::P::new(1); return p.x; }",
+            false,
+        ),
         (
             "func main() -> i32 { var p = b::P::new(1); return p.private(); }",
             false,

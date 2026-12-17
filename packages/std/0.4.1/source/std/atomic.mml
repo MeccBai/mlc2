@@ -1,4 +1,11 @@
-export enum Order { Relaxed, Acquire, Release, AcqRel, SeqCst };
+export import std::atomic::intrinsics;
+export using Order = std::atomic::intrinsics::Order;
+export using load = std::atomic::intrinsics::load;
+export using store = std::atomic::intrinsics::store;
+export using swap = std::atomic::intrinsics::swap;
+export using fetch_add = std::atomic::intrinsics::fetch_add;
+export using fetch_sub = std::atomic::intrinsics::fetch_sub;
+export using compare_exchange = std::atomic::intrinsics::compare_exchange;
 
 doc {
     summary: "An atomic integer with explicit compile-time memory ordering.",
@@ -18,41 +25,41 @@ api AtomicNumeric<T>::func new(value: T) -> AtomicNumeric<T> {
 doc {
     summary: "Read the current value.",
 }
-api AtomicNumeric<T>::func load(self, order: Order) -> T {
+api AtomicNumeric<T>::func<const order: Order> load(self) -> T {
     return load(self, order);
 }
 
 doc {
     summary: "Replace the current value.",
 }
-api AtomicNumeric<T>::func store(self, value: T, order: Order) {
+api AtomicNumeric<T>::func<const order: Order> store(self, value: T) {
     store(self, value, order);
 }
 
 doc {
     summary: "Replace the value and return the previous value.",
 }
-api AtomicNumeric<T>::func swap(self, value: T, order: Order) -> T {
+api AtomicNumeric<T>::func<const order: Order> swap(self, value: T) -> T {
     return swap(self, value, order);
 }
 
 doc {
     summary: "Add and return the previous value.",
 }
-api AtomicNumeric<T>::func fetch_add(self, value: T, order: Order) -> T {
+api AtomicNumeric<T>::func<const order: Order> fetch_add(self, value: T) -> T {
     return fetch_add(self, value, order);
 }
 
 doc {
     summary: "Subtract and return the previous value.",
 }
-api AtomicNumeric<T>::func fetch_sub(self, value: T, order: Order) -> T {
+api AtomicNumeric<T>::func<const order: Order> fetch_sub(self, value: T) -> T {
     return fetch_sub(self, value, order);
 }
 
 doc {
     summary: "Store desired if the value equals expected. Return the previous value in either case.",
 }
-api AtomicNumeric<T>::func compare_exchange(self, expected: T, desired: T, success: Order, failure: Order) -> T {
+api AtomicNumeric<T>::func<const success: Order, const failure: Order> compare_exchange(self, expected: T, desired: T) -> T {
     return compare_exchange(self, expected, desired, success, failure);
 }

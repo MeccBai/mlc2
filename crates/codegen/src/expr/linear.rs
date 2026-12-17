@@ -123,33 +123,7 @@ impl Expander<'_> {
                     code.push(Instruction::BasicBlock { label: rhs });
                     continue;
                 }
-                ExprInst::CheckNonZero { divisor, .. } => {
-                    let mut value = self.linear_operand(divisor, &temps).value;
-                    let operand = self.load(&mut value);
-                    code.append(&mut value.code);
-                    if !matches!(value.ty, LlvmType::Int(_)) {
-                        continue;
-                    }
-                    let zero = self.allocate();
-                    code.push(Instruction::Compare {
-                        target: zero,
-                        condition: crate::instruction::Condition::Eq,
-                        ty: value.ty,
-                        lhs: operand,
-                        rhs: IrValue::Integer(0),
-                    });
-                    let then_label = format!("{label}.zero.{index}");
-                    let else_label = format!("{label}.nonzero.{index}");
-                    code.push(Instruction::ConditionalBranch {
-                        condition: IrValue::Reg(zero),
-                        then_label: then_label.clone(),
-                        else_label: else_label.clone(),
-                    });
-                    code.push(Instruction::BasicBlock { label: then_label });
-                    self.runtime_failure(&mut code, "division by zero");
-                    code.push(Instruction::BasicBlock { label: else_label });
-                    continue;
-                }
+
                 ExprInst::IndexAddress { .. }
                 | ExprInst::MemberAddress { .. }
                 | ExprInst::DerefAddress { .. } => self.emit_linear_projection(inst, &temps),

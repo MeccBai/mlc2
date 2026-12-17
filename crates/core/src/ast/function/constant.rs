@@ -1,7 +1,7 @@
 use super::FuncBody;
 use crate::ast::{
     Config, TypeIndex,
-    linear::{Callee, ExprInst, LinearBody},
+    linear::{Callee, LinearBody},
     symbols::Resolution,
     types::CompileType,
 };
@@ -13,8 +13,9 @@ fn pointers(ty: TypeIndex, symbols: &dyn Resolution, seen: &mut HashSet<TypeInde
     if ty.is_empty() || !seen.insert(ty) {
         return false;
     }
-    match symbols.get_type(ty).unqualified() {
+    match symbols.get_type(ty).unqualified(symbols) {
         CompileType::Ref(_) | CompileType::Function(_) => true,
+        CompileType::Enum(e) => pointers(e.underlying, symbols, seen),
         CompileType::List(list) => pointers(list.element_type(), symbols, seen),
         CompileType::Unit(unit) => {
             unit.members
@@ -32,7 +33,7 @@ fn pointers(ty: TypeIndex, symbols: &dyn Resolution, seen: &mut HashSet<TypeInde
 }
 type Failure = (String, Span);
 
-pub(in crate::ast) fn validate_inputs(
+pub(in crate::ast) fn validate_boundary(
     symbol: &super::FuncSymbol,
     symbols: &dyn Resolution,
     span: Span,
@@ -47,6 +48,15 @@ pub(in crate::ast) fn validate_inputs(
                 "const function input parameter {name} cannot contain pointers when called outside a const function: {}",
                 ty.format(symbols)
             ),
+            span,
+        ));
+    }
+    if symbol
+        .ret_type
+        .is_some_and(|ty| pointers(ty, symbols, &mut HashSet::new()))
+    {
+        return Err((
+            "Constant function results cannot contain pointers".into(),
             span,
         ));
     }
@@ -91,24 +101,22 @@ impl FuncBody {
                 config,
             );
         }
-        for instruction in body.instruction_stream() {
-            let ExprInst::Call { callee, span, .. } = instruction else {
-                continue;
-            };
+        for call in body.calls() {
+            let (callee, span) = (call.callee, call.span);
             let attributes = match callee {
                 Callee::Function(index) => &symbols.get_function_regular(*index).attributes,
                 Callee::Interface(index) => &symbols.get_interface_regular(*index).attributes,
                 Callee::Builtin(_) => continue,
                 Callee::Indirect { .. } => {
                     return report(
-                        Err(("const functions cannot make indirect calls".into(), *span)),
+                        Err(("const functions cannot make indirect calls".into(), span)),
                         config,
                     );
                 }
             };
             if attributes.iter().any(FuncAttribute::uses_c_abi) {
                 return report(
-                    Err(("const functions cannot call C functions".into(), *span)),
+                    Err(("const functions cannot call C functions".into(), span)),
                     config,
                 );
             }

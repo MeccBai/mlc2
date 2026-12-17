@@ -33,7 +33,7 @@ fn compile(source: &str) -> AnalyzedAst {
     assert!(errors.is_empty(), "{errors:?}");
     AnalyzedAst::new(
         Config::new(
-            crate::ast::config::FileId::new(0),
+            crate::ast::config::FileId::new(1),
             Vec::new(),
             String::new(),
             String::new(),
@@ -234,6 +234,7 @@ fn non_void_tail_checks_branches_and_relaxes_loops() {
 #[test]
 fn abort_calls_can_end_non_void_bodies() {
     let source = "
+        import std::builtin;
         #[abort]# func stop() { std::builtin::abort(); }
         export unit Item {};
         #[abort]# api Item::func stop(self) { stop(); }

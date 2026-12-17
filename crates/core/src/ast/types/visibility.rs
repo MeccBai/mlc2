@@ -13,10 +13,11 @@ pub(crate) fn private_type(
     if ty.is_empty() {
         return None; // A variadic signature marker does not denote a type.
     }
+    let ty = ty.unqualified_index(types);
     let local = |name: &str| {
         viewer.is_some_and(|file| types.declaration_file(name).unwrap_or(ty.file_id()) == file)
     };
-    match types.get_type(ty).unqualified() {
+    match types.get_type(ty).unqualified(types) {
         CompileType::Unit(unit) => {
             if let Some(application) = &unit.application {
                 let declaration = types.get_generic_unit(application.template);

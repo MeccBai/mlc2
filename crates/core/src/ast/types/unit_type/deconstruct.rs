@@ -54,15 +54,17 @@ pub(crate) fn prepare_deconstructs(symbols: &mut dyn crate::ast::symbols::Resolu
         symbols: &mut dyn crate::ast::symbols::Resolution,
         active: &mut std::collections::HashSet<TypeIndex>,
     ) {
+        let ty = ty.unqualified_index(symbols);
         if !active.insert(ty) {
             return;
         }
-        if let types::CompileType::List(list) = symbols.get_type(ty).unqualified() {
+        if let types::CompileType::List(list) = symbols.get_type(ty).unqualified(symbols) {
             let element = list.element_type;
             visit(element, symbols, active);
             return;
         }
-        let types::CompileType::Unit(mut unit) = symbols.get_type(ty).unqualified().clone() else {
+        let types::CompileType::Unit(mut unit) = symbols.get_type(ty).unqualified(symbols).clone()
+        else {
             return;
         };
         if unit.has_generic() || unit.deconstruct.is_some() {

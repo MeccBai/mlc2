@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 fn config() -> Config {
     Config::new(
-        crate::ast::config::FileId::new(0),
+        crate::ast::config::FileId::new(1),
         Vec::new(),
         String::new(),
         String::new(),
@@ -200,7 +200,12 @@ fn generic_interface_instantiates_self_as_a_nonowning_mutable_reference() {
     assert!(ast.config.error_handle().errors.is_empty());
     let symbol = ast.symbols.interfaces.get(instance);
     let receiver = symbol.receiver_type.unwrap();
-    let types::CompileType::Ref(reference) = ast.symbols.types.get(receiver).unqualified() else {
+    let types::CompileType::Ref(reference) = ast
+        .symbols
+        .types
+        .get(receiver)
+        .unqualified(&ast.symbols.types)
+    else {
         panic!("self must be a reference");
     };
     assert_eq!(reference.base, symbol.owner);

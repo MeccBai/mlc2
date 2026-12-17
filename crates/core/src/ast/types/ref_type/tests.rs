@@ -5,7 +5,7 @@ use crate::ast::{config::FileId, symbols::PackageSymbolTable, types::BaseType};
 fn cross_arena_references_compare_types_and_preserve_reference_restrictions() {
     let mut package = PackageSymbolTable::new();
     let mut bases = vec![];
-    for id in [FileId::new(0), FileId::new(1)] {
+    for id in [FileId::new(1), FileId::new(2)] {
         package.register(id).unwrap();
         let ty = BaseType::base_types()[0].1.clone();
         bases.push(
@@ -16,7 +16,8 @@ fn cross_arena_references_compare_types_and_preserve_reference_restrictions() {
                 .insert("test-i8".into(), ty),
         );
     }
-    assert_ne!(bases[0], bases[1]);
+    assert_eq!(bases[0], bases[1]);
+    assert_eq!(bases[0].file_id(), FileId::TYPES);
     let expected = RefType::new(bases[0], 1, false);
     assert!(expected.type_check(&RefType::new(bases[1], 1, false), &package));
     assert!(expected.type_check(&RefType::new(bases[1], 1, true), &package));

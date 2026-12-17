@@ -73,7 +73,7 @@ impl IrGenerator {
             return None;
         }
         let lower = |t| Self::type_lowering(t, package);
-        match package.get_type(ty).unqualified() {
+        match package.get_type(ty).unqualified(package) {
             CompileType::Unit(unit) if unit.variant.is_none() => {
                 if let Some(policy) = &unit.resource {
                     let n = policy.declaration.null.0.filter(|n| *n != 0)?;

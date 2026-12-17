@@ -331,7 +331,7 @@ using format=std::format;
 func next(p:$mut i32)->i32{$p=$p+1;return $p;}
 export unit Point{pub x:i32;};
 api Point::func format(self)->std::String{return format!("Point({})",self->x);}
-func main()->i32{
+#[unsafe]# func main()->i32{
     var calls=0;
     var empty=std::String::new();
     if(!empty.is_empty()){return 1;}
@@ -467,7 +467,7 @@ macro func line!(pattern:str,args:std::meta::Args<std::fmt::Display>) {
 }
 func length(text:str)->u64{return str::len(text);}
 func borrowed_length(text:$str)->u64{return str::len($text);}
-func emit(text:str){c_std::io::printf(const_c_str("%s"),const_c_str(text));}
+#[unsafe]# func emit(text:str){c_std::io::printf(const_c_str("%s"),const_c_str(text));}
 func main()->i32 {
     var text:str="中\0文";
     val alias:Text=text;
@@ -575,7 +575,7 @@ func check_float32(bits:u32,wanted:u64)->i32 {
     }
     return 0;
 }
-func check_integer(bits:u64)->i32 {
+#[unsafe]# func check_integer(bits:u64)->i32 {
     var actual_unsigned=std::format!("{}",bits);
     val signed_value=cast<i64>(bits);
     var actual_signed=std::format!("{}",signed_value);
@@ -594,7 +594,7 @@ func special(bits:u64,expected:str)->i32 {
     if(c_std::runtime::strcmp(actual.as_ptr(),const_c_str(expected))!=0){return 4;}
     return 0;
 }
-func main()->i32 {
+#[unsafe]# func main()->i32 {
     var integers=std::format!("{} {} {} {} {} {} {} {}",cast<i8>(128),cast<u8>(255),cast<i16>(32768),cast<u16>(65535),cast<i32>(2147483648),cast<u32>(4294967295),cast<i64>(9223372036854775808),cast<u64>(18446744073709551615));
     if(c_std::runtime::strcmp(integers.as_ptr(),const_c_str("-128 255 -32768 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615"))!=0){return 5;}
     var escapes=std::format!("a{{b{}c}}d{{}}",42);
@@ -1268,9 +1268,9 @@ fn shared_owners_drop_payload_once() {
 import std;
 import c_std::io;
 resource Token:i32 {null=-1; deconstruct=finish(self);}
-func finish(n:i32){ c_std::io::putchar(n); }
+#[unsafe]# func finish(n:i32){ c_std::io::putchar(n); }
 unit Payload {pub token:res<Token>;};
-func main()->i32 {
+#[unsafe]# func main()->i32 {
     anonymous {
         var k:res<Token> = 65;
         var a = std::Rc<Payload>::new(Payload{k});

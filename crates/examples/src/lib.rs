@@ -192,7 +192,7 @@ pub const EXAMPLES: &[Example] = &[
     ),
     example!(
         "globals",
-        "Global const, runtime val initialization and mutable local copies",
+        "Static and runtime global initialization with a mutable local copy",
         "globals",
         "Types and resources",
         "counter=42\n"

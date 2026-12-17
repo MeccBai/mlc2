@@ -121,7 +121,7 @@ impl GenericIndex {
 
 impl InterfaceRequire {
     pub(crate) fn failure(&self, param: TypeIndex, symbols: &dyn Resolution) -> Option<String> {
-        let param_name = symbols.get_type(param).unqualified().format(symbols);
+        let param_name = symbols.get_type(param).unqualified(symbols).format(symbols);
         let name = SymbolName::callable(Some(&param_name), &self.name);
         let Some(index) = symbols.associated_interface(param, &name) else {
             return Some(format!("required interface `{name}` was not found"));

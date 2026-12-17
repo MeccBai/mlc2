@@ -1,7 +1,7 @@
 use super::*;
-use crate::ast::operand::{InfixStep, infix_steps};
+
 use crate::ast::types::{CompileType, base_type::DataType};
-use crate::infer::constant_value::check_integer_range;
+use crate::constant_eval::check_integer_range;
 
 pub(super) fn resolve_binary(
     config: &mut Config,
@@ -51,7 +51,7 @@ pub(super) fn resolve_native(
             );
             continue;
         }
-        let error = match symbols.get_type(operand.ty).unqualified() {
+        let error = match symbols.get_type(operand.ty).unqualified(symbols) {
             CompileType::Function(_) => IllegalUseError::InvalidFunctionPointerOperation,
             CompileType::Str => IllegalUseError::InvalidStringOperation,
             CompileType::Ref(_) => IllegalUseError::CannotInferType,
@@ -82,18 +82,11 @@ pub(super) fn resolve_native(
     }
 
     if operators.iter().any(Operator::is_comparison) {
-        // Unsuffixed literals start as i32. Widen before lowering so LLVM never
-        // truncates a large literal before extending it for the comparison.
         for (operand, at) in &mut operands {
             if let Some(ConstantValue::Immediate(ConstantData::Scalar(literal))) = &operand.constant
-                && let CompileType::Base(base) = symbols.get_type(literal.ty).unqualified()
-                && base.data_type() == DataType::Integer
-                && base.bits() == 32
-                && base.signed()
-                && let Ok(value) = literal.value.parse::<i128>()
-                && i32::try_from(value).is_err()
+                && let Some((value, target)) =
+                    crate::infer::numeric::comparison_literal(literal, symbols)
             {
-                let target = symbols.get_base(DataType::Integer, 64, value <= i64::MAX as i128);
                 if !check_integer_range(value, target, config, symbols, *at) {
                     return Err(EirError { span: *at });
                 }
@@ -106,18 +99,12 @@ pub(super) fn resolve_native(
                 );
             }
         }
-    }
-    let integers = operands
-        .iter()
-        .filter(|(operand, _)| !operand.ty.is_empty() && operand.ty.is_integer(symbols));
-    let target = integers
-        .clone()
-        .find(|(operand, _)| operand.constant.is_none())
-        .or_else(|| integers.clone().next())
-        .map(|(operand, _)| operand.ty);
-    if let Some(target) = target
-        && !operators.iter().any(Operator::is_comparison)
-    {
+    } else if let Some(target) = crate::infer::numeric::integer_target(
+        operands
+            .iter()
+            .map(|(operand, _)| (operand.ty, operand.constant.is_some())),
+        symbols,
+    ) {
         let target = target.with_immutability(false, symbols);
         for (operand, at) in &mut operands {
             if operand.ty.is_empty()
@@ -152,22 +139,17 @@ pub(super) fn resolve_native(
             operand.constant = Some(ConstantValue::Immediate(ConstantData::Scalar(literal)));
         }
     }
-    if operators.iter().any(|op| matches!(
-        op,
-        Operator::Add | Operator::Subtract | Operator::Multiply | Operator::Divide | Operator::Remainder
-    )) {
-        check_arithmetic(config, &operands, &operators, symbols)?;
-    }
-    let ty = if operators
-        .iter()
-        .rev()
-        .min_by_key(|op| op.precedence())
-        .is_some_and(|op| op.changes_binary_result_type())
-    {
-        symbols.get_base(DataType::Boolean, 1, false)
-    } else {
-        operands.first().ok_or(EirError { span })?.0.ty
-    };
+    crate::constant_eval::check_arithmetic(
+        config,
+        |i| (operands[i].0.constant.clone(), operands[i].1),
+        &operators,
+        symbols,
+    )?;
+    let ty = crate::infer::binary_result(
+        &operators,
+        operands.first().ok_or(EirError { span })?.0.ty,
+        symbols,
+    );
     let mut sources = Vec::with_capacity(operands.len());
     let mut recipes = Vec::with_capacity(operands.len());
     for (mut operand, at) in operands {
@@ -189,72 +171,6 @@ pub(super) fn resolve_native(
     result.constant = constant;
     crate::ast::semantic::value(config, symbols, span, ty, "variable", None);
     Ok(result)
-}
-
-fn check_arithmetic(
-    config: &mut Config,
-    operands: &[(ResolvedOperand, Span)],
-    operators: &[Operator],
-    symbols: &dyn Resolution,
-) -> Result<(), EirError> {
-    let mut stack: Vec<(Option<ConstantValue>, Span)> = Vec::new();
-    for step in infix_steps(operators) {
-        match step {
-            InfixStep::Operand(index) => {
-                let (operand, span) = &operands[index];
-                stack.push((operand.constant.clone(), *span));
-            }
-            InfixStep::BeforeRight(_) => {}
-            InfixStep::Apply(op) => {
-                let (right, right_span) = stack.pop().unwrap();
-                let (left, left_span) = stack.pop().unwrap();
-                reject_zero_divisor(config, op, right.as_ref(), right_span, symbols)?;
-                let result = left
-                    .zip(right)
-                    .map(|(left, right)| ConstantValue::Infix(vec![left, right], vec![op.clone()]));
-                let span = Span::from(left_span.start..right_span.end);
-                let result = match result {
-                    Some(recipe) if recipe.is_inline() => {
-                        let value = recipe.evaluate(config, symbols, Some(span));
-                        if config.is_poisoned() {
-                            return Err(EirError { span });
-                        }
-                        value.map(ConstantValue::Immediate)
-                    }
-                    other => other,
-                };
-                stack.push((result, span));
-            }
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn reject_zero_divisor(
-    config: &mut Config,
-    op: &Operator,
-    recipe: Option<&ConstantValue>,
-    span: Span,
-    symbols: &dyn Resolution,
-) -> Result<(), EirError> {
-    if !matches!(op, Operator::Divide | Operator::Remainder) {
-        return Ok(());
-    }
-    let Some(recipe) = recipe.filter(|recipe| recipe.is_inline()) else {
-        return Ok(());
-    };
-    let literal = recipe.clone().scalar(config, symbols);
-    if config.is_poisoned() {
-        return Err(EirError { span });
-    }
-    if let Some(literal) = literal
-        && let CompileType::Base(base) = symbols.get_type(literal.ty).unqualified()
-    {
-        if base.data_type() == DataType::Integer && literal.value.parse::<i128>() == Ok(0) {
-            return Err(illegal(config, IllegalUseError::DivisionByZero, span));
-        }
-    }
-    Ok(())
 }
 
 pub(super) fn compound_rhs(
@@ -328,7 +244,8 @@ fn normalize_compound_operand(
         return Err(EirError { span });
     }
     if actual.is_empty()
-        || symbols.get_type(actual).unqualified() != symbols.get_type(target).unqualified()
+        || symbols.get_type(actual).unqualified(symbols)
+            != symbols.get_type(target).unqualified(symbols)
     {
         return Err(illegal(
             config,

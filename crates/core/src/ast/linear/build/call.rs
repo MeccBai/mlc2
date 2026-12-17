@@ -137,7 +137,7 @@ pub(super) fn indirect(
     let pointer = resolve(config, first, symbols, context)?;
     let index = if !pointer.ty.is_empty()
         && let crate::ast::types::CompileType::Function(function) =
-            symbols.get_type(pointer.ty).unqualified()
+            symbols.get_type(pointer.ty).unqualified(symbols)
     {
         function.signature
     } else {
@@ -183,7 +183,7 @@ pub(super) fn check_async_transfer(
         if ty.is_empty() || !seen.insert(ty) {
             continue;
         }
-        match symbols.get_type(ty).unqualified() {
+        match symbols.get_type(ty).unqualified(symbols) {
             CompileType::Ref(r) => pending.push((r.base, span)),
             CompileType::List(l) => pending.push((l.element_type, span)),
             CompileType::Unit(u) => {
@@ -255,11 +255,14 @@ fn finish(
             span,
         ));
     }
+    if symbol.attributes.contains(&FuncAttribute::Ffi) {
+        require_unsafe(config, symbols, context, &symbol.name, span)?;
+    }
     let constant = pointer.is_none() && symbol.constant;
     if constant
         && !parent_is_const
         && let Err((reason, at)) =
-            crate::ast::function::constant::validate_inputs(symbol, symbols, span)
+            crate::ast::function::constant::validate_boundary(symbol, symbols, span)
     {
         return Err(illegal(
             config,
@@ -367,47 +370,18 @@ pub(super) fn instantiate_explicit(
         .ok_or(EirError { span: arg_span })?;
         bindings.insert(symbol.generic_map[name], ty);
     }
-    let constants = if constants.is_empty() {
-        Default::default()
-    } else {
-        let types = symbol
-            .generic_map
-            .iter()
-            .map(|(name, id)| (name.clone(), bindings[id]))
-            .collect::<std::collections::HashMap<_, _>>();
-        let expected = crate::ast::symbols::owner::in_owner(
-            config,
-            symbols,
-            index.file_id(),
-            symbol.exported,
-            span,
-            |config, symbols| {
-                symbol
-                    .const_generics
-                    .iter()
-                    .map(|param| {
-                        crate::ast::types::resolve_type(
-                            config,
-                            param.ty.clone(),
-                            symbols,
-                            Some(&types),
-                        )
-                    })
-                    .collect::<Option<Vec<_>>>()
-            },
-        )
-        .flatten()
-        .ok_or(EirError { span })?;
-        super::const_arguments(
-            config,
-            &symbol.const_generics,
-            expected,
-            constants,
-            symbols,
-            context,
-        )
-        .ok_or(EirError { span })?
-    };
+    let constants = resolve_constants(
+        config,
+        index.file_id(),
+        symbol.exported,
+        &symbol.generic_map,
+        &bindings,
+        &symbol.const_generics,
+        constants,
+        span,
+        symbols,
+        context,
+    )?;
     let instance = index.instantiate_with_consts(
         config,
         &bindings,
@@ -436,15 +410,6 @@ fn instantiate_inferred(
     if !symbol.const_generics.is_empty() {
         return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
     }
-    let variadic = symbol.params.last().is_some_and(|(_, name)| name == "...");
-    let fixed = symbol.params.len() - usize::from(variadic);
-    if arguments.len() < fixed || (!variadic && arguments.len() != fixed) {
-        return Err(illegal(
-            config,
-            IllegalUseError::ArgumentCountMismatch,
-            span,
-        ));
-    }
     let mut bindings = std::collections::HashMap::new();
     for (name, arg) in symbol.generics.iter().zip(prefix) {
         let span = arg.1;
@@ -457,35 +422,17 @@ fn instantiate_inferred(
         .ok_or(EirError { span })?;
         bindings.insert(symbol.generic_map[name], ty);
     }
-    for ((expected, _), (_, argument)) in symbol.params[..fixed].iter().zip(arguments) {
-        if argument.ty.is_empty() {
-            config.submit_error(
-                CompileError::Resolve(crate::diagnostic::error::ResolveError::MissingType),
-                span,
-            );
-            return Err(EirError { span });
-        }
-        if expected.is_integer(symbols) && argument.ty.is_integer(symbols) {
-            continue;
-        }
-        crate::infer::generics::infer(
-            *expected,
-            argument.ty,
-            &mut bindings,
-            &symbol.generic_map,
-            symbols,
-        )
-        .map_err(|error| illegal(config, error, span))?;
-    }
-    for name in &symbol.generics {
-        if !bindings.contains_key(&symbol.generic_map[name]) {
-            return Err(illegal(
-                config,
-                IllegalUseError::GenericInferenceMissing { name: name.clone() },
-                span,
-            ));
-        }
-    }
+    let bindings = crate::infer::call_bindings(
+        config,
+        &symbol.params,
+        None,
+        &symbol.generics,
+        &symbol.generic_map,
+        bindings,
+        arguments.iter().map(|(_, arg)| arg.ty),
+        span,
+        symbols,
+    )?;
     let instance = index.instantiation(
         config,
         &bindings,
@@ -522,18 +469,16 @@ fn argument_with_constant(
 ) -> Result<(OperandInput, Option<ConstantValue>), EirError> {
     let actual = value.ty;
     let contextual_todo = matches!(value.source, Some(OperandSource::Todo { .. }));
-    let same = !actual.is_empty() && target.type_check(false, &actual, symbols);
-    let integer = !actual.is_empty() && actual.is_integer(symbols) && target.is_integer(symbols);
-    let promotes = integer
-        && target.size(symbols) >= actual.size(symbols)
-        && matches!(
-            value.source,
-            Some(OperandSource::Result {
-                value: ExprResult::Const { .. },
-                ..
-            })
-        );
-    if !same && !promotes && !contextual_todo {
+    let literal = matches!(
+        value.source,
+        Some(OperandSource::Result {
+            value: ExprResult::Const { .. },
+            ..
+        })
+    );
+    if !contextual_todo
+        && !crate::infer::numeric::accepts_argument(actual, target, literal, symbols)
+    {
         return Err(illegal(
             config,
             IllegalUseError::TypeMismatched {
@@ -572,7 +517,7 @@ pub(super) fn unresolved(
         Some(PathSymbol::Variable(binding))
             if !binding.var_type.is_empty()
                 && matches!(
-                    symbols.get_type(binding.var_type).unqualified(),
+                    symbols.get_type(binding.var_type).unqualified(symbols),
                     crate::ast::types::CompileType::Function(_)
                 ) =>
         {
@@ -585,4 +530,77 @@ pub(super) fn unresolved(
     };
     config.submit_error(error, span);
     EirError { span }
+}
+
+pub(super) fn resolve_constants(
+    config: &mut Config,
+    file: crate::ast::config::FileId,
+    exported: bool,
+    generic_map: &std::collections::HashMap<String, crate::ast::GenericIndex>,
+    bindings: &std::collections::HashMap<crate::ast::GenericIndex, TypeIndex>,
+    declared: &[crate::ast::const_generic::ConstParam],
+    constants: Vec<Spanned<TempType>>,
+    span: Span,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<crate::ast::const_generic::ConstArguments, EirError> {
+    if declared.len() != constants.len() {
+        return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
+    }
+    if constants.is_empty() {
+        return Ok(Default::default());
+    }
+    let types = generic_map
+        .iter()
+        .map(|(name, id)| (name.clone(), bindings[id]))
+        .collect::<std::collections::HashMap<_, _>>();
+    let expected = crate::ast::symbols::owner::in_owner(
+        config,
+        symbols,
+        file,
+        exported,
+        span,
+        |config, symbols| {
+            declared
+                .iter()
+                .map(|param| {
+                    crate::ast::types::resolve_type(config, param.ty.clone(), symbols, Some(&types))
+                })
+                .collect::<Option<Vec<_>>>()
+        },
+    )
+    .flatten()
+    .ok_or(EirError { span })?;
+    super::const_arguments(config, declared, expected, constants, symbols, context)
+        .ok_or(EirError { span })
+}
+pub(super) fn require_unsafe(
+    config: &mut Config,
+    symbols: &dyn Resolution,
+    context: Option<&StatementContext>,
+    operation: &str,
+    span: Span,
+) -> Result<(), EirError> {
+    let allowed = match context.map(StatementContext::belong) {
+        Some(EnumBool::False(index)) if !index.is_empty() => symbols
+            .get_function_regular(*index)
+            .attributes
+            .contains(&FuncAttribute::Unsafe),
+        Some(EnumBool::True(index)) => symbols
+            .get_interface_regular(*index)
+            .attributes
+            .contains(&FuncAttribute::Unsafe),
+        _ => false,
+    };
+    if allowed {
+        Ok(())
+    } else {
+        Err(illegal(
+            config,
+            IllegalUseError::UnsafeRequired {
+                operation: operation.into(),
+            },
+            span,
+        ))
+    }
 }

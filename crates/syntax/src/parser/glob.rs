@@ -209,6 +209,7 @@ where
         .then_ignore(keyword(Token::Semicolon))
         .map(|(((value_type, (name, name_span)), ty), initializer)| {
             TempGlobalStmt::Variable(TempVar {
+                exported: false,
                 name,
                 name_span,
                 ty,
@@ -218,8 +219,18 @@ where
         });
 
     let global_variable = attributes()
+        .then(keyword(Token::Export).or_not())
         .then(global_variable)
-        .try_map(|(attrs, item), span| {
+        .try_map(|((attrs, export), mut item), span| {
+            if let TempGlobalStmt::Variable(var) = &mut item {
+                var.exported = export.is_some();
+                if var.exported && var.value_type == ValueType::Flex {
+                    return Err(Rich::custom(
+                        span,
+                        "Only global val and global const can be exported",
+                    ));
+                }
+            }
             if attrs.iter().any(|a| !target_attribute(a)) {
                 return Err(Rich::custom(
                     span,

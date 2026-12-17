@@ -22,7 +22,7 @@ func main() -> i32 {
 普通输出使用 std::println!，不需要构造 C 字符串。常用 C API 声明模块见 [c_std](c_std.md)。
 可以用 `mlc build main.mml` 构建、`mlc run main.mml` 构建并运行，或 `mlc ll main.mml` 只生成 LLVM IR。
 
-构建模式及优化开关见 [CLI 文档](cli.md)。
+四种构建模式见 [CLI 文档](cli.md)。
 
 ## 2. 词法与标点
 
@@ -92,8 +92,8 @@ null 已有词法与临时节点，但尚无完整的公共空指针初始化约
 | global val / const ... | 当前模块的全局变量     |
 
 全部变量必须初始化。省略类型时由右侧推断。
-全局声明仅允许 `global val` 和 `global const`。全局 `val` 的类型不能直接是引用，包括 `$T`、`$mut T` 和多级引用，显式声明和自动推断遵循同一规则。可以在函数中用 `@` 借用全局 `val`。
-可变性存储在类型本身，不是 TypeIndex 上的独立标志。
+全局声明仅允许 `global val` 和 `global const`，只有 `global const` 可以导出。全局 `val` 的类型不能直接是普通借用引用，包括 `$T`、`$mut T` 和多级引用，显式声明和自动推断遵循同一规则。可以在函数中用 `@` 借用全局 `val`。
+全局初值能在编译期求出时，在所有动态初始化开始前就已可用，包括可求值的 `const func` 调用。同一文件内可以前向引用 `global const`，禁止循环依赖。初始化表达式及其调用的函数和方法均不得访问 `global val`，即使该值已经静态初始化。初始化期间不能通过函数指针调用函数。初始化函数中的局部资源可能触发的释放函数也遵循这些限制。其余声明按定义顺序执行一次。数组或结构体中只要有一项需要运行期求值，整个值就按动态方式初始化。
 局部 val 引用自身不可重绑，但若其 pointee 为可变，仍可通过引用修改 pointee。
 const 不是任意函数的编译期执行；普通用户函数调用不能作为 const 初始化器。
 
@@ -119,8 +119,8 @@ func main() -> i32 {
 右侧数值常量按左侧类型规范化，运行期操作数需保持相同的数值类型，跨类型请显式 cast。
 不支持变量遮蔽：局部变量不得覆盖当前可见的变量、参数、泛型参数或 self。
 同一模块的命名符号不允许重名，因此也不提供同名函数重载。
-全局变量不能 export / api，也不支持 module::variable 跨模块访问。
-全局初始化由生成的初始化函数执行；库初始化具有重复调用保护并初始化依赖。
+`export global const` 可通过 `module::variable` 访问。未导出的名称只在定义模块内可见。全局声明不支持 `api`。
+初始化可以分配内存、构造资源，也可以通过 `#[unsafe]#` 函数调用 C FFI。普通运行期可以调用读取全局 `val` 的导出函数。
 
 ### 数值赋值与显式转换
 
@@ -228,13 +228,14 @@ func main() -> i32 {
 func main() -> i32 {
     var value = 10;
     var readonly:$i32 = @value;
+    val original = $readonly;
     var writable:$mut i32 = @mut value;
     $writable = 20;
 
     var array = [1,2,3];
     var array_ref:$mut [i32:3] = @mut array;
     ($array_ref)[1] = 9;
-    return $readonly;
+    return original;
 }
 ```
 
@@ -249,7 +250,7 @@ func main() -> i32 {
 
 `#[operator(Add)]#` 将普通 interface 绑定到运算符。重载须和 Unit 位于同一模块，使用 `pub`，导出随 Unit。除 `IndexMut` 外均要求只读 `self`。每种算术或比较运算符只允许一个重载。算术和比较重载的左右操作数必须是同一个具体 Unit 类型。右参可以按值或以只读引用接收。算术重载返回该 Unit，比较重载返回 `bool`。
 
-支持 `Add`、`Sub`、`Mul`、`Div`、`Mod`、`Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`、`Index` 和 `IndexMut`。各运算独立绑定。复合赋值通过对应的算术运算求值再写回，左侧位置只求值一次。
+支持 `Add`、`Sub`、`Mul`、`Div`、`Mod`、`Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`、`Index` 和 `IndexMut`。各运算独立绑定。复合赋值通过对应的算术运算求值再写回，左侧位置只求值一次。如果运算符通过 `self` 共享借用左侧对象，右侧不能同时通过 `@mut` 修改它。
 
 `Index` 接收 `self`，`IndexMut` 接收 `mut self`。两者都要求一个整数下标，之后可声明任意个 `env` 参数。可写接收者优先使用 `IndexMut`，缺少该重载时使用 `Index`。只读接收者只使用 `Index`。选中的标签有多个候选时必须显式调用方法。方法必须返回值，类型自定。下面的 `t[2]` 等价于 `t.at(2)`，结果遵循普通方法调用的赋值规则。`Vec<T>` 和 `String` 的下标返回引用，读写元素需要显式解引用，例如 `$v[0] = 42;`。两者支持 `==` 和 `+`，向量比较要求元素支持 `==`，拼接要求元素提供 `clone(self)`。
 
@@ -259,6 +260,11 @@ unit Table { pub x:i32; };
 #[operator(Index)]#
 pub Table::func at(self, i:i32) -> i32 {
     return self->x + i;
+}
+
+func main() -> i32 {
+    val t = Table{40};
+    return t[2] - 42;
 }
 ```
 
@@ -436,6 +442,24 @@ func main() -> i32 {
 当前管道没有独立的显式泛型实参语法，可由普通函数调用的泛型推断处理。
 
 ## 13. 泛型与约束
+
+方法可以声明常量泛型参数。调用时把编译期常量放在方法名后的尖括号中，普通参数仍放在圆括号中。`.` 和 `->` 都支持这种写法。
+
+```mlc
+enum Mode { First, Second };
+unit Example {};
+
+pub Example::func<const mode: Mode> pick(self) -> i32 {
+    if (mode.value() == Mode::First.value()) { return 7; }
+    return 9;
+}
+
+func main() -> i32 {
+    val x = Example{};
+    val p = @x;
+    return x.pick<Mode::First>() + p->pick<Mode::Second>() - 16;
+}
+```
 
 约束可以声明类型参数。使用带参数的约束时显式提供类型实参，例如 `I: std::collection::iter::Iterator<T>`。在 `import std::collection;` 后可以使用 `Iterator<T>` 和 `IteratorMut<T>` 的完整名称。
 
@@ -688,7 +712,7 @@ func close(fd: i32) {
     std::println!("closed={}", fd);
 }
 
-func example() {
+func main() {
     var a: res<File> = 0;
     var b: res<File> = a;
 }
@@ -708,7 +732,7 @@ func<T> release(ptr: $T) {
     // 此处调用外部资源的释放接口
 }
 
-func example() {
+func main() {
     var sample = 42;
     var handle: res<Handle, $i32> = @sample;
 }
@@ -730,6 +754,10 @@ unit<T> Buffer : std::meta::Unsafe {
 
 pub Buffer<T>::func new(count: u64) -> Buffer<T> {
     return Buffer<T>{std::mem::null_alloc<T>(count)};
+}
+
+func main() {
+    var buffer = Buffer<i32>::new(4);
 }
 ```
 
@@ -773,7 +801,7 @@ res $T / res $mut T 拥有分配；普通 Ref 不拥有。
 已有直接 Res 未显式声明 res 时创建普通只读 Ref；临时 Res 必须由明确所有者承接。
 函数的 Res 参数、返回值、资源聚合初始化和赋值按预期资源类型转移所有权。
 move 后将源槽位恢复为策略规定的空值。开启 MoveCheck 时，任一可达分支移动后未重新赋值，汇合后禁止继续使用。
-全局变量和编译期常量不能持有资源。分配包含资源的动态数组时使用 `null_alloc`。要手动管理一个已初始化的对象，见下文的 `unsafe_create` 和 `unsafe_delete`。
+`global val` 可以直接或间接持有资源。资源及其字段不能被移出，全局资源在程序退出时不会自动析构。编译期常量不能持有资源。分配包含资源的动态数组时使用 `null_alloc`。要手动管理一个已初始化的对象，见下文的 `unsafe_create` 和 `unsafe_delete`。
 
 退出作用域、return、break、continue 自动逆序清理。
 Unit 和固定数组递归析构资源成员；Union 只析构活跃候选。
@@ -835,9 +863,9 @@ resource File: $mut i8 {
     deconstruct = close(self);
 }
 
-func close(p:$mut i8) { c_std::io::fclose(p); }
+#[unsafe]# func close(p:$mut i8) { c_std::io::fclose(p); }
 
-func main() {
+#[unsafe]# func main() {
     var file:res<File> = c_std::io::fopen(const_c_str("data.txt"), const_c_str("rb"));
 }
 ```
@@ -905,7 +933,7 @@ func main() -> i32 {
 ```rust
 import c_std::io;
 import std;
-func main() -> i32 {
+#[unsafe]# func main() -> i32 {
     var number = 0;
     var scanned = c_std::io::scanf(const_c_str("%d"),@mut number);
     var character = c_std::io::getchar();
@@ -1001,18 +1029,20 @@ func main() -> i32 {
 
 线程 API 支持 x86_64 和 aarch64 的 Windows、Linux 和 macOS。使用 `std::thread` 时无需手动导入 `system`。
 
-`import std::atomic;` 引入内建模块。当前只提供 `AtomicNumeric<T>`，支持 8、16、32、64 位有符号和无符号整数。可以通过共享引用执行原子操作，普通的 `@mut` 独占规则仍然有效。
+`import std::atomic;` 引入标准库的 `AtomicNumeric<T>`，支持 8、16、32、64 位有符号和无符号整数。可以通过共享引用执行原子操作，普通的 `@mut` 独占规则仍然有效。
 
-除构造外，每次调用都必须在末尾显式传入内建枚举 `std::atomic::Order` 的编译期常量。可以用 `using Order = std::atomic::Order;` 简写，也可以用 `const` 绑定。运行时变量和整数不能充当内存序。直接调用内建函数时同样适用，例如 `std::atomic::load(@counter, Order::Acquire)`。
+标准库从 `std::atomic::intrinsics` 转导出 `Order`、`load`、`store`、`swap`、`fetch_add`、`fetch_sub` 和 `compare_exchange`。自定义原子类型也可以直接 `import std::atomic::intrinsics;` 使用这些操作。
+
+原子操作方法用常量泛型指定 `std::atomic::Order` 内存序，例如 `counter.load<Order::Acquire>()`。可以用 `using Order = std::atomic::Order;` 简写，也可以用 `const` 绑定。运行时变量和整数不能充当内存序。直接调用底层内建函数时，内存序仍放在普通参数列表末尾，例如 `std::atomic::load(@counter, Order::Acquire)`。
 
 | 方法 | 行为 | 允许的内存序 |
 | --- | --- | --- |
 | `new(value)` | 创建原子整数 | 无需指定 |
-| `load(order)` | 读取 | Relaxed、Acquire、SeqCst |
-| `store(value, order)` | 写入 | Relaxed、Release、SeqCst |
-| `swap(value, order)` | 替换并返回旧值 | 全部五种 |
-| `fetch_add(n, order)`、`fetch_sub(n, order)` | 原子加减并返回旧值 | 全部五种 |
-| `compare_exchange(expected, desired, success, failure)` | 值相等时替换，总是返回旧值 | 成功序可选五种，失败序见下文 |
+| `load<order>()` | 读取 | Relaxed、Acquire、SeqCst |
+| `store<order>(value)` | 写入 | Relaxed、Release、SeqCst |
+| `swap<order>(value)` | 替换并返回旧值 | 全部五种 |
+| `fetch_add<order>(n)`、`fetch_sub<order>(n)` | 原子加减并返回旧值 | 全部五种 |
+| `compare_exchange<success, failure>(expected, desired)` | 值相等时替换，总是返回旧值 | 成功序可选五种，失败序见下文 |
 
 `Relaxed` 仅保证原子性，`Acquire` 和 `Release` 分别用于获取和发布，`AcqRel` 兼具两者，`SeqCst` 提供顺序一致性。比较交换失败时只读，失败序不能强于成功序。
 
@@ -1022,9 +1052,9 @@ func main() -> i32 {
 | Acquire、AcqRel | Relaxed、Acquire |
 | SeqCst | Relaxed、Acquire、SeqCst |
 
-例如 `counter.compare_exchange(0, 1, Order::AcqRel, Order::Acquire)` 返回 0 表示成功。
+例如 `counter.compare_exchange<Order::AcqRel, Order::Acquire>(0, 1)` 返回 0 表示成功。
 
-`#[atomic]#` 标记的 unit 必须只有一个私有定宽整数字段。通过 `std::atomic` 内建操作访问存储，不能直接读写字段。多个线程共享时传引用，读取快照用 `load(order)`。
+`#[atomic]#` 标记的 unit 必须只有一个私有定宽整数字段。通过 `std::atomic` 转导出的原子操作访问存储，不能直接读写字段。多个线程共享时传引用，读取快照用 `load<order>()`。
 
 `std::thread::spawn` 接收一个 `func(T) -> R` 函数指针和一个输入值。多个输入可以装入一个 unit。运行 `mlc example threads` 可以查看下面的示例，两个线程各自累加 1000 次，输出 2000。
 
@@ -1039,7 +1069,7 @@ using Counter = std::atomic::AtomicNumeric;
 func count(counter: $Counter<i32>) -> i32 {
     var i = 0;
     while (i < 1000) {
-        counter->fetch_add(1, Order::Relaxed);
+        counter->fetch_add<Order::Relaxed>(1);
         i += 1;
     }
     return i;
@@ -1050,7 +1080,7 @@ func main() -> i32 {
     var first = std::thread::spawn(function_get(count), @counter);
     var second = std::thread::spawn(function_get(count), @counter);
     val expected = first.join() + second.join();
-    val actual = counter.load(Order::Acquire);
+    val actual = counter.load<Order::Acquire>();
     std::println!("{}", actual);
     return actual - expected;
 }
@@ -1075,6 +1105,8 @@ func main() -> i32 { return add_c(1,2); }
 ```
 
 用 `#[c_abi]#` 为 MML 定义的函数指定 C 调用约定，用 `export` 控制外部可见性。`mlc symbols` 给导入的外部函数自动标记 `#[ffi]#`，源码不能手写这个属性。
+
+直接调用导入的 C 函数或通过函数指针调用它，都需要在调用方使用 `#[unsafe]#`，遵循与 `std::mem` 相同的权限规则。全局初始化需要调用 C 时，可在标有 `#[unsafe]#` 的函数中封装调用，再用该函数初始化全局量。
 C ABI 函数使用原名，不使用内部模块修饰名。
 C ABI Unit 不允许泛型或 Interface；Union 不允许 C ABI。
 C ABI 函数不允许泛型，参数中不能出现非 C ABI Unit（包含经 Ref / 数组包装的情况）。
@@ -1093,7 +1125,7 @@ C ABI 函数不允许泛型，参数中不能出现非 C ABI Unit（包含经 Re
 
 `macro<T> func dump!(self)` 声明类型绑定宏。使用 `pub Point::func dump(self) = dump!<Point>();` 生成普通接口方法。也可以用 `macro unit` 定义可复用的方法集合，在 `unit A: B && C {}` 中应用，集合里的 `dump!()` 自动使用 `A` 作为类型实参。类型绑定宏可在展开时查询 Unit 字段并检查字段类型的约束。见 [类型绑定宏](macros.md#类型绑定宏)。
 
-`const func` 可以在常量表达式中执行用户代码，支持循环、递归和泛型，并可直接调用有函数体的普通函数。编译器沿调用链检查 C FFI、间接调用和对运行期全局变量的访问限制。编译期输出可用 `std::ctfe::print!` 和 `std::ctfe::println!`。
+`const func` 可以在常量表达式中执行用户代码，支持循环、递归和泛型，并可直接调用有函数体的普通函数。编译器沿调用链检查 C FFI、间接调用和对运行期全局变量的访问限制。编译期执行允许局部引用，但参数和结果不能跨求值边界传递指针，包含指针的聚合值也受此限制。`str` 按内容传递。编译期输出可用 `std::ctfe::print!` 和 `std::ctfe::println!`。
 
 ## 23. 尚未提供的语法与边界
 
@@ -1116,8 +1148,8 @@ val fixed = 1; fixed = 2;
 var array:[i32:3] = {1,2,3};
 // 条件必须 bool
 if (1) {}
-// 全局变量不允许导出
-export global val shared = 0;
+// 不允许可变全局变量
+global var shared = 0;
 // pub 只用于 Interface 或 Unit 字段
 pub func ordinary() {}
 // Unit 字段通过 self->value；基础类型 self 可用 $self

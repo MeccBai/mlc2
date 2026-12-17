@@ -2,11 +2,14 @@ use super::check::{MemberAccessError, index_projection, member_projection, valid
 use super::{ConstantData, EirError, ExprResult, OperandInput, OperandSource};
 use crate::ast::{
     Config, TypeIndex,
-    operand::{ConstValue, operator_type},
+    operand::ConstValue,
     symbols::{EnumBool, Resolution, StatementContext},
 };
 use crate::diagnostic::error::{CompileError, IllegalUseError};
-use crate::infer::{ValueCategory, constant_value::ConstantValue};
+use crate::{
+    constant_eval::ConstantValue,
+    infer::{ValueCategory, operator_type},
+};
 use mlc_syntax::operators::Operator;
 
 mod aggregate;
@@ -62,7 +65,7 @@ impl ResolvedOperand {
         self.writable
             && !(self.ty.is_immutable(symbols)
                 && matches!(
-                    symbols.get_type(self.ty).unqualified(),
+                    symbols.get_type(self.ty).unqualified(symbols),
                     crate::ast::types::CompileType::Str
                 ))
     }
@@ -198,12 +201,20 @@ pub(in crate::ast) fn resolve(
             operand.constant = Some(ConstantValue::Immediate(data));
             operand
         }
-        TempExpr::Path(path) if path.segments.len() == 1 => {
-            let variable = crate::ast::symbols::expression_lookup::variable(
-                config, &path, symbols, context, span,
-            )
-            .map_err(|()| EirError { span })?;
-            let global = symbols.local().owns_global(&variable);
+        TempExpr::Path(path)
+            if path.segments.len() == 1
+                || matches!(
+                    symbols.resolve_path(config, &path, context),
+                    Some(crate::ast::symbols::PathSymbol::Variable(_))
+                ) =>
+        {
+            let variable =
+                crate::ast::symbols::resolver::variable(config, &path, symbols, context, span)
+                    .map_err(|()| EirError { span })?;
+            let global = symbols.local().owns_global(&variable)
+                || symbols
+                    .declaration_file(&variable.name)
+                    .is_some_and(|owner| symbols.table(owner).owns_global(&variable));
             if global && !variable.is_constant() && context.is_some_and(|context| {
                 matches!(*context.belong(), EnumBool::False(index) if !index.is_empty() && symbols.get_function_regular(index).constant)
             }) {
@@ -250,7 +261,7 @@ pub(in crate::ast) fn resolve(
         }
         TempExpr::Path(path) => {
             let (ty, mut value) =
-                crate::ast::symbols::expression_lookup::enum_constant(config, &path, symbols, span)
+                crate::ast::symbols::resolver::enum_constant(config, &path, symbols, span)
                     .ok_or(EirError { span })?;
             crate::ast::semantic::value(config, symbols, span, ty, "enumMember", None);
             if let ConstantData::Scalar(literal) = &mut value {
@@ -396,6 +407,7 @@ pub(in crate::ast) fn resolve(
             name,
             indirect,
             name_span,
+            ..
         } => {
             let base_span = base.1;
             let base = resolve(config, *base, symbols, context)?;
@@ -407,129 +419,8 @@ pub(in crate::ast) fn resolve(
             aggregate::initializer(config, target, None, values, span, symbols, context)?
         }
         TempExpr::Array(values) => aggregate::array(config, values, span, symbols, context)?,
-        TempExpr::Call {
-            callee: crate::parser::out::TempCallee::Associated { owner, name },
-            args,
-        } => interface::associated(config, owner, &name, args, span, symbols, context)?,
         TempExpr::Call { callee, args } => {
-            if let crate::parser::out::TempCallee::Expr(callee) = &callee
-                && let TempExpr::Member {
-                    base,
-                    name,
-                    name_span,
-                    indirect,
-                } = &callee.0
-            {
-                return interface::member(
-                    config,
-                    (**base).clone(),
-                    name,
-                    *name_span,
-                    *indirect,
-                    args,
-                    callee.1,
-                    span,
-                    symbols,
-                    context,
-                );
-            }
-            if let crate::parser::out::TempCallee::Expr(callee) = &callee
-                && let TempExpr::Path(path) = &callee.0
-                && let Some((kind, bits, signed, value)) =
-                    crate::ast::builtins::numeric_constant(&path.segments)
-            {
-                if !args.is_empty() {
-                    return Err(illegal(
-                        config,
-                        IllegalUseError::ArgumentCountMismatch,
-                        span,
-                    ));
-                }
-                let ty = symbols.get_base(kind, bits, signed);
-                return Ok(scalar_constant(ConstValue { ty, value }, span));
-            }
-            let path = match &callee {
-                crate::parser::out::TempCallee::Expr(expr) => match &expr.0 {
-                    TempExpr::Path(path) => Some((path, None, expr.1.start > span.start)),
-                    _ => None,
-                },
-                crate::parser::out::TempCallee::GenericPath { path, args } => {
-                    Some((path, Some(args.as_slice()), false))
-                }
-                _ => None,
-            };
-            if let Some((path, explicit, pipeline)) = path {
-                let types = explicit.unwrap_or_default();
-                if path.segments == ["function_get"] {
-                    return builtin::function_address(
-                        config,
-                        types.to_vec(),
-                        args,
-                        span,
-                        symbols,
-                        context,
-                    );
-                }
-                if path.segments == ["function_call"] {
-                    if explicit.is_some() {
-                        return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
-                    }
-                    return call::indirect(config, args, pipeline, span, symbols, context);
-                }
-                if explicit.is_some()
-                    && crate::ast::builtins::numeric_constant(&path.segments).is_some()
-                {
-                    return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
-                }
-                if let Some((index, definition)) =
-                    builtin::definition(config, path, explicit.is_some(), symbols, context)
-                {
-                    return builtin::resolve_builtin(
-                        config,
-                        index,
-                        definition,
-                        types.to_vec(),
-                        args,
-                        span,
-                        symbols,
-                        context,
-                    );
-                }
-            }
-            if let Some((path, explicit, pipeline)) = path
-                && let Some(crate::ast::symbols::PathSymbol::Interface { index, generic }) =
-                    symbols.resolve_path(config, path, context)
-                && (generic || explicit.is_none())
-            {
-                return interface::path_call(
-                    config,
-                    index,
-                    generic,
-                    explicit.map(<[_]>::to_vec),
-                    args,
-                    pipeline,
-                    span,
-                    symbols,
-                    context,
-                );
-            }
-            if let Some(target) = call::target(config, &callee, symbols, context) {
-                return call::resolve_call(config, target, args, callee, span, symbols, context);
-            }
-            if path.is_none() {
-                return Err(illegal(
-                    config,
-                    IllegalUseError::ExplicitFunctionCallRequired,
-                    span,
-                ));
-            }
-            return Err(call::unresolved(
-                config,
-                path.map(|(path, _, _)| path),
-                symbols,
-                context,
-                span,
-            ));
+            return resolve_call_expression(config, callee, args, span, symbols, context);
         }
         TempExpr::MacroRequire {
             value,
@@ -635,7 +526,7 @@ pub(in crate::ast) fn resolve(
             config,
             *value,
             &method,
-            argument_owner.map(crate::ast::config::FileId::new),
+            argument_owner.map(crate::ast::config::FileId::from_target),
             span,
             symbols,
             context,
@@ -777,14 +668,14 @@ pub(in crate::ast) fn compound_value(
         )?;
         return prepare(config, result, target, span, symbols).map(|(input, _)| input);
     }
-    if !matches!(symbols.get_type(target).unqualified(), CompileType::Base(base)
+    if !matches!(symbols.get_type(target).unqualified(symbols), CompileType::Base(base)
         if matches!(base.data_type(), DataType::Integer | DataType::Float))
     {
         return Err(illegal(config, IllegalUseError::InvalidAssignment, span));
     }
     let at = value.1;
     let right = binary::compound_rhs(config, value, target, symbols, context)?;
-    binary::reject_zero_divisor(config, &op, right.constant.as_ref(), at, symbols)?;
+    crate::constant_eval::reject_zero_divisor(config, &op, right.constant.as_ref(), at, symbols)?;
     let right = right.into_input(at)?;
     Ok(OperandInput {
         source: OperandSource::Composite {
@@ -863,4 +754,128 @@ pub(crate) fn const_arguments(
             }
         })
         .collect()
+}
+
+fn resolve_call_expression(
+    config: &mut Config,
+    callee: crate::parser::out::TempCallee,
+    args: Vec<Spanned<TempExpr>>,
+    span: Span,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
+    if let crate::parser::out::TempCallee::Associated { owner, name } = callee {
+        return interface::associated(config, owner, &name, args, span, symbols, context);
+    }
+    if let crate::parser::out::TempCallee::Expr(callee) = &callee
+        && let TempExpr::Member {
+            generics,
+            base,
+            name,
+            name_span,
+            indirect,
+        } = &callee.0
+    {
+        return interface::member(
+            config,
+            (**base).clone(),
+            name,
+            *name_span,
+            *indirect,
+            generics.clone(),
+            args,
+            callee.1,
+            span,
+            symbols,
+            context,
+        );
+    }
+    if let crate::parser::out::TempCallee::Expr(callee) = &callee
+        && let TempExpr::Path(path) = &callee.0
+        && let Some((kind, bits, signed, value)) =
+            crate::ast::builtins::numeric_constant(&path.segments)
+    {
+        if !args.is_empty() {
+            return Err(illegal(
+                config,
+                IllegalUseError::ArgumentCountMismatch,
+                span,
+            ));
+        }
+        let ty = symbols.get_base(kind, bits, signed);
+        return Ok(scalar_constant(ConstValue { ty, value }, span));
+    }
+    let path = match &callee {
+        crate::parser::out::TempCallee::Expr(expr) => match &expr.0 {
+            TempExpr::Path(path) => Some((path, None, expr.1.start > span.start)),
+            _ => None,
+        },
+        crate::parser::out::TempCallee::GenericPath { path, args } => {
+            Some((path, Some(args.as_slice()), false))
+        }
+        _ => None,
+    };
+    if let Some((path, explicit, pipeline)) = path {
+        let types = explicit.unwrap_or_default();
+        if path.segments == ["function_get"] {
+            return builtin::function_address(config, types.to_vec(), args, span, symbols, context);
+        }
+        if path.segments == ["function_call"] {
+            if explicit.is_some() {
+                return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
+            }
+            return call::indirect(config, args, pipeline, span, symbols, context);
+        }
+        if explicit.is_some() && crate::ast::builtins::numeric_constant(&path.segments).is_some() {
+            return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
+        }
+        if let Some((index, definition)) =
+            builtin::definition(config, path, explicit.is_some(), symbols, context)
+        {
+            return builtin::resolve_builtin(
+                config,
+                index,
+                definition,
+                types.to_vec(),
+                args,
+                span,
+                symbols,
+                context,
+            );
+        }
+    }
+    if let Some((path, explicit, pipeline)) = path
+        && let Some(crate::ast::symbols::PathSymbol::Interface { index, generic }) =
+            symbols.resolve_path(config, path, context)
+        && (generic || explicit.is_none())
+    {
+        return interface::path_call(
+            config,
+            index,
+            generic,
+            explicit.map(<[_]>::to_vec),
+            args,
+            pipeline,
+            span,
+            symbols,
+            context,
+        );
+    }
+    if let Some(target) = call::target(config, &callee, symbols, context) {
+        return call::resolve_call(config, target, args, callee, span, symbols, context);
+    }
+    if path.is_none() {
+        return Err(illegal(
+            config,
+            IllegalUseError::ExplicitFunctionCallRequired,
+            span,
+        ));
+    }
+    Err(call::unresolved(
+        config,
+        path.map(|(path, _, _)| path),
+        symbols,
+        context,
+        span,
+    ))
 }

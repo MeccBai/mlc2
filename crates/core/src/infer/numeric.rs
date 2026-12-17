@@ -8,10 +8,7 @@ use crate::ast::{
     },
 };
 
-enum Number {
-    Integer(i128),
-    Float(f64),
-}
+use crate::constant_eval::scalar::Number;
 
 pub(crate) fn float_narrows(from: &BaseType, to: &BaseType) -> bool {
     from.data_type() == DataType::Float
@@ -28,10 +25,10 @@ pub(crate) fn normalize_scalar(
     target: TypeIndex,
     symbols: &(impl crate::ast::types::TypeLookup + ?Sized),
 ) -> Option<ConstValue> {
-    let CompileType::Base(from) = symbols.get_type(literal.ty).unqualified() else {
+    let CompileType::Base(from) = symbols.get_type(literal.ty).unqualified(symbols) else {
         return None;
     };
-    let CompileType::Base(to) = symbols.get_type(target).unqualified() else {
+    let CompileType::Base(to) = symbols.get_type(target).unqualified(symbols) else {
         return None;
     };
     if float_narrows(from, to) {
@@ -45,7 +42,7 @@ fn normalize_number(
     target: TypeIndex,
     symbols: &(impl crate::ast::types::TypeLookup + ?Sized),
 ) -> Option<ConstValue> {
-    let CompileType::Base(to) = symbols.get_type(target).unqualified() else {
+    let CompileType::Base(to) = symbols.get_type(target).unqualified(symbols) else {
         return None;
     };
     if !numeric(to) || !representable(&value, to) {
@@ -68,20 +65,13 @@ fn scalar_number(
     if value.ty.is_empty() {
         return None;
     }
-    let CompileType::Base(base) = symbols.get_type(value.ty).unqualified() else {
+    let CompileType::Base(base) = symbols.get_type(value.ty).unqualified(symbols) else {
         return None;
     };
-    match base.data_type() {
-        DataType::Integer => value.value.parse().ok().map(Number::Integer),
-        DataType::Float => value.value.parse::<f64>().ok().map(|value| {
-            Number::Float(if base.bits() == 32 {
-                value as f32 as f64
-            } else {
-                value
-            })
-        }),
-        _ => None,
+    if !numeric(base) {
+        return None;
     }
+    Number::parse(&value.value, base)
 }
 
 fn representable(value: &Number, target: &BaseType) -> bool {
@@ -106,7 +96,7 @@ fn representable(value: &Number, target: &BaseType) -> bool {
     }
 }
 
-fn integer_fits(value: i128, target: &BaseType) -> bool {
+pub(crate) fn integer_fits(value: i128, target: &BaseType) -> bool {
     let (min, max) = if target.signed() {
         (
             -(1i128 << (target.bits() - 1)),
@@ -116,4 +106,163 @@ fn integer_fits(value: i128, target: &BaseType) -> bool {
         (0, (1i128 << target.bits()) - 1)
     };
     (min..=max).contains(&value)
+}
+
+pub(crate) fn narrows_float(
+    actual: TypeIndex,
+    target: TypeIndex,
+    symbols: &dyn crate::ast::symbols::Resolution,
+) -> bool {
+    matches!((symbols.get_type(actual).unqualified(symbols),symbols.get_type(target).unqualified(symbols)),
+(CompileType::Base(from),CompileType::Base(to)) if float_narrows(from,to))
+}
+
+pub(crate) fn is_numeric(ty: TypeIndex, symbols: &dyn crate::ast::symbols::Resolution) -> bool {
+    !ty.is_empty()
+        && matches!(symbols.get_type(ty).unqualified(symbols), CompileType::Base(base) if numeric(base))
+}
+
+/// Comparisons must widen an unsuffixed integer before lowering can truncate it.
+pub(crate) fn comparison_literal(
+    literal: &ConstValue,
+    symbols: &dyn crate::ast::symbols::Resolution,
+) -> Option<(i128, TypeIndex)> {
+    let CompileType::Base(base) = symbols.get_type(literal.ty).unqualified(symbols) else {
+        return None;
+    };
+    if base.data_type() != DataType::Integer || base.bits() != 32 || !base.signed() {
+        return None;
+    }
+    let value = literal.value.parse::<i128>().ok()?;
+    if integer_fits(value, base) {
+        return None;
+    }
+    Some((
+        value,
+        symbols.get_base(DataType::Integer, 64, value <= i64::MAX as i128),
+    ))
+}
+
+/// For arithmetic, prefer the first runtime integer and use a literal only as fallback.
+pub(crate) fn integer_target(
+    operands: impl Iterator<Item = (TypeIndex, bool)>,
+    symbols: &dyn crate::ast::symbols::Resolution,
+) -> Option<TypeIndex> {
+    let mut fallback = None;
+    for (ty, constant) in operands {
+        if ty.is_empty() || !ty.is_integer(symbols) {
+            continue;
+        }
+        if !constant {
+            return Some(ty);
+        }
+        fallback.get_or_insert(ty);
+    }
+    fallback
+}
+
+use crate::ast::symbols::Resolution;
+use crate::diagnostic::error::IllegalUseError;
+
+/// Arguments allow width promotion only for integer literals. Assignments
+/// separately check whether a constant is exactly representable.
+pub(crate) fn accepts_argument(
+    actual: TypeIndex,
+    target: TypeIndex,
+    literal: bool,
+    symbols: &dyn Resolution,
+) -> bool {
+    !actual.is_empty()
+        && (target.type_check(false, &actual, symbols)
+            || (literal
+                && actual.is_integer(symbols)
+                && target.is_integer(symbols)
+                && target.size(symbols) >= actual.size(symbols)))
+}
+
+pub(crate) fn changes_number(
+    actual: TypeIndex,
+    target: TypeIndex,
+    symbols: &dyn Resolution,
+) -> bool {
+    is_numeric(actual, symbols)
+        && is_numeric(target, symbols)
+        && symbols.get_type(actual).unqualified(symbols)
+            != symbols.get_type(target).unqualified(symbols)
+}
+
+pub(crate) fn deferred_conversion(
+    actual: TypeIndex,
+    target: TypeIndex,
+    symbols: &dyn Resolution,
+) -> bool {
+    !target.type_check(true, &actual, symbols) && !narrows_float(actual, target, symbols)
+}
+
+pub(crate) fn initialize_literal(
+    literal: &ConstValue,
+    actual: TypeIndex,
+    target: TypeIndex,
+    symbols: &dyn Resolution,
+) -> Result<ConstValue, IllegalUseError> {
+    if actual.is_integer(symbols)
+        && target.is_integer(symbols)
+        && let Ok(value) = literal.value.parse::<i128>()
+    {
+        integer_range(value, target, symbols)?;
+    }
+    if narrows_float(actual, target, symbols) {
+        return Err(IllegalUseError::TypeMismatched {
+            expected: target.format(symbols),
+            found: actual.format(symbols),
+        });
+    }
+    normalize_scalar(literal, target, symbols).ok_or_else(|| IllegalUseError::NumericConstantLoss {
+        target: target.format(symbols),
+    })
+}
+pub(crate) fn integer_range(
+    value: i128,
+    target: TypeIndex,
+    symbols: &dyn Resolution,
+) -> Result<(), IllegalUseError> {
+    let CompileType::Base(ty) = symbols.get_type(target).unqualified(symbols) else {
+        unreachable!("integer target has a base type")
+    };
+    debug_assert_eq!(ty.data_type(), DataType::Integer);
+    if integer_fits(value, ty) {
+        Ok(())
+    } else {
+        Err(IllegalUseError::IntegerConstantOutOfRange {
+            value: value.to_string(),
+            target: ty.format(),
+        })
+    }
+}
+
+pub(crate) enum Conversion {
+    Identity,
+    Numeric,
+}
+
+pub(crate) fn runtime_conversion(
+    actual: TypeIndex,
+    target: TypeIndex,
+    symbols: &dyn Resolution,
+) -> Result<Conversion, IllegalUseError> {
+    if actual.is_empty() || !target.type_check(true, &actual, symbols) {
+        return Err(IllegalUseError::TypeMismatched {
+            expected: target.format(symbols),
+            found: if actual.is_empty() {
+                "void".into()
+            } else {
+                actual.format(symbols)
+            },
+        });
+    }
+    if actual != target && is_numeric(actual, symbols) && is_numeric(target, symbols) {
+        Ok(Conversion::Numeric)
+    } else {
+        Ok(Conversion::Identity)
+    }
 }

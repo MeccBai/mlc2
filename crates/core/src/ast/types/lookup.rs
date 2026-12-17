@@ -16,7 +16,7 @@ pub trait TypeLookup {
     fn get_type(&self, index: TypeIndex) -> &CompileType;
 }
 
-/// Derived types are interned in the active file; their bases keep original indices.
+/// Structural types share the package pool. Nominal types keep their declaration file.
 pub trait TypeStorage: TypeLookup {
     fn insert_type(&mut self, name: String, ty: CompileType) -> TypeIndex;
 }
@@ -89,7 +89,7 @@ impl TypeLookup for TypeArena {
 impl TypeLookup for ArenaStore<SymbolTable> {
     fn target_layout(&self) -> TargetLayout {
         self.iter()
-            .next()
+            .find(|(id, _)| *id != crate::ast::config::FileId::TYPES)
             .map(|(_, file)| file.types.layout)
             .unwrap_or_default()
     }

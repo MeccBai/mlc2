@@ -16,6 +16,7 @@ use std::collections::HashSet;
 mod analysis;
 mod declarations;
 mod deferred;
+mod global_initializer;
 use deferred::DeferredDeclarations;
 
 type PendingFunction = (
@@ -142,6 +143,21 @@ impl AbstractSyntaxTree {
             return ExportTable::empty(self.config.file_id());
         }
         table
+    }
+
+    pub fn has_globals(&self) -> bool {
+        self.pending.as_ref().is_some_and(|p| !p.globals.is_empty())
+    }
+
+    /// Restore global bindings for imported declarations without compiling function bodies.
+    pub fn analysis_globals(&mut self, package: &mut PackageSymbolTable) {
+        self.prepare(package);
+        if let Some(pending) = self.pending.as_mut() {
+            let globals = std::mem::take(&mut pending.globals);
+            let mut symbols = package.resolve_context(self.config.file_id());
+            global_initializer::declare(&mut self.config, &mut symbols, globals);
+        }
+        package.update_config(&self.config);
     }
 
     pub fn analysis(&mut self, package: &mut PackageSymbolTable) {

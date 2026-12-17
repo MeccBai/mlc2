@@ -1,6 +1,6 @@
 [package]
 name = "mlc"
-version = "0.4.0"
+version.workspace = true
 edition = "2024"
 default-run = "mlc"
 
@@ -23,6 +23,7 @@ members = [
     ".",
     "crates/manifest",
     "crates/syntax",
+    "crates/builtin",
     "crates/core",
     "crates/diagnostic",
     "crates/macros",
@@ -39,12 +40,13 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 
 [workspace.dependencies]
 mlc_manifest = { path = "crates/manifest" }
 mlc_syntax = { path = "crates/syntax" }
+mlc_builtin = { path = "crates/builtin" }
 mlc_core = { path = "crates/core" }
 mlc_diagnostic = { path = "crates/diagnostic" }
 mlc_macros = { path = "crates/macros" }
@@ -77,8 +79,6 @@ mlc_formatter.workspace = true
 mlc_syntax.workspace = true
 mlc_core.workspace = true
 mlc_diagnostic.workspace = true
-mlc_interpreter.workspace = true
-mlc_optimizer.workspace = true
 mlc_macros.workspace = true
 mlc_ctfe.workspace = true
 mlc_codegen.workspace = true

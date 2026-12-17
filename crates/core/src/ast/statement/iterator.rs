@@ -4,14 +4,14 @@ use crate::ast::{
     config::Config,
     generic::InterfaceRequire,
     linear::{Callee, ExprResult, OperandInput, OperandSource, build, operands::transfer},
-    operand::operator_type,
     symbols::{
         Resolution, StatementContext, SupperScopeType,
-        expression_lookup::{associated_candidate, interface_accessible},
+        resolver::{associated_candidate, interface_accessible},
     },
     types::{CompileType, base_type::DataType},
 };
 use crate::diagnostic::error::{CompileError, IllegalUseError};
+use crate::infer::operator_type;
 use crate::parser::out::{Span, Spanned, TempExpr, TempForBinding, TempScope};
 use mlc_syntax::operators::Operator;
 use std::{cell::Cell, rc::Rc};
@@ -103,6 +103,7 @@ impl Statement {
                 match build::infer_interface(
                     config,
                     index,
+                    vec![],
                     std::iter::once(actual),
                     span,
                     symbols,
@@ -158,7 +159,7 @@ impl Statement {
             _ => {
                 if returned.is_empty()
                     || !matches!(
-                        symbols.get_type(returned).unqualified(),
+                        symbols.get_type(returned).unqualified(symbols),
                         CompileType::Ref(reference) if !reference.ownership
                             && (mode != TempForBinding::MutRef || reference.mut_base)
                     )
@@ -237,7 +238,7 @@ fn iterator_owner(ty: TypeIndex, symbols: &dyn Resolution) -> Option<(TypeIndex,
     if ty.is_empty() {
         return None;
     }
-    match symbols.get_type(ty).unqualified() {
+    match symbols.get_type(ty).unqualified(symbols) {
         CompileType::Ref(reference) if reference.level == 1 && reference.mut_base => {
             Some((reference.base, true))
         }

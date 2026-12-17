@@ -79,6 +79,14 @@ pub(super) fn build(
     }
     if entry.is_dir()
         && let Some((root, name)) = &paths.package_identity
+        && !paths
+            .package_root
+            .join("packages")
+            .canonicalize()
+            .is_ok_and(|packages| {
+                root.canonicalize()
+                    .is_ok_and(|root| root.starts_with(packages))
+            })
     {
         mlc_builder::packages::prepare_declarations_in(root, name, &paths.triplet)?;
     }
@@ -90,11 +98,7 @@ pub(super) fn build(
     if debug && !paths.triplet.contains("windows") {
         return Err("Debug line tables currently require a Windows target".into());
     }
-    let optimized = if cli.no_optimize {
-        false
-    } else {
-        cli.optimize || mode.optimized()
-    };
+    let optimized = mode.optimized();
     if cli.jobs == Some(0) {
         return Err("--jobs must be greater than zero".into());
     }
@@ -120,7 +124,7 @@ pub(super) fn build(
             &paths,
             entry,
             &artifact,
-            (&context, kind, optimized, mode, isolated_target),
+            (&context, kind, mode, isolated_target),
         )?;
         if deps.hit(&paths, progress)? {
             timing.mark("deps_hit");
@@ -139,17 +143,12 @@ pub(super) fn build(
     } else {
         BuildPlan::discover_incremental(entry, &paths, deps.as_ref().map(|d| &d.resolved))?
     };
-    let std_mode = paths.std_mode();
     let module_configs: HashMap<_, _> = plan
         .targets
         .iter()
         .filter(|target| target.artifact_stems.len() > 1)
         .map(|target| {
-            let library_mode = if PathResolver::is_std_module(&target.module_name) {
-                std_mode
-            } else {
-                mode
-            };
+            let library_mode = paths.source_mode(&target.file);
             let library_optimized = library_mode.optimized();
             let library_debug = library_mode.debug_info() && paths.triplet.contains("windows");
             (
@@ -171,7 +170,6 @@ pub(super) fn build(
             debug_info: debug,
             optimized,
         },
-        mode.optimized(),
         &module_configs,
         Some(isolated_target.map_or_else(
             || output_root.join("ctfe"),
@@ -197,14 +195,7 @@ pub(super) fn build(
                     *id,
                     output_root
                         .join("ll")
-                        .join(
-                            if PathResolver::is_std_module(&plan.targets[*id].module_name) {
-                                std_mode
-                            } else {
-                                mode
-                            }
-                            .directory(),
-                        )
+                        .join(paths.source_mode(&plan.targets[*id].file).directory())
                         .join(&paths.triplet),
                 )
             })
@@ -245,7 +236,7 @@ pub(super) fn build(
             (
                 plan.targets[*id].module_name.clone(),
                 mlc_builder::schedule::ModuleOptions {
-                    optimize: codegen.optimized,
+                    mode: paths.source_mode(&plan.targets[*id].file),
                     compiler_options: vec![
                         format!("library-v2={},{}", codegen.optimized, codegen.debug_info),
                         format!("debug-lines-v3={}", codegen.debug_info),
@@ -256,7 +247,7 @@ pub(super) fn build(
         .collect();
     let options = BuildOptions {
         module_options,
-        optimize: optimized,
+        mode,
         output: paths.output.clone(),
         target: paths.triplet.clone(),
         compiler_id: format!("mlc-build-{}", mlc_manifest::BUILD_NUMBER),
@@ -280,7 +271,7 @@ pub(super) fn build(
         options,
         move |request| {
             Ok(CompileOutput {
-                return_sources: generated.return_sources[request.target.id.0].clone(),
+                summary: generated.summaries[request.target.id.0].clone(),
                 global_init: global_inits.get(&request.target.id.0).cloned(),
                 ir: Some(
                     modules
@@ -390,6 +381,7 @@ pub(super) fn build(
     timing.mark("link_records");
     if let Some((deps, pending)) = pending {
         deps.publish(
+            &paths,
             pending,
             &report,
             object_hashes,

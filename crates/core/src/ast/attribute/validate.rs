@@ -27,7 +27,7 @@ pub(crate) fn unit_origin(
     if owner.is_empty() {
         return None;
     }
-    let CompileType::Unit(unit) = symbols.get_type(owner).unqualified() else {
+    let CompileType::Unit(unit) = symbols.get_type(owner).unqualified(symbols) else {
         return None;
     };
     if unit.variant.is_some() {
@@ -60,7 +60,7 @@ pub(crate) fn operator(
         super::invalid_operator(config, span, "expected a Unit receiver");
         return false;
     };
-    let CompileType::Unit(unit) = symbols.get_type(owner).unqualified() else {
+    let CompileType::Unit(unit) = symbols.get_type(owner).unqualified(symbols) else {
         unreachable!("validated Unit owner");
     };
     let reason = if file != config.file_id() {
@@ -118,7 +118,7 @@ pub(crate) fn operator(
 }
 
 pub(crate) fn rhs_base(ty: TypeIndex, symbols: &dyn Resolution) -> Option<TypeIndex> {
-    match symbols.get_type(ty).unqualified() {
+    match symbols.get_type(ty).unqualified(symbols) {
         CompileType::Ref(reference)
             if reference.level == 1 && !reference.ownership && !reference.mut_base =>
         {
@@ -155,7 +155,7 @@ fn contains_non_c_unit(
     if ty.is_empty() || !visited.insert(ty) {
         return false;
     }
-    match symbols.get_type(ty).unqualified() {
+    match symbols.get_type(ty).unqualified(symbols) {
         CompileType::Unit(unit) => !unit.attributes.contains(&UnitAttribute::Cabi),
         CompileType::Ref(reference) => contains_non_c_unit(reference.base, symbols, visited),
         CompileType::List(list) => contains_non_c_unit(list.element_type, symbols, visited),

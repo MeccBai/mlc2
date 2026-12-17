@@ -6,24 +6,17 @@ use crate::ast::{
     types::CompileType,
 };
 
-pub(super) fn method(name: &str) -> Option<AtomicOp> {
-    let member = name.strip_prefix("std::atomic::AtomicNumeric::")?;
-    FUNCTIONS.iter().find_map(|f| match f.kind {
-        Builtin::Atomic(op) if f.name.strip_prefix("std::atomic::") == Some(member) => Some(op),
-        _ => None,
-    })
-}
-
 type Argument = (ResolvedOperand, Span);
 
 fn order(
     config: &mut Config,
+    expected: TypeIndex,
     (mut value, at): Argument,
     symbols: &dyn Resolution,
 ) -> Result<Order, EirError> {
     if !value.ty.is_empty()
-        && let CompileType::Enum(e) = symbols.get_type(value.ty).unqualified()
-        && e.name == "std::atomic::Order"
+        && symbols.get_type(value.ty).unqualified(symbols)
+            == symbols.get_type(expected).unqualified(symbols)
         && let Some(ConstantData::Scalar(c)) = value.take_constant(config, symbols)
     {
         return Ok(match c.value.as_str() {
@@ -41,13 +34,14 @@ fn order(
 fn instruction(
     config: &mut Config,
     op: AtomicOp,
+    order_type: TypeIndex,
     args: &mut Vec<Argument>,
     symbols: &dyn Resolution,
 ) -> Result<Inst, EirError> {
     use Order::*;
     let last = args.pop().unwrap();
     let at = last.1;
-    let ord = order(config, last, symbols)?;
+    let ord = order(config, order_type, last, symbols)?;
     Ok(match op {
         AtomicOp::Load if matches!(ord, Relaxed | Acquire | SeqCst) => Inst::Load(ord),
         AtomicOp::Store if matches!(ord, Relaxed | Release | SeqCst) => Inst::Store(ord),
@@ -58,7 +52,7 @@ fn instruction(
         AtomicOp::Add => Inst::Add(ord),
         AtomicOp::Sub => Inst::Sub(ord),
         AtomicOp::CompareExchange => {
-            let success = order(config, args.pop().unwrap(), symbols)?;
+            let success = order(config, order_type, args.pop().unwrap(), symbols)?;
             if !matches!(
                 (success, ord),
                 (_, Relaxed) | (Acquire | AcqRel | SeqCst, Acquire) | (SeqCst, SeqCst)
@@ -76,6 +70,7 @@ fn instruction(
 pub(super) fn lower(
     config: &mut Config,
     op: AtomicOp,
+    order_type: TypeIndex,
     mut args: Vec<Argument>,
     span: Span,
     symbols: &dyn Resolution,
@@ -104,10 +99,10 @@ pub(super) fn lower(
     if source.is_empty() {
         return Err(invalid(config));
     }
-    let CompileType::Ref(reference) = symbols.get_type(source).unqualified() else {
+    let CompileType::Ref(reference) = symbols.get_type(source).unqualified(symbols) else {
         return Err(invalid(config));
     };
-    let CompileType::Unit(unit) = symbols.get_type(reference.base).unqualified() else {
+    let CompileType::Unit(unit) = symbols.get_type(reference.base).unqualified(symbols) else {
         return Err(invalid(config));
     };
     if reference.level != 1
@@ -117,10 +112,10 @@ pub(super) fn lower(
         return Err(invalid(config));
     }
     let ty = unit.members[0].member_type;
-    let CompileType::Base(base) = symbols.get_type(ty).unqualified() else {
+    let CompileType::Base(base) = symbols.get_type(ty).unqualified(symbols) else {
         return Err(invalid(config));
     };
-    let op = instruction(config, op, &mut args, symbols)?;
+    let op = instruction(config, op, order_type, &mut args, symbols)?;
     let result_type = (!matches!(op, Inst::Store(_))).then_some(ty);
     let op = Intrinsic::Atomic {
         op,

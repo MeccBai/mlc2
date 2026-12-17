@@ -161,9 +161,12 @@ impl Expander<'_> {
         expected: Option<TypeIndex>,
         destination: Option<Destination<'_>>,
     ) -> Lowered {
-        if expected
-            .is_none_or(|ty| matches!(self.symbols.get_type(ty).unqualified(), CompileType::Str))
-        {
+        if expected.is_none_or(|ty| {
+            matches!(
+                self.symbols.get_type(ty).unqualified(self.symbols),
+                CompileType::Str
+            )
+        }) {
             let mut bytes = value.as_bytes().to_vec();
             bytes.push(0);
             let name = self.strings.name(&bytes);
@@ -225,10 +228,12 @@ impl Expander<'_> {
         let bytes = value.as_bytes().to_vec();
         let name = self.strings.name(&bytes);
         let length = expected
-            .map(|ty| match self.symbols.get_type(ty).unqualified() {
-                CompileType::List(array) => array.length,
-                _ => fail("Checked string destination is not an array"),
-            })
+            .map(
+                |ty| match self.symbols.get_type(ty).unqualified(self.symbols) {
+                    CompileType::List(array) => array.length,
+                    _ => fail("Checked string destination is not an array"),
+                },
+            )
             .unwrap_or(bytes.len());
         if length < bytes.len() {
             fail("Checked string exceeds destination capacity");

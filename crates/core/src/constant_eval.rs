@@ -2,7 +2,12 @@ use crate::ast::{Config, FuncIndex, TypeIndex, linear::ConstantData, symbols::Re
 use crate::parser::out::Span;
 use std::{cell::RefCell, rc::Rc};
 
+mod arithmetic;
+pub mod scalar;
 mod source;
+pub use arithmetic::{checked_integer, float_operation};
+mod value;
+pub(crate) use value::{ConstantValue, check_arithmetic, check_integer_range, reject_zero_divisor};
 
 /// A checked call selected for compile-time execution.
 pub struct CtfeCall<'a> {

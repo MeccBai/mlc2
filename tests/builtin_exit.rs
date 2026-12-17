@@ -24,6 +24,34 @@ fn invoke_with_args(source: &str, args: &[&str]) -> (tempfile::TempDir, Output) 
     (root, result)
 }
 #[test]
+fn project_builtin_module_uses_ordinary_functions() {
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir(root.path().join("std")).unwrap();
+    fs::write(root.path().join("std/builtin.mml"),
+        "export func is_debug()->bool{return false;} export func abort()->i32{return 0;}"
+    ).unwrap();
+    fs::write(root.path().join("main.mml"),
+        "import std::builtin;func main()->i32{if(std::builtin::is_debug()){return 1;}return std::builtin::abort();}"
+    ).unwrap();
+    fs::write(root.path().join("config.toml"), "").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
+        .current_dir(root.path())
+        .env("MLC", support::library())
+        .args(["run", "main.mml", "--config", "config.toml"])
+        .output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+}
+
+#[test]
+fn builtin_termination_requires_import() {
+    for call in ["abort()", r#"__panic("message","location")"#] {
+        let (_, result) = invoke(&format!("func main(){{std::builtin::{call};}}"));
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success() && stderr.contains("error generated"), "{stderr}");
+    }
+}
+
+#[test]
 fn abort_reports_call_site_on_stderr() {
     let (_, result) = invoke("import std::builtin;func main(){\nstd::builtin::abort();\n}");
     let stderr = String::from_utf8_lossy(&result.stderr);
@@ -183,7 +211,7 @@ fn abort_stderr_ir_supports_windows_linux_and_macos() {
         let root = tempfile::tempdir().unwrap();
         fs::write(
             root.path().join("main.mml"),
-            "func main(){std::builtin::abort();}",
+            "import std::builtin;func main(){std::builtin::abort();}",
         )
         .unwrap();
         fs::write(root.path().join("config.toml"), "").unwrap();

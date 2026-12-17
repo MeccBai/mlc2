@@ -306,6 +306,8 @@ impl TempEnum {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempVar {
+    #[serde(default)]
+    pub exported: bool,
     pub name: String,
     pub name_span: Span,
     pub ty: Option<Spanned<TempType>>,

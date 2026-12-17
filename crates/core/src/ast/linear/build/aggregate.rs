@@ -3,6 +3,10 @@ use crate::ast::types::{
     CompileType, ListType, TypeContext, UnionType, base_type::DataType, resolve_type,
 };
 use crate::diagnostic::error::ResolveError;
+use crate::infer::numeric::{
+    Conversion, changes_number, deferred_conversion, initialize_literal, is_numeric as numeric,
+    runtime_conversion,
+};
 use crate::parser::out::TempType;
 
 pub(super) fn array(
@@ -39,7 +43,7 @@ pub(in crate::ast) fn declared_array(
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
-    let CompileType::List(list) = symbols.get_type(owner).unqualified() else {
+    let CompileType::List(list) = symbols.get_type(owner).unqualified(symbols) else {
         unreachable!("declared array initializer has an array type");
     };
     let length = list.length;
@@ -89,12 +93,12 @@ pub(super) fn initializer(
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
-    let application = expected.and_then(|ty| match symbols.get_type(ty).unqualified() {
+    let application = expected.and_then(|ty| match symbols.get_type(ty).unqualified(symbols) {
         CompileType::Unit(unit) => unit.application.as_ref().map(|app| app.template),
         _ => None,
     });
     let template = match &target {
-        Some((TempType::Path(path), _)) => crate::infer::resolve::generic_unit(
+        Some((TempType::Path(path), _)) => crate::ast::symbols::resolver::generic_unit(
             config,
             &crate::ast::symbol_name::SymbolName::path(&path.segments),
             symbols,
@@ -115,31 +119,13 @@ pub(super) fn initializer(
                 return Err(field_count(config, unit.members.len(), values.len(), span));
             }
             let children = children(config, values, symbols, context)?;
-            let mut bindings = std::collections::HashMap::new();
-            for (member, (at, child)) in unit.members.iter().zip(&children) {
-                if child.ty.is_empty() {
-                    return Err(illegal(config, IllegalUseError::CannotInferType, *at));
-                }
-                if symbols.get_type(member.member_type).is_generic(symbols) {
-                    crate::infer::generics::infer(
-                        member.member_type,
-                        child.ty,
-                        &mut bindings,
-                        &unit.generic_map,
-                        symbols,
-                    )
-                    .map_err(|e| illegal(config, e, *at))?;
-                }
-            }
-            for name in &unit.generics {
-                if !bindings.contains_key(&unit.generic_map[name]) {
-                    return Err(illegal(
-                        config,
-                        IllegalUseError::GenericInferenceMissing { name: name.clone() },
-                        span,
-                    ));
-                }
-            }
+            let bindings = crate::infer::aggregate_bindings(
+                config,
+                &unit,
+                children.iter().map(|(at, child)| (*at, child.ty)),
+                span,
+                symbols,
+            )?;
             let owner = unit
                 .instantiation(
                     config,
@@ -174,7 +160,7 @@ fn unit_fields(
     symbols: &dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<Vec<TypeIndex>, EirError> {
-    let CompileType::Unit(unit) = symbols.get_type(owner).unqualified() else {
+    let CompileType::Unit(unit) = symbols.get_type(owner).unqualified(symbols) else {
         return Err(EirError { span });
     };
     if let Some(member) = unit.members.iter().find(|member| !member.public)
@@ -206,7 +192,7 @@ pub(super) fn initialize_as(
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
-    match symbols.get_type(owner).unqualified() {
+    match symbols.get_type(owner).unqualified(symbols) {
         CompileType::Unit(unit) if unit.variant.is_some() => {
             let candidates = unit.variant.as_ref().unwrap().candidates.clone();
             let values = children(config, values, symbols, context)?;
@@ -270,7 +256,10 @@ fn contextual_child(
     let (expr, span) = child;
     match expr {
         TempExpr::Array(values)
-            if matches!(symbols.get_type(target).unqualified(), CompileType::List(_)) =>
+            if matches!(
+                symbols.get_type(target).unqualified(symbols),
+                CompileType::List(_)
+            ) =>
         {
             declared_array(config, target, values, span, symbols, context)
         }
@@ -375,7 +364,7 @@ fn union(
     }
     let source = symbols
         .get_type(child.ty)
-        .without_immutability()
+        .without_immutability(symbols)
         .format(symbols);
     let (index, candidate) = candidates
         .iter()
@@ -384,7 +373,7 @@ fn union(
         .find(|(_, candidate)| {
             symbols
                 .get_type(*candidate)
-                .without_immutability()
+                .without_immutability(symbols)
                 .format(symbols)
                 == source
         })
@@ -416,7 +405,7 @@ pub(in crate::ast) fn prepare_binding(
     span: Span,
     symbols: &dyn Resolution,
 ) -> Result<(OperandInput, Option<ConstantValue>), EirError> {
-    if let CompileType::Unit(unit) = symbols.get_type(target).unqualified()
+    if let CompileType::Unit(unit) = symbols.get_type(target).unqualified(symbols)
         && unit.resource.is_some()
         && !value.ty.has_res(symbols)
         && (!value.ty.is_empty()
@@ -483,16 +472,11 @@ pub(in crate::ast) fn prepare_binding(
             symbols,
         )?;
     }
-    if numeric(value.ty, symbols)
-        && numeric(target, symbols)
-        && symbols.get_type(value.ty).unqualified() != symbols.get_type(target).unqualified()
+    if changes_number(value.ty, target, symbols)
         && let Some(recipe) = &value.constant
         && !recipe.is_inline()
     {
-        if config.ctfe_worker
-            && !target.type_check(true, &value.ty, symbols)
-            && !float_narrows(value.ty, target, symbols)
-        {
+        if config.ctfe_worker && deferred_conversion(value.ty, target, symbols) {
             // The host validates this constant once the worker returns its value.
             let recipe = ConstantValue::ConvertScalar(Box::new(recipe.clone()), target);
             let input = value.into_input(span)?;
@@ -530,9 +514,7 @@ pub(in crate::ast) fn prepare(
     let actual = value.ty;
     let mut constant = value.constant.take();
     let mut input = value.into_input(span)?;
-    if numeric(actual, symbols)
-        && numeric(target, symbols)
-        && symbols.get_type(actual).unqualified() != symbols.get_type(target).unqualified()
+    if changes_number(actual, target, symbols)
         && !matches!(
             input.source,
             OperandSource::Result {
@@ -552,12 +534,12 @@ pub(in crate::ast) fn prepare(
     match &mut input.source {
         OperandSource::String {
             value, expected, ..
-        } if matches!(symbols.get_type(target).unqualified(), CompileType::List(list)
-                if list.length >= value.len() && matches!(symbols.get_type(list.element_type).unqualified(),
+        } if matches!(symbols.get_type(target).unqualified(symbols), CompileType::List(list)
+                if list.length >= value.len() && matches!(symbols.get_type(list.element_type).unqualified(symbols),
                     CompileType::Base(base) if base.data_type() == crate::ast::types::base_type::DataType::Integer && base.bits() == 8 && base.signed())) =>
         {
             *expected = Some(target);
-            let CompileType::List(list) = symbols.get_type(target).unqualified() else {
+            let CompileType::List(list) = symbols.get_type(target).unqualified(symbols) else {
                 unreachable!()
             };
             let ty = list.element_type;
@@ -580,7 +562,7 @@ pub(in crate::ast) fn prepare(
             value: ExprResult::Const { literal, .. },
             ..
         } if literal.ty.is_empty()
-            && matches!(symbols.get_type(target).unqualified(), CompileType::Ref(r) if !r.ownership) =>
+            && matches!(symbols.get_type(target).unqualified(symbols), CompileType::Ref(r) if !r.ownership) =>
         {
             literal.ty = target;
             literal.value = "0".into();
@@ -593,55 +575,16 @@ pub(in crate::ast) fn prepare(
             value: ExprResult::Const { literal, .. },
             ..
         } if numeric(actual, symbols) && numeric(target, symbols) => {
-            if actual.is_integer(symbols)
-                && target.is_integer(symbols)
-                && let Ok(number) = literal.value.parse::<i128>()
-                && !crate::infer::constant_value::check_integer_range(
-                    number, target, config, symbols, span,
-                )
-            {
-                return Err(EirError { span });
-            }
-            if float_narrows(actual, target, symbols) {
-                return Err(illegal(
-                    config,
-                    IllegalUseError::TypeMismatched {
-                        expected: target.format(symbols),
-                        found: actual.format(symbols),
-                    },
-                    span,
-                ));
-            }
-            *literal = crate::infer::numeric::normalize_scalar(literal, target, symbols)
-                .ok_or_else(|| {
-                    illegal(
-                        config,
-                        IllegalUseError::NumericConstantLoss {
-                            target: target.format(symbols),
-                        },
-                        span,
-                    )
-                })?;
+            *literal = initialize_literal(literal, actual, target, symbols)
+                .map_err(|error| illegal(config, error, span))?;
             constant = Some(ConstantValue::Immediate(ConstantData::Scalar(
                 literal.clone(),
             )));
         }
-        _ if actual.is_empty() || !target.type_check(true, &actual, symbols) => {
-            return Err(illegal(
-                config,
-                IllegalUseError::TypeMismatched {
-                    expected: target.format(symbols),
-                    found: if actual.is_empty() {
-                        "void".into()
-                    } else {
-                        actual.format(symbols)
-                    },
-                },
-                span,
-            ));
-        }
         _ => {
-            if actual != target && numeric(actual, symbols) && numeric(target, symbols) {
+            if let Conversion::Numeric = runtime_conversion(actual, target, symbols)
+                .map_err(|error| illegal(config, error, span))?
+            {
                 constant =
                     constant.map(|value| ConstantValue::ConvertScalar(Box::new(value), target));
             }
@@ -650,19 +593,4 @@ pub(in crate::ast) fn prepare(
     input.transfer = super::super::operands::transfer(&input.source, actual, Some(target), symbols);
     input.target = Some(target);
     Ok((input, constant))
-}
-
-fn float_narrows(actual: TypeIndex, target: TypeIndex, symbols: &dyn Resolution) -> bool {
-    matches!(
-        (symbols.get_type(actual).unqualified(), symbols.get_type(target).unqualified()),
-        (CompileType::Base(from), CompileType::Base(to))
-            if from.data_type() == DataType::Float && to.data_type() == DataType::Float && from.bits() > to.bits()
-    )
-}
-
-fn numeric(ty: TypeIndex, symbols: &dyn Resolution) -> bool {
-    use crate::ast::types::base_type::DataType;
-    !ty.is_empty()
-        && matches!(symbols.get_type(ty).unqualified(), CompileType::Base(base)
-        if matches!(base.data_type(), DataType::Integer | DataType::Float))
 }

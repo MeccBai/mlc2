@@ -179,7 +179,7 @@ resource File: i32 {
     null = -1;
     deconstruct = close(self);
 }
-func close(fd:i32) -> i32 { c_std::io::putchar(48 + fd); return 0; }
+#[unsafe]# func close(fd:i32) -> i32 { c_std::io::putchar(48 + fd); return 0; }
 unit Holder { pub file:res<File>; };
 #[unsafe]#
 func exercise() {
@@ -210,7 +210,7 @@ resource<T> Handle: $T {
     null = null;
     deconstruct = release<T>(self);
 }
-func<T> release(p:$T) { c_std::io::putchar(88); }
+#[unsafe]# func<T> release(p:$T) { c_std::io::putchar(88); }
 func exercise() {
     var x=42;
     var p:res<Handle,$i32> = @x;
@@ -271,7 +271,7 @@ fn resource_policy_initializes_heap_and_partial_arrays() {
 import c_std::io;
 import std::mem;
 resource File:i32{null=-1;deconstruct=close(self);}
-func close(fd:i32){ c_std::io::putchar(48 + fd); }
+#[unsafe]# func close(fd:i32){ c_std::io::putchar(48 + fd); }
 #[unsafe]#
 func exercise(){
     var a:res<Mem,$mut res<File>> = std::mem::null_alloc<res<File>>(5);
@@ -297,8 +297,8 @@ resource Owned:$mut i8 { ffi=only; null=null; no_send=true; deconstruct=release(
 resource Mixed:$mut i8 { null=null; ffi=true; deconstruct=release(self); }
 resource Borrowed:$mut i8 { null=null; ffi=true; deconstruct=finish(self); }
 func finish(p:$mut i8){}
-func release(p:$mut i8){ c_std::lib::free(p); c_std::io::putchar(88); }
-func main()->i32{
+#[unsafe]# func release(p:$mut i8){ c_std::lib::free(p); c_std::io::putchar(88); }
+#[unsafe]# func main()->i32{
     var empty:res<Owned> = null;
     var a:res<Owned> = c_std::lib::malloc(8);
     var b = a;
@@ -330,7 +330,7 @@ import c_std::lib;
 resource Handle:$mut i8 {{null=null;{policy}deconstruct=close(self);}}
 func close(p:$mut i8){{}}
 #[c_abi]# func local(p:$mut i8)->$mut i8{{return p;}}
-func main()->i32{{
+#[unsafe]# func main()->i32{{
     var x:i8=1;
     var p=c_std::lib::malloc(8);
     var q=@mut x;
@@ -354,7 +354,7 @@ fn create_moves_and_delete_drops_once() {
 import std::mem;
 import c_std::io;
 resource Token:i32 {null=-1;deconstruct=release(self);}
-func release(id:i32){c_std::io::putchar(id);}
+#[unsafe]# func release(id:i32){c_std::io::putchar(id);}
 unit Object {pub token:res<Token>;};
 #[unsafe]# func main()->i32{
     var t:res<Token> = 65;

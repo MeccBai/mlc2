@@ -58,6 +58,7 @@ impl Expander<'_> {
         Ok((
             (
                 TempExpr::Member {
+                    generics: vec![],
                     base: Box::new(expr("self", at)),
                     indirect: true,
                     name: field.name.clone(),
@@ -93,6 +94,7 @@ impl Expander<'_> {
                 let expression = match &length.0 {
                     TempArrayLength::Path(path) => TempExpr::Path(path.clone()),
                     TempArrayLength::Member(path, name) => TempExpr::Member {
+                        generics: vec![],
                         base: Box::new((TempExpr::Path(path.clone()), span)),
                         indirect: false,
                         name: name.clone(),
@@ -300,6 +302,7 @@ impl Expander<'_> {
                     );
                 };
                 node.0 = TempExpr::Member {
+                    generics: vec![],
                     base: base.clone(),
                     indirect: true,
                     name,

@@ -125,9 +125,9 @@ fn exported_generic_instantiation_uses_definition_inner_and_arenas_once() {
 #[test]
 fn generic_body_uses_definition_imports_not_callers_imports() {
     let mut package = PackageSymbolTable::new();
-    let mut c = ast(0, "c", "export func<T> id(x:T) -> T { return x; }");
+    let mut c = ast(4, "c", "export func<T> id(x:T) -> T { return x; }");
     publish(&mut package, &mut c);
-    package.set_imports(FileId::new(1), [FileId::new(0)]);
+    package.set_imports(FileId::new(1), [FileId::new(4)]);
     let mut b = ast(
         1,
         "b",
@@ -139,7 +139,7 @@ fn generic_body_uses_definition_imports_not_callers_imports() {
     analyze(&mut package, &mut a);
     assert_eq!(
         package
-            .file(FileId::new(0))
+            .file(FileId::new(4))
             .unwrap()
             .function_instances
             .len(),
@@ -398,4 +398,19 @@ fn foreign_generic_spans_belong_to_the_definition_file() {
         panic!("return operand expected");
     };
     assert_eq!(&source[span.into_range()], "x");
+}
+
+#[test]
+fn two_callers_share_the_same_reference_instance() {
+    let mut package = PackageSymbolTable::new();
+    let mut owner = ast(1, "owner", "export func<T> accept(x:T) {}");
+    publish(&mut package, &mut owner);
+    for (id, module) in [(2, "first"), (3, "second")] {
+        package.set_imports(FileId::new(id), [FileId::new(1)]);
+        let mut caller = ast(id, module, "func run() { var x=1; owner::accept(@x); }");
+        analyze(&mut package, &mut caller);
+    }
+    let owner = package.file(FileId::new(1)).unwrap();
+    assert_eq!(owner.function_instances.len(), 1);
+    assert_eq!(owner.instances.len(), 1);
 }

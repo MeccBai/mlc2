@@ -140,9 +140,6 @@ unsafe fn read(layout: &Layout, data: *const u8) -> Value {
                 }
                 .to_string(),
             ),
-            Layout::Pointer { .. } => {
-                Value::String(std::ptr::read_unaligned(data.cast::<usize>()).to_string())
-            }
             Layout::String => {
                 let pointer = std::ptr::read_unaligned(data.cast::<*const u8>());
                 let length =

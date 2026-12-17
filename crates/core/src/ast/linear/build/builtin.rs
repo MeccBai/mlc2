@@ -19,12 +19,7 @@ pub(super) fn definition(
         return None;
     }
     let name = path.segments.join("::");
-    if (path.segments.len() == 1
-        || path.segments.first().is_some_and(|part| part == "str")
-        || matches!(
-            name.as_str(),
-            "std::builtin::abort" | "std::builtin::__panic"
-        ))
+    if (path.segments.len() == 1 || path.segments.first().is_some_and(|part| part == "str"))
         && let Some(definition) = lookup(&name)
     {
         return Some((None, definition));
@@ -104,18 +99,6 @@ fn type_argument(
     .ok_or(EirError { span })
 }
 
-fn allows_memory(context: Option<&StatementContext>, symbols: &dyn Resolution) -> bool {
-    use crate::ast::attribute::FuncAttribute;
-    let attributes = match context.map(StatementContext::belong) {
-        Some(EnumBool::False(index)) if !index.is_empty() => {
-            &symbols.get_function_regular(*index).attributes
-        }
-        Some(EnumBool::True(index)) => &symbols.get_interface_regular(*index).attributes,
-        _ => return false,
-    };
-    attributes.contains(&FuncAttribute::Unsafe)
-}
-
 pub(super) fn resolve_builtin(
     config: &mut Config,
     index: Option<crate::ast::FuncIndex>,
@@ -127,14 +110,8 @@ pub(super) fn resolve_builtin(
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
     let kind = definition.kind;
-    if definition.name.starts_with("std::mem::") && !allows_memory(context, symbols) {
-        return Err(illegal(
-            config,
-            IllegalUseError::UnsafeRequired {
-                operation: definition.name.into(),
-            },
-            span,
-        ));
+    if definition.requires_unsafe {
+        call::require_unsafe(config, symbols, context, definition.name, span)?;
     }
     if types.len() != definition.type_arguments
         && !(types.is_empty() && matches!(kind, Builtin::UnsafeCreate | Builtin::UnsafeDelete))
@@ -191,7 +168,21 @@ pub(super) fn resolve_builtin(
             if target.is_empty() || symbols.get_type(target).is_generic(symbols) {
                 return Err(invalid(config));
             }
-            let value = target.size(symbols).to_string();
+            // The worker executes with the host ABI, but size<T> describes the target.
+            struct QueryLayout<'a>(&'a dyn Resolution, crate::ast::config::TargetLayout);
+            impl crate::ast::types::TypeLookup for QueryLayout<'_> {
+                fn target_layout(&self) -> crate::ast::config::TargetLayout {
+                    self.1
+                }
+                fn get_type(&self, index: TypeIndex) -> &CompileType {
+                    self.0.get_type(index)
+                }
+            }
+            let layout = config
+                .ctfe_target_layout
+                .unwrap_or_else(|| config.target_layout());
+            let uintptr = symbols.get_base(DataType::Integer, layout.ptr_size * 8, false);
+            let value = target.size(&QueryLayout(symbols, layout)).to_string();
             return Ok(scalar_constant(ConstValue { ty: uintptr, value }, span));
         }
         Builtin::SourceLocation => return Ok(string(location(config, span, true), str_type, span)),
@@ -230,7 +221,11 @@ pub(super) fn resolve_builtin(
     let length = symbols.get_base(DataType::Integer, 64, false);
     let mut targets = [None; 3];
     let (intrinsic, result_type) = match kind {
-        Builtin::Atomic(op) => return super::atomic::lower(config, op, operands, span, symbols),
+        Builtin::Atomic(op) => {
+            let function = symbols.get_function_regular(index.expect("resolved atomic builtin"));
+            let order = function.params.last().expect("atomic order parameter").0;
+            return super::atomic::lower(config, op, order, operands, span, symbols);
+        }
         Builtin::Abort
         | Builtin::Panic
         | Builtin::CtfePrint
@@ -240,7 +235,10 @@ pub(super) fn resolve_builtin(
         | Builtin::StrLen
         | Builtin::StrFirstByte => {
             if !operands.iter().all(|(value, _)| {
-                matches!(symbols.get_type(value.ty).unqualified(), CompileType::Str)
+                matches!(
+                    symbols.get_type(value.ty).unqualified(symbols),
+                    CompileType::Str
+                )
             }) {
                 return Err(invalid(config));
             }
@@ -260,13 +258,16 @@ pub(super) fn resolve_builtin(
             }
         }
         Builtin::StrEq | Builtin::StrAt | Builtin::StrView | Builtin::StrMutView => {
-            if !matches!(symbols.get_type(source).unqualified(), CompileType::Str) {
+            if !matches!(
+                symbols.get_type(source).unqualified(symbols),
+                CompileType::Str
+            ) {
                 return Err(invalid(config));
             }
             match kind {
                 Builtin::StrEq => {
                     if !matches!(
-                        symbols.get_type(operands[1].0.ty).unqualified(),
+                        symbols.get_type(operands[1].0.ty).unqualified(symbols),
                         CompileType::Str
                     ) {
                         return Err(invalid(config));
@@ -285,7 +286,7 @@ pub(super) fn resolve_builtin(
                 }
                 Builtin::StrView | Builtin::StrMutView => {
                     let ty = if kind == Builtin::StrMutView {
-                        if !symbols.get_type(source).is_mutable_str() {
+                        if !symbols.get_type(source).is_mutable_str(symbols) {
                             return Err(invalid(config));
                         }
                         source.with_immutability(false, symbols)
@@ -329,9 +330,9 @@ pub(super) fn resolve_builtin(
             )
         }
         Builtin::GetAddr => {
-            if !matches!(symbols.get_type(source).unqualified(), CompileType::Ref(r) if !r.ownership)
+            if !matches!(symbols.get_type(source).unqualified(symbols), CompileType::Ref(r) if !r.ownership)
                 && !matches!(
-                    symbols.get_type(source).unqualified(),
+                    symbols.get_type(source).unqualified(symbols),
                     CompileType::Function(_)
                 )
             {
@@ -343,8 +344,8 @@ pub(super) fn resolve_builtin(
             let target = target.expect("cast target");
             if !matches!(
                 (
-                    symbols.get_type(source).unqualified(),
-                    symbols.get_type(target).unqualified()
+                    symbols.get_type(source).unqualified(symbols),
+                    symbols.get_type(target).unqualified(symbols)
                 ),
                 (CompileType::Base(_), CompileType::Base(_))
             ) {
@@ -403,7 +404,7 @@ pub(super) fn resolve_builtin(
                 ));
             }
             if let Some(integer) = inline_integer(&operands[0].0, config, symbols)
-                && !crate::infer::constant_value::check_integer_range(
+                && !crate::constant_eval::check_integer_range(
                     integer,
                     uintptr,
                     config,
@@ -429,7 +430,7 @@ pub(super) fn resolve_builtin(
             )
         }
         Builtin::UnsafeDelete => {
-            let CompileType::Ref(r) = symbols.get_type(source).unqualified() else {
+            let CompileType::Ref(r) = symbols.get_type(source).unqualified(symbols) else {
                 return Err(invalid(config));
             };
             if r.ownership
@@ -456,7 +457,7 @@ pub(super) fn resolve_builtin(
         }
         Builtin::Dealloc => {
             let target = target.expect("deallocation element type");
-            if !matches!(symbols.get_type(source).unqualified(), CompileType::Ref(reference)
+            if !matches!(symbols.get_type(source).unqualified(symbols), CompileType::Ref(reference)
                 if reference.ownership && reference.level == 1 && target.type_check(false, &reference.base, symbols))
             {
                 return Err(invalid(config));
@@ -585,7 +586,7 @@ fn bit_operation(
     let mut recipes = Vec::with_capacity(operands.len());
     let mut ty = TypeIndex::empty();
     for (value, at) in operands {
-        let CompileType::Base(base) = symbols.get_type(value.ty).unqualified() else {
+        let CompileType::Base(base) = symbols.get_type(value.ty).unqualified(symbols) else {
             return Err(invalid(config));
         };
         if bits.is_some_and(|bits| bits != base.bits()) {

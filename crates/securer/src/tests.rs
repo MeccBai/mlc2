@@ -9,7 +9,7 @@ fn analyze(source: &str, safe: SafeConfig) -> Result<LinearBody, SafetyError> {
     let (module, errors) = mlc_syntax::parser::parse(&tokens.tokens, source.len());
     assert!(errors.is_empty(), "{errors:?}");
     let config = Config::new(
-        FileId::new(0),
+        FileId::from_target(0),
         vec![],
         String::new(),
         "test.mml".into(),
@@ -21,7 +21,7 @@ fn analyze(source: &str, safe: SafeConfig) -> Result<LinearBody, SafetyError> {
     if source.contains("import std::mem;") {
         let builtin = mlc_core::ast::builtins::BuiltinModule::Mem;
         let mut config = Config::new(
-            FileId::new(1),
+            FileId::from_target(1),
             vec![],
             builtin.name().into(),
             builtin.name().into(),
@@ -30,7 +30,7 @@ fn analyze(source: &str, safe: SafeConfig) -> Result<LinearBody, SafetyError> {
         );
         config.builtin_module = Some(builtin);
         AbstractSyntaxTree::new(config, builtin.declarations()).export(&mut symbols);
-        symbols.set_imports(FileId::new(0), [FileId::new(1)]);
+        symbols.set_imports(FileId::from_target(0), [FileId::from_target(1)]);
     }
     ast.analysis(&mut symbols);
     assert!(!ast.config.is_poisoned(), "{:?}", ast.config.error_handle());
@@ -124,7 +124,7 @@ fn lifetime_check_rejects_local_storage_including_owned_allocations() {
 }
 
 #[test]
-fn global_initializers_cannot_move_the_same_binding_twice() {
+fn global_initializers_cannot_move_from_global_storage() {
     use mlc_core::ast::linear::{ExprResult, OperandInput, OperandSource, Transfer, VariableId};
 
     let span = (0..1).into();
@@ -151,16 +151,21 @@ fn global_initializers_cannot_move_the_same_binding_twice() {
         let source = operand("source", Some(Transfer::Move { ty }));
         initializers.assignments.push((target, source));
     }
-    assert_eq!(
-        check_globals(
-            &initializers,
-            SafeConfig::default(),
-            &mlc_core::ast::SymbolTable::new()
-        )
-        .unwrap_err()
-        .kind,
-        SafetyErrorKind::UseAfterMove,
-    );
+    for move_check in [false, true] {
+        assert_eq!(
+            check_globals(
+                &initializers,
+                SafeConfig {
+                    move_check,
+                    ..SafeConfig::default()
+                },
+                &mlc_core::ast::SymbolTable::new()
+            )
+            .unwrap_err()
+            .kind,
+            SafetyErrorKind::MoveGlobal,
+        );
+    }
 }
 
 #[test]

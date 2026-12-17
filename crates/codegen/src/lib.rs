@@ -199,12 +199,20 @@ impl IrGenerator {
             Function::Interface(f) => f.symbol.file_id(),
         };
         self.generate_globals(file, package);
+        self.generate_body(package, func);
+    }
+
+    /// Emit a body into a supplementary module without re-defining its owner's globals.
+    pub fn generate_body(&mut self, package: &PackageSymbolTable, func: Function) {
         // Include signature construction in the isolated task too.
         let task = match &func {
             Function::Func(f) => package.get_function(f.symbol, false).name.clone(),
             Function::Interface(f) => package.get_interface(f.symbol, false).name.clone(),
         };
         self.collect(task, |generator| {
+            if let Ok(body) = func.eir() {
+                generator.declare_globals(body, package);
+            }
             let abi = match &func {
                 Function::Func(f) => package.get_function(f.symbol, false).llvm_func(package),
                 Function::Interface(f) => package.get_interface(f.symbol, false).llvm_func(package),
@@ -268,7 +276,7 @@ impl IrGenerator {
         if !visited.insert(ty) {
             return;
         }
-        match package.get_type(ty).unqualified() {
+        match package.get_type(ty).unqualified(package) {
             types::CompileType::Unit(unit) => {
                 self.add_unit(unit, package);
                 for member in &unit.members {

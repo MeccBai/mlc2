@@ -10,7 +10,7 @@ pub(super) fn qualify(
     let mut handlers = std::collections::HashSet::new();
     let allow_missing = package.ctfe_worker;
     for target in &plan.targets {
-        let Some(file) = package.file_mut(FileId::new(target.id.0)) else {
+        let Some(file) = package.file_mut(FileId::from_target(target.id.0)) else {
             assert!(allow_missing, "analyzed file");
             continue;
         };

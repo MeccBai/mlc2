@@ -54,12 +54,7 @@ impl SymbolTable {
         path: &TempPath,
         context: Option<&StatementContext>,
     ) -> Option<PathSymbol> {
-        for kind in PATH_SEARCH_ORDER {
-            if let Some(found) = self.resolve_kind(config, path, context, kind) {
-                return Some(found);
-            }
-        }
-        None
+        super::Resolution::resolve_path(self, config, path, context)
     }
 
     pub(crate) fn resolve_kind(
@@ -107,23 +102,8 @@ impl SymbolTable {
                             generic: true,
                         })
                 }),
-            PathSymbolKind::Using => {
-                let target = self
-                    .usings
-                    .get(&name)
-                    .or_else(|| self.usings.get(&qualified));
-                target
-                    .and_then(|target| self.expand_using(target).ok())
-                    .and_then(|target| {
-                        self.resolve_path(
-                            config,
-                            &TempPath {
-                                segments: target.split("::").map(str::to_owned).collect(),
-                            },
-                            None,
-                        )
-                    })
-            }
+            // Resolution::resolve_path handles aliases and associated lookup.
+            PathSymbolKind::Using => None,
             PathSymbolKind::Function => self
                 .functions
                 .get_by_name(&name)

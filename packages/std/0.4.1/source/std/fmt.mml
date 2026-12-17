@@ -1,3 +1,4 @@
+import std::builtin;
 import std::bit;
 import std::mem;
 import std::meta;
@@ -173,7 +174,7 @@ func unsigned(value: u64) -> String {
 
 
 // Check a decimal coefficient without locale-dependent decimal punctuation.
-func roundtrips(coefficient: u64, power: i32, value: f64, single: bool) -> bool {
+#[unsafe]# func roundtrips(coefficient: u64, power: i32, value: f64, single: bool) -> bool {
     var bytes: [i8: 32] = "";
     var first: u64 = 20;
     var remaining = coefficient;
@@ -519,7 +520,7 @@ api String::func format(self) -> String {
 
 
 
-func write(text: str, stream_index: u32) {
+#[unsafe]# func write(text: str, stream_index: u32) {
     val length = str::len(text);
     val data = str::as_ptr(text);
     val stream = c_std::runtime::__acrt_iob_func(stream_index);

@@ -17,7 +17,7 @@ fn parse(source: &str) -> (AbstractSyntaxTree, PackageSymbolTable) {
     let (module, errors) = crate::parser::parse(&tokens.tokens, source.len());
     assert!(errors.is_empty(), "{errors:?}");
     let config = Config::new(
-        FileId::new(0),
+        FileId::new(1),
         vec![],
         String::new(),
         format!("generation{}", SOURCE_SUFFIX),

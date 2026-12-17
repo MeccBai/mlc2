@@ -7,7 +7,7 @@ use crate::parser::out::{TempGenericParam, TempPath, TempType, TempVisibility};
 #[test]
 fn unconstrained_generic_is_kept_and_can_be_instantiated() {
     let mut config = Config::new(
-        crate::ast::config::FileId::new(0),
+        crate::ast::config::FileId::new(1),
         Vec::new(),
         String::new(),
         String::new(),

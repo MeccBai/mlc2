@@ -5,7 +5,9 @@ lexer、Chumsky parser、`AbstractSyntaxTree::new` 和 `analysis(&mut package)`�
 不手工组装 Temp AST 或符号表。new 只持有分组后的 Temp 数据，analysis 才进行语义分析。
 
 生产 AST 不持有 SymbolTable：Config 持有 FileId，PackageSymbolTable 的 ArenaStore
-按 FileId 管理每个文件的符号表。所有 ArenaIndex 同时携带文件身份和本地位置。
+按 FileId 管理每个文件的符号表。所有 ArenaIndex 同时携带所属表身份和本地位置。
+`FileId::TYPES`（0）保留给共享类型，源码文件从 1 开始编号。测试模拟构建目标时使用
+`FileId::from_target`。跨文件类型测试要在同一个 Package 中注册文件，以共享类型池。
 旧的单文件测试通过仅限测试的 AnalyzedAst 适配器访问完成分析后的符号表；
 `tests/stages.rs` 直接测试生产入口、多文件路由及 export/analysis 顺序。
 

@@ -8,8 +8,8 @@ pub(crate) fn infer(
     names: &HashMap<String, GenericIndex>,
     symbols: &mut dyn Resolution,
 ) -> Result<(), IllegalUseError> {
-    let target = symbols.get_type(expected).unqualified().clone();
-    let actual = symbols.get_type(found).unqualified().clone();
+    let target = symbols.get_type(expected).unqualified(symbols).clone();
+    let actual = symbols.get_type(found).unqualified(symbols).clone();
     match (target, actual) {
         (CompileType::Generic(index), _) if names.values().any(|value| *value == index) => {
             let found = found.with_immutability(false, symbols);
