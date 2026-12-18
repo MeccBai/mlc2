@@ -2,7 +2,7 @@
 
 在终端运行 `mlc example` 打开浏览器。左侧按主题选择示例，右侧预览项目文件。按 `↑`、`↓` 切换示例，`Tab`、`Shift+Tab` 切换文件，`PgUp`、`PgDn` 翻页，`←`、`→` 横向滚动。也可以点击示例名称，用滚轮浏览。按 `Q` 或 `Esc` 退出。
 
-按 `G` 或点击底部的 **Generate project**，在当前目录生成与示例同名的项目。指定其他输出路径时使用 `-o`。目标目录必须是新目录。普通示例生成 `Project.toml` 和 `src/main.mml`，[Driver 项目](#driver-项目) 保留原有的多个文件。
+按 `G` 或点击底部的 **Generate project**，在当前目录生成与示例同名的项目。指定其他输出路径时使用 `-o`。目标目录必须是新目录。普通示例生成 `Project.toml` 和 `src/main.mml`，Driver 和嵌入式示例保留各自的完整项目结构。
 
 ```powershell
 mlc example unions -o unions
@@ -80,6 +80,7 @@ mlc run swap.mml
 | 标准库 | [standard-packs](../../crates/examples/sources/standard_packs.mml) | 同构参数包构造向量及求和 |
 | 互操作 | [ffi-resource](../../crates/examples/sources/ffi_resource.mml) | 用 `ffi = only` 接管 C 分配的指针，移动后只释放一次 |
 | 互操作 | [c-interop](../../crates/examples/sources/c_interop.mml) | 在 `#[unsafe]#` 函数中调用 C 的 `printf`，传递 NUL 终止字符串 |
+| 项目 | [embedded](embedded.md) | STM32F103C8T6 固件。运行 `mlc example embedded -o firmware`，进入目录后执行 `mlc build --release` |
 | 项目 | [driver](../../crates/examples/sources/driver) | 反射枚举并为每个成员生成名称匹配分支 |
 
 ## Driver 项目

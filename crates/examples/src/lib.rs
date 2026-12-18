@@ -430,21 +430,63 @@ const DRIVER_FILES: &[(&str, &str)] = &[
     ("main.mml", include_str!("../sources/driver/main.mml")),
 ];
 
+struct Bundle {
+    name: &'static str,
+    description: &'static str,
+    command: &'static str,
+    files: &'static [(&'static str, &'static str)],
+}
+
+const BUNDLES: &[Bundle] = &[
+    Bundle {
+        name: "embedded",
+        description: "STM32F103C8T6 firmware with Cortex-M3 startup and interrupt vectors",
+        command: "mlc build",
+        files: &[
+            (
+                "Project.toml",
+                include_str!("../../../docs/language/embedded/Project.toml"),
+            ),
+            (
+                "Board.toml",
+                include_str!("../../../docs/language/embedded/Board.toml"),
+            ),
+            (
+                "src/main.mml",
+                include_str!("../../../docs/language/embedded/src/main.mml"),
+            ),
+        ],
+    },
+    Bundle {
+        name: "driver",
+        description: "Generate an enum-to-string function with reflection and inject",
+        command: "mlc run app",
+        files: DRIVER_FILES,
+    },
+];
+
+fn bundle(name: &str) -> Option<&'static Bundle> {
+    BUNDLES.iter().find(|b| b.name == name)
+}
+
 pub struct Project {
+    pub command: &'static str,
     pub name: &'static str,
     pub files: Vec<(&'static str, String)>,
 }
 
 /// The first file is always the runnable entry. Preview and export use identical bytes.
 pub fn project(name: &str) -> Result<Project, String> {
-    if name == "driver" {
-        let mut files: Vec<_> = DRIVER_FILES
+    if let Some(bundle) = bundle(name) {
+        let mut files: Vec<_> = bundle
+            .files
             .iter()
             .map(|&(path, text)| (path, text.to_owned()))
             .collect();
         files.reverse();
         return Ok(Project {
-            name: "driver",
+            name: bundle.name,
+            command: bundle.command,
             files,
         });
     }
@@ -476,6 +518,7 @@ Entry = "src/main.mml"
     );
     Ok(Project {
         name: example.name,
+        command: "mlc run",
         files: vec![("src/main.mml", main), ("Project.toml", manifest)],
     })
 }
@@ -484,11 +527,7 @@ pub fn catalog() -> impl Iterator<Item = (&'static str, &'static str, &'static s
     EXAMPLES
         .iter()
         .map(|e| (e.name, e.category, e.description))
-        .chain(std::iter::once((
-            "driver",
-            "Projects",
-            "Generate an enum-to-string function with reflection and inject",
-        )))
+        .chain(BUNDLES.iter().map(|b| (b.name, "Projects", b.description)))
 }
 
 /// Project examples support both an overview and exact per-file output.
@@ -509,20 +548,19 @@ pub fn render(name: &str) -> Result<String, String> {
         }
         return Ok(output);
     }
-    if name == "driver" {
-        let mut output =
-            String::from("In an empty directory, save the three files and run the app:\n");
-        for (file, _) in DRIVER_FILES {
-            writeln!(output, "mlc example driver/{file} > {file}").unwrap();
-        }
-        output.push_str("mlc run app\n");
-        for (file, source) in DRIVER_FILES {
+    if let Some(bundle) = bundle(name) {
+        let mut output = format!(
+            "{}\nmlc example {name} -o {name}\ncd {name}\n{}\n",
+            bundle.description, bundle.command
+        );
+        for (file, source) in bundle.files {
             write!(output, "\n--- {file} ---\n{source}").unwrap();
         }
         return Ok(output);
     }
-    if let Some(file) = name.strip_prefix("driver/")
-        && let Some((_, source)) = DRIVER_FILES.iter().find(|(path, _)| *path == file)
+    if let Some((name, file)) = name.split_once('/')
+        && let Some(bundle) = bundle(name)
+        && let Some((_, source)) = bundle.files.iter().find(|(path, _)| *path == file)
     {
         return Ok((*source).to_owned());
     }

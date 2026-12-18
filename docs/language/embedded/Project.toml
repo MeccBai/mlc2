@@ -1,0 +1,13 @@
+[Project]
+Name = "probe"
+Version = "0.1.0"
+OutputDir = "build"
+Embedded = true
+Board = "Board.toml"
+Cpu = "cortex-m3"
+Triplet = "thumbv7m-none-eabi"
+Std = "None"
+[[Project.Targets]]
+Name = "probe"
+Type = "bin"
+Entry = "src/main.mml"

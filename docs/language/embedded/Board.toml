@@ -1,0 +1,67 @@
+# STM32F103C8T6 (Cortex-M3)
+[Memory.Flash]
+Start = 0x08000000
+Length = 0x10000
+
+[Memory.Ram]
+Start = 0x20000000
+Length = 0x5000
+
+[Placement]
+Vectors = "Flash"
+Code = "Flash"
+Stack = "Ram"
+
+[[Copy]]
+Section = ".data"
+Load = "Flash"
+Run = "Ram"
+
+[[Zero]]
+Section = ".bss"
+Region = "Ram"
+
+[Interrupt]
+"0" = "WWDG_IRQHandler"
+"1" = "PVD_IRQHandler"
+"2" = "TAMPER_IRQHandler"
+"3" = "RTC_IRQHandler"
+"4" = "FLASH_IRQHandler"
+"5" = "RCC_IRQHandler"
+"6" = "EXTI0_IRQHandler"
+"7" = "EXTI1_IRQHandler"
+"8" = "EXTI2_IRQHandler"
+"9" = "EXTI3_IRQHandler"
+"10" = "EXTI4_IRQHandler"
+"11" = "DMA1_Channel1_IRQHandler"
+"12" = "DMA1_Channel2_IRQHandler"
+"13" = "DMA1_Channel3_IRQHandler"
+"14" = "DMA1_Channel4_IRQHandler"
+"15" = "DMA1_Channel5_IRQHandler"
+"16" = "DMA1_Channel6_IRQHandler"
+"17" = "DMA1_Channel7_IRQHandler"
+"18" = "ADC1_2_IRQHandler"
+"19" = "USB_HP_CAN1_TX_IRQHandler"
+"20" = "USB_LP_CAN1_RX0_IRQHandler"
+"21" = "CAN1_RX1_IRQHandler"
+"22" = "CAN1_SCE_IRQHandler"
+"23" = "EXTI9_5_IRQHandler"
+"24" = "TIM1_BRK_IRQHandler"
+"25" = "TIM1_UP_IRQHandler"
+"26" = "TIM1_TRG_COM_IRQHandler"
+"27" = "TIM1_CC_IRQHandler"
+"28" = "TIM2_IRQHandler"
+"29" = "TIM3_IRQHandler"
+"30" = "TIM4_IRQHandler"
+"31" = "I2C1_EV_IRQHandler"
+"32" = "I2C1_ER_IRQHandler"
+"33" = "I2C2_EV_IRQHandler"
+"34" = "I2C2_ER_IRQHandler"
+"35" = "SPI1_IRQHandler"
+"36" = "SPI2_IRQHandler"
+"37" = "USART1_IRQHandler"
+"38" = "USART2_IRQHandler"
+"39" = "USART3_IRQHandler"
+"40" = "EXTI15_10_IRQHandler"
+"41" = "RTC_Alarm_IRQHandler"
+"42" = "USBWakeUp_IRQHandler"

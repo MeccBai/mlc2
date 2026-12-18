@@ -91,6 +91,15 @@ fn example_worker_exports_without_llvm_and_never_overwrites() {
     assert_eq!(fs::read_to_string(&entry).unwrap(), "local edits");
     assert!(!example(&["missing", "-o", "unused"]).status.success());
     assert!(!root.path().join("unused").exists());
+    let firmware = example(&["embedded", "-o", "firmware"]);
+    assert!(firmware.status.success(), "{firmware:?}");
+    for file in ["Project.toml", "Board.toml", "src/main.mml"] {
+        let generated = fs::read_to_string(root.path().join("firmware").join(file)).unwrap();
+        assert_eq!(
+            generated,
+            mlc_examples::render(&format!("embedded/{file}")).unwrap()
+        );
+    }
     let multi = example(&["driver", "-o", "nested/demo"]);
     assert!(multi.status.success(), "{multi:?}");
     for name in ["Project.toml", "main.mml", "names.mml"] {

@@ -2,6 +2,8 @@
 
 [中文](README.md) | **English**
 
+[Embedded guide (Chinese)](docs/language/embedded.md) · [Minimal Cortex-M project](docs/language/embedded/)
+
 MLC is a statically typed language for native and embedded development. The compiler emits LLVM IR and generates object files for the target platform. The project tool resolves dependencies, builds incrementally, and links the result.
 
 ## Design principles

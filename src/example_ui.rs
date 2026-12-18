@@ -78,7 +78,10 @@ impl Browser {
     fn generate(&mut self) {
         let name = self.project.name;
         self.notice = Some(match super::generate(&self.project, Path::new(name)) {
-            Ok(()) => (format!("Created ./{name}   cd {name}  ·  mlc run"), ACCENT),
+            Ok(()) => (
+                format!("Created ./{name}   cd {name}  ·  {}", self.project.command),
+                ACCENT,
+            ),
             Err(e) => (e, Color::LightRed),
         });
     }

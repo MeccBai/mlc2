@@ -84,6 +84,8 @@ runtimes、packages，以及项目配置的输出、缓存和库目录。静态�
 
 ## 构建与运行
 
+构建固件请进入含 `Embedded = true` 的项目目录执行 `mlc build`。参见[嵌入式开发与启动配置](embedded.md)和[可复制的最小工程](embedded/)。
+
 ```powershell
 mlc example hello-world -o hello
 cd hello
@@ -111,6 +113,7 @@ mlc build lib.mml --type shared
 mlc example               # 交互浏览，按 G 生成同名项目
 mlc example unions -o unions
 mlc example driver -o demo
+mlc example embedded -o firmware  # STM32F103C8T6，进入目录后使用 mlc build
 mlc example list          # 列出内嵌示例
 mlc example hello-world   # 仅打印源码，不编译或运行
 mlc example generics
@@ -131,7 +134,7 @@ Windows 下，`mlc build lib.mml --type shared` 只向 DLL 导出当前项目显
 不再支持 `mlc main.mml` 形式。`ll`、`symbols` 和 `example` 命令保持独立。
 
 示例独立维护在 `crates/examples`（`mlc_examples` crate），按主题分组，每份源码包含英文说明、运行命令和预期输出。
-`mlc example driver` 展示多文件项目和逐个保存文件的命令，详见 [Driver 项目](examples.md#driver-项目)。
+`mlc example driver` 展示多文件项目和生成命令，详见 [Driver 项目](examples.md#driver-项目)。
 `mlc example macros` 展示可直接调用的宏，`mlc example type-bound-macros` 展示如何绑定宏来生成接口方法。
 建议先运行 `mlc example list`，再按列表顺序学习。示例目录见 [示例指南](examples.md)。
 源码编译时内嵌到 mlc-example，安装后不需要额外部署示例目录；example 命令不读取项目或全局配置。

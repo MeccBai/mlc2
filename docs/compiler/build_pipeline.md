@@ -204,6 +204,10 @@ setup 转换注册包中的所有声明输入，并预编译所有源码模块�
 
 ## CLI 构建后端
 
+### 嵌入式构建入口
+
+[CLI 分发](../../src/driver.rs)读取项目的 `Embedded`，进入[固件构建](../../src/driver/embedded.rs)。[板级配置](../../src/driver/embedded/board.rs)解析内存区域和 IRQ 编号，生成向量表、链接脚本与复位入口。[复位代码](../../src/driver/embedded/reset.ll)完成数据复制和清零，随后接入模块初始化与 `main`。项目配置见[嵌入式开发](../language/embedded.md)。
+
 ### Release 与 Full LTO
 
 [对象发射](../../crates/builder/src/llvm/emit.rs)先设置目标和数据布局，验证 IR，再按模块的实际模式选择管线。
