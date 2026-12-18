@@ -65,6 +65,7 @@ pub fn output_path(root: &Path, stem: &str, kind: TargetKind, triplet: &str) -> 
                 format!("lib{stem}.{}", mlc_manifest::UNIX_ARCHIVE_EXTENSION)
             }
         }
+        TargetKind::Driver => unreachable!("Driver uses the host linker"),
         TargetKind::Shared => {
             if windows {
                 format!("{stem}.{}", mlc_manifest::WINDOWS_SHARED_EXTENSION)

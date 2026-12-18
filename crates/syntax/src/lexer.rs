@@ -68,6 +68,8 @@ pub fn tokenize(source: &str) -> Result<Lexed, TokenError> {
     let mut tokens = Vec::new();
     let mut comments = Vec::new();
 
+    let mut in_attributes = false;
+    let mut payload: Option<(usize, usize)> = None;
     let mut lexer = Token::lexer(source);
     // Skip the signature without shifting any token, comment or error spans.
     lexer.bump(source.len() - without_utf8_bom(source).len());
@@ -83,6 +85,44 @@ pub fn tokenize(source: &str) -> Result<Lexed, TokenError> {
             },
         })?;
 
+        // Preserve the source slice exactly. Logos already splits strings as
+        // single tokens, so parentheses inside quoted arguments do not nest.
+        if let Some((start, depth)) = &mut payload {
+            match token {
+                Token::LParen => *depth += 1,
+                Token::RParen => *depth -= 1,
+                _ => {}
+            }
+            if *depth != 0 {
+                continue;
+            }
+            let span = *start..range.start;
+            tokens.push((
+                TokenPack::Data {
+                    kind: Token::AttributeArgs,
+                    text: source[span.clone()].to_owned(),
+                },
+                span.into(),
+            ));
+            payload = None;
+        } else if token == Token::AttributeStart {
+            in_attributes = true;
+        } else if token == Token::AttributeEnd {
+            in_attributes = false;
+        } else if in_attributes
+            && token == Token::LParen
+            && matches!(
+                tokens.as_slice(),
+                [
+                    ..,
+                    (TokenPack::Ident(_), _),
+                    (TokenPack::Operator(Token::ColonColon), _),
+                    (TokenPack::Ident(_), _)
+                ]
+            )
+        {
+            payload = Some((range.end, 1usize));
+        }
         if token.is_comment() {
             let start = source[..range.start]
                 .rfind(['\r', '\n'])

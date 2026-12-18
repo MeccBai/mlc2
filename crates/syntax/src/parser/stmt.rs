@@ -41,6 +41,7 @@ where
         .then_ignore(semicolon.clone())
         .map(|(((value_type, (name, name_span)), ty), initializer)| {
             Statement::Variable(TempVar {
+                attributes: Vec::new(),
                 exported: false,
                 value_type,
                 name,

@@ -1,0 +1,141 @@
+import std::base;
+import std::collection::vec;
+
+using String = std::base::String;
+using Vec = std::collection::vec::Vec;
+
+// T selects the parser for source. Module permits a sequence of declarations.
+export unit<T> Code {
+    pub source: String;
+};
+
+export unit Module {};
+
+export unit Attribute {
+    pub name: String;
+    pub args: String;
+};
+
+export unit Parameter {
+    pub name: String;
+    pub type_name: String;
+    pub attributes: Vec<Attribute>;
+    pub environment: bool;
+};
+
+export unit Field {
+    pub name: String;
+    pub type_name: String;
+    pub public: bool;
+    pub attributes: Vec<Attribute>;
+};
+
+export unit Variant {
+    pub name: String;
+    pub value: String;
+    pub attributes: Vec<Attribute>;
+};
+
+export unit GenericParam {
+    pub name: String;
+    pub requires: String;
+    pub const_type: String;
+    pub allow_reference: bool;
+};
+
+export unit Function {
+    pub name: String;
+    pub full_name: String;
+    pub exported: bool;
+    pub constant: bool;
+    pub generics: Vec<GenericParam>;
+    pub params: Vec<Parameter>;
+    pub return_type: String;
+    pub attributes: Vec<Attribute>;
+    pub body: String;
+};
+
+export unit Interface {
+    pub owner: String;
+    pub name: String;
+    pub full_name: String;
+    pub public: bool;
+    pub exported: bool;
+    pub constant: bool;
+    pub generics: Vec<GenericParam>;
+    pub params: Vec<Parameter>;
+    pub return_type: String;
+    pub has_self: bool;
+    pub mut_self: bool;
+    pub attributes: Vec<Attribute>;
+    pub body: String;
+};
+
+export unit Unit {
+    pub name: String;
+    pub full_name: String;
+    pub exported: bool;
+    pub generics: Vec<GenericParam>;
+    pub fields: Vec<Field>;
+    pub attributes: Vec<Attribute>;
+};
+
+export unit Enum {
+    pub name: String;
+    pub full_name: String;
+    pub exported: bool;
+    pub base_type: String;
+    pub variants: Vec<Variant>;
+    pub attributes: Vec<Attribute>;
+};
+
+export unit Union {
+    pub name: String;
+    pub full_name: String;
+    pub exported: bool;
+    pub generics: Vec<GenericParam>;
+    pub types: Vec<String>;
+    pub attributes: Vec<Attribute>;
+};
+
+export unit Generic {
+    pub name: String;
+    pub full_name: String;
+    pub exported: bool;
+    pub generics: Vec<GenericParam>;
+    pub types: Vec<String>;
+    pub interfaces: Vec<Interface>;
+    pub attributes: Vec<Attribute>;
+};
+
+export unit Resource {
+    pub name: String;
+    pub full_name: String;
+    pub exported: bool;
+    pub generics: Vec<GenericParam>;
+    pub type_name: String;
+    pub null_value: String;
+    pub release: String;
+    pub ffi: String;
+    pub no_send: bool;
+    pub attributes: Vec<Attribute>;
+};
+
+export unit Global {
+    pub name: String;
+    pub full_name: String;
+    pub exported: bool;
+    pub constant: bool;
+    pub type_name: String;
+    pub initializer: String;
+    pub attributes: Vec<Attribute>;
+};
+
+export unit Using {
+    pub name: String;
+    pub full_name: String;
+    pub exported: bool;
+    pub target: String;
+    pub macro_target: bool;
+    pub attributes: Vec<Attribute>;
+};

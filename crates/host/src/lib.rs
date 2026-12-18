@@ -42,7 +42,7 @@ fn receive(mut r: impl Read) -> io::Result<Option<(u8, Vec<u8>)>> {
 thread_local! {static REMAINING:std::cell::Cell<usize>=const {std::cell::Cell::new(LIMIT)};}
 /// # Safety
 /// The bridge must pass a valid byte slice for the duration of this callback.
-pub unsafe extern "C" fn output(text: *const u8, len: u64, newline: i32) {
+pub unsafe extern "C" fn output(text: *const u8, len: u64, mode: i32) {
     let n = REMAINING
         .get()
         .min(usize::try_from(len).unwrap_or(usize::MAX));
@@ -50,12 +50,17 @@ pub unsafe extern "C" fn output(text: *const u8, len: u64, newline: i32) {
     if n > 0 {
         bytes.extend_from_slice(unsafe { std::slice::from_raw_parts(text, n) })
     }
-    if newline != 0 && n < REMAINING.get() {
+    if mode != 0 && n < REMAINING.get() {
         bytes.push(b'\n');
     }
     if !bytes.is_empty() {
         REMAINING.set(REMAINING.get() - bytes.len());
         let _ = send(io::stdout().lock(), PRINT, &bytes);
+    }
+    if mode == 2 {
+        // The callback runs only in the leased worker. Never unwind across
+        // the generated C ABI. EOF retires this worker after PRINT is flushed.
+        std::process::exit(1);
     }
 }
 pub fn serve(mut run: impl FnMut(&[u8]) -> Result<Vec<u8>, String>) -> Result<(), String> {

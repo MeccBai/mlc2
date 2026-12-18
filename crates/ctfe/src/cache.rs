@@ -55,7 +55,7 @@ impl ResultCache {
             library_file: self
                 .library
                 .strip_prefix(self.dir.parent().unwrap())
-                .unwrap()
+                .unwrap_or(&self.library)
                 .to_string_lossy()
                 .into_owned(),
             library_hash: content_hash(&read(&self.library)?),
@@ -113,6 +113,7 @@ impl Executor {
                     .collect::<BTreeMap<_, _>>();
                 semantic_hash(&(
                     compiler,
+                    self.driver.as_ref().filter(|_| owner==self.plan.entry.0),
                     HOST_ABI,
                     mlc_manifest::BUILD_NUMBER,
                     HOST,

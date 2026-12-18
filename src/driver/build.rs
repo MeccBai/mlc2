@@ -40,7 +40,12 @@ pub(super) fn prepare(
     } else {
         PathResolver::new(&executable, root, name, global)?
     };
-    if let Some(triplet) = &cli.triplet {
+    if paths.driver && cli.kind.is_some() {
+        return Err("Cannot override a driver target with --type".into());
+    }
+    if !paths.driver
+        && let Some(triplet) = &cli.triplet
+    {
         mlc_builder::paths::validate_triplet(triplet)?;
         paths.triplet = triplet.clone();
         for dir in &mut paths.imports.lib_dirs {
@@ -59,7 +64,11 @@ pub(super) fn prepare(
         .as_ref()
         .map(|p| root.join(p))
         .unwrap_or_else(|| paths.build_root.clone());
-    let mode = cli.build_mode(paths.mode);
+    let mode = if paths.driver {
+        paths.mode
+    } else {
+        cli.build_mode(paths.mode)
+    };
     if let Some(max_time) = cli.package_ctfe_max_time {
         paths.ctfe_max_time = max_time;
     }
@@ -87,6 +96,21 @@ pub(super) fn prepared(
     objects_only: bool,
 ) -> Result<Option<std::path::PathBuf>, Report> {
     let mut timing = mlc_builder::timing::Timer::new("build");
+    if kind == TargetKind::Driver {
+        if !entry.is_file() {
+            return Err(format!("Driver Entry must be a source file: {}", entry.display()).into());
+        }
+        let name = name.ok_or("Missing Driver target name")?;
+        let library = paths.driver_library(name);
+        if !packages::driver_built(&library) {
+            let mut plan = BuildPlan::discover_with_paths(entry, &paths)?;
+            super::inject::prepare(&mut plan, &paths, kind, cli.ctfe_out)?;
+            super::inject::compile(plan, &paths, name, &library, cli.ctfe_out)?;
+        }
+        progress.clear();
+        announce(cli, progress, &library);
+        return Ok(Some(library));
+    }
     let output_root = paths.build_root.clone();
     let mode = paths.mode;
     let output = output_root.join(mode.directory());
@@ -136,7 +160,11 @@ pub(super) fn prepared(
     } else {
         (String::new(), false, Vec::new())
     };
-    let deps = if reusable && !cli.ctfe_out && cli.package_identity.is_none() {
+    let deps = if reusable
+        && paths.drivers.is_empty()
+        && !cli.ctfe_out
+        && cli.package_identity.is_none()
+    {
         let mut deps = super::deps::Dependencies::new(
             &paths,
             entry,
@@ -160,6 +188,7 @@ pub(super) fn prepared(
     } else {
         BuildPlan::discover_incremental(entry, &paths, deps.as_ref().map(|d| &d.resolved))?
     };
+    super::inject::prepare(&mut plan, &paths, kind, cli.ctfe_out)?;
     let module_configs: HashMap<_, _> = plan
         .targets
         .iter()

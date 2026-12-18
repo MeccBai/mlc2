@@ -1,6 +1,6 @@
-# Driver 编译期代码生成草案
+# Driver 编译期代码生成
 
-本文记录已确认的设计。当前先改造 CTFE 的二进制执行通道。Driver Target、反射、注入和 LSP 消费仍待实现。
+[Driver 构建和注入](../../src/driver/inject.rs) 复用 CTFE 的 `ExecutionEngine`。Driver 和目标程序分别构建，只有注入成功后的声明进入目标编译。LSP 仅读取构建发布的注入结果，详见 [LSP 实现](lsp-implementation.md)。用法见 [Driver 与反射](../language/macros.md#driver-与反射)。
 
 ## 入口和依赖
 
@@ -15,6 +15,7 @@ Entry = "src/logos.mml"
 
 ```mml
 import logos;
+import std::meta;
 
 enum Token(i32) {
     #[logos::regex("[0-9]+")]#
@@ -28,11 +29,13 @@ inject logos::generate#(std::meta::code_of(Token));
 
 ## 输入和可见性
 
-允许多个参数。普通值沿用 CTFE 的合法值类型，调用点只接受立即可折叠的表达式。需要执行 const func 的表达式不能用作输入。`std::meta::code_of` 仅限 inject 实参，只反射当前文件中显式指定的原始声明。允许泛型定义，拒绝具体实例。不能经由别名、转导出或跨文件反射注入结果。
+允许多个参数。普通值沿用 CTFE 的合法值类型，调用点只接受立即可折叠的表达式。需要执行 const func 的表达式不能用作输入。`std::meta::code_of` 仅限 inject 实参，只反射当前文件中显式指定的原始声明。允许泛型定义，拒绝具体实例和宏声明。不能经由别名、转导出或跨文件反射注入结果。
 
 条件筛选、类型名和 using 按目标平台处理。反射以 Syntax IR 和 UsingTable 为输入。结构化类型字段完全展开别名并使用完整限定名。函数体和表达式保留标准化 Token 文本，内部局部变量和语句不拆解。没有显式类型的全局声明不推断类型。缺省文本和列表使用空值，不传行列号。
 
-### std::meta 数据模型
+### std::reflection 数据模型
+
+通过 `import std::reflection;` 使用反射类型，例如 `std::reflection::Enum` 和 `std::reflection::Code<std::reflection::Module>`。调用点仍使用 `std::meta::code_of`。
 
 标准库定义普通 Unit，编译器负责组装。文本使用有所有权的 String，列表使用 Vec。具名声明保留 name、full_name、可见性和适用的属性。按声明顺序传递以下数据。
 
@@ -43,7 +46,6 @@ inject logos::generate#(std::meta::code_of(Token));
 | Generic、GenericParam | 类型及方法要求、参数约束、const_type、allow_reference |
 | Resource | 资源类型、null 哨兵、release、ffi 三态、no_send 和泛型参数 |
 | Global、Using | 全局类型、常量标记与初始化表达式，别名最终目标与宏标记 |
-| Macro | 签名、接收者、pre、check 和宏体 |
 | Attribute、Parameter、Field、Variant | 属性名称和原始参数文本、参数类型及 environment、字段类型和可见性、变体值表达式 |
 
 仅 Driver Entry 能用 `export attribute regex;` 等语法声明自定义属性。使用时必须写命名空间，未知或未导入的属性报错。位置由 Driver 检查，允许重复及未消费的属性。保留顺序。各 Driver 可读内置属性及自己声明的属性，向其提供的嵌套数据和正文同样需要过滤其他 Driver 的自定义属性。
@@ -59,8 +61,10 @@ inject logos::generate#(std::meta::code_of(Token));
 
 ## 执行和缓存
 
-复用 CTFE 的宿主 Pipeline、EIR 可达调用图检查、O3、全开 Safe、超时、Worker Pool 与输出捕获。宿主 OS 和指针宽度决定执行语义，is_debug 恒为 false。禁止可达的 IO、FFI 和函数指针调用。保留编译期打印通道，计划增加支持无参及格式化消息的 `std::ctfe::error!`，主动终止当前求值并报告调用点。
+复用 CTFE 的宿主 Pipeline、EIR 可达调用图检查、O3、全开 Safe、超时、Worker Pool 与输出捕获。宿主 OS 和指针宽度决定执行语义，is_debug 恒为 false。禁止可达的 IO、FFI 和函数指针调用。保留编译期打印通道，使用 `std::ctfe::error!()` 或 `std::ctfe::error!(text)`，主动终止当前求值并报告调用点。
 
 编译器自动生成 Driver 的 Syntax IR 包装函数。Worker 通过统一字节入口传入参数。包装函数按入口签名还原即时值和反射对象，通过正常构造与移动语义管理 String 和 Vec，返回前将源码字节写入结果回调，按正常规则析构。日志与结果分开传输。禁止跨进程传递对象中的原生指针。普通 CTFE 保持原有类型限制。
 
-每个 inject 独立缓存。缓存键覆盖构建号、宿主实现、入口契约、影响解析的目标配置和过滤后的输入内容。成功后保存生成的 Syntax IR 和日志，命中时重新绑定调用位置并按 `--ctfe-out` 重放。失败不缓存，损坏自动回退。LSP 只读 build 生成的有效结果，不自动构建或执行 Driver。
+每个 inject 独立缓存。缓存键覆盖构建号、宿主实现、入口契约、目标 triplet 和过滤后的输入内容。宿主结果及日志保存在 `build/driver-cache`，与调用位置无关。解析后的 Syntax IR 另按输出内容、目标、输出种类和调用位置缓存到 `build/.syntax`。移动调用点只需重新绑定语法位置。生成的声明参与前端缓存判定，带 Driver 依赖的构建跳过整目标快速命中，确保检查最新契约。失败时显示日志，成功时可通过 `--ctfe-out` 重放。
+
+[普通输入](../../crates/builder/src/driver/immediate.rs) 使用宿主签名确定编码。定长数组和 Unit 递归按字段顺序传输，枚举传声明序号。[反射输入](../../crates/builder/src/driver/reflection.rs) 取自目标的原始声明。字符串按字节长度及 UTF-8 数据编码，列表按长度及元素编码。[包装函数](../../crates/ctfe/src/driver_bridge.rs) 只在宿主构建时生成。回调由编译器插入，用户入口仍接受可达性检查。

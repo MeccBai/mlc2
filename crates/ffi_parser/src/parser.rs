@@ -69,6 +69,7 @@ impl Parser {
             let ty = self.array(ty)?;
             self.expect(";")?;
             members.push(TempUnitMember {
+                attributes: Vec::new(),
                 name,
                 name_span,
                 ty,
@@ -123,6 +124,7 @@ impl Parser {
                     }
                     let name_span = self.tokens[self.cursor - 1].span.clone().into();
                     params.push(TempParam {
+                        attributes: Vec::new(),
                         environment: false,
                         name: "...".into(),
                         name_span,
@@ -144,6 +146,7 @@ impl Parser {
                     return Err(self.error(format!("Duplicate parameter: {name}")));
                 }
                 params.push(TempParam {
+                    attributes: Vec::new(),
                     environment: false,
                     name,
                     name_span,

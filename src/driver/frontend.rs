@@ -127,15 +127,7 @@ pub fn generate_with_module_configs(
             max_time: ctfe_max_time,
             show_output: ctfe_out,
         },
-        mlc_ctfe::HostServices {
-            output: crate::output::ctfe_output,
-            check: |ast| checked(ast).map_err(|error| error.to_string()),
-            qualify: |package, plan| names::qualify(package, plan, false),
-            library_roots: |triplet, root| {
-                super::link::targets::profile(triplet)?.library_roots(root)
-            },
-            repository: std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
-        },
+        host_services(),
     ));
     let _constant_executor = mlc_core::constant_eval::install(executor.clone());
     timing.mark("ctfe_setup");
@@ -235,6 +227,16 @@ pub fn generate_with_module_configs(
     )?;
     timing.mark("save");
     Ok(generated)
+}
+
+pub(super) fn host_services() -> mlc_ctfe::HostServices {
+    mlc_ctfe::HostServices {
+        output: crate::output::ctfe_output,
+        check: |ast| checked(ast).map_err(|error| error.to_string()),
+        qualify: |package, plan| names::qualify(package, plan, false),
+        library_roots: |triplet, root| super::link::targets::profile(triplet)?.library_roots(root),
+        repository: std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
+    }
 }
 
 fn checked(ast: &AbstractSyntaxTree) -> Result<(), Report> {

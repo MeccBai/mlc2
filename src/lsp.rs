@@ -57,9 +57,58 @@ fn send(writer: &mut impl Write, value: Value) -> Result<(), String> {
         .and_then(|_| writer.flush())
         .map_err(|e| e.to_string())
 }
+fn refresh(
+    writer: &mut impl Write,
+    id: &mut u64,
+    tokens: bool,
+    hints: bool,
+    diagnostics: bool,
+) -> Result<(), String> {
+    for (enabled, method) in [
+        (tokens, "workspace/semanticTokens/refresh"),
+        (hints, "workspace/inlayHint/refresh"),
+        (diagnostics, "workspace/diagnostic/refresh"),
+    ] {
+        if enabled {
+            *id += 1;
+            send(
+                writer,
+                json!({"jsonrpc":"2.0","id":format!("mlc-refresh-{id}"),"method":method}),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+type Stamp = Option<(std::time::SystemTime, u64)>;
+fn stamp(path: &std::path::Path) -> Stamp {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
 pub fn run() -> Result<(), String> {
-    let stdin = io::stdin();
-    let mut reader = stdin.lock();
+    // Keep all snapshots and outbound JSON-RPC on this thread. Only input
+    // framing blocks, so a completed external build can trigger a refresh.
+    use std::sync::mpsc::{RecvTimeoutError, sync_channel};
+    let (send_input, input) = sync_channel(1);
+    std::thread::spawn(move || {
+        let mut reader = io::stdin().lock();
+        loop {
+            match read(&mut reader) {
+                Ok(Some(message)) => {
+                    if send_input.send(Ok(message)).is_err() {
+                        break;
+                    }
+                }
+                Ok(None) => break,
+                Err(e) => {
+                    let _ = send_input.send(Err(e));
+                    break;
+                }
+            }
+        }
+    });
+    let mut watched = HashMap::<String, HashMap<std::path::PathBuf, Stamp>>::new();
     let stdout = io::stdout();
     let mut writer = stdout.lock();
     let mut snapshots = HashMap::<String, analysis::Snapshot>::new();
@@ -70,7 +119,39 @@ pub fn run() -> Result<(), String> {
     let mut refresh_hints = false;
     let mut refresh_diagnostics = false;
     let mut refresh_id = 0u64;
-    while let Some(message) = read(&mut reader)? {
+    loop {
+        let incoming = if watched.is_empty() || shutdown {
+            input.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        } else {
+            input.recv_timeout(std::time::Duration::from_millis(400))
+        };
+        if !shutdown && !watched.is_empty() {
+            let mut changed = false;
+            for (uri, files) in &mut watched {
+                for (path, previous) in files {
+                    let current = stamp(path);
+                    if current != *previous {
+                        *previous = current;
+                        snapshots.remove(uri);
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                refresh(
+                    &mut writer,
+                    &mut refresh_id,
+                    refresh_tokens,
+                    refresh_hints,
+                    refresh_diagnostics,
+                )?;
+            }
+        }
+        let message = match incoming {
+            Ok(value) => value?,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
         let id = message.get("id").cloned();
         let method = message["method"].as_str().unwrap_or("");
         let params = &message["params"];
@@ -120,21 +201,16 @@ pub fn run() -> Result<(), String> {
         }
         if matches!(method, "textDocument/didSave" | "textDocument/didClose") {
             snapshots.clear();
-            for (enabled, method) in [
-                (refresh_tokens, "workspace/semanticTokens/refresh"),
-                (refresh_hints, "workspace/inlayHint/refresh"),
-                (refresh_diagnostics, "workspace/diagnostic/refresh"),
-            ] {
-                if enabled {
-                    refresh_id += 1;
-                    send(
-                        &mut writer,
-                        json!({"jsonrpc":"2.0","id":format!("mlc-refresh-{refresh_id}"),"method":method}),
-                    )?;
-                }
-            }
+            refresh(
+                &mut writer,
+                &mut refresh_id,
+                refresh_tokens,
+                refresh_hints,
+                refresh_diagnostics,
+            )?;
             if let Some(uri) = params["textDocument"]["uri"].as_str() {
                 dirty.remove(uri);
+                watched.remove(uri);
             }
             continue;
         }
@@ -180,10 +256,18 @@ pub fn run() -> Result<(), String> {
         if !dirty.contains(uri) && !snapshots.get(uri).is_some_and(|s| s.fresh()) {
             snapshots.remove(uri);
             if let Some(path) = positions::path(uri) {
+                let mut files = HashMap::new();
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    analysis::analyze(&path)
+                    analysis::analyze(&path, |file| {
+                        files.insert(file.to_owned(), stamp(file));
+                    })
                 }))
                 .unwrap_or_else(|_| Err("Semantic analysis failed".into()));
+                if files.is_empty() {
+                    watched.remove(uri);
+                } else {
+                    watched.insert(uri.to_owned(), files);
+                }
                 match result {
                     Ok(snapshot) => {
                         snapshots.insert(uri.into(), snapshot);

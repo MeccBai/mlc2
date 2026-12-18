@@ -185,29 +185,3 @@ fn strings_require_complete_payloads_and_no_trailing_bytes() {
     bytes.push(0);
     assert!(layout.decode(&bytes).is_none());
 }
-pub(super) fn checked_execution(
-    mut run: impl FnMut() -> Result<(Vec<u8>, Vec<u8>), String>,
-    decode: impl Fn(&[u8]) -> Option<Value>,
-) -> Result<(Vec<u8>, Vec<u8>, Value), String> {
-    for _ in 0..2 {
-        let (bytes, log) = run()?;
-        if let Some(value) = decode(&bytes) {
-            return Ok((bytes, log, value));
-        }
-    }
-    Err("Invalid CTFE result after retry".into())
-}
-
-#[test]
-fn retries_malformed_result_once() {
-    let layout = Layout::Integer {
-        size: 1,
-        signed: false,
-        boolean: false,
-    };
-    let mut responses = [(vec![], vec![]), (vec![42], vec![1])].into_iter();
-    let (_, log, value) =
-        checked_execution(|| Ok(responses.next().unwrap()), |b| layout.decode(b)).unwrap();
-    assert_eq!(value.as_str(), Some("42"));
-    assert_eq!(log, vec![1]);
-}

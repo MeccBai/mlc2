@@ -35,7 +35,10 @@ impl SymbolTable {
                         v.symbol.name_span,
                     )
                 }
-                TempGlobalStmt::Import(_)
+                TempGlobalStmt::Driver(_)
+                | TempGlobalStmt::DriverAttribute(_)
+                | TempGlobalStmt::Inject(_)
+                | TempGlobalStmt::Import(_)
                 | TempGlobalStmt::MacroFunc(_)
                 | TempGlobalStmt::MacroBinding(_)
                 | TempGlobalStmt::MacroUnit(_) => continue,

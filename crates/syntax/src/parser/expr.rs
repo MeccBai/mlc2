@@ -132,7 +132,16 @@ where
         .map_with(|expr, extra| (expr, extra.span()));
 
         let path_expr = path()
-            .map(Expr::Path)
+            .try_map(|path, span| {
+                if path.segments == ["std", "meta", "code_of"] {
+                    Err(Rich::custom(
+                        span,
+                        "std::meta::code_of is only available as a direct inject argument",
+                    ))
+                } else {
+                    Ok(Expr::Path(path))
+                }
+            })
             .map_with(|expr, extra| (expr, extra.span()));
 
         let list = nested
@@ -195,14 +204,15 @@ where
             .map_with(|expr, extra| (expr, extra.span()));
 
         let template_args = super::split::const_argument()
-                    .or(type_parser())
-                    .or(parenthesized
-                        .clone()
-                        .map(|(expr, span)| (super::TypeExpr::ConstArgument(Box::new(expr)), span)))
-                    .separated_by(operator(Token::Comma))
-                    .at_least(1)
-                    .collect::<Vec<_>>()
-                    .delimited_by(operator(Token::LAngle), operator(Token::RAngle)).boxed();
+            .or(type_parser())
+            .or(parenthesized
+                .clone()
+                .map(|(expr, span)| (super::TypeExpr::ConstArgument(Box::new(expr)), span)))
+            .separated_by(operator(Token::Comma))
+            .at_least(1)
+            .collect::<Vec<_>>()
+            .delimited_by(operator(Token::LAngle), operator(Token::RAngle))
+            .boxed();
         let generic_call = path()
             .then(template_args.clone())
             .map_with(|(path, args), extra| (path, args, extra.span()))
@@ -282,8 +292,14 @@ where
             .map(|(access, binding)| Postfix::MacroMember(access, binding))
             .or(access
                 .then(spanned_ident())
-                .then(template_args.then_ignore(keyword(Token::LParen).rewind()).or_not())
-                .map(|((access, name), args)| Postfix::Member(access, name, args.unwrap_or_default())));
+                .then(
+                    template_args
+                        .then_ignore(keyword(Token::LParen).rewind())
+                        .or_not(),
+                )
+                .map(|((access, name), args)| {
+                    Postfix::Member(access, name, args.unwrap_or_default())
+                }));
 
         let index = nested
             .clone()

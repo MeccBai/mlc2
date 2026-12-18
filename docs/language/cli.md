@@ -114,7 +114,7 @@ mlc example ffi-resource > ffi_resource.mml
 mlc run ffi_resource.mml
 mlc ll main.mml             # 仅生成 LLVM IR，默认 build/ll/<mode>/<triplet>
 mlc ll main.mml -o ir       # 指定 .ll 输出目录
-mlc symbols packages/c_std/0.4.2/source/c_std/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
+mlc symbols packages/c_std/0.4.3/source/c_std/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
 mlc symbols c_api.toml -o declarations/c_api.sym
 mlc symbols native.h       # 固定宽度 C 声明 → native.sym
 mlc symbols native.h --module c_std::native --triplet x86_64-pc-windows-msvc
@@ -125,10 +125,11 @@ mlc symbols native.h --module c_std::native --triplet x86_64-pc-windows-msvc
 不再支持 `mlc main.mml` 形式。`ll`、`symbols` 和 `example` 命令保持独立。
 
 示例独立维护在 `crates/examples`（`mlc_examples` crate），按主题分组，每份源码包含英文说明、运行命令和预期输出。
+`mlc example driver` 展示多文件项目和逐个保存文件的命令，详见 [Driver 项目](examples.md#driver-项目)。
 `mlc example macros` 展示可直接调用的宏，`mlc example type-bound-macros` 展示如何绑定宏来生成接口方法。
 建议先运行 `mlc example list`，再按列表顺序学习。示例目录见 [示例指南](examples.md)。
 源码编译时内嵌到 mlc，安装后不需要额外部署示例目录；example 命令不读取项目或全局配置。
-打印出的源码保存为 `.mml` 后可以正常编译，普通输出使用 std::print! / std::println!；标准库示例展示 String、format! 与 Display，C 互操作单独展示。
+单文件示例的源码保存为 `.mml` 后可以正常编译，普通输出使用 std::print! / std::println!；标准库示例展示 String、format! 与 Display，C 互操作单独展示。
 
 `symbols` 将受限 `.h` 或 `Object = "None"` 的 TOML 声明转为 `.sym`。
 头文件只接受完整具名 struct、函数原型和明确宽度类型（int32_t、uint8_t 等），

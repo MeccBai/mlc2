@@ -1,0 +1,23 @@
+// driver: Generate an enum-to-string function at build time.
+// Run: mlc run app
+// Expected output: Idle -> Running -> Done
+import std;
+import std::meta;
+import names;
+
+enum State(i32) {
+    Idle(0),
+    Running(10),
+    Done(42)
+};
+
+// Add a variant above and call state_name on it. No manual match arm is needed.
+inject names::derive#(std::meta::code_of(State));
+
+func main() -> i32 {
+    std::println!("{} -> {} -> {}",
+        state_name(State::Idle),
+        state_name(State::Running),
+        state_name(State::Done));
+    return 0;
+}

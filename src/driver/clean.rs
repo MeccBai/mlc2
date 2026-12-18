@@ -77,7 +77,10 @@ fn clean_products(root: &Path) -> std::io::Result<()> {
         let name = entry.file_name();
         if name == OBJECTS_DIR {
             clean_objects(&entry.path())?;
-        } else if name == "ll" || profiles.iter().any(|mode| name == mode.directory()) {
+        } else if name == "ll"
+            || name == "drivers"
+            || profiles.iter().any(|mode| name == mode.directory())
+        {
             fs::remove_dir_all(entry.path())?;
         }
     }

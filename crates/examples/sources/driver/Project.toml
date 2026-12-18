@@ -1,0 +1,19 @@
+[Project]
+Name = "driver_example"
+Version = "1.0.0"
+OutputDir = "build"
+
+[[Project.Targets]]
+Name = "app"
+Type = "bin"
+Entry = "main.mml"
+
+[[Project.Targets.Requires]]
+Name = "names"
+Type = "Driver"
+Version = "1.0.0"
+
+[[Project.Targets]]
+Name = "names"
+Type = "driver"
+Entry = "names.mml"

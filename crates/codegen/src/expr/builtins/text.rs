@@ -83,7 +83,12 @@ impl Expander<'_> {
                         },
                         TypedValue {
                             ty: LlvmType::Int(32),
-                            value: IrValue::Integer(i128::from(kind == Builtin::CtfePrintln)),
+                            value: IrValue::Integer(match kind {
+                                Builtin::CtfePrint => 0,
+                                Builtin::CtfePrintln => 1,
+                                Builtin::CtfeError => 2,
+                                _ => unreachable!(),
+                            }),
                         },
                     ],
                     variadic_params: None,

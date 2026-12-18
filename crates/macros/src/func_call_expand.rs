@@ -22,15 +22,32 @@ impl Expander<'_> {
             self.expression(arg, owner, constants, depth + 1)?;
         }
         let name = call.segments.join("::");
-        if matches!(name.as_str(), "std::ctfe::print" | "std::ctfe::println") {
+        let ctfe_native = match name.as_str() {
+            "std::ctfe::print" => Some("std::ctfe::__print"),
+            "std::ctfe::println" => Some("std::ctfe::__println"),
+            "std::ctfe::error" => {
+                if args.is_empty() {
+                    args.push((
+                        TempExpr::Literal {
+                            kind: TempLiteralKind::String,
+                            text: r#""Compile-time evaluation rejected""#.into(),
+                        },
+                        span,
+                    ));
+                }
+                if !explicit.is_empty() || args.len() != 1 {
+                    return Err(format!(
+                        "{name}! expects zero arguments or one str argument"
+                    ));
+                }
+                Some("std::ctfe::__error")
+            }
+            _ => None,
+        };
+        if let Some(native) = ctfe_native {
             if !explicit.is_empty() || args.len() != 1 {
                 return Err(format!("{name}! expects one str argument"));
             }
-            let native = if name.ends_with("println") {
-                "std::ctfe::__println"
-            } else {
-                "std::ctfe::__print"
-            };
             node.0 = TempExpr::Call {
                 callee: TempCallee::Expr(Box::new(expr(native, span))),
                 args: std::mem::take(args),
@@ -146,6 +163,7 @@ impl Expander<'_> {
             let ident = format!("__macro_arg_{i}");
             substitutions.insert(parameter.name.clone(), ident.clone());
             parameters.push(TempParam {
+                attributes: Vec::new(),
                 environment: false,
                 name: ident,
                 name_span: span,
@@ -157,6 +175,7 @@ impl Expander<'_> {
             let ident = format!("__macro_arg_{i}");
             let element = pack.as_ref().unwrap().parameter(i, span, &mut generics);
             parameters.push(TempParam {
+                attributes: Vec::new(),
                 environment: false,
                 name: ident,
                 name_span: span,

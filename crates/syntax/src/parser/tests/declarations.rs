@@ -550,3 +550,53 @@ fn check_is_reserved() {
     );
     assert!(!super::super::parse(&tokens.tokens, text.len()).1.is_empty());
 }
+
+#[test]
+fn driver_syntax_preserves_reflection_inputs_and_attributes() {
+    use out::TempInjectArg;
+    let module = parse_ok(
+        r#"
+        export attribute regex;
+        export driver func generate(input:std::reflection::Enum)->std::reflection::Code<std::reflection::Module> {}
+        enum Token(i32) {
+            #[logos::regex("[0-9]+", 10)]#
+            #[logos::regex(  other(a  b, "x\")", 003.10e-2)  )]#
+            Number(0)
+        };
+        inject logos::generate#(std::meta::code_of(Token), 1+2);
+    "#,
+    );
+    assert!(matches!(&module[0].0, TempGlobalStmt::DriverAttribute(n) if n=="regex"));
+    assert!(matches!(&module[1].0, TempGlobalStmt::Driver(f) if f.symbol.name=="generate"));
+    let TempGlobalStmt::Enum(e) = &module[2].0 else {
+        panic!()
+    };
+    assert_eq!(
+        e.variant_attributes[0],
+        [
+            r#"logos::regex("[0-9]+", 10)"#,
+            r#"logos::regex(  other(a  b, "x\")", 003.10e-2)  )"#
+        ]
+    );
+    let TempGlobalStmt::Inject(call) = &module[3].0 else {
+        panic!()
+    };
+    assert_eq!(call.target, "logos");
+    assert_eq!(call.entry, "generate");
+    assert!(matches!(&call.args[0].0,TempInjectArg::CodeOf(path) if path.segments==["Token"]));
+    assert!(matches!(call.args[1].0, TempInjectArg::Value(_)));
+}
+#[test]
+fn driver_words_are_contextual_and_entry_is_restricted() {
+    parse_ok("func driver(attribute:i32)->i32{var inject = attribute; return inject;}");
+    for source in [
+        "driver func f() {}",
+        "export driver func<T> f() {}",
+        "attribute a;",
+        "inject a::b#(std::meta::code_of(Vec<i32>));",
+        "func f(){std::meta::code_of(Token);}",
+    ] {
+        let lexed = tokenize(source).unwrap();
+        assert!(!parse(&lexed.tokens, source.len()).1.is_empty(), "{source}");
+    }
+}

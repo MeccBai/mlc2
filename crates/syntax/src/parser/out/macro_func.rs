@@ -4,6 +4,8 @@ use super::{
 /// A compile-time function declaration, independent of runtime functions/interfaces.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempMacroFunc {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attributes: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receiver: Option<TempMacroReceiver>,
     pub visibility: TempVisibility,
@@ -32,6 +34,8 @@ pub struct TempMacroBinding {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempMacroUnit {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attributes: Vec<String>,
     pub name: String,
     #[serde(default)]
     pub visibility: TempVisibility,

@@ -18,11 +18,15 @@ pub(super) struct Object {
 
 impl Executor {
     fn object_path(&self, key: &str) -> PathBuf {
-        self.root.join("objects").join(key).with_extension("ctfe")
+        self.engine
+            .root
+            .join("objects")
+            .join(key)
+            .with_extension("ctfe")
     }
     fn object(&self, owner: usize, instance: Option<&CtfeInstance>) -> Result<Arc<Object>, String> {
         let key = self.key(owner, instance)?;
-        let Output::Object(obj) = self.run_once(Job::Object(key.clone()), || {
+        self.engine.object(&key, || {
             let target = &self.plan.targets[owner];
             let obj = if let (None, TargetInput::Declaration(a)) = (instance, &target.input) {
                 let path = a.path.with_extension("ctfe");
@@ -79,12 +83,8 @@ impl Executor {
                     obj
                 }
             };
-            Ok(Output::Object(Arc::new(obj)))
-        })?
-        else {
-            unreachable!()
-        };
-        Ok(obj)
+            Ok(Arc::new(obj))
+        })
     }
 
     pub fn package_objects(&self) -> Result<BTreeMap<usize, PathBuf>, String> {
@@ -165,6 +165,12 @@ impl Executor {
                 None
             };
             pipeline.finish(&mut package).map_err(|e| e.to_string())?;
+            let driver = self
+                .driver
+                .as_deref()
+                .filter(|_| owner == self.plan.entry.0 && instance.is_none());
+            let mut wrapper = None;
+            let mut accepted = false;
             let mut functions = vec![];
             let mut entries = vec![];
             let mut dependencies = BTreeSet::new();
@@ -186,9 +192,28 @@ impl Executor {
             } else {
                 for f in ast.body {
                     let node = Callable::of(&f);
-                    if node.is_instance(package.file(node.file()).unwrap())
-                        || !ast::ctfe_eligible(&package, node)
-                    {
+                    if node.is_instance(package.file(node.file()).unwrap()) {
+                        continue;
+                    }
+                    // Only the compiler-generated adapter receives the worker's
+                    // callback. The user entry and its callees obey CTFE rules.
+                    let eligible = ast::ctfe_eligible(&package, node);
+                    if let (Some(entry), Callable::Function(id)) = (driver, node) {
+                        let sym = package.get_function(id, false);
+                        match sym.name.rsplit("::").next().unwrap() {
+                            "mlc_driver_bridge" => wrapper = Some(id),
+                            name if name == entry => {
+                                if !eligible {
+                                    return Err(format!(
+                                        "Driver {entry} calls forbidden or unavailable host code"
+                                    ));
+                                }
+                                accepted = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                    if !eligible && !matches!(node, Callable::Function(id) if Some(id) == wrapper) {
                         continue;
                     }
                     if let Callable::Function(id) = node {
@@ -242,6 +267,13 @@ impl Executor {
             }
             let mut ir = generator.finish().map_err(|e| format!("{e:?}"))?;
             ir.push_str(bridge::OUTPUT);
+            if let Some(entry) = driver {
+                if !accepted {
+                    return Err(format!("Missing Driver implementation {entry}"));
+                }
+                let wrapper = wrapper.ok_or("Missing generated Driver bridge")?;
+                driver_bridge::emit(wrapper, &package, &mut ir)?;
+            }
             let mut bridges = BTreeMap::new();
             for (name, id) in entries {
                 let entry =
@@ -278,53 +310,55 @@ impl Executor {
             .ok_or_else(|| format!("No host CTFE implementation for {}::{name}", module.module))?
             .clone();
         entry.validate(&request.signature)?;
-        self.run_once(Job::Link(key.to_owned()), || {
-            let dir = library.parent().unwrap();
-            let platform = platform::HostOs::current()?;
-            let digest = dir.join("library.hash");
-            let object = dir.join(platform.object());
-            if let Ok(bytes) = cache::read(library)
-                && std::fs::read_to_string(&digest).ok().as_deref() == Some(&content_hash(&bytes))
-                && cache::read(&object).is_ok_and(|v| v == module.code)
-            {
-                return Ok(Output::Linked);
-            }
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-            let staging = tempfile::tempdir_in(dir).map_err(|e| e.to_string())?;
-            let mut dependencies = Vec::new();
-            let mut pending = module.dependencies.clone();
-            let mut seen = HashSet::new();
-            while let Some(name) = pending.pop_first() {
-                if !seen.insert(name.clone()) {
-                    continue;
-                }
-                let id = self
-                    .order(owner)
-                    .iter()
-                    .find(|i| self.plan.targets[i.0].module_name == name)
-                    .ok_or_else(|| format!("CTFE dependency unavailable: {name}"))?;
-                let dep = self.object(id.0, None)?;
-                pending.extend(dep.dependencies.iter().cloned());
-                let file = staging.path().join(format!("dep{}.o", dependencies.len()));
-                std::fs::write(&file, &dep.code).map_err(|e| e.to_string())?;
-                dependencies.push(file);
-            }
-            let file = staging.path().join(platform.library());
-            cache::atomic(&object, &module.code)?;
-            let worker = self.worker()?;
-            platform.link(
-                worker.parent().ok_or("Missing worker root")?,
-                &object,
-                &dependencies,
-                &file,
-                HOST,
-                &self.services,
-            )?;
-            let bytes = cache::read(&file)?;
-            cache::atomic(library, &bytes)?;
-            cache::atomic(&digest, content_hash(&bytes).as_bytes())?;
-            Ok(Output::Linked)
-        })?;
+        self.link_module(owner, key, library, &module)?;
         Ok(entry)
+    }
+
+    pub fn build_driver(mut self, name: &str, output: &Path) -> Result<(), String> {
+        let owner = self.plan.entry.0;
+        self.driver = Some(name.to_owned());
+        let executor = Arc::new(self);
+        let _guard = mlc_core::constant_eval::install(executor.clone());
+        let key = executor.key(owner, None)?;
+        let library = executor.engine.library(&key)?;
+        let module = executor.object(owner, None)?;
+        executor.link_module(owner, &key, &library, &module)?;
+        let data = cache::read(&library)?;
+        if std::fs::read(output).ok().as_deref() != Some(&data) {
+            std::fs::create_dir_all(output.parent().unwrap()).map_err(|e| e.to_string())?;
+            cache::atomic(output, &data)?;
+        }
+        Ok(())
+    }
+
+    fn link_module(
+        &self,
+        owner: usize,
+        key: &str,
+        library: &Path,
+        module: &Object,
+    ) -> Result<(), String> {
+        self.engine
+            .link(key, library, &module.code, &self.services, |staging| {
+                let mut dependencies = Vec::new();
+                let mut pending = module.dependencies.clone();
+                let mut seen = HashSet::new();
+                while let Some(name) = pending.pop_first() {
+                    if !seen.insert(name.clone()) {
+                        continue;
+                    }
+                    let id = self
+                        .order(owner)
+                        .iter()
+                        .find(|i| self.plan.targets[i.0].module_name == name)
+                        .ok_or_else(|| format!("CTFE dependency unavailable: {name}"))?;
+                    let dep = self.object(id.0, None)?;
+                    pending.extend(dep.dependencies.iter().cloned());
+                    let file = staging.join(format!("dep{}.o", dependencies.len()));
+                    std::fs::write(&file, &dep.code).map_err(|e| e.to_string())?;
+                    dependencies.push(file);
+                }
+                Ok(dependencies)
+            })
     }
 }

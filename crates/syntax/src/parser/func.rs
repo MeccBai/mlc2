@@ -34,13 +34,17 @@ where
                 span,
             });
 
-    let typed_param = keyword(Token::Environment)
-        .or_not()
-        .then(spanned_ident())
-        .then_ignore(operator(Token::Colon))
-        .then(type_parser())
-        .map(|((environment, (name, name_span)), ty)| {
+    let typed_param = super::split::custom_attributes()
+        .then(
+            keyword(Token::Environment)
+                .or_not()
+                .then(spanned_ident())
+                .then_ignore(operator(Token::Colon))
+                .then(type_parser()),
+        )
+        .map(|(attributes, ((environment, (name, name_span)), ty))| {
             ParsedParam::Typed(Param {
+                attributes,
                 name,
                 name_span,
                 ty: Some(ty),
@@ -155,6 +159,7 @@ where
                     params.into_iter().map(|param| match param {
                         ParsedParam::Typed(param) => Ok(param),
                         ParsedParam::Variadic(name_span) => Ok(Param {
+                            attributes: vec![],
                             name: "...".to_owned(),
                             name_span,
                             ty: None,
@@ -223,6 +228,7 @@ where
                     params.into_iter().map(|param| match param {
                         ParsedParam::Typed(param) => Ok(param),
                         ParsedParam::Variadic(name_span) => Ok(Param {
+                            attributes: vec![],
                             name: "...".to_owned(),
                             name_span,
                             ty: None,

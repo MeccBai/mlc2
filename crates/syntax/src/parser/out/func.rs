@@ -2,6 +2,8 @@ use super::{Span, Spanned, TempGenericParam, TempPath, TempScope, TempType, Temp
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TempParam {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attributes: Vec<String>,
     pub name: String,
     pub name_span: Span,
     pub ty: Option<Spanned<TempType>>,

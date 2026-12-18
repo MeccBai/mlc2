@@ -70,12 +70,38 @@ where
     .map(Option::unwrap_or_default)
 }
 
+pub(super) fn custom_attributes<'tokens, I>()
+-> impl Parser<'tokens, I, Vec<String>, extra::Err<ParseError<'tokens>>> + Clone
+where
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+{
+    attributes().try_map(|items, span| {
+        if items.iter().any(|item| !item.contains("::")) {
+            return Err(Rich::custom(
+                span,
+                "Only namespaced driver attributes are accepted here",
+            ));
+        }
+        Ok(items)
+    })
+}
+
 pub fn attributes<'tokens, I>()
 -> impl Parser<'tokens, I, Vec<String>, extra::Err<ParseError<'tokens>>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
-    ident()
+    let arguments = select! {TokenPack::Data {kind: Token::AttributeArgs,text} => text}
+        .delimited_by(keyword(Token::LParen), keyword(Token::RParen));
+    let custom = ident()
+        .then_ignore(operator(Token::ColonColon))
+        .then(ident())
+        .then(arguments.or_not())
+        .map(|((owner, name), args)| match args {
+            Some(args) => format!("{owner}::{name}({args})"),
+            None => format!("{owner}::{name}"),
+        });
+    let builtin = ident()
         .then(
             ident()
                 .separated_by(operator(Token::Comma))
@@ -98,7 +124,9 @@ where
             }
             Some(argument) => Ok(format!("{name}({argument})")),
             None => Ok(name),
-        })
+        });
+    custom
+        .or(builtin)
         .separated_by(operator(Token::Comma))
         .allow_trailing()
         .collect::<Vec<_>>()

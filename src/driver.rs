@@ -1,5 +1,6 @@
 use mlc_diagnostic::Report;
 mod build;
+mod inject;
 mod cache;
 mod clean;
 mod deps;

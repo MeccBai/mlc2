@@ -20,6 +20,9 @@ impl DeferredDeclarations {
                 TempGlobalStmt::Func(_)
                 | TempGlobalStmt::MacroFunc(_)
                 | TempGlobalStmt::MacroBinding(_)
+                | TempGlobalStmt::Driver(_)
+                | TempGlobalStmt::DriverAttribute(_)
+                | TempGlobalStmt::Inject(_)
                 | TempGlobalStmt::MacroUnit(_) => 3,
                 TempGlobalStmt::Interface(_) => 4,
                 TempGlobalStmt::Variable(_) => 5,
@@ -67,6 +70,9 @@ pub(super) fn split(
         TempGlobalStmt::Unit(temp_unit) => units.push(temp_unit),
         TempGlobalStmt::MacroFunc(_)
         | TempGlobalStmt::MacroBinding(_)
+        | TempGlobalStmt::Driver(_)
+        | TempGlobalStmt::DriverAttribute(_)
+        | TempGlobalStmt::Inject(_)
         | TempGlobalStmt::MacroUnit(_) => {}
         TempGlobalStmt::Func(temp_func) => funcs.push(temp_func),
         TempGlobalStmt::Using(temp_using) => usings.push(temp_using),

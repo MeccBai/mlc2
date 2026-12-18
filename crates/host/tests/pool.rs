@@ -6,6 +6,7 @@ fn main() {
             n += 1;
             unsafe { mlc_host::output(b"hello".as_ptr(), 5, 1) };
             match request {
+                b"reject" => unsafe { mlc_host::output(b"rejected".as_ptr(), 8, 2) },
                 b"hang" => std::thread::sleep(Duration::from_secs(20)),
                 b"trap" => {
                     eprintln!("trap reason");
@@ -34,6 +35,9 @@ fn main() {
         "{err}"
     );
     assert_eq!(call(b"c").unwrap().0, 1u32.to_le_bytes());
+    let error = call(b"reject").unwrap_err();
+    assert!(error.contains("hello\nrejected"), "{error}");
+    assert_eq!(call(b"after rejection").unwrap().0, 1u32.to_le_bytes());
     assert!(
         pool.execute(b"hang", Duration::from_millis(50))
             .unwrap_err()

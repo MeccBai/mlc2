@@ -41,6 +41,38 @@ fn success(result: &Output) {
 }
 
 #[test]
+fn reflection_units_own_nested_fields_and_code_source() {
+    let (_, result) = compile(
+        r#"
+import std::reflection;
+import std::meta;
+import std::base;
+import std::collection::vec;
+using String = std::base::String;
+using Vec = std::collection::vec::Vec;
+using Attribute = std::reflection::Attribute;
+using Variant = std::reflection::Variant;
+func main()->i32 {
+    var attrs = Vec<Attribute>::new();
+    attrs.push(Attribute{String::from("token"), String::from("42")});
+    var variants = Vec<Variant>::new();
+    variants.push(Variant{String::from("Answer"), String::from("40 + 2"), attrs});
+    var input = std::reflection::Enum{
+        String::from("Token"), String::from("demo::Token"), true,
+        String::from("i32"), variants, Vec<Attribute>::new()
+    };
+    if (input.variants.at(0)->attributes.at(0)->args.len() != 2) { return 1; }
+    var output = std::reflection::Code<std::reflection::Module>{String::from("unit A {};")};
+    if (output.source.len() != 10) { return 2; }
+    return 0;
+}
+"#,
+        true,
+    );
+    success(&result);
+}
+
+#[test]
 fn native_str_operations_fold_constants_and_run() {
     let (_, result) = compile(
         r#"

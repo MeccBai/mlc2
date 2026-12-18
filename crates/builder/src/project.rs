@@ -10,6 +10,7 @@ pub enum TargetKind {
     #[serde(alias = "lib")]
     Static,
     Shared,
+    Driver,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,6 +193,20 @@ impl ProjectFile {
                     return toml::from_str(&text)
                         .and_then(|project: Self| {
                             for target in &project.project.targets {
+                                if target.kind == TargetKind::Driver {
+                                    if path_is_empty(&target.entry) {
+                                        return Err(serde::de::Error::custom(format!(
+                                            "Driver target {} requires Entry",
+                                            target.name
+                                        )));
+                                    }
+                                    if project.project.embedded {
+                                        return Err(serde::de::Error::custom(
+                                            "Embedded firmware targets require Type = \"bin\"",
+                                        ));
+                                    }
+                                    continue;
+                                }
                                 match (target.kind == TargetKind::Bin, path_is_empty(&target.entry))
                                 {
                                     (true, true) => {

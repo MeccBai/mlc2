@@ -40,3 +40,46 @@ fn example_commands_need_no_project_or_config_and_print_only_text() {
     );
     assert!(!root.path().join("build").exists());
 }
+
+#[cfg(windows)]
+mod support;
+
+#[cfg(windows)]
+#[test]
+fn bundled_driver_derives_names_again_after_an_enum_edit() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path();
+    for file in ["Project.toml", "names.mml", "main.mml"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
+            .current_dir(project)
+            .args(["example", &format!("driver/{file}")])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        std::fs::write(project.join(file), output.stdout).unwrap();
+    }
+    std::fs::write(project.join("config.toml"), "").unwrap();
+    let check = |expected: &str| {
+        let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
+            .env("MLC", support::library())
+            .current_dir(project)
+            .args(["run", "app", "--config", "config.toml"])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&result.stdout);
+        assert!(stdout.lines().any(|line| line == expected), "{stdout}");
+    };
+    check("Idle -> Running -> Done");
+    let main = project.join("main.mml");
+    let source = std::fs::read_to_string(&main)
+        .unwrap()
+        .replace("Done(42)", "Paused(20), Done(42)")
+        .replace("state_name(State::Running)", "state_name(State::Paused)");
+    std::fs::write(main, source).unwrap();
+    check("Idle -> Paused -> Done");
+}

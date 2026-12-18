@@ -36,6 +36,7 @@ pub enum Builtin {
 
     CtfePrint,
     CtfePrintln,
+    CtfeError,
     Todo,
     Abort,
     Panic,
@@ -221,6 +222,7 @@ impl BuiltinModule {
         if let Some((name, variants)) = enumeration {
             declarations.push((
                 TempGlobalStmt::Enum(out::TempEnum {
+                    variant_attributes: vec![],
                     visibility: TempVisibility::Export,
                     name: name.into(),
                     name_span: span,
@@ -254,7 +256,9 @@ impl BuiltinModule {
                     }
                     (params, (op != AtomicOp::Store).then(|| ty("u64")))
                 }
-                Builtin::CtfePrint | Builtin::CtfePrintln => (vec![("text", ty("str"))], None),
+                Builtin::CtfePrint | Builtin::CtfePrintln | Builtin::CtfeError => {
+                    (vec![("text", ty("str"))], None)
+                }
                 Builtin::Abort => (vec![], None),
                 Builtin::Panic => (vec![("message", ty("str")), ("location", ty("str"))], None),
                 Builtin::SourceLocation => (vec![], Some(ty("str"))),
@@ -300,6 +304,7 @@ impl BuiltinModule {
                             .into_iter()
                             .take(definition.arguments)
                             .map(|(name, ty)| TempParam {
+                                attributes: Vec::new(),
                                 environment: false,
                                 name: name.into(),
                                 name_span: span,

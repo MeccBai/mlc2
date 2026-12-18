@@ -29,5 +29,13 @@ VS Code 客户端会自动展示报错。类型使用短名；const 绑定显示
 CTFE 只检查调用规则，不安装求值执行器，不生成对象或动态库，也不做后端优化。
 依赖实际求值才能确定的信息，首版不提供结果。
 
+## Driver 注入结果
+
+构建器按源文件和目标 triplet 把本文件新增的 Syntax IR 原子写入输出目录的 `driver-cache/index`。结果可以包含零条声明。LSP 只读取[注入结果](../../crates/builder/src/driver/index.rs)，不加载 Driver 动态库，不启动 Worker，也不写回缺失或损坏的结果。
+
+索引在展开普通宏之前恢复声明并更新 using 表。源码、项目配置或本地 Driver 入口内容变化会使旧结果失效。缺失、失效或损坏时，诊断在对应的 `inject` 位置提示运行 `mlc build`，暂缓依赖这些声明的语义分析，避免连锁报错。
+
+服务会跟踪注入结果文件的出现、变化和删除。支持刷新请求的客户端会收到诊断、语义高亮和内联提示刷新通知。其他客户端在下次查询时读取最新结果。生成声明的定义位置指向调用处。
+
 位置使用 UTF-16 行列，文件 URI 支持百分号编码的 UTF-8 路径。实现协议能力见
 [LSP 3.17](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/)。

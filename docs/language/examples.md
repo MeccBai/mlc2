@@ -1,6 +1,6 @@
 # 内置示例指南
 
-每份示例都是独立的 `.mml` 程序，无需 Project.toml。`mlc example list` 会显示当前示例总数。
+单文件示例无需 Project.toml。[Driver 项目](#driver-项目) 需要同时保存项目配置、生成器和应用入口。`mlc example list` 会显示当前示例总数。
 
 ```powershell
 mlc example list
@@ -9,8 +9,8 @@ mlc run swap.mml
 ```
 
 表格按 `mlc example list` 的顺序排列。点击示例名可以查看源码。保存时可以自定文件名，运行时使用保存的文件名。
-每份源码头部列出学习要点和预期输出，正常运行的退出码均为 0。
-`mlc example <名称>` 只打印源码，不执行程序。
+示例入口的注释列出学习要点和预期输出，正常运行的退出码均为 0。
+`mlc example <名称>` 只打印示例内容，不执行程序。
 
 | 阶段 | 名称 | 学习内容 |
 |---|---|---|
@@ -70,6 +70,22 @@ mlc run swap.mml
 | 标准库 | [standard-packs](../../crates/examples/sources/standard_packs.mml) | 同构参数包构造向量及求和 |
 | 互操作 | [ffi-resource](../../crates/examples/sources/ffi_resource.mml) | 用 `ffi = only` 接管 C 分配的指针，移动后只释放一次 |
 | 互操作 | [c-interop](../../crates/examples/sources/c_interop.mml) | 在 `#[unsafe]#` 函数中调用 C 的 `printf`，传递 NUL 终止字符串 |
+| 项目 | [driver](../../crates/examples/sources/driver) | 反射枚举并为每个成员生成名称匹配分支 |
+
+## Driver 项目
+
+`mlc example driver` 展示完整示例。在仓库的 [driver 目录](../../crates/examples/sources/driver) 中可以直接运行 `mlc run app`。使用已安装的新版 mlc 时，在空目录中执行以下命令。
+
+```powershell
+mlc example driver/Project.toml > Project.toml
+mlc example driver/names.mml > names.mml
+mlc example driver/main.mml > main.mml
+mlc run app
+```
+
+[main.mml](../../crates/examples/sources/driver/main.mml) 用 `std::meta::code_of(State)` 把枚举传给 [names.mml](../../crates/examples/sources/driver/names.mml)。生成器按成员名称生成 `state_name` 函数，运行后输出 `Idle -> Running -> Done`。
+
+试着在 `Done(42)` 前添加 `Paused(20),`，再把第二个调用改为 `state_name(State::Paused)`。重新运行后应看到 `Idle -> Paused -> Done`。
 
 ## 资源和并发练习
 

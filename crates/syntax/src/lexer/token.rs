@@ -37,6 +37,10 @@ pub enum Token {
     AttributeStart,
     #[token("]#")]
     AttributeEnd,
+    /// Synthetic token for an opaque, balanced Driver attribute payload.
+    AttributeArgs,
+    #[token("#")]
+    Hash,
     #[token("|>")]
     Pipe,
     #[token("::")]

@@ -101,7 +101,19 @@ impl Session {
                 .collect::<BTreeMap<_, _>>();
             let file = &mut session.state.files[id.0];
             let source = match &target.input {
-                TargetInput::Source { text, .. } => content_hash(text.as_bytes()),
+                TargetInput::Source {
+                    text,
+                    module,
+                    generated,
+                    ..
+                } => {
+                    let source = content_hash(text.as_bytes());
+                    if *generated == 0 {
+                        source
+                    } else {
+                        semantic_hash(&(source, &module[module.len() - generated..]))?
+                    }
+                }
                 TargetInput::Declaration(manifest) => {
                     content_hash(&artifacts::to_binary(&manifest.manifest)?)
                 }

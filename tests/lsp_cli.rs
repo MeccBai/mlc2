@@ -10,9 +10,13 @@ struct Client {
     input: ChildStdin,
     output: BufReader<ChildStdout>,
     next: u64,
+    refreshes: usize,
 }
 impl Client {
     fn new() -> Self {
+        Self::with_refresh(false)
+    }
+    fn with_refresh(refresh: bool) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_mlc-lsp"))
             .env("MLC", support::library())
             .stdin(Stdio::piped())
@@ -27,8 +31,12 @@ impl Client {
             input,
             output,
             next: 1,
+            refreshes: 0,
         };
-        let result = client.request("initialize", json!({"capabilities":{}}));
+        let result = client.request(
+            "initialize",
+            json!({"capabilities":{"workspace":{"diagnostics":{"refreshSupport":refresh}}}}),
+        );
         assert_eq!(result["capabilities"]["hoverProvider"], true);
         client
     }
@@ -42,23 +50,30 @@ impl Client {
         let id = self.next;
         self.next += 1;
         self.send(json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}));
-        let mut length = 0;
         loop {
-            let mut line = String::new();
-            assert!(self.output.read_line(&mut line).unwrap() > 0, "LSP exited");
-            if line == "\r\n" {
-                break;
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                assert!(self.output.read_line(&mut line).unwrap() > 0, "LSP exited");
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.strip_prefix("Content-Length:") {
+                    length = value.trim().parse().unwrap();
+                }
             }
-            if let Some(value) = line.strip_prefix("Content-Length:") {
-                length = value.trim().parse().unwrap();
+            let mut bytes = vec![0; length];
+            self.output.read_exact(&mut bytes).unwrap();
+            let response: Value = serde_json::from_slice(&bytes).unwrap();
+            if response["method"] == "workspace/diagnostic/refresh" {
+                self.refreshes += 1;
+                self.send(json!({"jsonrpc":"2.0","id":response["id"],"result":null}));
+                continue;
             }
+            assert_eq!(response["id"], id);
+            assert!(response.get("error").is_none(), "{response}");
+            return response["result"].clone();
         }
-        let mut bytes = vec![0; length];
-        self.output.read_exact(&mut bytes).unwrap();
-        let response: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(response["id"], id);
-        assert!(response.get("error").is_none(), "{response}");
-        response["result"].clone()
     }
     fn notify(&mut self, method: &str, params: Value) {
         self.send(json!({"jsonrpc":"2.0","method":method,"params":params}));
@@ -742,4 +757,124 @@ fn module_paths_jump_to_the_resolved_file() {
         json!({"line":0,"character":12}),
         "{symbol}"
     );
+}
+
+#[cfg(windows)]
+#[test]
+fn driver_results_refresh_without_lsp_executing_the_provider() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::write(
+        root.join("Project.toml"),
+        r#"
+[Project]
+Name="demo"
+Version="1.0.0"
+OutputDir="products"
+[[Project.Targets]]
+Name="app"
+Entry="app.mml"
+Type="bin"
+[[Project.Targets.Requires]]
+Name="make"
+Type="Driver"
+Version="1.0.0"
+[[Project.Targets]]
+Name="make"
+Entry="make.mml"
+Type="driver"
+"#,
+    )
+    .unwrap();
+    fs::write(root.join("config.toml"), "").unwrap();
+    let provider = root.join("make.mml");
+    let source = r#"import std::reflection;
+import std::base;
+export driver func generate()->std::reflection::Code<std::reflection::Function>{
+    return std::reflection::Code<std::reflection::Function>{std::base::String::from("func generated()->i32 {return 0;}")};
+}"#;
+    fs::write(&provider, source).unwrap();
+    let file = root.join("app.mml");
+    let text = "import make;\ninject make::generate#();\nfunc main()->i32 {var value=generated(); return value;}";
+    fs::write(&file, text).unwrap();
+    let uri = uri(&file);
+    let mut client = Client::with_refresh(true);
+    let diagnostics = |client: &mut Client| {
+        client.request(
+            "textDocument/diagnostic",
+            json!({"textDocument":{"uri":uri}}),
+        )
+    };
+    let warn = |d: Value| {
+        assert_eq!(d["items"].as_array().unwrap().len(), 1, "{d}");
+        assert_eq!(d["items"][0]["severity"], 2, "{d}");
+        assert_eq!(d["items"][0]["range"]["start"]["line"], 1, "{d}");
+        assert!(
+            d["items"][0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("mlc build"),
+            "{d}"
+        );
+    };
+    warn(diagnostics(&mut client));
+    let out = root.join("products");
+    assert!(!out.join("drivers").exists() && !out.join("driver-cache").exists());
+    let build = || {
+        let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
+            .current_dir(root)
+            .env("MLC", support::library())
+            .args(["build", "app", "--config", "config.toml"])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    };
+    build();
+    let ready = diagnostics(&mut client);
+    assert_eq!(ready["items"], json!([]), "{ready}");
+    assert!(client.refreshes > 0);
+    let def = client.request(
+        "textDocument/definition",
+        json!({"textDocument":{"uri":uri},"position":position(text,"generated()")}),
+    );
+    assert_eq!(def["range"]["start"]["line"], 1, "{def}");
+    assert!(hover_value(&mut client, &uri, text, "value=").contains("i32"));
+    fs::write(&provider, source.replace("return 0;", "return 42;")).unwrap();
+    warn(diagnostics(&mut client));
+    build();
+    assert_eq!(diagnostics(&mut client)["items"], json!([]));
+    let index = fs::read_dir(out.join("driver-cache/index"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::write(&index, "bad cache").unwrap();
+    warn(diagnostics(&mut client));
+    assert_eq!(fs::read(&index).unwrap(), b"bad cache");
+    build();
+    assert_eq!(diagnostics(&mut client)["items"], json!([]));
+    fs::write(&file, text.replace("generate#()", "generate#(1)")).unwrap();
+    warn(diagnostics(&mut client));
+
+    // Opening an imported module directly must use its consumer's Requires.
+    let sub = root.join("sub.mml");
+    let body = text.replace("func main()", "export func answer()");
+    fs::write(&sub, &body).unwrap();
+    fs::write(
+        &file,
+        "import sub; func main()->i32 {return sub::answer();}",
+    )
+    .unwrap();
+    let sub_uri = crate::uri(&sub);
+    warn(client.request(
+        "textDocument/diagnostic",
+        json!({"textDocument":{"uri":sub_uri}}),
+    ));
+    build();
+    assert!(hover_value(&mut client, &sub_uri, &body, "value=").contains("i32"));
 }

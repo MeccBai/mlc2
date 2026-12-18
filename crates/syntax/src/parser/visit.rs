@@ -130,7 +130,16 @@ impl Visit for TempGlobalStmt {
     fn visit(&self, v: &mut impl Visitor) {
         use TempGlobalStmt::*;
         match self {
-            Import(_) => {}
+            Import(_) | DriverAttribute(_) => {}
+            Driver(x) => x.visit(v),
+            Inject(x) => {
+                for (arg, _) in &x.args {
+                    match arg {
+                        TempInjectArg::Value(expr) => expr.visit(v),
+                        TempInjectArg::CodeOf(path) => v.path(path),
+                    }
+                }
+            }
             MacroFunc(x) => x.visit(v),
             MacroBinding(x) => x.visit(v),
             MacroUnit(x) => x.visit(v),

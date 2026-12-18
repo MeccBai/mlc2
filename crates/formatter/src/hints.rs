@@ -31,7 +31,8 @@ impl<'a> Hints<'a> {
         };
         for (item, span) in module {
             match item {
-                TempGlobalStmt::Func(f) => {
+                TempGlobalStmt::DriverAttribute(_) | TempGlobalStmt::Inject(_) => {}
+                TempGlobalStmt::Func(f) | TempGlobalStmt::Driver(f) => {
                     this.signature(
                         f.symbol.name_span,
                         &f.symbol.generics,

@@ -24,6 +24,164 @@ fn success(result: Output) -> Output {
 }
 
 #[test]
+fn driver_target_cannot_fall_through_to_a_native_build() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("Project.toml"),
+        r#"
+[Project]
+Name = "test"
+Version = "1.0.0"
+OutputDir = "build"
+Triplet = "cross-target"
+[[Project.Targets]]
+Name = "derive"
+Type = "driver"
+Entry = "entry.mml"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.path().join("entry.mml"),
+        "export attribute rename; export driver func generate()->Code<Module> { return result; }",
+    )
+    .unwrap();
+    let check = |args: &[&str], diagnostic: &str| {
+        let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
+            .current_dir(root.path())
+            .env("MLC", root.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(diagnostic),
+            "{result:?}"
+        );
+    };
+    check(&["build", "derive", "--type", "bin"], "Cannot override");
+    check(
+        &["ll", "entry.mml"],
+        "only allowed in a driver target Entry",
+    );
+    fs::write(root.path().join("entry.mml"), "func main() {}").unwrap();
+    check(&["build", "derive"], "exactly one exported driver function");
+    assert!(!root.path().join("build/release").exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn driver_reflects_and_injects_before_compilation() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::write(root.join("config.toml"), "").unwrap();
+    fs::write(
+        root.join("Project.toml"),
+        r#"
+[Project]
+Name="demo"
+Version="1.0.0"
+OutputDir="build"
+[[Project.Targets]]
+Name="app"
+Entry="app.mml"
+Type="bin"
+[[Project.Targets.Requires]]
+Name="logos"
+Type="Driver"
+Version="1.0.0"
+[[Project.Targets]]
+Name="logos"
+Entry="generator.mml"
+Type="driver"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("app.mml"),
+        r#"
+import logos;
+import std::meta;
+enum Token(i32) { #[logos::regex("abc")]# Word(0) };
+inject logos::generate#(std::meta::code_of(Token));
+func main()->i32 { return generated(); }
+"#,
+    )
+    .unwrap();
+    let write_driver = |source: &str| {
+        let template = r#"
+import std::base;
+import std::reflection;
+export attribute regex;
+export driver func generate(input: std::reflection::Enum) -> std::reflection::Code<std::reflection::Module> {
+    if (input.variants.at(0)->attributes.at(0)->args.len() != 5) {
+        return std::reflection::Code<std::reflection::Module>{std::base::String::from("func generated()->i32 { return 99; }")};
+    }
+    return std::reflection::Code<std::reflection::Module>{std::base::String::from("SOURCE")};
+}
+
+"#;
+        fs::write(
+            root.join("generator.mml"),
+            template.replace("SOURCE", source),
+        )
+        .unwrap();
+    };
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_mlc"))
+            .current_dir(root)
+            .env("MLC", support::library())
+            .args(["run", "app", "--config", "config.toml"])
+            .output()
+            .unwrap()
+    };
+    write_driver("func generated()->i32 { return 0; }");
+    success(run());
+    success(run());
+    write_driver("func generated()->i32 { return 42; }");
+    let result = run();
+    assert_eq!(result.status.code(), Some(42), "{result:?}");
+    for source in [
+        "import std; func generated()->i32 { return 0; }",
+        "func generated(",
+    ] {
+        write_driver(source);
+        let result = run();
+        assert!(!result.status.success(), "{result:?}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            error.contains("app.mml") && error.contains("inject"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn driver_dependency_cycles_fail_before_running_any_provider() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut manifest = String::from("[Project]\nName='demo'\nVersion='1.0.0'\nOutputDir='build'\n");
+    for (name, dependency) in [("first", "second"), ("second", "first")] {
+        manifest.push_str(&format!(
+            "[[Project.Targets]]\nName='{name}'\nEntry='{name}.mml'\nType='driver'\n\
+             [[Project.Targets.Requires]]\nName='{dependency}'\nVersion='1.0.0'\nType='Driver'\n"
+        ));
+        fs::write(root.join(format!("{name}.mml")), "").unwrap();
+    }
+    fs::write(root.join("Project.toml"), manifest).unwrap();
+    fs::write(root.join("config.toml"), "").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
+        .current_dir(root)
+        .env("MLC", root)
+        .args(["build", "first", "--config", "config.toml"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("Driver dependency cycle"), "{error}");
+}
+
+#[test]
 fn init_creates_a_valid_project_and_never_overwrites_existing_files() {
     let root = tempfile::tempdir().unwrap();
     success(invoke(root.path(), &["init", "demo"]));
@@ -186,5 +344,80 @@ fn setup_missing_catalogue_reports_its_path() {
                 .display()
                 .to_string()
         )
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn driver_value_arguments_and_frozen_parallel_injections() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::write(root.join("config.toml"), "").unwrap();
+    fs::write(
+        root.join("Project.toml"),
+        r#"
+[Project]
+Name="demo"
+Version="1.0.0"
+OutputDir="build"
+[[Project.Targets]]
+Name="app"
+Entry="app.mml"
+Type="bin"
+[[Project.Targets.Requires]]
+Name="make"
+Version="1.0.0"
+Type="Driver"
+[[Project.Targets]]
+Name="make"
+Entry="make.mml"
+Type="driver"
+"#,
+    )
+    .unwrap();
+    fs::write(root.join("make.mml"),r#"
+import std::reflection;
+import std::base;
+import std::ctfe;
+export unit Options { pub number: i32; };
+export enum Choice(i32) { First(8), Second(20) };
+export driver func generate(token:std::reflection::Unit, data: Options, nums:[i32:2], mode:Choice, msg:str)->std::reflection::Code<std::reflection::Module>{
+    std::ctfe::println!(msg);
+    if(data.number != nums[0] + nums[1]) { return std::reflection::Code<std::reflection::Module>{std::base::String::from("invalid")}; }
+    if(mode == Choice::First){return std::reflection::Code<std::reflection::Module>{std::base::String::from("unit Created {}; func left()->i32 {return 10;}")};}
+    return std::reflection::Code<std::reflection::Module>{std::base::String::from("func right()->i32 {return 10;}")};
+}
+"#).unwrap();
+    let run = |unit: &str| {
+        fs::write(
+            root.join("app.mml"),
+            r#"
+import make;
+import std::meta;
+unit Input {};
+inject make::generate#(std::meta::code_of(Input), Options{2+3}, [2,3], Choice::First, "first");
+inject make::generate#(std::meta::code_of(TOKEN), Options{5}, [2,3], Choice::Second, "second");
+func main()->i32{return left()-right();}
+"#
+            .replace("TOKEN", unit),
+        )
+        .unwrap();
+        Command::new(env!("CARGO_BIN_EXE_mlc"))
+            .current_dir(root)
+            .env("MLC", support::library())
+            .args(["run", "app", "--ctfe-out", "--config", "config.toml"])
+            .output()
+            .unwrap()
+    };
+    for _ in 0..2 {
+        let result = success(run("Input"));
+        let log = String::from_utf8_lossy(&result.stdout);
+        assert!(log.contains("first") && log.contains("second"), "{log}");
+    }
+    let bad = run("Created");
+    let error = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        !bad.status.success() && error.contains("Created") && error.contains("inject"),
+        "{error}"
     );
 }

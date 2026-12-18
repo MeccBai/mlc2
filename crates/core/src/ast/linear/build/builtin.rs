@@ -229,6 +229,7 @@ pub(super) fn resolve_builtin(
         | Builtin::Panic
         | Builtin::CtfePrint
         | Builtin::CtfePrintln
+        | Builtin::CtfeError
         | Builtin::ConstCStr
         | Builtin::StrAsPtr
         | Builtin::StrLen
@@ -244,7 +245,7 @@ pub(super) fn resolve_builtin(
             match kind {
                 Builtin::Abort => (Some(Intrinsic::Abort), None),
                 Builtin::Panic => (Some(Intrinsic::Panic), None),
-                Builtin::CtfePrint | Builtin::CtfePrintln => (None, None),
+                Builtin::CtfePrint | Builtin::CtfePrintln | Builtin::CtfeError => (None, None),
                 Builtin::ConstCStr | Builtin::StrAsPtr => {
                     (Some(Intrinsic::StrPtr), Some(byte.make_ref(symbols, false)))
                 }

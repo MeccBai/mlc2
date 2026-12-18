@@ -79,6 +79,13 @@ pub const FUNCTIONS: &[BuiltinDefinition] = &[
         arguments: 1,
     },
     BuiltinDefinition {
+        name: "std::ctfe::__error",
+        requires_unsafe: false,
+        kind: Builtin::CtfeError,
+        type_arguments: 0,
+        arguments: 1,
+    },
+    BuiltinDefinition {
         name: "std::builtin::is_debug",
         requires_unsafe: false,
         kind: Builtin::IsDebug,

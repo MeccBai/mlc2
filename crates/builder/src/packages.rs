@@ -13,6 +13,8 @@ pub enum PackageType {
     Static,
     #[serde(alias = "shared")]
     Shared,
+    #[serde(alias = "driver")]
+    Driver,
 }
 impl PackageType {
     pub fn directory(self) -> &'static str {
@@ -20,6 +22,7 @@ impl PackageType {
             Self::Source => "source",
             Self::Static => "static",
             Self::Shared => "shared",
+            Self::Driver => "driver",
         }
     }
 }
@@ -69,12 +72,13 @@ impl<'de> Deserialize<'de> for Requirement {
     }
 }
 impl Requirement {
-    pub fn linkage(&self) -> LinkType {
-        match self.kind {
+    pub fn linkage(&self) -> Option<LinkType> {
+        Some(match self.kind {
+            PackageType::Driver => return None,
             PackageType::Static => LinkType::Static,
             PackageType::Shared => LinkType::Shared,
             PackageType::Source => self.link_type.unwrap_or(LinkType::Static),
-        }
+        })
     }
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +110,8 @@ pub struct Variants {
     pub static_lib: Option<Binary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared: Option<Binary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver: Option<Binary>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
@@ -249,8 +255,11 @@ impl Registry {
                 }
             }
             for v in [&p.debug, &p.release].into_iter().flatten() {
-                if v.static_lib.is_none() && v.shared.is_none() {
-                    return Err(format!("Package {} profile needs Static or Shared", p.name));
+                if v.static_lib.is_none() && v.shared.is_none() && v.driver.is_none() {
+                    return Err(format!(
+                        "Package {} profile needs Static, Shared or Driver",
+                        p.name
+                    ));
                 }
             }
         }
@@ -285,7 +294,7 @@ impl Registry {
         r: &Requirement,
         mode: BuildMode,
         triplet: &str,
-        versions: &mut std::collections::HashMap<String, (String, PackageType, LinkType)>,
+        versions: &mut std::collections::HashMap<String, (String, PackageType, Option<LinkType>)>,
         stack: &mut Vec<String>,
         result: &mut Vec<Resolved>,
     ) -> Result<(), String> {
@@ -296,6 +305,11 @@ impl Registry {
                 r.name
             ));
         }
+        let (mode, triplet) = if r.kind == PackageType::Driver {
+            (BuildMode::Release, crate::paths::HOST_TRIPLET)
+        } else {
+            (mode, triplet)
+        };
         let identity = (r.version.clone(), r.kind, r.linkage());
         if let Some(previous) = versions.get(&r.name) {
             if previous != &identity {
@@ -349,7 +363,7 @@ impl Registry {
                     ));
                 }
             }
-            PackageType::Static | PackageType::Shared => {
+            PackageType::Driver | PackageType::Static | PackageType::Shared => {
                 let variants = if mode == BuildMode::Release {
                     p.release.as_ref()
                 } else {
@@ -363,10 +377,11 @@ impl Registry {
                         mode.directory()
                     )
                 })?;
-                let binary = if r.kind == PackageType::Static {
-                    variants.static_lib.as_ref()
-                } else {
-                    variants.shared.as_ref()
+                let binary = match r.kind {
+                    PackageType::Static => variants.static_lib.as_ref(),
+                    PackageType::Shared => variants.shared.as_ref(),
+                    PackageType::Driver => variants.driver.as_ref(),
+                    PackageType::Source => unreachable!(),
                 }
                 .ok_or_else(|| format!("Package {} has no {:?} representation", r.name, r.kind))?;
                 if binary.triplet != triplet {
@@ -383,6 +398,16 @@ impl Registry {
                     ));
                 }
                 resolved.symbols = relative(&directory, &binary.symbols)?;
+                if r.kind == PackageType::Driver
+                    && (!resolved.symbols.is_file()
+                        || resolved.symbols
+                            != library.with_extension(mlc_manifest::SYMBOL_EXTENSION))
+                {
+                    return Err(format!(
+                        "Missing or mismatched Driver contract: {}",
+                        resolved.symbols.display()
+                    ));
+                }
                 resolved.library = Some(library);
                 if let Some(runtime) = &binary.runtime {
                     let runtime = relative(&directory, runtime)?;
@@ -398,8 +423,14 @@ impl Registry {
         }
         versions.insert(r.name.clone(), identity);
         stack.push(r.name.clone());
-        for dependency in &p.requires {
-            self.visit(root, dependency, mode, triplet, versions, stack, result)?;
+        // Host drivers are self-contained. A source package binds its own
+        // build-time drivers when compiled in its separate package context.
+        if r.kind != PackageType::Driver {
+            for dependency in &p.requires {
+                if dependency.kind != PackageType::Driver {
+                    self.visit(root, dependency, mode, triplet, versions, stack, result)?;
+                }
+            }
         }
         stack.pop();
         result.push(resolved);
@@ -443,8 +474,8 @@ mod tests {
         let source: Requirement =
             toml::from_str("Name='demo'\nVersion='1.5.1'\nType='Source'\nLinkType='Shared'")
                 .unwrap();
-        assert_eq!(source.linkage(), LinkType::Shared);
-        for kind in ["Static", "Shared"] {
+        assert_eq!(source.linkage(), Some(LinkType::Shared));
+        for kind in ["Static", "Shared", "Driver"] {
             let error = toml::from_str::<Requirement>(&format!(
                 "Name='demo'\nVersion='1.5.1'\nType='{kind}'\nLinkType='Shared'"
             ))

@@ -1,0 +1,28 @@
+// The compiler runs this entry on the host, even when the app targets another OS.
+import std::base;
+import std::reflection;
+
+export driver func derive(input: std::reflection::Enum)
+    -> std::reflection::Code<std::reflection::Function> {
+    var code = std::base::String::from("func state_name(value: ");
+    code.append(input.name.view());
+    code.append(") -> str { match (value) {");
+
+    // Use the declared names, so the discriminants need not be consecutive.
+    var index: u64 = 0;
+    while (index < input.variants.len()) {
+        if (index != 0) {
+            code.append(", ");
+        }
+        val name = input.variants.at(index)->name.view();
+        code.append(input.name.view());
+        code.append("::");
+        code.append(name);
+        code.append(" => { return \"");
+        code.append(name);
+        code.append("\"; }");
+        index += 1;
+    }
+    code.append(" } }");
+    return std::reflection::Code<std::reflection::Function>{code};
+}

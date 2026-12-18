@@ -363,6 +363,37 @@ fn ctfe_rejects_ffi_in_a_reachable_helper() {
 }
 
 #[test]
+fn ctfe_error_reports_a_message_and_prevents_a_result() {
+    for (args, expected) in [
+        ("", "Compile-time evaluation rejected"),
+        (r#""unsupported input""#, "unsupported input"),
+    ] {
+        let (_, output) = compile(
+            &format!(
+                r#"
+import std::ctfe;
+export const func value()->i32 {{
+    std::ctfe::error!({args});
+    return 42;
+}}
+// main.mml
+import provider;
+func main()->i32 {{ const x=provider::value(); return x; }}
+"#
+            ),
+            HOST,
+        );
+        assert!(!output.status.success(), "{output:?}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stdout.contains(expected) && stderr.contains("main.mml"),
+            "{stdout}\n{stderr}"
+        );
+    }
+}
+
+#[test]
 fn ctfe_failure_prints_output_without_flag() {
     let (_, output) = compile(
         r#"

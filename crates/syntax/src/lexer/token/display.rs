@@ -12,6 +12,8 @@ impl std::fmt::Display for Token {
             Self::Union => "union",
             Self::AttributeStart => "#[",
             Self::AttributeEnd => "]#",
+            Self::AttributeArgs => "attribute arguments",
+            Self::Hash => "#",
             Self::Pipe => "|>",
             Self::ColonColon => "::",
             Self::Equal => "==",

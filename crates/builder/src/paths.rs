@@ -6,6 +6,7 @@ use crate::{
     project::{BuildMode, CtfeConfig, ProjectFile, SafeConfig, StdType},
 };
 use mlc_diagnostic as diagnostic;
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 #[cfg(test)]
 mod tests;
@@ -16,6 +17,10 @@ pub const HOST_TRIPLET: &str = mlc_manifest::Target::host().triplet();
 #[derive(Debug, Clone)]
 pub struct PathResolver {
     pub project_root: PathBuf,
+    pub driver: bool,
+    /// Direct host dependencies only. Never searched as target modules.
+    pub drivers: BTreeMap<String, PathBuf>,
+    pub local_drivers: BTreeMap<String, PathBuf>,
     pub package_root: PathBuf,
     pub requirements: Vec<packages::Requirement>,
     pub packages: Vec<packages::Resolved>,
@@ -86,10 +91,15 @@ impl PathResolver {
             (None, Some(_)) => return Err("Named target requires Project.toml".into()),
             _ => None,
         };
-        let triplet = selected
-            .and_then(|t| t.triplet.as_deref())
-            .or_else(|| project.as_ref().and_then(|p| p.project.triplet.as_deref()))
-            .unwrap_or(HOST_TRIPLET);
+        let driver = selected.is_some_and(|t| t.kind == crate::project::TargetKind::Driver);
+        let triplet = if driver {
+            HOST_TRIPLET
+        } else {
+            selected
+                .and_then(|t| t.triplet.as_deref())
+                .or_else(|| project.as_ref().and_then(|p| p.project.triplet.as_deref()))
+                .unwrap_or(HOST_TRIPLET)
+        };
         validate_triplet(triplet)?;
         let output = project_root.join(
             project
@@ -118,11 +128,18 @@ impl PathResolver {
             .map(|dir| project_root.join(dir))
             .or_else(|| global.lib_cache_dir.clone())
             .map(|dir| dir.join("debug").join(triplet));
-        let mode = selected
-            .and_then(|target| target.profile.or(target.mode))
-            .or_else(|| project.as_ref().and_then(|project| project.project.mode))
-            .unwrap_or_default();
+        let mode = if driver {
+            BuildMode::Release
+        } else {
+            selected
+                .and_then(|target| target.profile.or(target.mode))
+                .or_else(|| project.as_ref().and_then(|project| project.project.mode))
+                .unwrap_or_default()
+        };
         let mut paths = Self {
+            driver,
+            drivers: BTreeMap::new(),
+            local_drivers: BTreeMap::new(),
             project_root: project_root.to_owned(),
             package_root: packages::installation(executable),
             requirements: selected.map(|t| t.requires.clone()).unwrap_or_default(),
@@ -147,12 +164,30 @@ impl PathResolver {
             lib_fallback: output.join("objects/lib").join(triplet),
             output: output.join("objects").join(triplet),
         };
+        if let (Some(target), Some(project)) = (selected, project.as_ref()) {
+            for req in &target.requires {
+                if req.kind == packages::PackageType::Driver
+                    && req.version == project.project.version
+                    && let Some(local) = project.project.targets.iter().find(|t| {
+                        t.name == req.name && t.kind == crate::project::TargetKind::Driver
+                    })
+                {
+                    paths
+                        .local_drivers
+                        .insert(req.name.clone(), local.source_path(project_root));
+                }
+            }
+        }
         paths.configure_output(output, mode);
         Ok(paths)
     }
 
     pub fn safe(&self) -> SafeConfig {
-        self.safe.for_mode(self.mode)
+        if self.driver {
+            SafeConfig::default()
+        } else {
+            self.safe.for_mode(self.mode)
+        }
     }
 
     pub fn std_mode(&self) -> crate::project::BuildMode {
@@ -182,7 +217,10 @@ impl PathResolver {
 
     fn toolchain_package(&self, file: &Path) -> Option<&packages::Resolved> {
         self.toolchain_packages.iter().find(|package| {
-            package.root.canonicalize().is_ok_and(|root| file.starts_with(root))
+            package
+                .root
+                .canonicalize()
+                .is_ok_and(|root| file.starts_with(root))
         })
     }
 
@@ -283,14 +321,60 @@ fn module_path(module: &str) -> Result<PathBuf, String> {
 }
 
 impl PathResolver {
+    pub fn driver_library(&self, name: &str) -> PathBuf {
+        self.build_root
+            .join("drivers")
+            .join(HOST_TRIPLET)
+            .join(format!("{name}.{}", std::env::consts::DLL_EXTENSION))
+    }
+
+    pub fn is_driver_import(&self, name: &str) -> bool {
+        self.requirements
+            .iter()
+            .any(|r| r.kind == packages::PackageType::Driver && r.name == name)
+    }
+
     pub fn resolve_packages(&mut self) -> Result<(), String> {
+        self.resolve_dependencies(true)
+    }
+
+    /// Editor indexing consumes only the provider's published syntax.
+    pub fn resolve_index_packages(&mut self) -> Result<(), String> {
+        self.resolve_dependencies(false)
+    }
+
+    fn resolve_dependencies(&mut self, host_drivers: bool) -> Result<(), String> {
         let registry = crate::packages::Registry::load(&self.package_root)?;
-        self.packages = registry.resolve(
-            &self.package_root,
-            &self.requirements,
-            self.mode,
-            &self.triplet,
-        )?;
+        self.drivers.clear();
+        let mut external = Vec::new();
+        let mut names = BTreeMap::new();
+        for req in &self.requirements {
+            if let Some(previous) = names.insert(&req.name, req)
+                && previous != req
+            {
+                return Err(format!("Conflicting requirements for package {}", req.name));
+            }
+            if !host_drivers && req.kind == packages::PackageType::Driver {
+                continue;
+            }
+            if self.local_drivers.contains_key(&req.name)
+                && req.kind == packages::PackageType::Driver
+            {
+                self.drivers
+                    .insert(req.name.clone(), self.driver_library(&req.name));
+            } else {
+                external.push(req.clone());
+            }
+        }
+        self.packages.clear();
+        for package in registry.resolve(&self.package_root, &external, self.mode, &self.triplet)? {
+            if package.requirement.kind == packages::PackageType::Driver {
+                self.drivers
+                    .insert(package.requirement.name, package.library.unwrap());
+            } else {
+                self.packages.push(package);
+            }
+        }
         self.toolchain_packages.clear();
         if self.std_type == Some(crate::project::StdType::None) {
             return Ok(());
@@ -392,17 +476,21 @@ impl PathResolver {
         let Some(name) = import.path().first() else {
             return vec![];
         };
-        let source_roots = |root: &Path| vec![
-            root.to_owned(),
-            root.join("targets").join(&self.triplet),
-            root.join(".compiled/declarations").join(&self.triplet),
-        ];
+        let source_roots = |root: &Path| {
+            vec![
+                root.to_owned(),
+                root.join("targets").join(&self.triplet),
+                root.join(".compiled/declarations").join(&self.triplet),
+            ]
+        };
         if let Some((root, own_name)) = &self.package_identity
             && own_name == name
         {
             return source_roots(root);
         }
-        self.packages.iter().chain(&self.toolchain_packages)
+        self.packages
+            .iter()
+            .chain(&self.toolchain_packages)
             .find(|package| &package.requirement.name == name)
             .map(|package| {
                 if package.library.is_some() {
@@ -415,16 +503,22 @@ impl PathResolver {
     }
 
     pub(crate) fn is_package_declaration(&self, file: &Path) -> bool {
-        if self.package_root.join("packages").canonicalize()
+        if self
+            .package_root
+            .join("packages")
+            .canonicalize()
             .is_ok_and(|packages| file.starts_with(packages))
         {
             return true;
         }
-        self.packages.iter().chain(&self.toolchain_packages).any(|package| {
-            [&package.root, &package.symbols].into_iter().any(|root| {
-                root.canonicalize().is_ok_and(|root| file.starts_with(root))
+        self.packages
+            .iter()
+            .chain(&self.toolchain_packages)
+            .any(|package| {
+                [&package.root, &package.symbols]
+                    .into_iter()
+                    .any(|root| root.canonicalize().is_ok_and(|root| file.starts_with(root)))
             })
-        })
     }
 
     pub fn package_import(

@@ -69,7 +69,7 @@ fn declaration(
         },
     );
 }
-pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
+pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Report> {
     let _recovery = mlc_diagnostic::ice::recoverable();
     let entry = entry.canonicalize().map_err(|e| e.to_string())?;
     let root = entry
@@ -98,12 +98,8 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
                 })
         })
     });
-    let mut paths = PathResolver::new(
-        &exe,
-        root,
-        target.map(|t| t.name.as_str()),
-        &GlobalConfig::load_default()?,
-    )?;
+    let global = GlobalConfig::load_default()?;
+    let mut paths = PathResolver::new(&exe, root, target.map(|t| t.name.as_str()), &global)?;
     if let Some(target) = target
         && target.kind != mlc_builder::project::TargetKind::Bin
     {
@@ -112,8 +108,48 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
             paths.package_identity = Some((source, target.name.clone()));
         }
     }
-    paths.resolve_packages()?;
-    let plan = BuildPlan::discover_with_paths(&entry, &paths)?;
+    paths.resolve_index_packages()?;
+    let mut discovered = BuildPlan::discover_with_paths(&entry, &paths);
+    // A non-entry module has no Requires of its own. Even a successful
+    // standalone lookup may have picked up a same-named provider source.
+    let uses_inject = |plan: &BuildPlan| {
+        plan.targets.iter().any(|t| {
+            let TargetInput::Source { module, .. } = &t.input else {
+                return false;
+            };
+            module
+                .iter()
+                .any(|(item, _)| matches!(item, TempGlobalStmt::Inject(_)))
+        })
+    };
+    if target.is_none() && discovered.as_ref().map_or(true, uses_inject) {
+        let owning = project.as_ref().and_then(|p| {
+            p.project.targets.iter().find_map(|t| {
+                if !t
+                    .requires
+                    .iter()
+                    .any(|r| r.kind == mlc_builder::packages::PackageType::Driver)
+                {
+                    return None;
+                }
+                let mut candidate = PathResolver::new(&exe, root, Some(&t.name), &global).ok()?;
+                candidate.resolve_index_packages().ok()?;
+                let graph =
+                    BuildPlan::discover_with_paths(&t.source_path(root), &candidate).ok()?;
+                graph
+                    .targets
+                    .iter()
+                    .any(|m| m.file == entry)
+                    .then_some(candidate)
+            })
+        });
+        if let Some(owner) = owning {
+            paths = owner;
+            discovered = BuildPlan::discover_with_paths(&entry, &paths);
+        }
+    }
+    let mut plan = discovered?;
+    mlc_builder::driver::index::restore(&mut plan, &paths, watch)?;
     let layout = mlc_builder::llvm::IrCompiler::init(&paths.triplet)
         .map_err(|e| e.to_string())?
         .target_layout();
@@ -330,6 +366,7 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
                 params.push((
                     scope,
                     TempParam {
+                        attributes: Vec::new(),
                         environment: false,
                         name: "self".into(),
                         name_span: *span,

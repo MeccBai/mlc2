@@ -172,13 +172,30 @@ impl Scanner<'_> {
             )
         } else {
             let text = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-            let (module, docs) = parse_source(
+            let (mut module, docs) = parse_source(
                 &file,
                 &text,
                 self.cache,
                 self.paths
                     .map_or(crate::paths::HOST_TRIPLET, |p| p.triplet.as_str()),
             )?;
+            if self.paths.is_some_and(|p| p.driver)
+                && self.stack.is_empty()
+                && module
+                    .iter()
+                    .any(|(i, _)| matches!(i, TempGlobalStmt::Driver(_)))
+            {
+                let helpers = "import std::base; import std::reflection; import std::collection::vec; import std::mem;";
+                for (item, _) in parse_source(&file, helpers, None, crate::paths::HOST_TRIPLET)?.0 {
+                    if let TempGlobalStmt::Import(dep) = &item
+                        && !module.iter().any(
+                            |(i, _)| matches!(i,TempGlobalStmt::Import(d) if d.path()==dep.path()),
+                        )
+                    {
+                        module.push((item, (0..0).into()));
+                    }
+                }
+            }
             let cached = self
                 .resolved
                 .and_then(|graph| graph.get(&file))
@@ -196,6 +213,7 @@ impl Scanner<'_> {
             };
             (
                 TargetInput::Source {
+                    generated: 0,
                     lines: mlc_syntax::lexer::LineTable::new(&text),
                     text,
                     module,
@@ -238,6 +256,11 @@ impl Scanner<'_> {
         });
         self.stack.push(file.clone());
         for import in imports {
+            if let [name] = import.path()
+                && self.paths.is_some_and(|p| p.is_driver_import(name))
+            {
+                continue;
+            }
             let edge = self
                 .resolved
                 .and_then(|graph| graph.get(&file))
@@ -310,11 +333,24 @@ impl BuildPlan {
         self.triplet = Some(host.into());
         for target in &mut self.targets {
             if let TargetInput::Source {
-                text, module, docs, ..
+                text,
+                module,
+                docs,
+                generated,
+                ..
             } = &mut target.input
                 && text.contains('#')
             {
+                // Re-select ordinary declarations for the host without losing the
+                // frozen target-side expansion or executing any Driver twice.
+                let tail = module.split_off(module.len() - *generated);
                 (*module, *docs) = parse_source(&target.file, text, None, host)?;
+                module.retain(|(item, _)| match item {
+                    TempGlobalStmt::Inject(_) => false,
+                    TempGlobalStmt::Import(d) => target.imports.contains_key(d.path()),
+                    _ => true,
+                });
+                module.extend(tail);
             }
         }
         self.expand_usings()

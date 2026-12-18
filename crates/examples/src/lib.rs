@@ -420,12 +420,22 @@ pub fn find(name: &str) -> Option<&'static Example> {
     EXAMPLES.iter().find(|example| example.name == name)
 }
 
-/// `list` lists names; every other argument prints the exact bundled source.
+// Project examples require several files and cannot use the single-file runner.
+const DRIVER_FILES: &[(&str, &str)] = &[
+    (
+        "Project.toml",
+        include_str!("../sources/driver/Project.toml"),
+    ),
+    ("names.mml", include_str!("../sources/driver/names.mml")),
+    ("main.mml", include_str!("../sources/driver/main.mml")),
+];
+
+/// Project examples support both an overview and exact per-file output.
 pub fn render(name: &str) -> Result<String, String> {
     if name == "list" {
         let mut output = format!(
             "MLC examples ({} total, grouped in learning order)\nView source: mlc example <name>\nSave and run: mlc example hello-world > {file}\n              mlc run {file}\nEach source includes explanations and expected output.\n",
-            EXAMPLES.len(),
+            EXAMPLES.len() + 1,
             file = mlc_manifest::source_file!("hello"),
         );
         let mut category = "";
@@ -437,7 +447,25 @@ pub fn render(name: &str) -> Result<String, String> {
             writeln!(output, "{:<22} {}", example.name, example.description)
                 .expect("writing to String cannot fail");
         }
+        output.push_str("\n[Projects]\ndriver                 Generate an enum-to-string function with reflection and inject\n");
         return Ok(output);
+    }
+    if name == "driver" {
+        let mut output =
+            String::from("In an empty directory, save the three files and run the app:\n");
+        for (file, _) in DRIVER_FILES {
+            writeln!(output, "mlc example driver/{file} > {file}").unwrap();
+        }
+        output.push_str("mlc run app\n");
+        for (file, source) in DRIVER_FILES {
+            write!(output, "\n--- {file} ---\n{source}").unwrap();
+        }
+        return Ok(output);
+    }
+    if let Some(file) = name.strip_prefix("driver/")
+        && let Some((_, source)) = DRIVER_FILES.iter().find(|(path, _)| *path == file)
+    {
+        return Ok((*source).to_owned());
     }
     find(name)
         .map(|example| example.source.to_owned())

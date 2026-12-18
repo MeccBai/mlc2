@@ -79,12 +79,68 @@ fn source_hash(root: &Path) -> Result<String, String> {
     visit(root, root, &mut files)?;
     artifacts::semantic_hash(&files)
 }
+// Project preparation runs before parallel dispatch. Only remember completed
+// driver builds for this invocation, never infer freshness from file existence.
+static BUILT_DRIVERS: std::sync::Mutex<std::collections::BTreeSet<PathBuf>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+pub(super) fn driver_built(library: &Path) -> bool {
+    BUILT_DRIVERS.lock().unwrap().contains(library)
+}
+
+fn prepare_drivers(
+    cli: &Cli,
+    global: &GlobalConfig,
+    paths: &PathResolver,
+    progress: &Progress,
+) -> Result<(), Report> {
+    thread_local! {
+        static STACK: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    for (name, entry) in &paths.local_drivers {
+        let library = paths.driver_library(name);
+        if driver_built(&library) {
+            continue;
+        }
+        STACK.with_borrow_mut(|stack| {
+            if stack.contains(name) {
+                return Err(format!(
+                    "Driver dependency cycle: {} -> {name}",
+                    stack.join(" -> ")
+                ));
+            }
+            stack.push(name.clone());
+            Ok(())
+        })?;
+        let mut child = cli.clone();
+        child.command = Commands::Build {
+            target: Some(name.clone()),
+        };
+        child.kind = None;
+        let built = super::build(
+            &child,
+            global,
+            &paths.project_root,
+            entry,
+            Some(name),
+            TargetKind::Driver,
+            progress,
+            false,
+        );
+        STACK.with_borrow_mut(|stack| stack.pop());
+        built?;
+        BUILT_DRIVERS.lock().unwrap().insert(library);
+    }
+    Ok(())
+}
+
 pub(super) fn prepare(
     cli: &Cli,
     global: &GlobalConfig,
     paths: &mut PathResolver,
     progress: &Progress,
 ) -> Result<(), Report> {
+    prepare_drivers(cli, global, paths, progress)?;
     for i in 0..paths.packages.len() {
         let package = paths.packages[i].clone();
         if package.requirement.kind != PackageType::Source {
@@ -130,7 +186,7 @@ pub(super) fn prepare(
             output.clone(),
             package.package.requires.clone(),
         );
-        let kind = if package.requirement.linkage() == LinkType::Shared {
+        let kind = if package.requirement.linkage() == Some(LinkType::Shared) {
             TargetKind::Shared
         } else {
             TargetKind::Static
@@ -292,7 +348,7 @@ pub(super) fn install(
         .find(|t| t.name == target)
         .ok_or("No matching library target")?;
     if target.kind == TargetKind::Bin {
-        return Err("mlc install requires a lib, static or shared target".into());
+        return Err("mlc install requires a lib, static, shared or driver target".into());
     }
     packages::component(&target.name)?;
     packages::version(&project.project.version)?;
@@ -302,12 +358,18 @@ pub(super) fn install(
     };
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut paths = PathResolver::new(&executable, root, Some(&target.name), &global)?;
-    if let Some(triplet) = &cli.triplet {
+    if !paths.driver
+        && let Some(triplet) = &cli.triplet
+    {
         paths.triplet = triplet.clone();
     }
     paths.configure_output(
         paths.build_root.clone(),
-        packages::profile(cli.build_mode(paths.mode)),
+        if paths.driver {
+            paths.mode
+        } else {
+            packages::profile(cli.build_mode(paths.mode))
+        },
     );
     if !cli.lib_dirs.is_empty() {
         paths.imports.lib_dirs = cli
@@ -318,6 +380,8 @@ pub(super) fn install(
     }
     paths.resolve_packages()?;
     let representation = match representation {
+        crate::cli::InstallType::Source if paths.driver => PackageType::Driver,
+        _ if paths.driver => return Err("A Driver cannot be installed as a runtime library".into()),
         crate::cli::InstallType::Source => PackageType::Source,
         crate::cli::InstallType::Static => PackageType::Static,
         crate::cli::InstallType::Shared => PackageType::Shared,
@@ -342,110 +406,131 @@ pub(super) fn install(
         .tempdir_in(&parent)
         .map_err(|e| e.to_string())?;
     let source = target.source_path(root);
-    let source_root = if source.is_dir() {
-        source.as_path()
+    let (publish, artifact) = if representation == PackageType::Driver {
+        let artifact = super::build(
+            cli,
+            &global,
+            root,
+            &source,
+            Some(&target.name),
+            TargetKind::Driver,
+            progress,
+            false,
+        )?
+        .ok_or("Driver build produced no host library")?;
+        let contract = artifact.with_extension(mlc_manifest::SYMBOL_EXTENSION);
+        for file in [&artifact, &contract] {
+            fs::copy(file, stage.path().join(file.file_name().unwrap()))
+                .map_err(|e| format!("{}: {e}", file.display()))?;
+        }
+        (stage.path().to_owned(), artifact)
     } else {
-        source
-            .parent()
-            .ok_or("Library source has no parent directory")?
-    };
-    let mut files = std::collections::BTreeSet::new();
-    files.extend(
-        packages::module_inputs(source_root, &target.name, "")?
-            .into_iter()
-            .map(|(_, file, _)| file),
-    );
-    let targets = source_root.join("targets");
-    if targets.is_dir() {
-        for directory in fs::read_dir(targets).map_err(|e| e.to_string())? {
-            let directory = directory.map_err(|e| e.to_string())?;
-            if directory.file_type().map_err(|e| e.to_string())?.is_dir() {
-                files.extend(
-                    packages::module_inputs(
-                        source_root,
-                        &target.name,
-                        &directory.file_name().to_string_lossy(),
-                    )?
-                    .into_iter()
-                    .map(|(_, file, _)| file),
-                );
+        let source_root = if source.is_dir() {
+            source.as_path()
+        } else {
+            source
+                .parent()
+                .ok_or("Library source has no parent directory")?
+        };
+        let mut files = std::collections::BTreeSet::new();
+        files.extend(
+            packages::module_inputs(source_root, &target.name, "")?
+                .into_iter()
+                .map(|(_, file, _)| file),
+        );
+        let targets = source_root.join("targets");
+        if targets.is_dir() {
+            for directory in fs::read_dir(targets).map_err(|e| e.to_string())? {
+                let directory = directory.map_err(|e| e.to_string())?;
+                if directory.file_type().map_err(|e| e.to_string())?.is_dir() {
+                    files.extend(
+                        packages::module_inputs(
+                            source_root,
+                            &target.name,
+                            &directory.file_name().to_string_lossy(),
+                        )?
+                        .into_iter()
+                        .map(|(_, file, _)| file),
+                    );
+                }
             }
         }
-    }
-    for file in files {
-        let relative = file.strip_prefix(source_root).map_err(|e| e.to_string())?;
-        let to = stage.path().join(relative);
-        fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
-        fs::copy(&file, to).map_err(|e| e.to_string())?;
-    }
-    let output = stage.path().join(".compiled");
-    let child = library_cli(
-        cli,
-        &paths,
-        stage.path(),
-        &target.name,
-        output.clone(),
-        target.requires.clone(),
-    );
-    let kind = if representation == PackageType::Shared {
-        TargetKind::Shared
-    } else {
-        TargetKind::Static
-    };
-    let artifact = super::build(
-        &child,
-        &global,
-        stage.path(),
-        stage.path(),
-        None,
-        kind,
-        progress,
-        false,
-    )?
-    .ok_or("Installation build produced no library")?;
-    let symbols = output
-        .join("objects")
-        .join(paths.mode.directory())
-        .join(&paths.triplet);
-    let publish = if representation == PackageType::Source {
-        rewrite_artifacts(&symbols, stage.path(), &destination, false)?;
-        stage.path().to_owned()
-    } else {
-        let publish = stage.path().join(".publish");
-        fs::create_dir(&publish).map_err(|e| e.to_string())?;
-        let modules = publish.join("modules");
-        fs::create_dir(&modules).map_err(|e| e.to_string())?;
-        let entry_symbols = symbols
-            .join(&target.name)
-            .with_extension(mlc_manifest::SYMBOL_EXTENSION);
-        for suffix in [
-            mlc_manifest::SYMBOL_EXTENSION,
-            mlc_manifest::DOC_EXTENSION,
-            mlc_manifest::COFF_OBJECT_EXTENSION,
-            mlc_manifest::UNIX_OBJECT_EXTENSION,
-            mlc_manifest::GENERIC_EXTENSION,
-            mlc_manifest::CTFE_EXTENSION,
-            mlc_manifest::PDB_EXTENSION,
-        ] {
-            let file = entry_symbols.with_extension(suffix);
-            if file.is_file() {
-                fs::copy(&file, modules.join(file.file_name().unwrap()))
+        for file in files {
+            let relative = file.strip_prefix(source_root).map_err(|e| e.to_string())?;
+            let to = stage.path().join(relative);
+            fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
+            fs::copy(&file, to).map_err(|e| e.to_string())?;
+        }
+        let output = stage.path().join(".compiled");
+        let child = library_cli(
+            cli,
+            &paths,
+            stage.path(),
+            &target.name,
+            output.clone(),
+            target.requires.clone(),
+        );
+        let kind = if representation == PackageType::Shared {
+            TargetKind::Shared
+        } else {
+            TargetKind::Static
+        };
+        let artifact = super::build(
+            &child,
+            &global,
+            stage.path(),
+            stage.path(),
+            None,
+            kind,
+            progress,
+            false,
+        )?
+        .ok_or("Installation build produced no library")?;
+        let symbols = output
+            .join("objects")
+            .join(paths.mode.directory())
+            .join(&paths.triplet);
+        let publish = if representation == PackageType::Source {
+            rewrite_artifacts(&symbols, stage.path(), &destination, false)?;
+            stage.path().to_owned()
+        } else {
+            let publish = stage.path().join(".publish");
+            fs::create_dir(&publish).map_err(|e| e.to_string())?;
+            let modules = publish.join("modules");
+            fs::create_dir(&modules).map_err(|e| e.to_string())?;
+            let entry_symbols = symbols
+                .join(&target.name)
+                .with_extension(mlc_manifest::SYMBOL_EXTENSION);
+            for suffix in [
+                mlc_manifest::SYMBOL_EXTENSION,
+                mlc_manifest::DOC_EXTENSION,
+                mlc_manifest::COFF_OBJECT_EXTENSION,
+                mlc_manifest::UNIX_OBJECT_EXTENSION,
+                mlc_manifest::GENERIC_EXTENSION,
+                mlc_manifest::CTFE_EXTENSION,
+                mlc_manifest::PDB_EXTENSION,
+            ] {
+                let file = entry_symbols.with_extension(suffix);
+                if file.is_file() {
+                    fs::copy(&file, modules.join(file.file_name().unwrap()))
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+            let nested = symbols.join(&target.name);
+            if nested.is_dir() {
+                copy_tree(&nested, &modules.join(&target.name))?;
+            }
+            rewrite_artifacts(&modules, stage.path(), &destination, true)?;
+            fs::copy(&artifact, publish.join(artifact.file_name().unwrap()))
+                .map_err(|e| e.to_string())?;
+            if kind == TargetKind::Shared && paths.triplet.contains("windows") {
+                let import = artifact.with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION);
+                fs::copy(&import, publish.join(import.file_name().unwrap()))
                     .map_err(|e| e.to_string())?;
             }
-        }
-        let nested = symbols.join(&target.name);
-        if nested.is_dir() {
-            copy_tree(&nested, &modules.join(&target.name))?;
-        }
-        rewrite_artifacts(&modules, stage.path(), &destination, true)?;
-        fs::copy(&artifact, publish.join(artifact.file_name().unwrap()))
-            .map_err(|e| e.to_string())?;
-        if kind == TargetKind::Shared && paths.triplet.contains("windows") {
-            let import = artifact.with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION);
-            fs::copy(&import, publish.join(import.file_name().unwrap()))
-                .map_err(|e| e.to_string())?;
-        }
-        publish
+            publish
+        };
+        (publish, artifact)
     };
     fs::create_dir_all(&paths.package_root).map_err(|e| e.to_string())?;
     let lock_path = paths.package_root.join("packages/packages.toml.lock");
@@ -497,6 +582,15 @@ pub(super) fn install(
         let variants = profile.get_or_insert_with(Variants::default);
         match representation {
             PackageType::Source => unreachable!(),
+            PackageType::Driver => {
+                let library = PathBuf::from(artifact.file_name().unwrap());
+                variants.driver = Some(Binary {
+                    symbols: library.with_extension(mlc_manifest::SYMBOL_EXTENSION),
+                    library,
+                    runtime: None,
+                    triplet: paths.triplet.clone(),
+                })
+            }
             PackageType::Static => {
                 variants.static_lib = Some(Binary {
                     library: artifact.file_name().unwrap().into(),

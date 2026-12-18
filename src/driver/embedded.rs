@@ -122,6 +122,7 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &ProjectFile) -> Result<i32, 
             &root.join(&item.entry),
             &ImportResolver { lib_dirs: vec![] },
         )?;
+        mlc_builder::driver::validate_target(&plan, TargetKind::Bin)?;
         let generated = super::frontend::generate_with_module_configs(
             &plan,
             triplet,

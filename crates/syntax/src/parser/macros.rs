@@ -37,6 +37,7 @@ where
         .map(|(((name, name_span), initializer), condition)| {
             (
                 super::out::TempVar {
+                    attributes: Vec::new(),
                     exported: false,
                     value_type: crate::ValueType::Constant,
                     name,
@@ -54,10 +55,14 @@ pub(super) fn declaration<'tokens, I>()
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
-    let parameter = spanned_ident()
-        .then_ignore(operator(Token::Colon))
-        .then(type_parser())
-        .map(|((name, name_span), ty)| TempParam {
+    let parameter = super::split::custom_attributes()
+        .then(
+            spanned_ident()
+                .then_ignore(operator(Token::Colon))
+                .then(type_parser()),
+        )
+        .map(|(attributes, ((name, name_span), ty))| TempParam {
+            attributes,
             name,
             name_span,
             ty: Some(ty),
@@ -127,6 +132,7 @@ where
                     ));
                 }
                 Ok(TempMacroFunc {
+                    attributes: Vec::new(),
                     generics,
                     receiver,
                     visibility: Default::default(),
@@ -203,6 +209,7 @@ where
         )
         .then_ignore(keyword(Token::Semicolon))
         .map(|((name, _), bindings)| TempMacroUnit {
+            attributes: Vec::new(),
             name,
             bindings,
             visibility: Default::default(),

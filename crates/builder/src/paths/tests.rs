@@ -6,6 +6,71 @@ use crate::{
 use std::fs;
 mod universal;
 
+#[test]
+fn driver_requirements_are_host_only_and_local_versions_take_priority() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let config = r#"
+[Project]
+Name="demo"
+Version="1.0.0"
+OutputDir="out"
+Triplet="foreign"
+[[Project.Targets]]
+Name="app"
+Entry="main.mml"
+Type="bin"
+[[Project.Targets.Requires]]
+Name="gen"
+Version="1.0.0"
+Type="Driver"
+"#;
+    let local = r#"
+[[Project.Targets]]
+Name="gen"
+Entry="gen.mml"
+Type="driver"
+"#;
+    let resolve = |manifest: &str| {
+        fs::write(root.join("Project.toml"), manifest).unwrap();
+        let mut paths = PathResolver::new(
+            &root.join("mlc.exe"),
+            root,
+            Some("app"),
+            &GlobalConfig::default(),
+        )
+        .unwrap();
+        paths.package_root = root.to_owned();
+        paths.resolve_packages().map(|_| paths)
+    };
+    let dir = root.join("packages/gen/1.0.0/release/driver");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        root.join("packages/packages.toml"),
+        format!(
+            r#"
+[[Packages]]
+Name="gen"
+Version="1.0.0"
+[Packages.Release.Driver]
+Library="gen.dll"
+Symbols="gen.sym"
+Triplet="{HOST_TRIPLET}"
+"#
+        ),
+    )
+    .unwrap();
+    fs::write(dir.join("gen.dll"), b"library").unwrap();
+    assert!(resolve(config).unwrap_err().contains("contract"));
+    fs::write(dir.join("gen.sym"), b"symbol").unwrap();
+    let installed = resolve(config).unwrap();
+    assert!(installed.packages.is_empty());
+    assert_eq!(installed.drivers["gen"], dir.join("gen.dll"));
+    let project = resolve(&format!("{config}{local}")).unwrap();
+    assert_eq!(project.drivers["gen"], project.driver_library("gen"));
+    assert_eq!(project.local_drivers["gen"], root.join("gen.mml"));
+}
+
 fn project(root: &Path) {
     fs::write(root.join("Project.toml"), "[Project]\nName='demo'\nVersion='1'\nOutputDir='build'\nTriplet='project-triplet'\nLibDirs=['project-lib']\nLibCacheDir='project-cache'\n[[Project.Targets]]\nName='app'\nEntry='main.mml'\nType='bin'\nTriplet='target-triplet'\nLibDirs=['target-lib']\nLibCacheDir='target-cache'").unwrap();
 }

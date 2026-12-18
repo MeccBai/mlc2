@@ -42,6 +42,7 @@ impl Symbols {
                             body: None,
                         }),
                         TempGlobalStmt::MacroFunc(v) => TempGlobalStmt::MacroFunc(TempMacroFunc {
+                            attributes: v.attributes.clone(),
                             receiver: v.receiver.clone(),
                             visibility: v.visibility,
                             name: v.name.clone(),

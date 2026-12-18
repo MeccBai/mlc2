@@ -69,7 +69,8 @@ impl RenamePlan {
                         }
                     }
                 }
-                TempGlobalStmt::Func(f) => {
+                TempGlobalStmt::DriverAttribute(_) | TempGlobalStmt::Inject(_) => {}
+                TempGlobalStmt::Func(f) | TempGlobalStmt::Driver(f) => {
                     self.add(
                         &f.symbol.name,
                         if f.symbol.attributes.iter().any(|a| a == "c_abi") {

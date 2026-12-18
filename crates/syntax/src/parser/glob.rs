@@ -20,6 +20,9 @@ use super::{
 
 mod resource;
 enum RawItem {
+    Driver(TempFunc),
+    DriverAttribute(String),
+    Inject(super::out::TempInject),
     Import(TempPath),
     Function(TempFunc),
     Macro(super::out::TempMacroFunc),
@@ -45,7 +48,10 @@ enum RawItem {
     },
     Enum {
         name: Spanned<String>,
-        variants: Vec<(Spanned<String>, Option<Spanned<super::out::TempExpr>>)>,
+        variants: Vec<(
+            Vec<String>,
+            (Spanned<String>, Option<Spanned<super::out::TempExpr>>),
+        )>,
         underlying: Option<Spanned<TempType>>,
     },
 }
@@ -62,19 +68,25 @@ where
         .then_ignore(keyword(Token::Semicolon))
         .map(RawItem::Import);
 
-    let member = keyword(Token::Public)
-        .or_not()
-        .map(|public| public.is_some())
-        .then(spanned_ident())
-        .then_ignore(operator(Token::Colon))
-        .then(type_parser())
-        .then_ignore(keyword(Token::Semicolon))
-        .map(|((public, (name, name_span)), ty)| TempUnitMember {
-            name,
-            name_span,
-            ty,
-            public,
-        });
+    let member = super::split::custom_attributes()
+        .then(
+            keyword(Token::Public)
+                .or_not()
+                .map(|public| public.is_some())
+                .then(spanned_ident())
+                .then_ignore(operator(Token::Colon))
+                .then(type_parser())
+                .then_ignore(keyword(Token::Semicolon)),
+        )
+        .map(
+            |(attributes, ((public, (name, name_span)), ty))| TempUnitMember {
+                attributes,
+                name,
+                name_span,
+                ty,
+                public,
+            },
+        );
     let aggregate_name = generic_params()
         .then(spanned_ident())
         .then(generic_params())
@@ -138,6 +150,7 @@ where
                 .into_iter()
                 .enumerate()
                 .map(|(index, ty)| TempUnitMember {
+                    attributes: Vec::new(),
                     name: format!("$variant{index}"),
                     name_span: ty.1,
                     ty,
@@ -170,11 +183,13 @@ where
                 .or_not(),
         )
         .then(
-            spanned_ident()
+            super::split::custom_attributes()
                 .then(
-                    super::expr::expression_parser()
-                        .delimited_by(keyword(Token::LParen), keyword(Token::RParen))
-                        .or_not(),
+                    spanned_ident().then(
+                        super::expr::expression_parser()
+                            .delimited_by(keyword(Token::LParen), keyword(Token::RParen))
+                            .or_not(),
+                    ),
                 )
                 .separated_by(operator(Token::Comma))
                 .at_least(1)
@@ -184,7 +199,7 @@ where
         )
         .then_ignore(keyword(Token::Semicolon).or_not())
         .try_map(|((name, underlying), variants), span| {
-            if underlying.is_some() && variants.iter().any(|(_, value)| value.is_none()) {
+            if underlying.is_some() && variants.iter().any(|(_, (_, value))| value.is_none()) {
                 return Err(Rich::custom(
                     span,
                     "Typed enum variants require a constant value in parentheses",
@@ -209,6 +224,7 @@ where
         .then_ignore(keyword(Token::Semicolon))
         .map(|(((value_type, (name, name_span)), ty), initializer)| {
             TempGlobalStmt::Variable(TempVar {
+                attributes: Vec::new(),
                 exported: false,
                 name,
                 name_span,
@@ -223,6 +239,7 @@ where
         .then(global_variable)
         .try_map(|((attrs, export), mut item), span| {
             if let TempGlobalStmt::Variable(var) = &mut item {
+                var.attributes = attrs.iter().filter(|a| a.contains("::")).cloned().collect();
                 var.exported = export.is_some();
                 if var.exported && var.value_type == ValueType::Flex {
                     return Err(Rich::custom(
@@ -231,6 +248,7 @@ where
                     ));
                 }
             }
+            let attrs: Vec<_> = attrs.into_iter().filter(|a| !a.contains("::")).collect();
             if attrs.iter().any(|a| !target_attribute(a)) {
                 return Err(Rich::custom(
                     span,
@@ -240,12 +258,56 @@ where
             Ok((attrs, (item, span)))
         });
 
+    use super::out::{TempInject, TempInjectArg};
+    let code_of = super::macros::ident("std")
+        .then_ignore(operator(Token::ColonColon))
+        .then_ignore(super::macros::ident("meta"))
+        .then_ignore(operator(Token::ColonColon))
+        .then_ignore(super::macros::ident("code_of"))
+        .ignore_then(path().delimited_by(keyword(Token::LParen), keyword(Token::RParen)))
+        .map(TempInjectArg::CodeOf);
+    let argument = code_of
+        .or(super::expr::expression_parser().map(|(expr, _)| TempInjectArg::Value(expr)))
+        .map_with(|arg, e| (arg, e.span()));
+    let inject = super::macros::ident("inject")
+        .ignore_then(super::split::ident())
+        .then_ignore(operator(Token::ColonColon))
+        .then(super::split::ident())
+        .then_ignore(keyword(Token::Hash))
+        .then(
+            argument
+                .separated_by(operator(Token::Comma))
+                .allow_trailing()
+                .collect()
+                .delimited_by(keyword(Token::LParen), keyword(Token::RParen)),
+        )
+        .then_ignore(keyword(Token::Semicolon))
+        .map(|((target, entry), args)| {
+            RawItem::Inject(TempInject {
+                target,
+                entry,
+                args,
+            })
+        })
+        .boxed();
+    let driver = super::macros::ident("driver")
+        .ignore_then(function_parser())
+        .map(RawItem::Driver)
+        .boxed();
+    let attribute = super::macros::ident("attribute")
+        .ignore_then(super::split::ident())
+        .then_ignore(keyword(Token::Semicolon))
+        .map(RawItem::DriverAttribute);
+
     let declaration = attributes()
         .then(visibility().map_with(|visibility, extra| (visibility, extra.span())))
         .then(choice((
             super::macros::declaration().map(RawItem::Macro),
             super::macros::unit().map(RawItem::MacroUnit),
             super::macros::binding(true).map(RawItem::MacroBinding),
+            inject,
+            driver,
+            attribute,
             import,
             resource::parser(),
             union,
@@ -259,7 +321,8 @@ where
         .try_map(|((attributes, (visibility, visibility_span)), raw), span| {
             let (conditions, attributes): (Vec<_>, Vec<_>) =
                 attributes.into_iter().partition(|a| target_attribute(a));
-            if matches!(raw, RawItem::MacroUnit(_)) && !attributes.is_empty() {
+            if matches!(raw, RawItem::MacroUnit(_)) && attributes.iter().any(|a| !a.contains("::"))
+            {
                 return Err(Rich::custom(
                     visibility_span,
                     "Set attributes on individual macro bindings",
@@ -274,11 +337,42 @@ where
                 ));
             }
             let item = match raw {
+                RawItem::Driver(mut f) => {
+                    if visibility != TempVisibility::Export
+                        || f.symbol.constant
+                        || !f.symbol.generics.is_empty()
+                        || f.body.is_none()
+                    {
+                        return Err(Rich::custom(
+                            span,
+                            "Driver entry must be an exported non-generic driver func with a body",
+                        ));
+                    }
+                    f.symbol.visibility = visibility;
+                    f.symbol.attributes = attributes;
+                    TempGlobalStmt::Driver(f)
+                }
+                RawItem::DriverAttribute(name) => {
+                    if visibility != TempVisibility::Export || !attributes.is_empty() {
+                        return Err(Rich::custom(span, "Expected export attribute name;"));
+                    }
+                    TempGlobalStmt::DriverAttribute(name)
+                }
+                RawItem::Inject(call) => {
+                    if visibility != TempVisibility::Private || !attributes.is_empty() {
+                        return Err(Rich::custom(
+                            span,
+                            "inject does not accept visibility or attributes",
+                        ));
+                    }
+                    TempGlobalStmt::Inject(call)
+                }
                 RawItem::Import(path) => TempGlobalStmt::Import(ImportModule::new(
                     path.segments,
                     matches!(visibility, TempVisibility::Export),
                 )),
                 RawItem::Macro(mut function) => {
+                    function.attributes = attributes;
                     function.visibility = visibility;
                     TempGlobalStmt::MacroFunc(function)
                 }
@@ -288,6 +382,7 @@ where
                     TempGlobalStmt::MacroBinding(binding)
                 }
                 RawItem::MacroUnit(mut unit) => {
+                    unit.attributes = attributes;
                     unit.visibility = visibility;
                     TempGlobalStmt::MacroUnit(unit)
                 }
@@ -323,6 +418,7 @@ where
                     name: (name, name_span),
                     ty,
                 } => TempGlobalStmt::Using(TempUsing {
+                    attributes,
                     macro_target: false,
                     visibility,
                     name,
@@ -349,8 +445,12 @@ where
                     visibility,
                     name,
                     name_span,
-                    values: variants.iter().map(|(_, value)| value.clone()).collect(),
-                    variants: variants.into_iter().map(|(name, _)| name).collect(),
+                    variant_attributes: variants.iter().map(|(attrs, _)| attrs.clone()).collect(),
+                    values: variants
+                        .iter()
+                        .map(|(_, (_, value))| value.clone())
+                        .collect(),
+                    variants: variants.into_iter().map(|(_, (name, _))| name).collect(),
                     underlying,
                     attributes,
                 }),

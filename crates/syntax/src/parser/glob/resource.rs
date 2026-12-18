@@ -125,6 +125,7 @@ where
             Ok(RawItem::Unit {
                 resource: Some(TempResource { ffi, no_send, null, release, arguments: arguments.unwrap_or_default() }),
                 members: vec![TempUnitMember {
+attributes: Vec::new(),
                     name: "$handle".into(),
                     name_span: name.1,
                     ty,

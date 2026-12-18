@@ -33,6 +33,8 @@ pub enum TargetInput {
     Source {
         text: String,
         module: TempModule,
+        /// Number of trailing declarations produced by target-side inject calls.
+        generated: usize,
         docs: mlc_syntax::parser::documentation::DocPool,
         lines: mlc_syntax::lexer::LineTable,
     },

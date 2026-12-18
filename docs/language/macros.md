@@ -235,6 +235,67 @@ pub Point::func dump(self) {
 
 例如 `Point{1, 2}` 调用 `dump()` 后会输出 `Point:{x:1y:2}`。反射查询和约束检查在编译期完成，打印在调用生成方法时执行。
 
-## Driver 与反射草案
+## Driver 与反射
 
-Driver 仍处于设计阶段。计划通过 `inject` 显式传入当前文件的声明，使用 `std::meta::code_of` 获取反射数据。Driver 返回 `Code<T>` 或 `Code<Module>`，只能追加新声明。详见 [Driver 草案](../compiler/driver.md)。
+Driver 在编译期间运行，用 `inject` 把返回的源码追加到当前文件。下面的项目从枚举读取第一个成员的属性，生成一个函数。运行 `mlc run app` 即可验证。
+
+编辑器不会执行 Driver。首次打开带 `inject` 的文件，或注入结果过期时，编辑器会在调用处提示运行 `mlc build`。构建后，生成的声明可以参与类型检查和悬停提示，跳转到定义会定位到 `inject`。
+
+`Project.toml` 用 `Requires` 声明依赖。示例中的两个目标位于同一项目，也可以用 `mlc install logos` 安装 Driver 给其他项目使用。
+
+```toml
+[Project]
+Name = "demo"
+Version = "1.0.0"
+OutputDir = "build"
+
+[[Project.Targets]]
+Name = "app"
+Type = "bin"
+Entry = "app.mml"
+
+[[Project.Targets.Requires]]
+Name = "logos"
+Version = "1.0.0"
+Type = "Driver"
+
+[[Project.Targets]]
+Name = "logos"
+Type = "driver"
+Entry = "generator.mml"
+```
+
+`generator.mml` 必须导出唯一的非泛型 Driver 入口。用 `export attribute` 声明自定义属性，属性参数保留括号内的原始文本。
+
+```mml
+import std::base;
+import std::reflection;
+import std::ctfe;
+
+export attribute regex;
+export driver func generate(input: std::reflection::Enum)
+    -> std::reflection::Code<std::reflection::Module> {
+    if (input.variants.at(0)->attributes.at(0)->args.len() != 5) {
+        std::ctfe::error!("expected a quoted three-byte pattern");
+    }
+    return std::reflection::Code<std::reflection::Module>{
+        std::base::String::from("func generated()->i32 { return 0; }")
+    };
+}
+```
+
+`app.mml` 显式导入 Driver 和 `std::meta`。调用名由目标名与入口函数名组成。
+
+```mml
+import logos;
+import std::meta;
+enum Token(i32) { #[logos::regex("abc")]# Word(0) };
+inject logos::generate#(std::meta::code_of(Token));
+func main()->i32 { return generated(); }
+```
+
+- `code_of` 只能作为 `inject` 的参数，读取当前文件的原始声明。不能反射宏、具体泛型实例或生成结果。
+- 普通参数允许可立即折叠的值，包括标量、`str`、定长数组、枚举和符合要求的 Unit。不能传入指针或调用 const func 求值。
+- `Code<Module>` 可返回多条声明。指定单一类型时必须返回一条匹配的声明。禁止生成 import、inject、Driver 入口和属性声明。
+- 同一文件的调用互相独立，结果按源码顺序追加。Driver 不能通过可达调用执行 IO、FFI 或函数指针调用。
+- `std::ctfe::error!()` 或 `std::ctfe::error!(text)` 终止当前求值并报告错误。成功时使用 `--ctfe-out` 查看打印内容。

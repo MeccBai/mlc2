@@ -74,6 +74,8 @@ impl TempGenericParam {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TempUnitMember {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attributes: Vec<String>,
     pub name: String,
     pub name_span: Span,
     pub ty: Spanned<TempType>,
@@ -184,6 +186,8 @@ impl TempUnit {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempUsing {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attributes: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub macro_target: bool,
     pub visibility: TempVisibility,
@@ -278,6 +282,8 @@ impl TempGeneric {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempEnum {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variant_attributes: Vec<Vec<String>>,
     pub visibility: TempVisibility,
     pub name: String,
     pub name_span: Span,
@@ -306,6 +312,8 @@ impl TempEnum {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempVar {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attributes: Vec<String>,
     #[serde(default)]
     pub exported: bool,
     pub name: String,
@@ -332,7 +340,24 @@ impl TempVar {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "data")]
+pub enum TempInjectArg {
+    CodeOf(TempPath),
+    Value(TempExpr),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TempInject {
+    pub target: String,
+    pub entry: String,
+    pub args: Vec<Spanned<TempInjectArg>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "data")]
 pub enum TempGlobalStmt {
+    Driver(TempFunc),
+    DriverAttribute(String),
+    Inject(TempInject),
     MacroFunc(TempMacroFunc),
     MacroBinding(TempMacroBinding),
     MacroUnit(TempMacroUnit),
@@ -349,6 +374,9 @@ pub enum TempGlobalStmt {
 impl TempGlobalStmt {
     pub fn dump(&self) -> String {
         match self {
+            Self::Driver(f) => format!("Driver: {}", f.symbol.name),
+            Self::DriverAttribute(name) => format!("Driver attribute: {name}"),
+            Self::Inject(inject) => format!("Inject: {}::{}", inject.target, inject.entry),
             Self::MacroFunc(function) => format!("Macro function: {}!", function.name),
             Self::MacroBinding(binding) => format!("Macro binding: {}", binding.symbol.name),
             Self::MacroUnit(unit) => format!("Macro unit: {}", unit.name),
