@@ -257,6 +257,31 @@ func main()->i32{const p=provider::pair();const a=provider::array();const n=prov
     assert!(ir.contains("0x4004000000000000"));
 }
 #[test]
+fn binary_result_streams_nested_strings_without_host_pointers_or_padding() {
+    let (root, output) = compile(
+        r#"export unit Packet {pub flag:u8;pub names:[str:2];};
+export const func packets(x:str)->[Packet:2] {
+    return [Packet{cast<u8>(7), [x, ""]}, Packet{cast<u8>(9), ["中", x]}];
+}// main.mml
+import provider;
+func main()->i32{const data=provider::packets("a\0b");return 0;}"#,
+        HOST,
+    );
+    success(&output);
+    let entry = cache_directories(root.path()).pop().unwrap();
+    let mut expected = Vec::new();
+    for (flag, names) in [(7, ["a\0b", ""]), (9, ["中", "a\0b"])] {
+        expected.push(flag);
+        for text in names {
+            expected.extend_from_slice(&(text.len() as u64).to_ne_bytes());
+            expected.extend_from_slice(text.as_bytes());
+        }
+    }
+    assert_eq!(fs::read(entry.join("result.bin")).unwrap(), expected);
+    assert!(!entry.join("result.json").exists());
+}
+
+#[test]
 fn local_pointers_are_unrestricted() {
     let (root, output) = compile(
         "export const func pointer()->i32{var a=4;val p=@mut a;$p+=3;return a;}// main.mml\nimport provider;\nfunc main()->i32{const result=provider::pointer();return result;}",
@@ -581,7 +606,7 @@ fn cached_library(entry: &std::path::Path) -> std::path::PathBuf {
 fn cache_files(entry: &std::path::Path) -> [std::path::PathBuf; 3] {
     [
         cached_library(entry),
-        entry.join("result.json"),
+        entry.join("result.bin"),
         entry.join("cache.toml"),
     ]
 }
@@ -905,6 +930,13 @@ fn persistent_constant_cache_rebuilds_corruption_and_respects_output_roots() {
     );
     success(&output);
     let entry = cache_directories(root.path()).pop().unwrap();
+    fs::rename(entry.join("result.bin"), entry.join("result.json")).unwrap();
+    fs::write(entry.join("result.json"), b"13").unwrap();
+    success(&invoke_cached(root.path(), &["ll", "main.mml"]));
+    assert_eq!(
+        fs::read(entry.join("result.bin")).unwrap(),
+        42i32.to_ne_bytes()
+    );
     for path in cache_files(&entry) {
         fs::write(path, "broken").unwrap();
         success(&invoke_cached(root.path(), &["ll", "main.mml"]));

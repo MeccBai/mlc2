@@ -7,6 +7,7 @@ use std::fmt::Write;
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Entry {
     signature: contract::Signature,
+    #[serde(rename = "binary_entry")]
     pub symbol: String,
     pub result: Layout,
     args: Vec<Layout>,
@@ -30,10 +31,10 @@ impl Entry {
             package,
         )?;
         let symbol = format!(
-            "__mlc_ctfe_{}",
+            "__mlc_ctfe_binary_{}",
             mlc_builder::artifacts::content_hash(abi.name().as_bytes())
         );
-        writeln!(ir,"define {}void @{symbol}(ptr %out, ptr %callback, ptr %args) {{\nentry:\n  store ptr %callback, ptr @__mlc_ctfe_output_callback",platform.export_attribute()).unwrap();
+        writeln!(ir,"define {}void @{symbol}(ptr %out, ptr %callback, ptr %args, i64 %args_len, ptr %write, ptr %context) {{\nentry:\n  store ptr %callback, ptr @__mlc_ctfe_output_callback",platform.export_attribute()).unwrap();
         let mut args = vec![];
         let mut operands = vec![];
         for param in &abi.result().hidden {
@@ -68,6 +69,7 @@ impl Entry {
         } else {
             writeln!(ir, "  call void {callee}({params})").unwrap();
         }
+        result.emit_result(ir, "%out", &mut 0);
         ir.push_str("  ret void\n}\n");
         Ok(Self {
             signature: contract::Signature::of(func, package)?,

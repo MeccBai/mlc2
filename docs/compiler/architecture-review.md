@@ -119,7 +119,7 @@ Windows 工作区执行 `cargo test --workspace --no-fail-fast`，按各测试�
 
 | 项目 | 现有入口与依赖 | 待决定 |
 |---|---|---|
-| Driver | [目标配置](../../crates/builder/src/project.rs)还没有 Driver 类型。[前端](../../crates/builder/src/frontend.rs)可在 using 展开后接入注入阶段，复用宿主编译与缓存。还需生成 meta 对象的编解码逻辑 | 调用路径如何映射到具体 Driver 目标，批量输出是否允许混合多种声明 |
+| [Driver 草案](driver.md) | 已提供宿主二进制执行通道。待接入目标配置、反射、Syntax IR 包装函数和注入阶段 | 按 Target 名和入口函数名定位，Code<Module> 可追加多种声明 |
 | LLVM LTO | [LLVM 发射](../../crates/builder/src/llvm.rs)按模块输出原生对象，[链接](../../src/driver/link.rs)消费对象。需要补充 bitcode 产物和对应的缓存身份 | Full 或 Thin，Release 自动启用或显式开启，缺少 bitcode 的预编译包如何参与 |
 | 试探求值 | [折叠入口](../../crates/builder/src/eir/evaluation.rs)处理简单常量，[解释器](../../crates/interpreter/src/lib.rs)已有执行预算。需要限定可试探的无副作用 EIR，保留宿主环境语义 | 仅用于可选优化还是也参与强制求值，预算耗尽和不支持的指令如何回退，真实求值错误如何保留 |
 

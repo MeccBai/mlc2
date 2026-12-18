@@ -23,7 +23,8 @@ use mlc_core::ast::{
 use mlc_core::constant_eval::CtfeInstance;
 use mlc_syntax::parser::out::*;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+mod result;
+use result::Value;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
@@ -33,6 +34,8 @@ use std::{
 pub use worker::worker;
 
 pub const WORKER_ARGUMENT: &str = "__mlc_ctfe_worker";
+/// Invalidate enclosing snapshots that can bypass host object loading entirely.
+pub const HOST_ABI: &str = "binary-sink-v1";
 
 /// The specialization selects host code. Only the value arguments vary between
 /// invocations of that code. Check the caller's signature even for cached results.
@@ -157,25 +160,32 @@ impl Executor {
         ))?;
         let Output::Value(result) = self.run_once(Job::Call(call.clone()), || {
             let cache = cache::ResultCache::new(&self.root, &call, &key, &library);
-            let result = if let Some(hit) = cache.load()
-                && request.signature.validate_result(&hit.0).is_ok()
+            let decode = |bytes: &[u8]| {
+                let value = entry.result.decode(bytes)?;
+                request.signature.validate_result(&value).ok()?;
+                Some(value)
+            };
+            let result = if let Some((bytes, log)) = cache.load()
+                && let Some(value) = decode(&bytes)
             {
                 timing.mark("hit");
-                hit
+                (value, log)
             } else {
                 timing.mark("miss");
-                let result = worker::execute(
-                    &self.worker()?,
-                    &library,
-                    &entry.symbol,
-                    &args,
-                    &entry.result,
-                    self.max_time,
-                    self.services.output,
-                )?;
-                request.signature.validate_result(&result.0)?;
-                cache.publish(&result.0, &result.1)?;
-                result
+                let execute = || {
+                    worker::execute(
+                        &self.worker()?,
+                        &library,
+                        &entry.symbol,
+                        &args,
+                        entry.result.size(),
+                        self.max_time,
+                        self.services.output,
+                    )
+                };
+                let (bytes, log, value) = result::checked_execution(execute, decode)?;
+                cache.publish(&bytes, &log)?;
+                (value, log)
             };
             Ok(Output::Value(Arc::new(result)))
         })?

@@ -1,4 +1,14 @@
 use std::path::Path;
+// Arguments, scratch storage and callbacks are valid only for this synchronous call.
+pub type HostEntry = unsafe extern "C" fn(
+    *mut u8,
+    unsafe extern "C" fn(*const u8, u64, i32),
+    *mut u8,
+    u64,
+    unsafe extern "C" fn(*mut u8, *const u8, u64),
+    *mut u8,
+);
+
 pub struct Library(*mut std::ffi::c_void);
 impl Library {
     pub fn open(path: &Path) -> Result<Self, String> {
@@ -36,13 +46,7 @@ impl Library {
     /// # Safety
     /// The named symbol must be an exported bridge with the returned ABI.
     /// The returned function pointer may only be used while this library lives.
-    pub unsafe fn entry(
-        &self,
-        name: &str,
-    ) -> Result<
-        unsafe extern "C" fn(*mut u8, unsafe extern "C" fn(*const u8, u64, i32), *const u8),
-        String,
-    > {
+    pub unsafe fn entry(&self, name: &str) -> Result<HostEntry, String> {
         let name = std::ffi::CString::new(name).map_err(|e| e.to_string())?;
         #[cfg(windows)]
         let address = unsafe { native::GetProcAddress(self.0, name.as_ptr().cast()) };
@@ -53,12 +57,7 @@ impl Library {
         if address.is_null() {
             return Err("Constant entry export is missing".into());
         }
-        Ok(unsafe {
-            std::mem::transmute::<
-                *mut std::ffi::c_void,
-                unsafe extern "C" fn(*mut u8, unsafe extern "C" fn(*const u8, u64, i32), *const u8),
-            >(address)
-        })
+        Ok(unsafe { std::mem::transmute::<*mut std::ffi::c_void, HostEntry>(address) })
     }
 }
 impl Drop for Library {

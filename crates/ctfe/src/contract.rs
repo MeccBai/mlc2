@@ -243,7 +243,7 @@ impl Shape {
             | Self::Enum {
                 underlying: base, ..
             } => base.accepts(value),
-            Self::Str => value.is_string(),
+            Self::Str => value.as_str().is_some(),
             Self::Bool => matches!(value.as_str(), Some("true" | "false")),
             Self::Integer { bits, signed } => value
                 .as_str()
@@ -267,7 +267,6 @@ impl Shape {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn byte() -> Shape {
         Shape::Integer {
@@ -309,20 +308,26 @@ mod tests {
                 },
             )],
         };
-        assert!(result.accepts(&json!([["0", "255"]])));
+        let row = |items: &[&str]| {
+            Value::Array(items.iter().map(|s| Value::String((*s).into())).collect())
+        };
+        let packet = |items: &[&str]| Value::Array(vec![row(items)]);
+        assert!(result.accepts(&packet(&["0", "255"])));
         for invalid in [
-            json!([]),
-            json!([["0", "1"], []]),
-            json!([["0"]]),
-            json!([["0", "1", "2"]]),
-            json!([["-1", "0"]]),
-            json!([["0", "256"]]),
-            json!([["0", 1]]),
+            Value::Array(vec![]),
+            Value::Array(vec![row(&["0", "1"]), row(&[])]),
+            packet(&["0"]),
+            packet(&["0", "1", "2"]),
+            packet(&["-1", "0"]),
+            packet(&["0", "256"]),
+            Value::Array(vec![Value::Array(vec![
+                Value::String("0".into()),
+                row(&[]),
+            ])]),
         ] {
-            assert!(!result.accepts(&invalid), "{invalid}");
+            assert!(!result.accepts(&invalid), "{invalid:?}");
         }
     }
-
     #[test]
     fn integer_limits_match_the_transmitted_width() {
         for bits in [8, 16, 32, 64] {

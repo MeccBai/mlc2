@@ -36,7 +36,10 @@ impl Executor {
                 if &content_hash(&data) != expected {
                     return Err(format!("Damaged CTFE object: {}", path.display()));
                 }
-                let obj: Object = artifacts::cache::decode(&data).ok_or("Invalid CTFE object")?;
+                let obj: Object = artifacts::cache::decode(&data).ok_or_else(|| format!(
+                    "Invalid or incompatible CTFE object for {}. Rebuild the package with this compiler.",
+                    target.module_name
+                ))?;
                 if obj.host != HOST || obj.module != target.module_name {
                     return Err(format!(
                         "CTFE object for {} does not match {HOST}",

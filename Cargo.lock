@@ -512,7 +512,6 @@ dependencies = [
  "mlc_manifest",
  "mlc_syntax",
  "serde",
- "serde_json",
  "stacker",
  "tempfile",
  "toml",

@@ -237,6 +237,4 @@ pub Point::func dump(self) {
 
 ## Driver 与反射草案
 
-`driver func` 和反射 API 仍处于设计阶段。计划由编译器提取 Enum、Unit、Union、Generic 和函数签名等只读元数据，通过固定布局的结构传给 CTFE worker。driver 返回 `Code`，编译器将其作为 token 序列重新解析，再检查生成的声明。
-
-计划中的 `std::meta::code_of(function)` 会读取已有函数定义的 token，包括签名和函数体，使 driver 能包装或改写已有实现。签名查询使用结构化反射接口。绑定语法、同名替换和 builder 集成尚待确定。
+Driver 仍处于设计阶段。计划通过 `inject` 显式传入当前文件的声明，使用 `std::meta::code_of` 获取反射数据。Driver 返回 `Code<T>` 或 `Code<Module>`，只能追加新声明。详见 [Driver 草案](../compiler/driver.md)。

@@ -27,7 +27,7 @@ impl ResultCache {
             library: library.to_owned(),
         }
     }
-    pub fn load(&self) -> Option<(Value, Vec<u8>)> {
+    pub fn load(&self) -> Option<(Vec<u8>, Vec<u8>)> {
         let record: Record =
             toml::from_str(&fs::read_to_string(self.dir.join("cache.toml")).ok()?).ok()?;
         if record.compiler_build != mlc_manifest::BUILD_NUMBER
@@ -37,7 +37,7 @@ impl ResultCache {
         {
             return None;
         }
-        let result = fs::read(self.dir.join("result.json")).ok()?;
+        let result = fs::read(self.dir.join("result.bin")).ok()?;
         let output = fs::read(self.dir.join("worker.log")).ok()?;
         if content_hash(&result) != record.result_hash
             || content_hash(&output) != record.output_hash
@@ -45,10 +45,9 @@ impl ResultCache {
         {
             return None;
         }
-        Some((serde_json::from_slice(&result).ok()?, output))
+        Some((result, output))
     }
-    pub fn publish(&self, value: &Value, output: &[u8]) -> Result<(), String> {
-        let result = serde_json::to_vec(value).map_err(|e| e.to_string())?;
+    pub fn publish(&self, result: &[u8], output: &[u8]) -> Result<(), String> {
         let record = Record {
             compiler_build: mlc_manifest::BUILD_NUMBER,
             temp_ast_hash: self.module.clone(),
@@ -60,10 +59,10 @@ impl ResultCache {
                 .to_string_lossy()
                 .into_owned(),
             library_hash: content_hash(&read(&self.library)?),
-            result_hash: content_hash(&result),
+            result_hash: content_hash(result),
             output_hash: content_hash(output),
         };
-        atomic(&self.dir.join("result.json"), &result)?;
+        atomic(&self.dir.join("result.bin"), result)?;
         atomic(&self.dir.join("worker.log"), output)?;
         atomic(
             &self.dir.join("cache.toml"),
@@ -114,6 +113,7 @@ impl Executor {
                     .collect::<BTreeMap<_, _>>();
                 semantic_hash(&(
                     compiler,
+                    HOST_ABI,
                     mlc_manifest::BUILD_NUMBER,
                     HOST,
                     &self.plan.targets[owner].module_name,
