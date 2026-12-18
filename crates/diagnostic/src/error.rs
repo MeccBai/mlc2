@@ -220,6 +220,12 @@ pub struct ErrorHandle {
 }
 
 impl ErrorHandle {
+    pub fn merge(&mut self, other: Self) {
+        assert_eq!(self.file, other.file);
+        self.errors.extend(other.errors);
+        self.ctfe_errors.extend(other.ctfe_errors);
+    }
+
     pub fn first_error(&self) -> Option<CompileError> {
         self.ordered_errors().first().map(|info| info.error.clone())
     }

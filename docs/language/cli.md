@@ -114,7 +114,7 @@ mlc example ffi-resource > ffi_resource.mml
 mlc run ffi_resource.mml
 mlc ll main.mml             # 仅生成 LLVM IR，默认 build/ll/<mode>/<triplet>
 mlc ll main.mml -o ir       # 指定 .ll 输出目录
-mlc symbols packages/c_std/0.4.1/source/c_std/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
+mlc symbols packages/c_std/0.4.2/source/c_std/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
 mlc symbols c_api.toml -o declarations/c_api.sym
 mlc symbols native.h       # 固定宽度 C 声明 → native.sym
 mlc symbols native.h --module c_std::native --triplet x86_64-pc-windows-msvc
@@ -145,7 +145,7 @@ Type 仅为 bin/static/shared。project target 的 Triplet、LibDirs、LibCacheD
 覆盖项目与全局配置；CLI 的 --triplet、--lib-dir、-o 优先于配置。
 
 所有导入都依次查找项目、当前目标 triplet、通用目录和编译器内建模块。同一层内按 `LibDirs` 的配置顺序查找。例如 `LibDirs = ["a", "b"]` 时，`b/<triplet>/leaf.mml` 优先于 `a/universal/leaf.mml`。通用目录也支持直接放在库根目录的模块。项目中的 `std/atomic.mml` 可以覆盖标准库的同名模块。
-可用 --config 指定全局配置文件。用 -j 或 --jobs 设置构建并发数。
+可用 `--config` 指定全局配置文件。默认使用系统允许当前进程使用的全部逻辑核心。`-j N` 或 `--jobs N` 设置本次构建共享的工作线程数，N 必须为正整数。多目标构建也共用这一额度。例如 `mlc build -j 6` 允许所有目标合计使用 6 个构建工作线程，`mlc build -j 1` 串行构建。
 
 ## 链接选项
 

@@ -195,8 +195,8 @@ fn instantiated_function_body_traverses_if_for_and_match() {
         "func<T> run(value:T) { if (value == value) { for i in test_range(0, 2) { match (value) { cast<T>(1) => { var local:T = value; }, _ => {} } } } } func main() { run<i32>(1); }",
     );
     assert_ok(&ast);
-    assert_eq!(ast.symbols.function_instances.len(), 1);
-    let instance = ast.symbols.function_instances.values().next().unwrap();
+    assert_eq!(ast.symbols.instances.functions.len(), 1);
+    let instance = ast.symbols.instances.functions.values().next().unwrap();
     assert!(matches!(instance.body[0], Statement::IfBlock(_)));
 }
 

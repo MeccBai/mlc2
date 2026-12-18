@@ -25,6 +25,39 @@ fn success(result: &Output) {
 }
 
 #[test]
+fn shared_jobs_build_six_targets_with_nested_instantiation() {
+    for jobs in ["1", "6"] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        fs::write(root.join("config.toml"), "").unwrap();
+        let mut project = String::from("[Project]\nName='pool'\nVersion='1'\nOutputDir='build'\n");
+        fs::write(
+            root.join("dep.mml"),
+            "export func<T> id(x:T)->T{return x;} export const func value()->i32{return 7;}",
+        )
+        .unwrap();
+        for i in 0..6 {
+            project.push_str(&format!(
+                "[[Project.Targets]]\nName='app{i}'\nEntry='app{i}.mml'\nType='bin'\n"
+            ));
+            fs::write(root.join(format!("app{i}.mml")),
+                "import dep; func f()->i32{const x=dep::value();return dep::id<i32>(x);} func main()->i32{return dep::id<i32>(f());}").unwrap();
+        }
+        fs::write(root.join("Project.toml"), project).unwrap();
+        success(&mlc(
+            root,
+            &["build", "-j", jobs, "--config", "config.toml"],
+        ));
+        for i in 0..6 {
+            let result = Command::new(root.join(format!("build/default/app{i}.exe")))
+                .output()
+                .unwrap();
+            assert_eq!(result.status.code(), Some(7), "{result:?}");
+        }
+    }
+}
+
+#[test]
 #[ignore = "Requires sibling lld-link and configured MSVC CRT/SDK libraries"]
 fn cli_hello_world_builds_runs_and_reuses_objects() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));

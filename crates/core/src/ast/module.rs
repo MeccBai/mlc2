@@ -110,7 +110,7 @@ impl AbstractSyntaxTree {
         if self.config.is_poisoned() {
             return;
         }
-        symbols.usings = std::mem::take(&mut self.usings);
+        symbols.declarations_mut().usings = std::mem::take(&mut self.usings);
         if let Err((name, span)) = package.claim_names(id) {
             self.config.submit_error(
                 CompileError::IllegalUse(
@@ -126,6 +126,9 @@ impl AbstractSyntaxTree {
             &mut symbols,
             declarations.into_module(),
         ));
+        if !self.config.is_poisoned() {
+            package.file_mut(id).unwrap().freeze_declarations();
+        }
         package.update_config(&self.config);
     }
 
@@ -173,8 +176,7 @@ impl AbstractSyntaxTree {
         let Some(pending) = self.pending.take() else {
             return;
         };
-        let mut symbols = package.resolve_context(self.config.file_id());
-        self.body = analysis::parse(&mut self.config, &mut symbols, pending);
+        self.body = analysis::parse(&mut self.config, package, pending);
         package.update_config(&self.config);
     }
 

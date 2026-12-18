@@ -86,8 +86,10 @@ fn size_builtin_supports_generic_instantiation_and_const_function_bodies() {
 fn size_builtin_uses_target_pointer_width_instead_of_host_width() {
     let source = "func main(){const pointer=size<$i8>();}";
     let mut config = valid("func main(){}").config;
-    config.ptr_size = 4;
-    config.ptr_align = 4;
+    config.set_target_layout(crate::ast::config::TargetLayout {
+        ptr_size: 4,
+        ptr_align: 4,
+    });
     let lexed = crate::lexer::tokenize(source).unwrap();
     let (module, errors) = crate::parser::parse(&lexed.tokens, source.len());
     assert!(errors.is_empty());

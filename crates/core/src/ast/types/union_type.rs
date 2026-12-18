@@ -28,28 +28,4 @@ impl UnionType {
             }
         }
     }
-
-    pub fn align(&self, types: &(impl super::TypeLookup + ?Sized)) -> usize {
-        self.candidates
-            .iter()
-            .map(|ty| ty.align(types))
-            .max()
-            .unwrap_or(1)
-            .max(4)
-    }
-
-    pub fn payload_size(&self, types: &(impl super::TypeLookup + ?Sized)) -> usize {
-        let align = self.align(types);
-        let size = self
-            .candidates
-            .iter()
-            .map(|ty| ty.size(types))
-            .max()
-            .unwrap_or(0);
-        size.div_ceil(align) * align
-    }
-
-    pub fn size(&self, types: &(impl super::TypeLookup + ?Sized)) -> usize {
-        self.align(types) + self.payload_size(types)
-    }
 }

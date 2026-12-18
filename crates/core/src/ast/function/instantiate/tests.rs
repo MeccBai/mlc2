@@ -32,12 +32,83 @@ fn compile(source: &str) -> AnalyzedAst {
 }
 
 #[test]
+fn sibling_bodies_reuse_function_method_and_unit_instances() {
+    use crate::ast::linear::Callee;
+    let mut source = String::from(
+        "unit<T> Slot { pub value:T; }; \
+         pub Slot<T>::func read(self)->T{return self->value;} \
+         func<T> identity(value:T)->T{return value;}",
+    );
+    for i in 0..16 {
+        source.push_str(&format!(
+            "func caller{i}()->i32{{var item=Slot<i32>{{identity<i32>({i})}};return item.read();}}"
+        ));
+    }
+    let ast = compile(&source);
+    let instances = &ast.symbols.instances;
+    assert_eq!(instances.functions.len(), 1);
+    assert_eq!(instances.interfaces.len(), 1);
+    // The method declaration also registers the symbolic Slot<T> application.
+    let applications: Vec<_> = instances
+        .keys
+        .values()
+        .filter_map(|v| {
+            let InstanceIndex::Type(id) = v else {
+                return None;
+            };
+            let crate::ast::types::CompileType::Unit(unit) = ast.symbols.types.get(*id) else {
+                panic!()
+            };
+            Some((
+                unit.name.as_str(),
+                unit.application.as_ref().unwrap().concrete,
+            ))
+        })
+        .collect();
+    assert_eq!(applications.len(), 2, "{applications:?}");
+    assert_eq!(
+        applications
+            .iter()
+            .filter(|(_, concrete)| *concrete)
+            .count(),
+        1,
+        "{applications:?}"
+    );
+    assert!(
+        applications.contains(&("::Slot<i32>", true)),
+        "{applications:?}"
+    );
+    let function = *instances.functions.keys().next().unwrap();
+    let method = *instances.interfaces.keys().next().unwrap();
+    let mut callers = 0;
+    for body in &ast.body {
+        let crate::ast::Function::Func(f) = body else {
+            continue;
+        };
+        if f.symbol == function {
+            continue;
+        }
+        let eir = body.eir().unwrap();
+        assert!(
+            eir.calls()
+                .any(|call| call.callee == &Callee::Function(function))
+        );
+        assert!(
+            eir.calls()
+                .any(|call| call.callee == &Callee::Interface(method))
+        );
+        callers += 1;
+    }
+    assert_eq!(callers, 16);
+}
+
+#[test]
 fn recursive_generic_body_reuses_registered_instance() {
     let ast = compile(
         "func<T> recur(value:T) -> T { return recur<T>(value); } func main() { var a = recur<i32>(1); }",
     );
-    assert_eq!(ast.symbols.function_instances.len(), 1);
-    let instance = ast.symbols.function_instances.values().next().unwrap();
+    assert_eq!(ast.symbols.instances.functions.len(), 1);
+    let instance = ast.symbols.instances.functions.values().next().unwrap();
     let Statement::ReturnBlock(ret) = &instance.body[0] else {
         panic!("return expected");
     };
@@ -59,11 +130,11 @@ fn nested_generics_keep_distinct_bindings_and_mutual_recursion() {
     let ast = compile(
         "func<T> first(value:T) -> T { return second<T>(value); } func<T> second(value:T) -> T { return first<T>(value); } func main() { var a = first<i32>(1); }",
     );
-    assert_eq!(ast.symbols.function_instances.len(), 2);
+    assert_eq!(ast.symbols.instances.functions.len(), 2);
     let ast = compile(
         "generic Number { std::generic::is_integer; }; func<T:Number,U:Number> select(a:T,b:U) -> U { return b; } func main() { var a:i32 = 1; var b:u8 = 2; var result = select<i32,u8>(a,b); }",
     );
-    let instance = ast.symbols.function_instances.values().next().unwrap();
+    let instance = ast.symbols.instances.functions.values().next().unwrap();
     let symbol = ast.symbols.functions.get(instance.symbol);
     assert_eq!(symbol.params[0].0.format(&ast.symbols.types), "i32");
     assert_eq!(symbol.params[1].0.format(&ast.symbols.types), "u8");
@@ -74,8 +145,8 @@ fn concrete_local_declaration_and_use_share_rc() {
     let ast = compile(
         "func<T> identity(value:T) -> T { var local:T = value; return local; } func main() { var a = identity<i32>(1); var b = identity<i32>(2); }",
     );
-    assert_eq!(ast.symbols.function_instances.len(), 1);
-    let instance = ast.symbols.function_instances.values().next().unwrap();
+    assert_eq!(ast.symbols.instances.functions.len(), 1);
+    let instance = ast.symbols.instances.functions.values().next().unwrap();
     let Statement::VariableDecl(local, _) = &instance.body[0] else {
         panic!("local expected");
     };
@@ -120,13 +191,13 @@ fn interface_body_uses_new_symbol_and_concrete_parameter_variables() {
         (0..1).into(),
     );
     assert!(!instance.is_empty());
-    assert!(actives.borrow().is_empty());
+    assert_eq!(actives.len(), 0);
     assert!(ast.config.error_handle().errors.is_empty());
     let symbol = ast.symbols.interfaces.get(instance);
     assert_eq!(symbol.params[0].0, concrete);
     assert_eq!(symbol.ret_type, Some(concrete));
     assert!(symbol.generics.is_empty());
-    let body = &ast.symbols.interface_instances[&instance];
+    let body = &ast.symbols.instances.interfaces[&instance];
     assert_eq!(body.symbol, instance);
     let Statement::VariableDecl(local, initializer) = &body.body[0] else {
         panic!("local expected");
@@ -211,7 +282,7 @@ fn generic_interface_instantiates_self_as_a_nonowning_mutable_reference() {
     assert_eq!(reference.base, symbol.owner);
     assert!(reference.mut_base);
     assert!(!reference.ownership);
-    assert_eq!(ast.symbols.interface_instances[&instance].body.len(), 1);
+    assert_eq!(ast.symbols.instances.interfaces[&instance].body.len(), 1);
 }
 
 #[test]
@@ -229,7 +300,7 @@ fn function_body_parameters_belong_to_the_new_symbol_not_the_template() {
     assert_eq!(original.generics, ["T"]);
     assert!(original.params[0].0.is_generic(&ast.symbols.types));
     let mut variables = Vec::new();
-    for (index, instance) in &ast.symbols.function_instances {
+    for (index, instance) in &ast.symbols.instances.functions {
         assert_eq!(*index, instance.symbol);
         let symbol = ast.symbols.functions.get(*index);
         assert!(symbol.generic_map.is_empty());
@@ -277,14 +348,14 @@ fn body_error_checks_concrete_return_type_and_cleans_actives() {
     assert!(instance.is_empty());
     assert!(ast.config.is_poisoned());
     assert_eq!(ast.config.error_handle().errors.len(), 1);
-    assert!(ast.symbols.function_instances.is_empty());
-    assert!(actives.borrow().is_empty());
+    assert!(ast.symbols.instances.functions.is_empty());
+    assert_eq!(actives.len(), 0);
 }
 
 #[test]
 fn function_constant_flag_survives_lowering_and_generic_instantiation() {
     use crate::parser::out::TempGlobalStmt;
-    let source = "func ordinary() {} func<T> identity(value:T)->T {return value;} func main() {var a=identity<i32>(1);}";
+    let source = "func ordinary() {} func<T> identity(value:T)->T {return value;} func main() {}";
     let tokens = crate::lexer::tokenize(source).unwrap();
     let (module, errors) = crate::parser::parse(&tokens.tokens, source.len());
     assert!(errors.is_empty());
@@ -298,17 +369,33 @@ fn function_constant_flag_survives_lowering_and_generic_instantiation() {
     }
     let mut host = config();
     host.ctfe_worker = true;
-    let ast = AnalyzedAst::new(host, module);
+    let mut ast = crate::ast::AbstractSyntaxTree::new(host, module, Default::default());
+    let mut package = crate::ast::symbols::PackageSymbolTable::new();
+    package.ctfe_worker = true;
+    ast.export(&mut package);
+    ast.analysis(&mut package);
+    let request = crate::constant_eval::CtfeInstance {
+        name: "identity".into(),
+        arguments: vec![(
+            crate::parser::out::TempType::Path(crate::parser::out::TempPath {
+                segments: vec!["i32".into()],
+            }),
+            (0..0).into(),
+        )],
+    };
+    let id = request.instantiate(&mut ast.config, &mut package).unwrap();
+    assert_eq!(
+        id,
+        request.instantiate(&mut ast.config, &mut package).unwrap()
+    );
     assert!(ast.config.error_handle().errors.is_empty());
+    let symbols = package.file(ast.config.file_id()).unwrap();
     for name in ["ordinary", "main"] {
-        let index = ast.symbols.functions.get_by_name(&name.to_owned()).unwrap();
-        assert_eq!(
-            ast.symbols.functions.get(index).constant,
-            name == "ordinary"
-        );
+        let index = symbols.functions.get_by_name(&name.to_owned()).unwrap();
+        assert_eq!(symbols.functions.get(index).constant, name == "ordinary");
     }
-    let instance = ast.symbols.function_instances.values().next().unwrap();
-    let symbol = ast.symbols.functions.get(instance.symbol);
+    assert_eq!(symbols.instances.functions.len(), 1);
+    let symbol = symbols.functions.get(id);
     assert!(symbol.constant);
     let (name, types, constants) = symbol.const_instance.as_ref().unwrap();
     assert_eq!(name, "identity");
@@ -325,8 +412,13 @@ fn constant_check_validates_existing_function_bodies() {
             .functions
             .get_by_name(&"bad".to_string())
             .unwrap();
-        ast.symbols.functions.get_mut(index).constant = true;
-        let body = ast
+        let mut candidate = ast.symbols.functions.get(index).clone();
+        candidate.constant = true;
+        let candidate = ast
+            .symbols
+            .functions
+            .insert_instance("const_candidate".into(), candidate);
+        let mut body = ast
             .body
             .iter()
             .find_map(|f| match f {
@@ -334,6 +426,7 @@ fn constant_check_validates_existing_function_bodies() {
                 _ => None,
             })
             .unwrap();
+        body.symbol = candidate;
         assert!(!body.constant_check(&ast.symbols, &mut ast.config));
         assert!(ast.config.is_poisoned());
     }

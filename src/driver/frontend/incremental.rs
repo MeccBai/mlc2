@@ -14,6 +14,7 @@ use std::{
 
 #[derive(Default, Serialize, Deserialize)]
 struct Module {
+    helpers: BTreeSet<String>,
     summary: artifacts::InterfaceSummary,
     input: String,
     interface: DependencyHash,
@@ -70,7 +71,7 @@ impl Session {
             })
             .collect::<Vec<_>>();
         let key = semantic_hash(&(
-            "ctfe-files",
+            "project-macro-helpers-v2",
             artifacts::FORMAT_VERSION,
             options,
             plan.entry.0,
@@ -132,8 +133,23 @@ impl Session {
         self.state
             .files
             .iter()
-            .map(|file| file.summary.clone())
+            .map(|file| {
+                // Helpers are visible to expanded calls within this compilation only.
+                let mut summary = file.summary.clone();
+                for name in &file.helpers {
+                    summary.purity.remove(name);
+                    summary.ctfe_eligibility.remove(name);
+                    summary.return_sources.remove(name);
+                }
+                summary
+            })
             .collect()
+    }
+
+    pub fn is_helper(&self, id: usize, name: &str) -> bool {
+        self.state.files[id]
+            .helpers
+            .contains(name.rsplit("::").next().unwrap())
     }
 
     pub fn restore_summary(
@@ -226,6 +242,19 @@ impl Session {
         id: usize,
         module: &mlc_syntax::parser::out::TempModule,
     ) -> Result<(), String> {
+        self.state.files[id].helpers = module
+            .iter()
+            .filter_map(|(item, span)| match item {
+                mlc_syntax::parser::out::TempGlobalStmt::Func(f)
+                    if span.start == 0
+                        && span.end == 0
+                        && f.symbol.name.starts_with("__mlc_macro_") =>
+                {
+                    Some(f.symbol.name.clone())
+                }
+                _ => None,
+            })
+            .collect();
         if self.path.is_none() {
             return Ok(());
         }
@@ -352,6 +381,33 @@ mod tests {
             assert_eq!(actual, expected);
         }
         generated
+    }
+
+    #[test]
+    fn macro_calls_leave_the_provider_object_and_interface_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(
+            root.join("provider.mml"),
+            "import std::meta; export macro func answer!()->i32 { return 42; }",
+        )
+        .unwrap();
+        let main = root.join("main.mml");
+        std::fs::write(&main, "import provider; func main()->i32 { return 0; }").unwrap();
+        let before = build(root, &["provider", "main"]);
+        std::fs::write(
+            &main,
+            "import provider; func main()->i32 { return provider::answer!(); }",
+        )
+        .unwrap();
+        let after = build(root, &["provider", "main"]);
+        let (id, provider) = &before.modules[0];
+        assert_eq!(provider, &after.modules[0].1);
+        assert_eq!(before.summaries[*id], after.summaries[*id]);
+        assert!(after.supplement.as_ref().unwrap().contains("__mlc_macro_"));
+        let cached = build(root, &[]);
+        assert_eq!(after.supplement, cached.supplement);
+        assert_eq!(after.summaries, cached.summaries);
     }
 
     #[test]
@@ -550,6 +606,34 @@ mod tests {
         };
         compile(1);
         compile(2);
+    }
+
+    #[test]
+    fn sibling_modules_share_one_instance_definition() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("dep.mml"), "export func<T> id(x:T)->T{return x;}").unwrap();
+        for name in ["left", "right"] {
+            std::fs::write(
+                root.join(format!("{name}.mml")),
+                "import dep; export func get()->i32{return dep::id<i32>(7);}",
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            root.join("main.mml"),
+            "import left; import right; func main()->i32{return left::get()+right::get();}",
+        )
+        .unwrap();
+        let ir = build(root, &["dep", "left", "right", "main"])
+            .supplement
+            .unwrap();
+        assert_eq!(
+            ir.lines()
+                .filter(|line| line.starts_with("define ") && line.contains("dep::id<i32>"))
+                .count(),
+            1
+        );
     }
 
     #[test]

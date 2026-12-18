@@ -1,6 +1,6 @@
 use super::*;
 use mlc_core::ast::{
-    AbstractSyntaxTree, Config, Function, config::FileId, symbols::PackageSymbolTable,
+    AbstractSyntaxTree, Config, Function, TypeIndex, config::FileId, symbols::PackageSymbolTable,
 };
 use mlc_diagnostic::{error::ErrorHandle, warning::WarningHandle};
 
@@ -35,7 +35,7 @@ fn analyze(source: &str) -> Result<LinearBody, SafetyError> {
     }
     ast.analysis(&mut symbols);
     assert!(!ast.config.is_poisoned(), "{:?}", ast.config.error_handle());
-    let (function, symbol) = ast
+    let (function, _) = ast
         .body
         .iter()
         .filter_map(|item| match item {
@@ -47,7 +47,7 @@ fn analyze(source: &str) -> Result<LinearBody, SafetyError> {
         .find(|(_, symbol)| symbol.name.ends_with("main"))
         .unwrap();
     let body = function.eir.as_ref().unwrap().as_ref().clone();
-    check(&body, symbol.ret_type, &symbol.params, None, &symbols)?;
+    check(&body, &symbols)?;
     Ok(body)
 }
 
@@ -101,6 +101,40 @@ fn lifetime_check_rejects_local_storage_including_owned_allocations() {
     assert_eq!(
         analyze(source).unwrap_err().kind,
         SafetyErrorKind::ReferenceReturnWithoutSource
+    );
+}
+
+#[test]
+fn reference_returns_follow_the_returned_value() {
+    for source in [
+        "global val n:i32=1; func main()->$i32 { return @n; }",
+        "import std::mem; #[unsafe]# func main()->$mut i32 { return std::mem::address<i32>(8); }",
+        "func make(p:res $mut i32)->res $mut i32{return p;} func main(p:res $mut i32)->res $mut i32{var q:res=make(p);return q;}",
+        "unit Pair{pub p:res $mut i32;pub q:$i32;}; func main(p:res $mut i32,q:$i32)->$i32{return Pair{p,q}.q;}",
+    ] {
+        assert!(analyze(source).is_ok(), "{source}");
+    }
+    for source in [
+        "func identity(p:$i32)->$i32{return p;} func main()->$i32{var a=1;return identity(@a);}",
+        "func main(p:$i32, flag:bool)->$i32{var a=1;var q=p;if(flag){q=@a;}return q;}",
+        "func main(p:res $mut i32)->$i32{return @p[0];}",
+        "unit Plain{pub n:i32;}; func main()->$i32{return @Plain{1}.n;}",
+        "unit Plain{pub n:i32;}; func make()->Plain{return Plain{1};} func main()->$i32{return @make().n;}",
+        "func main()->$i32{return @[1,2][0];}",
+        "func make(p:res $mut i32)->res $mut i32{return p;} func main(p:res $mut i32)->$i32{return @make(p)[0];}",
+        "unit Pair{pub p:res $mut i32;pub q:$i32;}; func main(p:res $mut i32,q:$i32)->$i32{return @Pair{p,q}.p[0];}",
+    ] {
+        assert_eq!(
+            analyze(source).unwrap_err().kind,
+            SafetyErrorKind::ReferenceReturnWithoutSource,
+            "{source}"
+        );
+    }
+    let expired = "func make(p:res $mut i32)->res $mut i32{return p;}
+        func main(p:res $mut i32)->i32{val q=@make(p)[0];return $q;}";
+    assert_eq!(
+        analyze(expired).unwrap_err().kind,
+        SafetyErrorKind::ExpiredBorrow
     );
 }
 
@@ -256,6 +290,55 @@ fn projected_loans_and_parameter_aliases() {
     let array = "func main(i:i32)->i32 {var a:[i32:2]=[1,2]; val p=@a[0]; a[1]=3; return $p;}";
     assert_eq!(run(array), Ok(()));
     assert_eq!(run(&array.replace("a[1]", "a[i]")), Err(BorrowConflict));
+}
+
+#[test]
+fn moving_an_owner_keeps_the_sources_of_its_distinct_fields() {
+    let source = "unit Owner {pub data:res $mut i32;pub first:$i32;pub second:$i32;};
+        func main(data:res $mut i32)->i32 {
+            var x=1;var y=2;
+            var a:res=Owner{data,@x,@y};
+            var b:res=a;
+            val p=b.first;
+            y=4;
+            return $p;
+        }";
+    analyze(source).unwrap();
+    assert_eq!(
+        analyze(&source.replace("y=4", "x=4")).unwrap_err().kind,
+        SafetyErrorKind::BorrowConflict
+    );
+}
+
+#[test]
+fn aggregate_provenance_tracks_nested_copies_updates_and_joins() {
+    let run = |body: &str, write: &str| {
+        let source = format!(
+            "unit Pair{{pub a:$i32;pub b:$i32;}};
+        unit Outer{{pub inner:Pair;}};
+        func main(i:i32,c:bool)->i32{{var x=1;var y=2;var z=3;
+        var pair=Pair{{@x,@y}}; {body} {write}=9;return $p;}}"
+        );
+        analyze(&source).map(drop).map_err(|e| e.kind)
+    };
+    for (body, live) in [
+        ("val p=pair.a;", "x"),
+        ("val t=Outer{pair};val u=t;val p=u.inner.b;", "y"),
+        ("pair.a=@z;val p=pair.a;", "z"),
+        ("pair=Pair{@y,@z};val p=pair.a;", "y"),
+        ("if(c){pair.a=@z;}val p=pair.a;", "xz"),
+        ("val items=[@x,@y];val p=items[1];", "y"),
+        ("val items=[@x,@y];val p=items[i];", "xy"),
+    ] {
+        for write in ["x", "y", "z"] {
+            let expected = if live.contains(write) {
+                Err(SafetyErrorKind::BorrowConflict)
+            } else {
+                Ok(())
+            };
+            assert_eq!(run(body, write), expected, "{body} write {write}");
+        }
+    }
 }
 
 #[test]

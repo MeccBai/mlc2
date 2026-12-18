@@ -85,9 +85,9 @@ fn specialization_cache_reuses_instances_but_separates_types() {
     let ast = valid(
         "func<T> value(a:T) -> T { return a; } func main() { var a = value<i32>(1); var b = value<i32>(2); var c = value<bool>(true); }",
     );
-    assert_eq!(ast.symbols.function_instances.len(), 2);
+    assert_eq!(ast.symbols.instances.functions.len(), 2);
     assert_eq!(ast.body.len(), 3);
-    for body in ast.symbols.function_instances.values() {
+    for body in ast.symbols.instances.functions.values() {
         let symbol = ast.symbols.functions.get(body.symbol);
         assert!(symbol.generics.is_empty());
         assert!(symbol.generic_map.is_empty());

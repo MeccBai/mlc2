@@ -77,13 +77,6 @@ impl RefType {
         (self.level > 1).then(|| Self::new(self.base, self.level - 1, self.mut_base))
     }
 
-    pub fn size(&self, arena: &(impl types::TypeLookup + ?Sized)) -> usize {
-        arena.target_layout().ptr_size * if self.ownership { 2 } else { 1 }
-    }
-    pub fn align(&self, arena: &(impl types::TypeLookup + ?Sized)) -> usize {
-        arena.target_layout().ptr_align
-    }
-
     pub fn dump(&self, arena: &(impl types::TypeLookup + ?Sized)) -> String {
         self.format(arena)
     }
@@ -119,7 +112,7 @@ impl RefType {
         let name = instance.format(symbols);
         let ident = get_ident(&name);
 
-Some(symbols.local_mut().types.insert(ident, Ref(instance)))
+        Some(symbols.local_mut().types.insert(ident, Ref(instance)))
     }
 
     pub fn type_check(

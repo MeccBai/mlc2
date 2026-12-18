@@ -1,8 +1,8 @@
 use mlc_diagnostic::Report;
 mod build;
 mod cache;
-mod deps;
 mod clean;
+mod deps;
 mod embedded;
 mod frontend;
 mod initialize;
@@ -27,9 +27,50 @@ pub fn run(cli: Cli) -> Result<i32, Report> {
         _ => None,
     };
     let progress = Progress::new(operation);
-    let result = run_inner(cli, &progress);
+    let result = if matches!(
+        cli.command,
+        Commands::Build { .. }
+            | Commands::Run { .. }
+            | Commands::Ll { .. }
+            | Commands::Setup { .. }
+            | Commands::Install { .. }
+    ) {
+        with_build_pool(cli.jobs, |pool| pool.install(|| run_inner(cli, &progress)))?
+    } else {
+        run_inner(cli, &progress)
+    };
     progress.finish(result.is_ok());
     result
+}
+
+fn with_build_pool<T>(
+    jobs: Option<usize>,
+    run: impl FnOnce(&rayon::ThreadPool) -> T,
+) -> Result<T, Report> {
+    let jobs = jobs.unwrap_or_else(|| std::thread::available_parallelism().map_or(1, usize::from));
+    if jobs == 0 {
+        return Err("--jobs must be greater than zero".into());
+    }
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(jobs)
+        .stack_size(8 * 1024 * 1024)
+        .thread_name(|i| format!("mlc-build-{i}"))
+        // Join workers and run LLVM thread-local destructors before the CLI exits.
+        .build_scoped(|worker| worker.run(), run)
+        .map_err(|e| format!("Cannot create build worker pool: {e}").into())
+}
+
+#[test]
+fn shared_pool_respects_jobs_and_defaults_to_available_cpus() {
+    assert!(with_build_pool(Some(0), |_| ()).is_err());
+    let available = std::thread::available_parallelism().map_or(1, usize::from);
+    for (option, count) in [(Some(1), 1), (Some(6), 6), (None, available)] {
+        let sizes = with_build_pool(option, |pool| {
+            pool.broadcast(|_| rayon::current_num_threads())
+        })
+        .unwrap();
+        assert_eq!(sizes, vec![count; count]);
+    }
 }
 
 fn print_example(name: &str) -> Result<i32, Report> {
@@ -93,7 +134,9 @@ fn run_inner(cli: Cli, progress: &Progress) -> Result<i32, Report> {
             target,
             package_type,
         } => packages::install(&cli, &root, target, *package_type, progress),
-        Commands::Clean { all } => clean::run(&root, cli.output.as_deref(), *all).map_err(Into::into),
+        Commands::Clean { all } => {
+            clean::run(&root, cli.output.as_deref(), *all).map_err(Into::into)
+        }
         Commands::Setup { packages } => setup::run(&cli, packages, progress),
         Commands::Init { project } => initialize::run(&root, project).map_err(Into::into),
         Commands::Fmt { .. } => Err("Use mlc fmt to invoke the formatting worker".into()),
@@ -209,14 +252,7 @@ fn build_targets(
     targets: Vec<targets::Selection>,
     progress: &Progress,
 ) -> Result<i32, Report> {
-    let jobs = cli.jobs.unwrap_or_else(|| {
-        std::thread::available_parallelism()
-            .map(usize::from)
-            .unwrap_or(1)
-    });
-    if jobs == 0 {
-        return Err("--jobs must be greater than zero".into());
-    }
+    use rayon::prelude::*;
     let mut names = std::collections::HashSet::new();
     for (_, name, _) in &targets {
         let name = name.as_deref().expect("project target name");
@@ -224,56 +260,45 @@ fn build_targets(
             return Err(format!("Invalid or duplicate project target name: {name}").into());
         }
     }
-    let workers = jobs.min(targets.len());
-    let mut child = cli.clone();
-    child.jobs = Some(jobs / workers);
-    let next = std::sync::atomic::AtomicUsize::new(0);
     progress.stage("Building project targets", targets.len());
     let nested = progress.for_targets();
-    let mut failures = std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..workers)
-            .map(|_| {
-                scope.spawn(|| {
-                    let mut failures = Vec::new();
-                    loop {
-                        let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let Some((entry, name, kind)) = targets.get(index) else {
-                            break;
-                        };
-                        match build(
-                            &child,
-                            global,
-                            root,
-                            entry,
-                            name.as_deref(),
-                            cli.kind.map(Into::into).unwrap_or(*kind),
-                            &nested,
-                            false,
-                        ) {
-                            Ok(artifact) => progress.target_finished(artifact.as_deref()),
-                            Err(report) => {
-                                failures.push((index, report));
-                                progress.target_finished(None);
-                            }
-                        }
-                    }
-                    failures
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|handle| handle.join().unwrap())
-            .collect::<Vec<_>>()
-    });
+    // Source packages can recursively build into the same cache. Prepare them
+    // before dispatch, without holding a mutex across nested pool operations.
+    let prepared: Vec<_> = targets
+        .into_iter()
+        .map(|(entry, name, kind)| {
+            let paths = build::prepare(&cli, global, root, name.as_deref(), &nested);
+            (entry, name, kind, paths)
+        })
+        .collect();
+    let failures: Vec<_> = prepared
+        .into_par_iter()
+        .map(|(entry, name, kind, paths)| {
+            let result = paths.and_then(|paths| {
+                build::prepared(
+                    &cli,
+                    paths,
+                    &entry,
+                    name.as_deref(),
+                    cli.kind.map(Into::into).unwrap_or(kind),
+                    &nested,
+                    false,
+                )
+            });
+            progress.target_finished(result.as_ref().ok().and_then(|a| a.as_deref()));
+            result.err()
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .flatten()
+        .collect();
     if failures.is_empty() {
         return Ok(0);
     }
-    failures.sort_by_key(|(index, _)| *index);
     Err(Report::new(
         failures
             .into_iter()
-            .flat_map(|(_, report)| report.diagnostics)
+            .flat_map(|report| report.diagnostics)
             .collect(),
     ))
 }

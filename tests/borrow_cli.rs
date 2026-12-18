@@ -66,6 +66,32 @@ fn live_iterator_blocks_growth_until_last_use() {
 }
 
 #[test]
+fn stored_reference_outlives_temporary_wrapper() {
+    compile("$v.get_mut(0).unwrap() += 1; return $v[0]-2;", None);
+    compile("val p=v.get_mut(0).unwrap(); return $p-1;", None);
+    compile(
+        "val p=v.get_mut(0).unwrap(); v.push(2); return $p;",
+        Some("Access conflicts with a live borrow"),
+    );
+}
+
+#[test]
+fn mutable_iterator_requires_exclusive_access_until_last_use() {
+    compile(
+        "var it=v.iter_mut(); val p=it.get_mut(); it.to_next(); return $p;",
+        Some("Access conflicts with a live borrow"),
+    );
+    compile(
+        "var it=v.iter_mut(); val p=it.get_mut(); val q=it.get_mut(); return $p+$q;",
+        Some("Access conflicts with a live borrow"),
+    );
+    compile(
+        "var it=v.iter_mut(); val p=it.get_mut(); $p=2; val q=it.get_mut(); return $q-2;",
+        None,
+    );
+}
+
+#[test]
 fn mutable_option_and_loop_match() {
     compile(
         r#"
@@ -133,6 +159,20 @@ export func choose(a:$i32,b:$i32,c:bool)->$i32 {if(c){return a;}return b;}
 export unit Pair { pub x:$i32; };
 export func wrap(a:$i32,b:$i32)->Pair {return Pair{a};}
 api Pair::func read(self,b:$i32)->$i32 {return self->x;}
+api Pair::func reborrow(self)->$i32 {return @self->x[0];}
+export unit Owned { pub allocation:res $mut i32; pub data:$i32; };
+api Owned::func passthrough(self)->$i32 {return self->data;}
+api Owned::func borrowed(self)->$i32 {return @self->data[0];}
+export func second(a:$i32,b:$i32)->$i32 {return first(b,a);}
+export func chain(a:$i32,b:$i32)->$i32 {return second(b,a);}
+export func forward(p:$Pair,b:$i32)->$i32 {return p->read(b);}
+export func either(p:$Pair,b:$i32,c:bool)->$i32 {if(c){return forward(p,b);}return b;}
+export unit Mixed { pub n:i32; pub x:$i32; };
+export func both(p:$Mixed,c:bool)->$i32 {if(c){return @p->n;}return p->x;}
+export unit Duo { pub left:$i32; pub right:$i32; };
+export func swap(p:Duo)->Duo {return Duo{p.right,p.left};}
+export func select_right(p:$Duo)->$i32 {return p->right;}
+export func at_one(p:[$i32:2])->$i32 {return p[1];}
 "#;
     fs::write(&leaf, source).unwrap();
     let main =
@@ -143,12 +183,61 @@ api Pair::func read(self,b:$i32)->$i32 {return self->x;}
         .join("build/objects/default")
         .join(mlc_manifest::Target::default().triplet());
     let mut m = artifacts::load(&objects.join("leaf.sym")).unwrap().manifest;
+    use mlc_core::ast::linear::{
+        ReturnOrigin::{Direct, Stored},
+        ReturnSource,
+        SourceStep::{Field, Index},
+    };
+    let stored_field = |i| ReturnSource {
+        origin: Stored(0),
+        input: vec![Field(i)],
+        output: vec![],
+    };
     let sources = &m.symbols.summary.return_sources;
     for (name, expected) in [
-        ("first", vec![0]),
-        ("choose", vec![0, 1]),
-        ("wrap", vec![0]),
-        ("read", vec![0]),
+        ("first", vec![Direct(0).into()]),
+        ("choose", vec![Direct(0).into(), Direct(1).into()]),
+        (
+            "wrap",
+            vec![ReturnSource {
+                origin: Direct(0),
+                input: vec![],
+                output: vec![Field(0)],
+            }],
+        ),
+        ("read", vec![stored_field(0)]),
+        ("reborrow", vec![Direct(0).into(), stored_field(0)]),
+        ("passthrough", vec![stored_field(1)]),
+        ("borrowed", vec![Direct(0).into(), stored_field(1)]),
+        ("second", vec![Direct(1).into()]),
+        ("chain", vec![Direct(0).into()]),
+        ("forward", vec![stored_field(0)]),
+        ("either", vec![Direct(1).into(), stored_field(0)]),
+        ("both", vec![Direct(0).into(), stored_field(1)]),
+        ("select_right", vec![stored_field(1)]),
+        (
+            "swap",
+            vec![
+                ReturnSource {
+                    origin: Direct(0),
+                    input: vec![Field(0)],
+                    output: vec![Field(1)],
+                },
+                ReturnSource {
+                    origin: Direct(0),
+                    input: vec![Field(1)],
+                    output: vec![Field(0)],
+                },
+            ],
+        ),
+        (
+            "at_one",
+            vec![ReturnSource {
+                origin: Direct(0),
+                input: vec![Index(Some(1))],
+                output: vec![],
+            }],
+        ),
     ] {
         let actual = sources
             .iter()
@@ -163,6 +252,35 @@ api Pair::func read(self,b:$i32)->$i32 {return self->x;}
     fs::write(root.join("leaf.sym"), artifacts::to_binary(&m).unwrap()).unwrap();
     fs::remove_file(leaf).unwrap();
     build(true);
+    for pick in [
+        "leaf::swap(pair).left",
+        "leaf::select_right(@pair)",
+        "leaf::at_one([@a,@b])",
+    ] {
+        let body = format!(
+            "import leaf; func main()->i32 {{var a=0;var b=1;val pair=leaf::Duo{{@a,@b}};val p={pick};a=2;return $p;}}"
+        );
+        fs::write(root.join("main.mml"), &body).unwrap();
+        build(true);
+        fs::write(root.join("main.mml"), body.replace("a=2;", "b=2;")).unwrap();
+        build(false);
+    }
     fs::write(root.join("main.mml"), main.replace("b=2;", "a=2;")).unwrap();
     build(false);
+    // No source body is available. Loading the stored reference must retain
+    // the actual referent, including across the extra forwarding call.
+    let stored = "import leaf; func main()->i32 {var a=0;var b=1;val p=leaf::forward(@leaf::wrap(@a,@b),@b);b=2;return $p;}";
+    fs::write(root.join("main.mml"), stored).unwrap();
+    build(true);
+    fs::write(root.join("main.mml"), stored.replace("b=2;", "a=2;")).unwrap();
+    build(false);
+    let borrowed = "import leaf; func main()->i32 {var a=0;var b=1;var pair=leaf::wrap(@a,@b);val p=pair.reborrow();pair=leaf::wrap(@b,@a);return $p;}";
+    fs::write(root.join("main.mml"), borrowed).unwrap();
+    build(false);
+    fs::write(
+        root.join("main.mml"),
+        borrowed.replace("reborrow()", "read(@b)"),
+    )
+    .unwrap();
+    build(true);
 }

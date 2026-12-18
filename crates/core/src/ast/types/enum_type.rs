@@ -40,12 +40,4 @@ impl EnumType {
     pub fn dump(&self) -> String {
         format!("enum:{},variants:{:?}", self.name, self.variants)
     }
-
-    pub fn size(&self, arena: &(impl super::TypeLookup + ?Sized)) -> usize {
-        self.underlying.size(arena)
-    }
-
-    pub fn align(&self, arena: &(impl super::TypeLookup + ?Sized)) -> usize {
-        self.underlying.align(arena)
-    }
 }

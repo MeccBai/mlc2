@@ -1,6 +1,7 @@
 //! Host-native constant execution. No target objects enter the host linker.
 mod bridge;
 mod cache;
+mod contract;
 mod host;
 mod layout;
 mod platform;
@@ -14,23 +15,34 @@ use mlc_builder::{
 use mlc_codegen::{IrGenerator, func::SymbolIr, instruction::IrValue};
 use mlc_core::ast::{
     self, AbstractSyntaxTree, TypeIndex,
-    config::{Config, FileId},
+    config::Config,
     operand::ConstValue,
     symbols::{PackageSymbolTable, Resolution},
     types::{CompileType, TypeLookup, base_type::DataType},
 };
+use mlc_core::constant_eval::CtfeInstance;
 use mlc_syntax::parser::out::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    cell::{OnceCell, RefCell},
     collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
-    rc::Rc,
+    sync::{Arc, Mutex, OnceLock},
+    thread::ThreadId,
 };
 pub use worker::worker;
 
 pub const WORKER_ARGUMENT: &str = "__mlc_ctfe_worker";
+
+/// The specialization selects host code. Only the value arguments vary between
+/// invocations of that code. Check the caller's signature even for cached results.
+struct Invocation<'a> {
+    owner: usize,
+    name: &'a str,
+    instance: Option<&'a CtfeInstance>,
+    signature: contract::Signature,
+    values: &'a [ast::linear::ConstantData],
+}
 
 pub struct Options {
     pub cache_root: PathBuf,
@@ -46,6 +58,22 @@ pub struct HostServices {
     pub repository: &'static Path,
 }
 
+use mlc_core::ast::symbols::active::{Active, Claim};
+
+#[derive(Clone, Hash, Eq, PartialEq)]
+enum Job {
+    Object(String),
+    Link(String),
+    Call(String),
+}
+
+#[derive(Clone)]
+enum Output {
+    Object(Arc<host::Object>),
+    Linked,
+    Value(Arc<(Value, Vec<u8>)>),
+}
+
 pub struct Executor {
     services: HostServices,
     plan: BuildPlan,
@@ -53,15 +81,12 @@ pub struct Executor {
     root: PathBuf,
     max_time: std::time::Duration,
     show_output: bool,
-    dependencies: RefCell<BTreeMap<usize, BTreeSet<usize>>>,
-    orders: Vec<OnceCell<Vec<TargetIndex>>>,
-    fingerprints: Vec<OnceCell<Result<String, String>>>,
-    compiler_hash: OnceCell<Result<String, String>>,
-    compiler: OnceCell<Result<mlc_builder::llvm::IrCompiler, String>>,
-    active: RefCell<BTreeSet<usize>>,
-    objects: RefCell<HashMap<String, Rc<host::Object>>>,
-    linked: RefCell<BTreeSet<String>>,
-    cache: RefCell<HashMap<String, (Value, Vec<u8>)>>,
+    dependencies: Mutex<BTreeMap<usize, BTreeSet<usize>>>,
+    orders: Vec<OnceLock<Vec<TargetIndex>>>,
+    fingerprints: Vec<OnceLock<Result<String, String>>>,
+    compiler_hash: OnceLock<Result<String, String>>,
+    active: Mutex<std::collections::HashSet<(ThreadId, usize)>>,
+    jobs: Active<Job, Result<Output, String>>,
 }
 impl Executor {
     pub fn new(
@@ -71,86 +96,93 @@ impl Executor {
         services: HostServices,
     ) -> Self {
         Self {
-            orders: plan.targets.iter().map(|_| OnceCell::new()).collect(),
-            fingerprints: plan.targets.iter().map(|_| OnceCell::new()).collect(),
+            orders: plan.targets.iter().map(|_| OnceLock::new()).collect(),
+            fingerprints: plan.targets.iter().map(|_| OnceLock::new()).collect(),
             plan,
             modules,
             services,
             root: options.cache_root.join(HOST),
             max_time: options.max_time,
             show_output: options.show_output,
-            dependencies: RefCell::default(),
-            compiler_hash: OnceCell::new(),
-            compiler: OnceCell::new(),
-            active: RefCell::default(),
-            objects: RefCell::default(),
-            linked: RefCell::default(),
-            cache: RefCell::default(),
+            dependencies: Mutex::default(),
+            compiler_hash: OnceLock::new(),
+            active: Mutex::default(),
+            jobs: Active::default(),
         }
     }
-    fn compiler(&self) -> Result<&mlc_builder::llvm::IrCompiler, String> {
-        self.compiler
-            .get_or_init(|| mlc_builder::llvm::IrCompiler::with_o3(HOST).map_err(|e| e.to_string()))
-            .as_ref()
-            .map_err(Clone::clone)
+
+    // One wait graph for nested object compilation, linkage and execution.
+    fn run_once(
+        &self,
+        key: Job,
+        run: impl FnOnce() -> Result<Output, String>,
+    ) -> Result<Output, String> {
+        match self.jobs.claim(key) {
+            Claim::Owner(owner) => {
+                let value = run();
+                owner.complete(value.clone());
+                value
+            }
+            Claim::Ready(value) => value,
+            Claim::Recursive(_) => Err("Cyclic CTFE module dependency".into()),
+            Claim::Failed => Err("CTFE worker aborted".into()),
+        }
     }
     fn worker(&self) -> Result<PathBuf, String> {
         worker::worker_path(&std::env::current_exe().map_err(|e| e.to_string())?)
     }
     pub fn take_dependencies(&self) -> BTreeMap<usize, BTreeSet<usize>> {
-        self.dependencies.take()
+        std::mem::take(&mut *self.dependencies.lock().unwrap())
     }
     fn order(&self, owner: usize) -> &[TargetIndex] {
         self.orders[owner].get_or_init(|| self.plan.dependency_order(TargetIndex(owner)))
     }
 
-    fn execute(
-        &self,
-        owner: usize,
-        instance: Option<&str>,
-        name: &str,
-        values: &[ast::linear::ConstantData],
-    ) -> Result<(Value, Vec<u8>), String> {
+    fn execute(&self, request: Invocation<'_>) -> Result<(Value, Vec<u8>), String> {
         let mut timing = mlc_builder::timing::Timer::new("ctfe");
-        let key = self.key(owner, instance)?;
+        let key = self.key(request.owner, request.instance)?;
         timing.mark("fingerprint");
         let library = self
             .root
             .join("modules")
             .join(&key)
             .join(platform::HostOs::current()?.library());
-        let entry = self.entry(owner, instance, name, &key, &library)?;
-        let args = entry.pack(values)?;
+        let entry = self.entry(&request, &key, &library)?;
+        let args = entry.pack(request.values)?;
         let call = mlc_builder::artifacts::semantic_hash(&(
-            &self.plan.targets[owner].module_name,
-            name,
-            instance,
+            &self.plan.targets[request.owner].module_name,
+            request.name,
+            request.instance,
             mlc_builder::artifacts::content_hash(&args),
         ))?;
-        if let Some(result) = self.cache.borrow().get(&call) {
-            timing.mark("hit");
-            return Ok(result.clone());
-        }
-        let cache = cache::ResultCache::new(&self.root, &call, &key, &library);
-        let result = if let Some(hit) = cache.load() {
-            timing.mark("hit");
-            hit
-        } else {
-            timing.mark("miss");
-            let result = worker::execute(
-                &self.worker()?,
-                &library,
-                &entry.symbol,
-                &args,
-                &entry.result,
-                self.max_time,
-                self.services.output,
-            )?;
-            cache.publish(&result.0, &result.1)?;
-            result
+        let Output::Value(result) = self.run_once(Job::Call(call.clone()), || {
+            let cache = cache::ResultCache::new(&self.root, &call, &key, &library);
+            let result = if let Some(hit) = cache.load()
+                && request.signature.validate_result(&hit.0).is_ok()
+            {
+                timing.mark("hit");
+                hit
+            } else {
+                timing.mark("miss");
+                let result = worker::execute(
+                    &self.worker()?,
+                    &library,
+                    &entry.symbol,
+                    &args,
+                    &entry.result,
+                    self.max_time,
+                    self.services.output,
+                )?;
+                request.signature.validate_result(&result.0)?;
+                cache.publish(&result.0, &result.1)?;
+                result
+            };
+            Ok(Output::Value(Arc::new(result)))
+        })?
+        else {
+            unreachable!()
         };
-        self.cache.borrow_mut().insert(call, result.clone());
-        Ok(result)
+        Ok((*result).clone())
     }
 }
 impl mlc_core::constant_eval::Executor for Executor {
@@ -162,28 +194,37 @@ impl mlc_core::constant_eval::Executor for Executor {
     ) -> Result<Option<mlc_core::ast::linear::ConstantData>, String> {
         let owner = call.function.file_id().target_index();
         let caller = config.file_id().target_index();
-        if !self.active.borrow_mut().insert(owner) {
+        let active_key = (std::thread::current().id(), owner);
+        if !self.active.lock().unwrap().insert(active_key) {
             return Err("Cyclic CTFE module dependency".into());
         }
-        struct Guard<'a>(&'a RefCell<BTreeSet<usize>>, usize);
+        struct Guard<'a>(
+            &'a Mutex<std::collections::HashSet<(ThreadId, usize)>>,
+            (ThreadId, usize),
+        );
         impl Drop for Guard<'_> {
             fn drop(&mut self) {
-                self.0.borrow_mut().remove(&self.1);
+                self.0.lock().unwrap().remove(&self.1);
             }
         }
-        let _guard = Guard(&self.active, owner);
+        let _guard = Guard(&self.active, active_key);
         self.dependencies
-            .borrow_mut()
+            .lock()
+            .unwrap()
             .entry(caller)
             .or_default()
             .extend(self.order(owner).iter().map(|id| id.0));
-        let instance = call.instance_source(symbols)?;
-        let name = if instance.is_some() {
-            "__mlc_ctfe_value"
-        } else {
-            call.name.rsplit("::").next().unwrap()
-        };
-        let (value, output) = self.execute(owner, instance.as_deref(), name, call.arguments)?;
+        let instance = call.instance(symbols)?;
+        let name = instance.as_ref().map_or(call.name, |i| i.name.as_str());
+        let signature =
+            contract::Signature::of(symbols.get_function_regular(call.function), symbols)?;
+        let (value, output) = self.execute(Invocation {
+            owner,
+            name: name.rsplit("::").next().unwrap(),
+            instance: instance.as_ref(),
+            signature,
+            values: call.arguments,
+        })?;
         if self.show_output && !output.is_empty() {
             (self.services.output)(&output)
         }

@@ -121,7 +121,8 @@ impl DebugInfoBuilder {
                 package
                     .file(body.symbol.file_id())
                     .unwrap()
-                    .function_instances
+                    .instances
+                    .functions
                     .contains_key(&body.symbol),
             ),
             Function::Interface(body) => (
@@ -129,7 +130,8 @@ impl DebugInfoBuilder {
                 package
                     .file(body.symbol.file_id())
                     .unwrap()
-                    .interface_instances
+                    .instances
+                    .interfaces
                     .contains_key(&body.symbol),
             ),
         };

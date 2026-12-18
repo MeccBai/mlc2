@@ -1,5 +1,9 @@
+use crate::ast::symbols::Request;
 use crate::ast::symbols::Resolution;
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 
 use super::{FuncBody, Interface};
 use crate::ast::{
@@ -52,8 +56,37 @@ impl InstanceKey {
     }
 }
 
-/// A shared recursion registry. No borrow is held while parsing a nested body.
-pub type InstantiationActives = Rc<RefCell<HashMap<InstanceKey, InstanceIndex>>>;
+/// Local to one worker's recursion chain. Lookups return copies so that parsing
+/// a nested body never keeps the registry locked.
+#[derive(Debug, Clone, Default)]
+pub struct InstantiationActives(Arc<Mutex<HashMap<InstanceKey, InstanceIndex>>>);
+
+impl PartialEq for InstantiationActives {
+    fn eq(&self, other: &Self) -> bool {
+        if Arc::ptr_eq(&self.0, &other.0) {
+            return true;
+        }
+        let snapshot = self.0.lock().unwrap().clone();
+        snapshot == *other.0.lock().unwrap()
+    }
+}
+impl Eq for InstantiationActives {}
+
+impl InstantiationActives {
+    pub(crate) fn get(&self, key: &InstanceKey) -> Option<InstanceIndex> {
+        self.0.lock().unwrap().get(key).copied()
+    }
+    pub(crate) fn insert(&self, key: InstanceKey, value: InstanceIndex) {
+        self.0.lock().unwrap().insert(key, value);
+    }
+    pub(crate) fn remove(&self, key: &InstanceKey) {
+        self.0.lock().unwrap().remove(key);
+    }
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+}
 
 fn arguments(
     config: &mut Config,
@@ -230,7 +263,27 @@ impl FuncIndex {
             exported,
             constants,
             span,
-            |config, symbols| self.instantiate_local(config, params, symbols, actives, span),
+            |config, symbols| {
+                let template = symbols.get_function(self, true);
+                if !template.constant {
+                    return self.instantiate_local(config, params, symbols, actives, span);
+                }
+                let types = template.generics.iter()
+                    .filter_map(|name| template.generic_map.get(name).and_then(|id| params.get(id)).copied())
+                    .collect::<Vec<_>>();
+                match crate::ast::symbols::owner::definition_site(symbols, types, |symbols| {
+                    self.instantiate_local(config, params, symbols, actives, span)
+                }) {
+                    Ok(index) => index,
+                    Err(ty) => {
+                        let name = &symbols.get_function(self, true).name;
+                        config.submit_error(CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
+                            reason: format!("CTFE type argument `{ty}` is not visible in the module declaring `{name}`. Import the type or expose it through a visible alias or re-export"),
+                        }), span);
+                        FuncIndex::empty()
+                    }
+                }
+            },
         )
         .unwrap_or_else(FuncIndex::empty)
     }
@@ -259,12 +312,15 @@ impl FuncIndex {
         ) else {
             return FuncIndex::empty();
         };
-        if let Some(InstanceIndex::Function(index)) = actives.borrow().get(&key) {
-            return *index;
+        if let Some(InstanceIndex::Function(index)) = actives.get(&key) {
+            return index;
         }
-        if let Some(InstanceIndex::Function(index)) = symbols.local().instances.get(&key) {
-            return *index;
-        }
+        let lease = match Request::claim(symbols, &key, config) {
+            Request::Build(lease) => lease,
+            Request::Use(InstanceIndex::Function(index)) => return index,
+            Request::Failed => return FuncIndex::empty(),
+            _ => unreachable!(),
+        };
         let name = link_name(
             &key,
             &template.name,
@@ -279,7 +335,10 @@ impl FuncIndex {
             symbol.const_instance = Some((
                 symbol.name.clone(),
                 key.types.clone(),
-                key.constants.iter().map(|(_, value)| value.clone()).collect(),
+                key.constants
+                    .iter()
+                    .map(|(_, value)| value.clone())
+                    .collect(),
             ));
         }
         if let Some((raw_params, raw_return)) = symbol.const_signature.take() {
@@ -333,19 +392,27 @@ impl FuncIndex {
         symbol.generics.clear();
         symbol.generic_map.clear();
         symbol.const_generics.clear();
-        let index = symbols.local_mut().functions.insert(name.clone(), symbol);
+        let index = symbols
+            .local_mut()
+            .functions
+            .insert_instance(name.clone(), symbol);
         if symbols.get_function_regular(index).builtin().is_some() {
             symbols
                 .local_mut()
                 .instances
+                .keys
                 .insert(key, InstanceIndex::Function(index));
+            if let Some(owner) = lease {
+                owner.complete(InstanceIndex::Function(index));
+            }
             return index;
         }
-        actives
-            .borrow_mut()
-            .insert(key.clone(), InstanceIndex::Function(index));
+        if let Some(owner) = &lease {
+            owner.publish(InstanceIndex::Function(index));
+        }
+        actives.insert(key.clone(), InstanceIndex::Function(index));
         let body = FuncBody::instantiation(config, index, self, params, symbols, actives, span);
-        actives.borrow_mut().remove(&key);
+        actives.remove(&key);
         if config.is_poisoned() {
             symbols.local_mut().functions.forget_name(&name);
             return FuncIndex::empty();
@@ -353,8 +420,13 @@ impl FuncIndex {
         symbols
             .local_mut()
             .instances
+            .keys
             .insert(key, InstanceIndex::Function(index));
-        symbols.local_mut().function_instances.insert(index, body);
+        symbols.local_mut().instances.functions.insert(index, body);
+        symbols.instance_ready(crate::ast::linear::Callable::Function(index));
+        if let Some(owner) = lease {
+            owner.complete(InstanceIndex::Function(index));
+        }
         index
     }
 }
@@ -418,12 +490,15 @@ impl InterfaceIndex {
         ) else {
             return InterfaceIndex::empty();
         };
-        if let Some(InstanceIndex::Interface(index)) = actives.borrow().get(&key) {
-            return *index;
+        if let Some(InstanceIndex::Interface(index)) = actives.get(&key) {
+            return index;
         }
-        if let Some(InstanceIndex::Interface(index)) = symbols.local().instances.get(&key) {
-            return *index;
-        }
+        let lease = match Request::claim(symbols, &key, config) {
+            Request::Build(lease) => lease,
+            Request::Use(InstanceIndex::Interface(index)) => return index,
+            Request::Failed => return InterfaceIndex::empty(),
+            _ => unreachable!(),
+        };
         let name = link_name(
             &key,
             &template.name,
@@ -467,12 +542,16 @@ impl InterfaceIndex {
         symbol.generics.clear();
         symbol.generic_map.clear();
         symbol.const_generics.clear();
-        let index = symbols.local_mut().interfaces.insert(name.clone(), symbol);
-        actives
-            .borrow_mut()
-            .insert(key.clone(), InstanceIndex::Interface(index));
+        let index = symbols
+            .local_mut()
+            .interfaces
+            .insert_instance(name.clone(), symbol);
+        if let Some(owner) = &lease {
+            owner.publish(InstanceIndex::Interface(index));
+        }
+        actives.insert(key.clone(), InstanceIndex::Interface(index));
         let body = Interface::instantiation(config, index, self, params, symbols, actives, span);
-        actives.borrow_mut().remove(&key);
+        actives.remove(&key);
         if config.is_poisoned() {
             symbols.local_mut().interfaces.forget_name(&name);
             return InterfaceIndex::empty();
@@ -480,8 +559,13 @@ impl InterfaceIndex {
         symbols
             .local_mut()
             .instances
+            .keys
             .insert(key, InstanceIndex::Interface(index));
-        symbols.local_mut().interface_instances.insert(index, body);
+        symbols.local_mut().instances.interfaces.insert(index, body);
+        symbols.instance_ready(crate::ast::linear::Callable::Interface(index));
+        if let Some(owner) = lease {
+            owner.complete(InstanceIndex::Interface(index));
+        }
         index
     }
 }

@@ -64,7 +64,6 @@ fn identical_inner_short_names_are_isolated_after_multiple_publications() {
             package
                 .file(id)
                 .unwrap()
-                .generics
                 .function_templates
                 .contains_key(&index)
         );

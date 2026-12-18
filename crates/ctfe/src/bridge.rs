@@ -6,6 +6,7 @@ use std::fmt::Write;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Entry {
+    signature: contract::Signature,
     pub symbol: String,
     pub result: Layout,
     args: Vec<Layout>,
@@ -69,10 +70,15 @@ impl Entry {
         }
         ir.push_str("  ret void\n}\n");
         Ok(Self {
+            signature: contract::Signature::of(func, package)?,
             symbol,
             result,
             args,
         })
+    }
+
+    pub fn validate(&self, expected: &contract::Signature) -> Result<(), String> {
+        self.signature.validate(expected)
     }
 
     pub fn pack(&self, values: &[ConstantData]) -> Result<Vec<u8>, String> {
@@ -89,11 +95,34 @@ impl Entry {
     }
 }
 impl Layout {
+    fn needs_relocation(&self) -> bool {
+        match self {
+            Self::String { .. } => true,
+            Self::Array {
+                element, length, ..
+            } => *length != 0 && element.needs_relocation(),
+            Self::Aggregate { fields, .. } => {
+                fields.iter().any(|(_, field)| field.needs_relocation())
+            }
+            _ => false,
+        }
+    }
     fn relocate(&self, ir: &mut String, at: usize) {
         match self {
-            Self::String => {
+            Self::String { data_offset, .. } => {
+                let at = at + data_offset;
                 let bits = usize::BITS;
                 writeln!(ir,"  %s{at} = getelementptr i8, ptr %args, i64 {at}\n  %off{at} = load i{bits}, ptr %s{at}, align 1\n  %text{at} = getelementptr i8, ptr %args, i{bits} %off{at}\n  store ptr %text{at}, ptr %s{at}, align 1").unwrap();
+            }
+            Self::Array {
+                length,
+                stride,
+                element,
+                ..
+            } if element.needs_relocation() => {
+                for i in 0..*length {
+                    element.relocate(ir, at + i * stride)
+                }
             }
             Self::Aggregate { fields, .. } => {
                 for (offset, layout) in fields {
@@ -106,7 +135,14 @@ impl Layout {
     fn pack(&self, value: &ConstantData, bytes: &mut Vec<u8>, at: usize) -> Result<(), String> {
         let invalid = "Invalid CTFE argument for host layout";
         match (self, value) {
-            (Self::Integer { size, boolean, .. }, ConstantData::Scalar(v)) => {
+            (
+                Self::Integer {
+                    size,
+                    boolean,
+                    signed,
+                },
+                ConstantData::Scalar(v),
+            ) => {
                 let n = if *boolean {
                     match v.value.as_str() {
                         "true" | "1" => 1,
@@ -116,6 +152,9 @@ impl Layout {
                 } else {
                     v.value.parse::<i128>().map_err(|_| invalid)?
                 };
+                if !contract::fits_integer(n, size * 8, *signed) {
+                    return Err(invalid.into());
+                }
                 let raw = n.to_ne_bytes();
                 let start = if cfg!(target_endian = "little") {
                     0
@@ -128,18 +167,38 @@ impl Layout {
                 .copy_from_slice(&v.value.parse::<f32>().map_err(|_| invalid)?.to_ne_bytes()),
             (Self::Float { size: 8 }, ConstantData::Scalar(v)) => bytes[at..at + 8]
                 .copy_from_slice(&v.value.parse::<f64>().map_err(|_| invalid)?.to_ne_bytes()),
-            (Self::String, ConstantData::String(s)) => {
+            (
+                Self::String {
+                    data_offset,
+                    length_offset,
+                    ..
+                },
+                ConstantData::String(s),
+            ) => {
                 let offset = bytes.len().to_ne_bytes();
-                let len = at + offset.len();
-                bytes[at..len].copy_from_slice(&offset);
+                let len = at + length_offset;
+                let data = at + data_offset;
+                bytes[data..data + offset.len()].copy_from_slice(&offset);
                 bytes[len..len + 8].copy_from_slice(&(s.len() as u64).to_ne_bytes());
                 bytes.extend_from_slice(s.as_bytes());
                 bytes.push(0);
             }
             (
-                Self::Aggregate { fields, .. },
-                ConstantData::Array { values, .. } | ConstantData::Unit { values, .. },
-            ) if fields.len() == values.len() => {
+                Self::Array {
+                    length,
+                    stride,
+                    element,
+                    ..
+                },
+                ConstantData::Array { values, .. },
+            ) if values.len() == *length => {
+                for (i, value) in values.iter().enumerate() {
+                    element.pack(value, bytes, at + i * stride)?
+                }
+            }
+            (Self::Aggregate { fields, .. }, ConstantData::Unit { values, .. })
+                if fields.len() == values.len() =>
+            {
                 for ((offset, field), value) in fields.iter().zip(values) {
                     field.pack(value, bytes, at + offset)?
                 }
@@ -158,3 +217,35 @@ entry:
   ret void
 }
 ";
+
+#[cfg(test)]
+#[test]
+fn padded_string_array_uses_field_offsets_and_stride() {
+    let layout = Layout::Array {
+        size: 64,
+        stride: 32,
+        length: 2,
+        element: Box::new(Layout::String {
+            size: 24,
+            data_offset: 0,
+            length_offset: 16,
+        }),
+    };
+    let value = ConstantData::Array {
+        ty: TypeIndex::empty(),
+        values: vec![
+            ConstantData::String("a".into()),
+            ConstantData::String("bc".into()),
+        ],
+    };
+    let mut bytes = vec![0; layout.size()];
+    layout.pack(&value, &mut bytes, 0).unwrap();
+    assert_eq!(&bytes[16..24], &1u64.to_ne_bytes());
+    assert_eq!(&bytes[48..56], &2u64.to_ne_bytes());
+    assert_eq!(&bytes[32..32 + size_of::<usize>()], &66usize.to_ne_bytes());
+    assert_eq!(&bytes[64..], b"a\0bc\0");
+    let mut ir = String::new();
+    layout.relocate(&mut ir, 0);
+    assert!(ir.contains("%off32 = load"));
+    assert_eq!(ir.matches("store ptr").count(), 2);
+}

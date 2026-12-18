@@ -153,9 +153,24 @@ fn compact_templates_restore_only_generic_and_macro_implementations() {
         export const func<T> id(x:T)->T{return x;}
         export macro func<T> echo!(x:T)->T{return x;}",
     );
-    let bundle = GenericBundle::collect(&module, "m.mml".into(), "m".into()).unwrap();
+    let (manifest, bundle) = Manifest::source_artifacts(
+        &module,
+        &Default::default(),
+        Default::default(),
+        None,
+        "m.mml".into(),
+        "m".into(),
+    )
+    .unwrap();
+    let bundle = bundle.unwrap();
+    assert_eq!(bundle.source_file, manifest.config.source_file);
+    assert_eq!(bundle.module_name, manifest.config.module_name);
+    let interface =
+        Manifest::source_interface(&module, &Default::default(), Default::default(), None).unwrap();
+    assert_eq!(interface.config.generic_hash, manifest.config.generic_hash);
+    assert_eq!(interface.config.symbols_hash, manifest.config.symbols_hash);
     let bundle: GenericBundle = from_binary(&to_binary(&bundle).unwrap()).unwrap();
-    let mut symbols = Symbols::from_module(&module);
+    let mut symbols = manifest.symbols;
     let hash = symbols.public_hash().unwrap();
     symbols
         .summary
@@ -163,6 +178,10 @@ fn compact_templates_restore_only_generic_and_macro_implementations() {
         .insert("helper".into(), true);
     assert_eq!(hash, symbols.public_hash().unwrap());
     let restored = bundle.restore(&symbols).unwrap();
+    assert_eq!(
+        template_hash(&restored, &Default::default()).unwrap(),
+        manifest.config.generic_hash
+    );
     assert_eq!(restored.len(), module.len());
     for (item, _) in restored {
         match item {

@@ -78,6 +78,7 @@ pub struct Cli {
     /// Extra native linker argument (use --link-arg=-lfoo for options starting with '-').
     #[arg(long = "link-arg", global = true)]
     pub link_args: Vec<String>,
+    /// Shared build workers across all targets and phases. Defaults to available logical CPUs.
     #[arg(short = 'j', long, global = true)]
     pub jobs: Option<usize>,
 }

@@ -1,7 +1,8 @@
 use mlc_syntax::parser::out;
 
 use crate::ast::TypeIndex;
-use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 mod assignment;
 mod compound;
 mod control;
@@ -13,11 +14,46 @@ mod usage;
 pub mod variable;
 mod variant;
 
+/// Read counts drive unused-variable warnings only. Binding publication is
+/// synchronized separately by the worker coordinator.
+#[derive(Debug, Default)]
+pub struct ReadCount(AtomicUsize);
+
+impl ReadCount {
+    pub(crate) fn increment(&self) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn get(&self) -> usize {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+impl From<usize> for ReadCount {
+    fn from(value: usize) -> Self {
+        Self(AtomicUsize::new(value))
+    }
+}
+
+impl Clone for ReadCount {
+    fn clone(&self) -> Self {
+        self.get().into()
+    }
+}
+
+impl PartialEq for ReadCount {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other) || self.get() == other.get()
+    }
+}
+
+impl Eq for ReadCount {}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binding {
     pub(crate) constant: BindingConstant,
     /// Source references, excluding scope bookkeeping and constant folding.
-    pub read_count: std::cell::Cell<usize>,
+    pub read_count: ReadCount,
     pub declaration_span: out::Span,
     pub name: String,
     pub var_type: TypeIndex,
@@ -86,7 +122,9 @@ pub enum Statement {
     /// A source statement boundary retained for debug builds only.
     SourcePosition(out::Span),
     VariantMatch(VariantMatch),
-    VariableDecl(Rc<Binding>, crate::ast::linear::OperandInput),
+    VariableDecl(Arc<Binding>, crate::ast::linear::OperandInput),
+    /// The place and the assignment share a single source statement lifetime.
+    CompoundPlace(Arc<Binding>, crate::ast::linear::OperandInput),
     Assignment(Assignment),
     IfBlock(IfStatement),
     WhileBlock(WhileStatement),
@@ -105,6 +143,6 @@ pub enum Statement {
 pub struct VariantMatch {
     pub value: crate::ast::linear::OperandInput,
     pub owner: TypeIndex,
-    pub branches: Vec<(usize, Rc<Binding>, Vec<Statement>)>,
+    pub branches: Vec<(usize, Arc<Binding>, Vec<Statement>)>,
     pub default: Option<Vec<Statement>>,
 }

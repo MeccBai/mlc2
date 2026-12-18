@@ -49,8 +49,8 @@ fn same_named_interfaces_keep_distinct_owners_and_generic_bindings() {
         ast.symbols.generics.interfaces.get(a).generic_map["T"],
         ast.symbols.generics.interfaces.get(b).generic_map["T"],
     );
-    assert_eq!(ast.symbols.interface_instances.len(), 2);
-    for (index, body) in &ast.symbols.interface_instances {
+    assert_eq!(ast.symbols.instances.interfaces.len(), 2);
+    for (index, body) in &ast.symbols.instances.interfaces {
         assert_eq!(body.symbol, *index);
         let symbol = ast.symbols.interfaces.get(*index);
         assert_eq!(symbol.ret_type, Some(symbol.params[0].0));
@@ -86,7 +86,7 @@ fn nested_generic_unit_argument_is_specialized_in_function_signature() {
     let ast = valid(
         "unit Box<T> { pub value:T; }; func<T> value(a:Box<T>) -> Box<T> { return a; } func main() { var result = value<i32>(Box<i32>{1}); }",
     );
-    let instance = ast.symbols.function_instances.values().next().unwrap();
+    let instance = ast.symbols.instances.functions.values().next().unwrap();
     let symbol = ast.symbols.functions.get(instance.symbol);
     let expected = ast
         .symbols

@@ -6,7 +6,7 @@ use crate::ast::{
     types,
 };
 use crate::diagnostic::{error, error::IllegalUseError};
-use std::{collections::HashMap, rc::Rc};
+use std::{collections::HashMap, sync::Arc};
 
 use crate::ast::{
     arena::TypeIndex,
@@ -20,7 +20,7 @@ use crate::parser::out::TempVar;
 
 pub(crate) struct VariableDeclaration {
     pub global_recipe: Option<crate::constant_eval::ConstantValue>,
-    pub binding: Rc<Binding>,
+    pub binding: Arc<Binding>,
     pub initializer: Result<crate::ast::linear::OperandInput, crate::ast::linear::EirError>,
 }
 
@@ -50,8 +50,8 @@ impl Binding {
         self.var_type.is_empty()
     }
 
-    pub fn poison() -> Rc<Self> {
-        Rc::new(Self {
+    pub fn poison() -> Arc<Self> {
+        Arc::new(Self {
             constant: Default::default(),
             read_count: Default::default(),
             declaration_span: (0..0).into(),
@@ -252,7 +252,7 @@ impl Binding {
         );
         Some(VariableDeclaration {
             global_recipe: if ctxt.is_none() { recipe } else { None },
-            binding: Rc::new(Self {
+            binding: Arc::new(Self {
                 constant: BindingConstant::new(constant, constant_value),
                 read_count: Default::default(),
                 declaration_span: temp_var.name_span,
@@ -273,7 +273,7 @@ fn record_binding(
     symbols: &dyn Resolution,
 ) {
     if let Some(index) = &config.semantic {
-        index.borrow_mut().push(ast::semantic::Occurrence {
+        index.push(ast::semantic::Occurrence {
             symbol: None,
             span: *name_span,
             ty: format!(
@@ -297,7 +297,7 @@ mod tests;
 
 impl super::Statement {
     pub(super) fn declare_operand(
-        variable: Rc<Binding>,
+        variable: Arc<Binding>,
         initializer: Result<crate::ast::linear::OperandInput, crate::ast::linear::EirError>,
     ) -> Self {
         match initializer {

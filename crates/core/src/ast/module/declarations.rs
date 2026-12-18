@@ -166,7 +166,7 @@ pub(super) fn parse(
                 if let Some(scope) = body.clone() {
                     symbols
                         .local_mut()
-                        .generics
+                        .declarations_mut()
                         .function_templates
                         .insert(index, scope);
                 }
@@ -254,7 +254,7 @@ pub(super) fn parse(
                 if let Some(scope) = body.clone() {
                     symbols
                         .local_mut()
-                        .generics
+                        .declarations_mut()
                         .interface_templates
                         .insert(index, scope);
                 }
@@ -269,6 +269,7 @@ pub(super) fn parse(
                 };
                 symbols
                     .local_mut()
+                    .declarations_mut()
                     .operator_interfaces
                     .entry(key)
                     .or_default()
@@ -374,7 +375,7 @@ pub(super) fn parse(
         }
     }
     if !config.is_poisoned() {
-        symbols.local_mut().functions_declared = true;
+        symbols.local_mut().declarations_mut().functions_declared = true;
         crate::ast::types::unit_type::resource::bind_declarations(config, symbols);
     }
     PendingBodies {

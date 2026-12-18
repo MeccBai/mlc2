@@ -48,7 +48,7 @@ impl FunctionType {
         if variadic {
             params.push((TypeIndex::empty(), "...".into()));
         }
-        ty.signature = symbols.local_mut().functions.insert(
+        ty.signature = symbols.local_mut().functions.insert_instance(
             name.clone(),
             FuncSymbol {
                 const_generics: vec![],

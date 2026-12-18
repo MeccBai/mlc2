@@ -1,7 +1,7 @@
 use super::*;
 use mlc_builder::{plan::TargetIndex, project::SafeConfig, timing::Timer};
 use mlc_codegen::{CodegenConfig, IrGenerator, func::SymbolIr};
-use mlc_core::ast::Function;
+use mlc_core::ast::{Function, linear::Callable};
 
 #[derive(Clone, Copy)]
 pub(super) struct OutputPlan<'a> {
@@ -31,6 +31,7 @@ impl OutputPlan<'_> {
         self,
         package: &mut PackageSymbolTable,
         asts: Vec<(TargetIndex, AbstractSyntaxTree)>,
+        keys: std::collections::HashSet<Callable>,
         session: &mut incremental::Session,
         timing: &mut Timer<'_>,
     ) -> Result<Output, Report> {
@@ -51,12 +52,7 @@ impl OutputPlan<'_> {
             {
                 continue;
             }
-            mlc_builder::eir::finalize_globals(
-                package,
-                FileId::from_target(id.0),
-                safe,
-                &plan.targets[id.0].file,
-            )?;
+            mlc_builder::eir::prepare_globals(package, FileId::from_target(id.0), safe);
         }
         let mut pending = vec![];
         let mut initializers = vec![];
@@ -80,24 +76,15 @@ impl OutputPlan<'_> {
             })
             .collect();
         let mut entry = None;
-        let mut instances = Vec::new();
-        for (_, file) in package.arenas().iter() {
-            instances.extend(
-                file.function_instances
-                    .values()
-                    .filter(|f| !package.get_function(f.symbol, false).constant)
-                    .cloned()
-                    .map(Function::Func),
-            );
-            instances.extend(
-                file.interface_instances
-                    .values()
-                    .cloned()
-                    .map(Function::Interface),
-            );
-        }
+        let mut instances: Vec<_> = keys.into_iter()
+            .filter(|key| !matches!(key, Callable::Function(id) if package.get_function(*id, false).constant))
+            .collect();
+        instances.sort_by_cached_key(|key| match key {
+            Callable::Function(id) => package.get_function(*id, false).name.clone(),
+            Callable::Interface(id) => package.get_interface(*id, false).name.clone(),
+        });
         timing.mark("globals");
-        let any_instances = !instances.is_empty();
+        let mut helpers = Vec::new();
         for (id, ast) in asts {
             if !matches!(plan.targets[id.0].input, TargetInput::Source { .. }) {
                 continue;
@@ -119,11 +106,13 @@ impl OutputPlan<'_> {
                 initializers.push(init_name.clone());
             }
 
-            let regular = ast
+            let (mut generated, regular): (Vec<_>, Vec<_>) = ast
                 .body
                 .into_iter()
                 .filter(|f| !mlc_builder::eir::is_instance(package, f))
-                .filter(|f| !matches!(f, Function::Func(body) if package.get_function(body.symbol,false).constant));
+                .filter(|f| !matches!(f, Function::Func(body) if package.get_function(body.symbol,false).constant))
+                .partition(|f| matches!(f, Function::Func(body) if session.is_helper(id.0, &package.get_function(body.symbol, false).name)));
+            helpers.append(&mut generated);
             if reused.is_some() {
                 if id == plan.entry {
                     entry = session.entry();
@@ -133,7 +122,7 @@ impl OutputPlan<'_> {
                 pending.push(Module {
                     id,
                     config: codegen,
-                    functions: regular.collect(),
+                    functions: regular,
                     reused,
                 });
                 continue;
@@ -163,13 +152,7 @@ impl OutputPlan<'_> {
                         }
                     }
                 }
-                mlc_builder::eir::finalize_function(
-                    &mut function,
-                    package,
-                    safe,
-                    codegen.optimized,
-                    &plan.targets[id.0].file,
-                )?;
+                mlc_builder::eir::prepare_function(&mut function, package, safe, codegen.optimized);
                 finalized.push(function);
             }
 
@@ -180,7 +163,9 @@ impl OutputPlan<'_> {
                 reused,
             });
         }
-        self.finalize_instances(package, &mut pending, &mut instances)?;
+        let any_instances = !instances.is_empty() || !helpers.is_empty();
+        let (mut ir, has_instances) =
+            self.lower_instances(package, &mut pending, instances, helpers)?;
         timing.mark("finalize_eir");
         let mut modules = Vec::new();
         for Module {
@@ -220,17 +205,7 @@ impl OutputPlan<'_> {
             modules.push((id.0, ir));
         }
         timing.mark("module_ir");
-        let mut supplement = IrGenerator::with_config(triplet.into(), codegen);
-        instances.sort_by_key(|function| match function {
-            Function::Func(body) => package.get_function(body.symbol, false).name.clone(),
-            Function::Interface(body) => package.get_interface(body.symbol, false).name.clone(),
-        });
-        // The remaining instances share one supplementary object.
-        let has_instances = !instances.is_empty();
-        for function in instances {
-            supplement.generate_body(package, function);
-        }
-        let mut ir = supplement.finish().map_err(|e| format!("{e:?}"))?;
+
         if kind == TargetKind::Shared && triplet.contains("windows") {
             ir = startup::export_definitions(&ir);
         }
@@ -252,12 +227,13 @@ impl OutputPlan<'_> {
         })
     }
 
-    fn finalize_instances(
+    fn lower_instances(
         &self,
         package: &PackageSymbolTable,
         pending: &mut [Module],
-        instances: &mut Vec<Function>,
-    ) -> Result<(), Report> {
+        keys: Vec<Callable>,
+        helpers: Vec<Function>,
+    ) -> Result<(String, bool), Report> {
         let Self {
             plan,
             kind,
@@ -266,20 +242,37 @@ impl OutputPlan<'_> {
             ..
         } = *self;
         let any_optimized = codegen.optimized || pending.iter().any(|m| m.config.optimized);
-        for function in instances.iter_mut() {
-            let file = match &function {
-                Function::Func(body) => body.symbol.file_id(),
-                Function::Interface(body) => body.symbol.file_id(),
-            };
-            mlc_builder::eir::finalize_function(
-                function,
-                package,
-                safe,
-                codegen.optimized,
-                &plan.targets[file.target_index()].file,
-            )?;
-        }
+        let mut generator = IrGenerator::with_config(self.triplet.into(), codegen);
+        let prepared = keys
+            .into_iter()
+            .map(|key| key.instance(package.file(key.file()).unwrap()).unwrap())
+            .chain(helpers)
+            .map(|mut f| {
+                mlc_builder::eir::prepare_function(&mut f, package, safe, codegen.optimized);
+                f
+            });
+        let mut emitted = false;
+        let lower = |f| {
+            emitted = true;
+            generator.generate_body(package, f);
+        };
         if any_optimized {
+            use mlc_syntax::parser::out::{TempGlobalStmt, TempVisibility};
+            let macro_providers = plan.targets.iter().filter_map(|target| {
+                let TargetInput::Source { module, .. } = &target.input else {
+                    return None;
+                };
+                module
+                    .iter()
+                    .any(|(item, _)| match item {
+                        TempGlobalStmt::MacroFunc(f) => f.visibility == TempVisibility::Export,
+                        TempGlobalStmt::MacroUnit(u) => u.visibility == TempVisibility::Export,
+                        _ => false,
+                    })
+                    .then(|| FileId::from_target(target.id.0))
+            });
+            // Only whole-program reachability needs all optimized bodies together.
+            let instances: Vec<_> = prepared.collect();
             let entry_file = (kind == TargetKind::Bin).then(|| FileId::from_target(plan.entry.0));
             let keep = mlc_builder::eir::reachable(
                 pending
@@ -288,13 +281,18 @@ impl OutputPlan<'_> {
                     .chain(instances.iter().map(|f| (f, !codegen.optimized))),
                 package,
                 entry_file,
+                macro_providers,
             );
             for module in pending.iter_mut() {
                 module.functions.retain(|f| keep.contains(f));
             }
-            instances.retain(|f| keep.contains(f));
+            instances
+                .into_iter()
+                .filter(|f| keep.contains(f))
+                .for_each(lower);
+        } else {
+            prepared.for_each(lower);
         }
-
-        Ok(())
+        Ok((generator.finish().map_err(|e| format!("{e:?}"))?, emitted))
     }
 }

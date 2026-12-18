@@ -163,12 +163,13 @@ impl LlvmFunc {
         if let Some(ty) = returns {
             check_c_type(ty, c_abi, symbols)?;
             let lowered = IrGenerator::type_lowering(ty, symbols);
-            if !c_abi && ty.size(symbols.arenas()) > ABI_DIRECT_SIZE_LIMIT {
+            let layout = ty.layout(symbols.arenas());
+            if !c_abi && layout.size > ABI_DIRECT_SIZE_LIMIT {
                 result.result.hidden.push(AbiParameter {
                     noalias: false,
                     ty: lowered,
                     mode: ParameterMode::ReturnPointer,
-                    align: ty.align(symbols.arenas()),
+                    align: layout.align,
                 });
             } else {
                 result.result.ty = lowered;
@@ -194,7 +195,8 @@ impl LlvmFunc {
                 continue;
             }
             check_c_type(*ty, c_abi, symbols)?;
-            let mode = if c_abi || ty.size(symbols.arenas()) <= ABI_DIRECT_SIZE_LIMIT {
+            let layout = ty.layout(symbols.arenas());
+            let mode = if c_abi || layout.size <= ABI_DIRECT_SIZE_LIMIT {
                 ParameterMode::Direct
             } else if !symbols.get_type(*ty).is_immutable() {
                 ParameterMode::CopyPointer
@@ -207,7 +209,7 @@ impl LlvmFunc {
                     noalias: false,
                     ty: IrGenerator::type_lowering(*ty, symbols),
                     mode,
-                    align: ty.align(symbols.arenas()),
+                    align: layout.align,
                 }],
             });
         }

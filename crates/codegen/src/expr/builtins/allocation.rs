@@ -97,7 +97,7 @@ impl Expander<'_> {
         mut input: Lowered,
     ) -> Lowered {
         let operand = self.load(&mut input.value);
-        let size = element.size(self.symbols.arenas());
+        let size = element.layout(self.symbols.arenas()).stride();
         let bits =
             (mlc_core::ast::types::TypeLookup::target_layout(self.symbols).ptr_size * 8) as u32;
         let maximum = (1u128 << bits) - 1;

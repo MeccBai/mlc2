@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::ast::config::Config;
 use crate::ast::statement::Binding;
@@ -25,7 +25,7 @@ fn const_requires_constant_initializer() {
         "runtime".into(),
         (
             0,
-            Rc::new(Binding {
+            Arc::new(Binding {
                 constant: Default::default(),
                 read_count: Default::default(),
                 declaration_span: (0..0).into(),

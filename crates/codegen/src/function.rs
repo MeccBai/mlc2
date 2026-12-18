@@ -68,22 +68,23 @@ impl<'a> FunctionGenerator<'a> {
         let eir = function
             .eir()
             .unwrap_or_else(|error| fail(&error.to_string()));
-        Self::generate_for_debug(
+        Self::lower(
             function,
             eir,
             package,
             false,
             &super::memory::StringPool::default(),
         )
+        .render()
     }
 
-    pub(super) fn generate_for_debug(
+    pub(super) fn lower(
         function: &'a Function,
         eir: &'a mlc_core::ast::linear::LinearBody,
         package: &'a PackageSymbolTable,
         debug: bool,
         strings: &super::memory::StringPool,
-    ) -> GeneratedFunction {
+    ) -> LoweredFunction {
         let (abi, params) = match function {
             Function::Func(function) => {
                 let symbol = package.get_function(function.symbol, false);
@@ -119,6 +120,7 @@ impl<'a> FunctionGenerator<'a> {
             false,
             &super::memory::StringPool::default(),
         )
+        .render()
     }
 
     fn generate_parts(
@@ -128,7 +130,7 @@ impl<'a> FunctionGenerator<'a> {
         package: &'a PackageSymbolTable,
         debug: bool,
         strings: &super::memory::StringPool,
-    ) -> GeneratedFunction {
+    ) -> LoweredFunction {
         abi.apply_borrow_contract(package);
         let mut generator = Self::new(abi, package, eir);
         generator.strings = strings.clone();
@@ -410,7 +412,7 @@ impl<'a> FunctionGenerator<'a> {
         self.bindings.insert(name, value);
     }
 
-    fn finish(mut self, debug: bool) -> GeneratedFunction {
+    fn finish(mut self, debug: bool) -> LoweredFunction {
         self.block("function.return".into());
         if self.debug {
             self.code.push(Instruction::Debug(DebugEvent::FunctionExit));
@@ -482,8 +484,40 @@ impl<'a> FunctionGenerator<'a> {
                 _ => None,
             })
             .collect();
-        let debug_helpers = if debug {
-            super::debug::step_over_calls(&mut self.code, self.abi.name())
+        LoweredFunction {
+            entry: self.entry,
+            code: self.code,
+            debug,
+            ir,
+            variables: self.variables,
+            exits: self.exits,
+            name: self.abi.name().into(),
+            calls,
+            resources: self.resources,
+            intrinsics,
+        }
+    }
+}
+
+/// Owned instructions with module-local names assigned. No arena or pool references.
+pub(super) struct LoweredFunction {
+    entry: Vec<Instruction>,
+    code: Vec<Instruction>,
+    debug: bool,
+    ir: String,
+    pub variables: VariableStack,
+    exits: Vec<ScopeExit>,
+    name: String,
+    pub calls: Vec<LlvmFunc>,
+    pub resources: Vec<Instruction>,
+    pub intrinsics: Vec<String>,
+}
+
+impl LoweredFunction {
+    pub fn render(mut self) -> GeneratedFunction {
+        let mut ir = self.ir;
+        let debug_helpers = if self.debug {
+            super::debug::step_over_calls(&mut self.code, &self.name)
         } else {
             String::new()
         };
@@ -502,13 +536,13 @@ impl<'a> FunctionGenerator<'a> {
             debug_helpers,
             locations,
             debug_events,
-            name: self.abi.name().into(),
+            name: self.name,
             ir,
             variables: self.variables,
             exits: self.exits,
-            calls,
+            calls: self.calls,
             resources: self.resources,
-            intrinsics,
+            intrinsics: self.intrinsics,
         }
     }
 }

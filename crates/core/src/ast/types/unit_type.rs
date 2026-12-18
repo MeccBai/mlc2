@@ -234,41 +234,6 @@ impl UnitType {
         }
     }
 
-    pub fn size(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> usize {
-        if let Some(variant) = &self.variant {
-            return variant.size(arena);
-        }
-        let mut current_offset = 0;
-        let mut max_align = 1;
-
-        for member in &self.members {
-            let m_size = member.member_type.size(arena);
-            let m_align = member.member_type.align(arena).max(1);
-            current_offset = (current_offset + m_align - 1) & !(m_align - 1);
-            current_offset += m_size;
-            if m_align > max_align {
-                max_align = m_align;
-            }
-        }
-        (current_offset + max_align - 1) & !(max_align - 1)
-    }
-
-    pub fn align(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> usize {
-        if let Some(variant) = &self.variant {
-            return variant.align(arena);
-        }
-        let mut max_align = 1;
-
-        self.members.iter().for_each(|member| {
-            let align = member.member_type.align(arena);
-            if align > max_align {
-                max_align = align;
-            }
-        });
-
-        max_align
-    }
-
     pub fn dump(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> String {
         let unit_name = self.format();
         format!("unit:{},members: {:?}", unit_name, self.members)
@@ -425,12 +390,16 @@ impl UnitType {
             &self.const_generics,
             &config.const_arguments,
         );
-        if let Some(InstanceIndex::Type(id)) = temp_actives.borrow().get(&active_key) {
-            return Some(*id);
+        if let Some(InstanceIndex::Type(id)) = temp_actives.get(&active_key) {
+            return Some(id);
         }
-        if let Some(InstanceIndex::Type(id)) = symbols.local().instances.get(&active_key) {
-            return Some(*id);
-        }
+        use crate::ast::symbols::Request;
+        let lease = match Request::claim(symbols, &active_key, config) {
+            Request::Build(lease) => lease,
+            Request::Use(InstanceIndex::Type(index)) => return Some(index),
+            Request::Failed => return None,
+            _ => unreachable!(),
+        };
         let mut instance_args = arguments
             .iter()
             .map(|ty| ty.format(symbols))
@@ -447,9 +416,12 @@ impl UnitType {
         let mut temp_instance = UnitType::empty();
         temp_instance.name = instance_name.clone();
 
-        let holder_index = symbols.local_mut().types.insert(ident, Unit(temp_instance));
+        let holder_index = symbols
+            .local_mut()
+            .types
+            .insert_holder(ident, Unit(temp_instance));
 
-        temp_actives.borrow_mut().insert(
+        temp_actives.insert(
             active_key.clone(),
             crate::ast::function::instantiate::InstanceIndex::Type(holder_index),
         );
@@ -496,7 +468,7 @@ impl UnitType {
                 .collect::<Option<Vec<UnitMember>>>()
         };
         let Some(new_members) = new_members else {
-            temp_actives.borrow_mut().remove(&active_key);
+            temp_actives.remove(&active_key);
             symbols.local_mut().types.forget_name(&instance_name);
             return None;
         };
@@ -536,12 +508,12 @@ impl UnitType {
         if let Some(variant) = &instance.variant {
             variant.validate(config, symbols, span);
             if config.is_poisoned() {
-                temp_actives.borrow_mut().remove(&active_key);
+                temp_actives.remove(&active_key);
                 symbols.local_mut().types.forget_name(&instance.name);
                 return None;
             }
         }
-        temp_actives.borrow_mut().remove(&active_key);
+        temp_actives.remove(&active_key);
         if !self.const_generics.is_empty() {
             super::visibility::check_unit(config, symbols, &instance, span);
         }
@@ -562,7 +534,11 @@ impl UnitType {
         symbols
             .local_mut()
             .instances
+            .keys
             .insert(active_key, InstanceIndex::Type(holder_index));
+        if let Some(owner) = lease {
+            owner.complete(InstanceIndex::Type(holder_index));
+        }
         Some(holder_index)
     }
 

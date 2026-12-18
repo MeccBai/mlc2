@@ -3,7 +3,7 @@ mod binary;
 pub mod cache;
 mod hashes;
 mod storage;
-pub(crate) use storage::publish_ctfe;
+pub(crate) use storage::{publish_ctfe, refresh_ctfe};
 mod summary;
 mod symbols;
 #[cfg(test)]
@@ -21,7 +21,7 @@ pub use symbols::Symbols;
 pub type GlobalSignatures = BTreeMap<String, (String, Option<String>)>;
 pub type Purity = BTreeMap<String, bool>;
 /// Zero-based parameter positions including self. Absence means unknown.
-pub type ReturnSources = BTreeMap<String, Vec<usize>>;
+pub type ReturnSources = BTreeMap<String, Vec<mlc_core::ast::linear::ReturnSource>>;
 mod templates;
 pub use templates::GenericBundle;
 
@@ -117,8 +117,30 @@ impl Manifest {
         dependencies: BTreeMap<String, DependencyHash>,
         global_init: Option<String>,
     ) -> Result<Self, String> {
+        Self::source_artifacts(
+            module,
+            usings,
+            dependencies,
+            global_init,
+            String::new(),
+            String::new(),
+        )
+        .map(|(manifest, _)| manifest)
+    }
+
+    /// Hash exactly the template payload that the worker will publish.
+    pub(crate) fn source_artifacts(
+        module: &TempModule,
+        usings: &mlc_core::ast::symbols::UsingTable,
+        dependencies: BTreeMap<String, DependencyHash>,
+        global_init: Option<String>,
+        source_file: String,
+        module_name: String,
+    ) -> Result<(Self, Option<GenericBundle>), String> {
         let symbols = Symbols::from_module(module);
-        let generic_hash = GenericBundle::collect(module, String::new(), String::new())
+        let templates = GenericBundle::collect(module, source_file.clone(), module_name.clone());
+        let generic_hash = templates
+            .as_ref()
             .map(|bundle| template_hash(&bundle.restore(&symbols)?, usings))
             .transpose()?
             .unwrap_or_default();
@@ -134,6 +156,8 @@ impl Manifest {
             config: Metadata {
                 format_version: FORMAT_VERSION,
                 object: ObjectMode::Source,
+                source_file,
+                module_name,
                 generic_hash,
                 global_init,
                 dependencies,
@@ -142,7 +166,7 @@ impl Manifest {
         };
         manifest.symbols.summary.using_table = usings.clone();
         manifest.config.symbols_hash = manifest.computed_symbols_hash()?;
-        Ok(manifest)
+        Ok((manifest, templates))
     }
 
     pub fn dependency_hash(&self) -> Result<DependencyHash, String> {

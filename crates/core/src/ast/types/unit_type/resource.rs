@@ -5,13 +5,16 @@ use crate::ast::{
 };
 use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::parser::out::{Span, TempResource, TempType};
-use std::{cell::OnceCell, collections::HashSet, rc::Rc};
+use std::{
+    collections::HashSet,
+    sync::{Arc, OnceLock},
+};
 
 /// Qualified copies of one concrete policy share its resolved release function.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Policy {
     pub declaration: TempResource,
-    release: Rc<OnceCell<FuncIndex>>,
+    release: Arc<OnceLock<FuncIndex>>,
 }
 
 impl From<TempResource> for Policy {
@@ -143,7 +146,11 @@ pub(super) fn bind(config: &mut Config, symbols: &mut dyn Resolution, id: TypeIn
             ),
         );
     }
-    policy.release.set(index).unwrap();
+    assert_eq!(
+        *policy.release.get_or_init(|| index),
+        index,
+        "inconsistent release binding"
+    );
 }
 
 /// Concrete release operations shared by dependency analysis and lowering.

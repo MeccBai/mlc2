@@ -26,6 +26,87 @@ fn compile(source: &str, triplet: &str) -> (tempfile::TempDir, Output) {
 const HOST: &str = mlc_manifest::Target::host().triplet();
 
 #[test]
+fn borrow_errors_belong_to_the_definition_even_for_unused_const_functions() {
+    for (modifier, main) in [
+        ("", "return 0;"),
+        ("const ", "return 0;"),
+        ("const ", "const n = provider::ok(1); return n;"),
+    ] {
+        let source = format!(
+            r#"export {modifier}func bad(x:i32)->i32 {{
+    var y = x;
+    val p = @y;
+    y = 2;
+    return $p;
+}}
+export const func ok(x:i32)->i32 {{ return x; }}
+// main.mml
+import provider;
+func main()->i32 {{ {main} }}"#
+        );
+        let (_, output) = compile(&source, HOST);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{source}");
+        assert_eq!(
+            error.matches("Access conflicts with a live borrow").count(),
+            1,
+            "{error}"
+        );
+        assert!(error.contains("provider.mml:4:"), "{error}");
+        assert!(!error.contains("main.mml:"), "{error}");
+    }
+}
+
+#[test]
+fn late_instances_are_checked_once_in_their_defining_module() {
+    let source = "export func<T> bad(x:T)->i32 {\nvar y=1;\nval p=@y;\ny=2;\nreturn $p;\n}\n// main.mml\nimport provider; func main()->i32{return provider::bad(1)+provider::bad(2);}";
+    let (_, output) = compile(source, HOST);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert_eq!(
+        error.matches("Access conflicts with a live borrow").count(),
+        1,
+        "{error}"
+    );
+    assert!(error.contains("provider.mml:4:"), "{error}");
+}
+
+#[test]
+fn host_and_target_infer_the_same_reference_return_sources() {
+    for (modifier, main) in [
+        ("", "return provider::run();"),
+        ("const ", "const n = provider::run(); return n;"),
+    ] {
+        let source = format!(
+            r#"func first(a:$i32, b:$i32)->$i32 {{ return a; }}
+export {modifier}func run()->i32 {{
+    var a = 42;
+    var b = 2;
+    val p = first(@a, @b);
+    b = 3;
+    return $p;
+}}
+// main.mml
+import provider;
+func main()->i32 {{ {main} }}"#
+        );
+        let (root, output) = compile(&source, HOST);
+        success(&output);
+        if !modifier.is_empty() {
+            assert!(ir(&root, HOST).contains("store i32 42,"));
+        }
+        let (_, invalid) = compile(&source.replace("b = 3;", "a = 3;"), HOST);
+        let error = String::from_utf8_lossy(&invalid.stderr);
+        assert!(!invalid.status.success(), "{source}");
+        assert!(
+            error.contains("Access conflicts with a live borrow"),
+            "{error}"
+        );
+        assert!(error.contains("provider.mml:6:"), "{error}");
+    }
+}
+
+#[test]
 fn entry_rules_reject_invalid_calls_before_codegen() {
     for (source, expected) in [
         (
@@ -88,8 +169,8 @@ fn ctfe_size_uses_host_layout_across_targets() {
 #[test]
 fn ctfe_rejects_pointer_results_before_execution() {
     for source in [
-        "export const func p()->$i32{return null;} // main.mml\nimport provider;\nfunc main(){const x=provider::p();}",
-        "export unit Box{pub p:$i32;}; export const func f()->Box{return Box{null};} // main.mml\nimport provider;\nfunc main(){const x=provider::f();}",
+        "global const n=1; export const func p()->$i32{return @n;} // main.mml\nimport provider;\nfunc main(){const x=provider::p();}",
+        "global const n=1; export unit Box{pub p:$i32;}; export const func f()->Box{return Box{@n};} // main.mml\nimport provider;\nfunc main(){const x=provider::f();}",
     ] {
         let (_, output) = compile(source, HOST);
         assert!(!output.status.success());
@@ -337,9 +418,26 @@ fn imported_constant_functions_have_native_bodies_available() {
 
 #[test]
 fn cached_nongeneric_constant_functions_use_the_host_artifact() {
+    run_static_ctfe(
+        "export const func twice(x:i32)->i32{return x*2;}",
+        "math::twice(21)",
+        false,
+    );
+}
+
+#[test]
+fn sourceless_generic_ctfe_links_the_defining_modules_host_helper() {
+    run_static_ctfe(
+        "func twice(x:i32)->i32{return x*2;} export const func<T> calc(x:T)->i32{return twice(x);}",
+        "math::calc<i32>(21)",
+        true,
+    );
+}
+
+fn run_static_ctfe(provider: &str, call: &str, templates: bool) {
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("math.mml");
-    fs::write(&source, "export const func twice(x:i32)->i32{return x*2;}").unwrap();
+    fs::write(&source, provider).unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     fs::write(root.path().join("Project.toml"),"[Project]\nName='math'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='math'\nType='lib'\nPublic=['math']\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
@@ -358,17 +456,14 @@ fn cached_nongeneric_constant_functions_use_the_host_artifact() {
         .output()
         .unwrap();
     success(&output);
-    assert!(
-        !root
-            .path()
-            .join("packages/math/1.0.0/debug/static/modules/math.mg")
-            .is_file()
-    );
+    let modules = root.path().join("packages/math/1.0.0/debug/static/modules");
+    assert_eq!(modules.join("math.mg").is_file(), templates);
+    assert!(modules.join("math.ctfe").is_file());
     fs::remove_file(source).unwrap();
     fs::write(root.path().join("Project.toml"),"[Project]\nName='consumer'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='app'\nEntry='main.mml'\nType='bin'\n[[Project.Targets.Requires]]\nName='math'\nVersion='1.0.0'\nType='Static'\n").unwrap();
     fs::write(
         root.path().join("main.mml"),
-        "import math;func main()->i32{const x=math::twice(21);return x;}",
+        format!("import math;func main()->i32{{const x={call};return x;}}"),
     )
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
@@ -510,6 +605,42 @@ fn invoke_cached(root: &std::path::Path, args: &[&str]) -> Output {
         .unwrap()
 }
 #[test]
+fn definition_site_applies_to_inferred_bounds_without_changing_ordinary_generics() {
+    let method = "api types::Body::func get(self)->i32{return self->x;}";
+    for (constant, in_caller) in [(true, false), (true, true), (false, true)] {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        fs::write(root.join("config.toml"), "").unwrap();
+        let mut types = "export unit Body{pub x:i32;};".to_owned();
+        if !in_caller {
+            types.push_str("api Body::func get(self)->i32{return self->x;}");
+        }
+        fs::write(root.join("types.mml"), types).unwrap();
+        let modifier = if constant { "const " } else { "" };
+        fs::write(root.join("provider.mml"), format!(
+            "import types; generic HasGet{{func get(self)->i32;}}; export {modifier}func<T:HasGet> read(v:T)->i32{{return v.get();}}"
+        )).unwrap();
+        let extension = if in_caller { method } else { "" };
+        let binding = if constant { "const" } else { "val" };
+        fs::write(root.join("main.mml"), format!(
+            "import provider;import types;{extension} func main()->i32{{{binding} n=provider::read(types::Body{{42}});return n;}}"
+        )).unwrap();
+        let output = invoke_cached(root, &["ll", "main.mml"]);
+        if constant && in_caller {
+            let error = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success());
+            assert!(
+                error.contains("required interface `types::Body::get` was not found"),
+                "{error}"
+            );
+            assert!(error.contains("main.mml:"), "{error}");
+        } else {
+            success(&output);
+        }
+    }
+}
+
+#[test]
 fn ctfe_generic_type_must_be_visible_to_provider() {
     let root = tempfile::tempdir().unwrap();
     for (file, source) in [
@@ -560,6 +691,120 @@ fn ctfe_generic_type_must_be_visible_to_provider() {
         );
     }
 }
+#[test]
+fn target_signature_is_checked_before_using_a_host_result_cache_hit() {
+    let source = r#"#[os(windows)]# export const func number()->i64{return 4294967297;}
+#[os(linux)]# export const func number()->i32{return 2;}
+// main.mml
+import provider;
+func main(){const n=provider::number();}"#;
+    let (root, output) = compile(source, HOST);
+    success(&output);
+    let entries = cache_directories(root.path());
+    assert_eq!(entries.len(), 1);
+    let output = invoke_cached(
+        root.path(),
+        &["ll", "main.mml", "--triplet", "aarch64-unknown-linux-gnu"],
+    );
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{error}");
+    assert!(
+        error.contains("CTFE signature mismatch") && error.contains("main.mml:"),
+        "{error}"
+    );
+    assert_eq!(cache_directories(root.path()), entries);
+}
+
+fn assert_signature_mismatch(host: &str, target: &str, args: &str) {
+    let source = format!(
+        "#[os(windows)]# export const func get{host}\n#[os(linux)]# export const func get{target}\n// main.mml\nimport provider;\nfunc main(){{const result=provider::get({args});}}"
+    );
+    assert_contract_error(&source, "aarch64-unknown-linux-gnu");
+}
+
+fn assert_contract_error(source: &str, target: &str) {
+    let (_, output) = compile(source, target);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{source}");
+    assert!(
+        error.contains("CTFE signature mismatch") && error.contains("main.mml:"),
+        "{source}\n{error}"
+    );
+}
+
+#[test]
+fn ctfe_rejects_different_host_parameter_or_result_types() {
+    for (host, target, args) in [
+        ("(n:u32)->i32{return 1;}", "(n:i32)->i32{return 1;}", "1"),
+        (
+            "(n:mut str)->i32{return 1;}",
+            "(n:str)->i32{return 1;}",
+            r#""a""#,
+        ),
+        (
+            "()->[i32:2]{return [1,2];}",
+            "()->[i32:3]{return [1,2,3];}",
+            "",
+        ),
+        ("()->f32{return cast<f32>(1.0);}", "()->i32{return 1;}", ""),
+        ("()->i32{return 1;}", "(n:i32)->i32{return 1;}", "1"),
+    ] {
+        assert_signature_mismatch(host, target, args);
+    }
+}
+
+#[test]
+fn ctfe_checks_nested_unit_field_names_order_and_types() {
+    for (fields, values) in [
+        ("pub b:i32;pub a:i32;", "1,2"),
+        ("pub a:i32;pub c:i32;", "1,2"),
+        ("pub a:u32;pub b:i32;", "1,2"),
+        ("pub a:i32;", "1"),
+        ("pub a:i32;pub b:i32;pub c:i32;", "1,2,3"),
+    ] {
+        let source = format!(
+            r#"#[os(windows)]# export unit Pair{{pub a:i32;pub b:i32;}};
+#[os(linux)]# export unit Pair{{{fields}}};
+export unit Wrapper{{pub nested:[Pair:1];}};
+#[os(windows)]# export const func get()->Wrapper{{return Wrapper{{[Pair{{1,2}}]}};}}
+#[os(linux)]# export const func get()->Wrapper{{return Wrapper{{[Pair{{{values}}}]}};}}
+// main.mml
+import provider;
+func main(){{const result=provider::get();}}"#
+        );
+        assert_contract_error(&source, "aarch64-unknown-linux-gnu");
+    }
+}
+
+#[test]
+fn ctfe_checks_all_enum_variants_even_when_only_the_first_is_used() {
+    for declaration in [
+        "State(u32){A(1),B(2)}",
+        "State(i32){A(1),C(2)}",
+        "State(i32){A(1),B(3)}",
+        "State(i32){A(1)}",
+    ] {
+        let source = format!(
+            r#"#[os(windows)]# export enum State(i32){{A(1),B(2)}};
+#[os(linux)]# export enum {declaration};
+export const func get()->State{{return State::A;}}
+// main.mml
+import provider;
+func main(){{const result=provider::get();}}"#
+        );
+        assert_contract_error(&source, "aarch64-unknown-linux-gnu");
+    }
+}
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn enum_discriminants_must_agree_across_pointer_widths() {
+    assert_contract_error(
+        "export enum Width(u64){Native(size<$i32>())}; export const func get()->Width{return Width::Native;}// main.mml\nimport provider;\nfunc main(){const result=provider::get();}",
+        "i686-pc-windows-msvc",
+    );
+}
+
 #[test]
 fn host_selects_platform_helpers_before_ctfe() {
     let target = "aarch64-unknown-linux-gnu";
@@ -738,11 +983,12 @@ fn reference_const_calls_do_not_fall_back_to_runtime() {
     ] {
         let (_, output) = compile(source, HOST);
         assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("outside a const function"),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
+            error.contains("input parameter p cannot contain pointers"),
+            "{error}"
         );
+        assert!(error.contains("provider.mml:1:"), "{error}");
     }
 }
 
@@ -860,6 +1106,43 @@ fn ctfe_enum_argument_uses_discriminant_payload_instead_of_ordinal() {
     );
     success(&output);
     assert!(ir(&root, HOST).contains("store i32 42"));
+}
+
+#[test]
+fn specialization_does_not_reserve_a_source_function_name() {
+    let (root, output) = compile(
+        r#"func __mlc_ctfe_value()->i32{return 42;}
+export const func<T> read()->i32{return __mlc_ctfe_value();}
+// main.mml
+import provider;
+func main()->i32{const result=provider::read<i32>();return result;}"#,
+        HOST,
+    );
+    success(&output);
+    assert!(ir(&root, HOST).contains("store i32 42,"));
+}
+
+#[test]
+fn specialization_preserves_nested_type_and_constant_arguments() {
+    let (root, output) = compile(
+        r#"export unit Box<T>{pub value:T;};
+export const func<T, const N:u64> bytes()->u64{return size<T>()+N;}
+// main.mml
+import provider;
+func main()->i32{
+    const a=provider::bytes<[provider::Box<[i32:2]>:3],(10+8)>();
+    const b=provider::bytes<[provider::Box<[i32:2]>:3],9>();
+    const c=provider::bytes<[provider::Box<[i32:4]>:3],9>();
+    return cast<i32>(a+b+c);
+}"#,
+        HOST,
+    );
+    success(&output);
+    let text = ir(&root, HOST);
+    for expected in [42, 33, 57] {
+        assert!(text.contains(&format!("store i64 {expected},")), "{text}");
+    }
+    assert_eq!(cache_directories(root.path()).len(), 3);
 }
 
 #[test]

@@ -278,6 +278,6 @@ fn function_and_unit_contexts_resolve_reference_members_without_empty_keys() {
     assert_eq!(unit_ref, unit.members[0].member_type);
     assert_eq!(function_ref, function.params[0].0);
     assert_ne!(unit_ref, function_ref);
-    assert_eq!(ast.symbols.function_instances.len(), 1);
+    assert_eq!(ast.symbols.instances.functions.len(), 1);
     assert!(ast.symbols.types.get_by_name(&String::new()).is_none());
 }

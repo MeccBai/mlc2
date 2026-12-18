@@ -498,6 +498,7 @@ api String::func format(self) -> String {
     }
 }
 
+using scan_format = std::fmt::plan::scan_format;
 
 doc {
     summary: "Write formatted output to stdout.",
@@ -507,7 +508,10 @@ doc {
 export macro func print!(
     pattern: str,
     args: std::meta::Args<std::fmt::Display>
-) pre plan = std::fmt::plan::scan_format<(args.count), (str::len(pattern))>(pattern) check plan.valid {
+)
+    pre plan = scan_format<(args.count), (str::len(pattern))>(pattern)
+    check plan.valid
+{
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
@@ -528,7 +532,10 @@ doc {
 export macro func println!(
     pattern: str,
     args: std::meta::Args<std::fmt::Display>
-) pre plan = std::fmt::plan::scan_format<(args.count), (str::len(pattern))>(pattern) check plan.valid {
+)
+    pre plan = scan_format<(args.count), (str::len(pattern))>(pattern)
+    check plan.valid
+{
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);

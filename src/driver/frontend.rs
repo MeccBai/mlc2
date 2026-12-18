@@ -105,38 +105,21 @@ pub fn generate_with_module_configs(
     };
     let mut package = PackageSymbolTable::new();
     let mut asts = vec![];
-    let mut parsed_modules = HashMap::new();
-    for id in &plan.order {
-        let target = &plan.targets[id.0];
-        let module = match &target.input {
-            TargetInput::Source { module, .. } => module.clone(),
-            TargetInput::Builtin(module) => module.declarations(),
-            TargetInput::Declaration(artifact) => {
-                let manifest = &artifact.manifest;
-                if !manifest.config.target.is_empty() && manifest.config.target != triplet {
-                    return Err(format!(
-                        "{}: declaration target '{}' does not match '{}'",
-                        target.file.display(),
-                        manifest.config.target,
-                        triplet
-                    )
-                    .into());
-                }
-                TargetInput::declaration_module(artifact)
-            }
-        };
-        parsed_modules.insert(id.0, module);
-    }
+    use mlc_builder::frontend::{Mode, Pipeline};
+    let mut parsed_modules = Pipeline::load(plan, triplet)?;
     timing.mark("load");
-    let macro_error = mlc_macros::expand(&plan.macro_context(), &mut parsed_modules).err();
+    let macro_error = Pipeline::expand(plan, &mut parsed_modules, Mode::Compile).err();
     timing.mark("macros");
     let mut host_plan = plan.clone();
     let host_modules = if triplet != mlc_builder::paths::HOST_TRIPLET && macro_error.is_none() {
-        host_plan.host_sources()?
+        host_plan.select_host_sources()?;
+        let mut modules = Pipeline::load(&host_plan, triplet)?;
+        Pipeline::expand(&host_plan, &mut modules, Mode::Compile)?;
+        modules
     } else {
         parsed_modules.clone()
     };
-    let executor = std::rc::Rc::new(mlc_ctfe::Executor::new(
+    let executor = std::sync::Arc::new(mlc_ctfe::Executor::new(
         host_plan,
         host_modules,
         mlc_ctfe::Options {
@@ -156,10 +139,7 @@ pub fn generate_with_module_configs(
     ));
     let _constant_executor = mlc_core::constant_eval::install(executor.clone());
     timing.mark("ctfe_setup");
-    let pipeline = mlc_builder::frontend::Pipeline {
-        plan,
-        layout: target_layout,
-    };
+    let mut pipeline = Pipeline::new(plan, target_layout, Mode::Compile);
     for id in &plan.order {
         let target = &plan.targets[id.0];
         let module = parsed_modules.remove(&id.0).unwrap();
@@ -216,22 +196,19 @@ pub fn generate_with_module_configs(
             }
             #[cfg(test)]
             incremental::ANALYZED.with_borrow_mut(|ids| ids.push(id.0));
-        } else if !ast.has_globals() {
-            continue;
         }
         let mut module_timer = mlc_builder::timing::Timer::new(&plan.targets[id.0].module_name);
-        pipeline.analyze(&mut package, ast);
+        let sources = pipeline.analyze(&mut package, ast)?;
         module_timer.mark("analysis");
         checked(ast)?;
         if source {
-            let sources =
-                mlc_builder::eir_sources::infer(&mut package, &ast.body, &plan.targets[id.0].file)?;
             session.record_summary(
                 id.0,
                 artifacts::InterfaceSummary::extract(&package, FileId::from_target(id.0), sources)?,
             );
         }
     }
+    let instances = pipeline.finish(&mut package)?;
     timing.mark("analysis");
     names::qualify(&mut package, plan, embedded_compiler.is_some())?;
     let output::Output {
@@ -246,7 +223,7 @@ pub fn generate_with_module_configs(
         module_configs,
         safe,
     }
-    .emit(&mut package, asts, &mut session, &mut timing)?;
+    .emit(&mut package, asts, instances, &mut session, &mut timing)?;
     if kind != TargetKind::Bin {
         generated.ctfe = executor.package_objects()?;
     }

@@ -1,8 +1,7 @@
 use crate::visibility::TempVisibilityExt;
 
 use crate::ast::arena::{
-    ArenaIndex, FuncArena, FuncIndex, GenericArena, GenericIndex, InterfaceArena, InterfaceIndex,
-    NamedArena,
+    ArenaIndex, FuncArena, GenericArena, GenericIndex, InterfaceArena, NamedArena,
 };
 
 use crate::ast::{
@@ -17,7 +16,6 @@ use crate::ast::{
 };
 
 use crate::diagnostic::error::{CompileError, ConstraintError, IllegalUseError, ResolveError};
-use crate::parser::Scope;
 use crate::parser::out::{Span, TempConstraints, TempGeneric, TempInterfaceSymbol, TempPath};
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -378,8 +376,6 @@ pub struct GenericTable {
     pub units: UnitArena,
     pub functions: FuncArena,
     pub interfaces: InterfaceArena,
-    pub function_templates: HashMap<FuncIndex, Scope>,
-    pub interface_templates: HashMap<InterfaceIndex, Scope>,
 }
 
 impl GenericTable {
@@ -393,8 +389,6 @@ impl GenericTable {
             units: UnitArena::for_file(file_id),
             functions: FuncArena::for_file(file_id),
             interfaces: InterfaceArena::for_file(file_id),
-            function_templates: HashMap::new(),
-            interface_templates: HashMap::new(),
         }
     }
 }

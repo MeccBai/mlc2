@@ -105,7 +105,34 @@ fn host_sidecar_tracks_content_and_repairs_cache_hits() {
     fs::write(path, "damaged").unwrap();
     assert_eq!(compile().0, 0);
     fs::write(&host, "second").unwrap();
-    assert_eq!(compile().0, 1);
+    assert_eq!(compile().0, 0);
+    plan.targets[0].ctfe = None;
+    let report = build(plan, project.options(), |_| {
+        panic!("unexpected OBJ rebuild")
+    })
+    .unwrap();
+    let artifact = report.results[0].artifact().unwrap();
+    let mut options = project.options();
+    options
+        .compiler_options
+        .push("different-target-options".into());
+    let rebuilt = build(project.plan(), options, |_| {
+        Ok(CompileOutput {
+            summary: Default::default(),
+            ir: None,
+            global_init: None,
+        })
+    })
+    .unwrap();
+    assert_eq!(built(&rebuilt), 1);
+    assert_eq!(
+        artifacts::load(&artifact.path)
+            .unwrap()
+            .manifest
+            .config
+            .ctfe_hash,
+        Some(artifacts::content_hash(b"second"))
+    );
 }
 
 #[test]

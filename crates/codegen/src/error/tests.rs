@@ -62,23 +62,23 @@ fn generator_rolls_back_buffers_and_names_on_failure() {
     let result = generator.collect("bad function", |generator| {
         generator.header.push_str("partial header");
         generator.defines.push_str("partial declaration");
-        generator.bodys.push_str("partial body");
+        generator.auxiliary_ir.push_str("partial body");
         generator.remember_symbol("partial name".into());
         fail("generation failed")
     });
     assert_eq!(result, None::<()>);
     assert_eq!(generator.header, header);
     assert!(generator.defines.is_empty());
-    assert!(generator.bodys.is_empty());
+    assert!(generator.auxiliary_ir.is_empty());
     assert!(generator.used_symbols.is_empty());
     assert_eq!(
         generator.collect("good function", |generator| {
-            generator.bodys.push_str("good body");
+            generator.auxiliary_ir.push_str("good body");
             12
         }),
         Some(12)
     );
-    assert_eq!(generator.bodys, "good body");
+    assert_eq!(generator.auxiliary_ir, "good body");
     assert!(generator.finish().is_err());
 }
 

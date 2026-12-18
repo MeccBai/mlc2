@@ -325,3 +325,35 @@ fn split_parameter_definition_and_return_roundtrip_validate_in_llvm() {
     compiler.emit(ir, &path).unwrap();
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn instance_rendering_preserves_module_order_and_debug_metadata() {
+    let mut source = String::from("func helper(v:i32)->i32{return v+1;}\n");
+    for i in 0..16 {
+        source.push_str(&format!(
+            "func item{i}()->i32{{val s=\"literal{}\";return helper({i});}}\n",
+            i % 3
+        ));
+    }
+    let (ast, package) = parse(&source);
+    for debug_info in [false, true] {
+        let render = |repeat| {
+            let mut generator = IrGenerator::with_config(
+                mlc_manifest::Target::default().triplet().into(),
+                crate::CodegenConfig {
+                    debug_info,
+                    optimized: false,
+                },
+            );
+            let mut bodies = ast.body.clone();
+            if repeat {
+                bodies.extend(ast.body.clone());
+            }
+            for body in bodies {
+                generator.generate_body(&package, body);
+            }
+            generator.finish().unwrap()
+        };
+        assert_eq!(render(false), render(true));
+    }
+}

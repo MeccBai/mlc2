@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    artifacts::{self, ArtifactPaths, DependencyHash, GenericBundle, Manifest, ObjectMode},
+    artifacts::{self, ArtifactPaths, DependencyHash, Manifest, ObjectMode},
     plan::TargetInput,
 };
 use std::{collections::BTreeMap, fs};
@@ -63,7 +63,6 @@ pub(super) fn run(
         compiler_options,
         options.module_fingerprints.get(&target.module_name),
         &file_hash,
-        &ctfe_hash,
         &hashes,
     ))?;
     let stems = if target.artifact_stems.is_empty() {
@@ -73,14 +72,13 @@ pub(super) fn run(
     };
     for stem in &stems {
         let paths = ArtifactPaths::new(stem, &options.target);
-        if let Ok(artifact) = artifacts::load(&paths.manifest) {
+        if let Ok(mut artifact) = artifacts::load(&paths.manifest) {
             if artifact.manifest.config.build_key == build_key
-                && artifact.manifest.config.ctfe_hash == ctfe_hash
                 && artifact.manifest.config.object == ObjectMode::Source
                 && artifact.manifest.config.source_file == target.file.to_string_lossy()
             {
                 if let Some(bytes) = ctfe.as_deref()
-                    && artifacts::publish_ctfe(&paths.manifest, bytes).is_err()
+                    && artifacts::refresh_ctfe(&mut artifact, bytes).is_err()
                 {
                     continue;
                 }
@@ -102,8 +100,14 @@ pub(super) fn run(
     if compiled.global_init.is_some() && compiled.ir.is_none() {
         return Err("Global initialization entry requires generated IR".into());
     }
-    let mut manifest =
-        Manifest::source_interface(module, &target.usings, hashes, compiled.global_init)?;
+    let (mut manifest, templates) = Manifest::source_artifacts(
+        module,
+        &target.usings,
+        hashes,
+        compiled.global_init,
+        target.file.to_string_lossy().into_owned(),
+        target.module_name.clone(),
+    )?;
     if manifest.symbols.summary != compiled.summary {
         manifest.symbols.summary = compiled.summary;
         manifest
@@ -113,13 +117,6 @@ pub(super) fn run(
             .clone_from(&target.usings);
         manifest.config.symbols_hash = manifest.computed_symbols_hash()?;
     }
-    let templates = GenericBundle::collect(
-        module,
-        target.file.to_string_lossy().into_owned(),
-        target.module_name.clone(),
-    );
-    manifest.config.source_file = target.file.to_string_lossy().into_owned();
-    manifest.config.module_name = target.module_name.clone();
     manifest.config.file_hash = file_hash;
     manifest.config.ctfe_hash = ctfe_hash;
     manifest.config.build_key = build_key;

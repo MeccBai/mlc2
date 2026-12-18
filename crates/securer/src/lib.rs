@@ -7,9 +7,7 @@ pub use moves::borrow::return_sources;
 use std::fmt;
 
 use mlc_core::ast::{
-    TypeIndex,
-    builtins::Builtin,
-    linear::{Callee, Expr, ExprInst, GlobalInitializers, Intrinsic, LinearBody, Stmt},
+    linear::{ExprInst, GlobalInitializers, Intrinsic, LinearBody},
     types::{CompileType, TypeLookup},
 };
 use mlc_syntax::parser::out::Span;
@@ -92,16 +90,9 @@ impl fmt::Display for SafetyError {
 
 impl std::error::Error for SafetyError {}
 
-pub fn check(
-    body: &LinearBody,
-    result: Option<TypeIndex>,
-    params: &[(TypeIndex, String)],
-    receiver: Option<TypeIndex>,
-    symbols: &dyn TypeLookup,
-) -> Result<(), SafetyError> {
+pub fn check(body: &LinearBody, symbols: &dyn TypeLookup) -> Result<(), SafetyError> {
     check_array_indices(body, symbols)?;
     moves::check(body, symbols)?;
-    check_reference_return(body, result, params, receiver, symbols)?;
     moves::borrow::check(body, symbols)
 }
 
@@ -149,72 +140,6 @@ pub fn inject_array_checks(body: &mut LinearBody) {
             *check_bounds = true;
         }
     }
-}
-
-fn check_reference_return(
-    body: &LinearBody,
-    result: Option<TypeIndex>,
-    params: &[(TypeIndex, String)],
-    receiver: Option<TypeIndex>,
-    symbols: &dyn TypeLookup,
-) -> Result<(), SafetyError> {
-    let is_ref = |ty: TypeIndex| !ty.is_empty() && ty.is_ref(symbols);
-    if !result.is_some_and(|ty| is_ref(ty) && !ty.is_resource(symbols))
-        || params
-            .iter()
-            .any(|(ty, _)| is_ref(*ty) || carries(*ty, symbols))
-        || receiver.is_some_and(is_ref)
-    {
-        return Ok(());
-    }
-    let has_alloc = body.instruction_stream().iter().any(|inst| {
-        matches!(
-            inst,
-            ExprInst::Intrinsic {
-                op: Intrinsic::Alloc { .. },
-                ..
-            } | ExprInst::Call {
-                callee: Callee::Builtin(Builtin::Alloc | Builtin::NullAlloc),
-                ..
-            }
-        )
-    });
-    if !has_alloc && let Some(expr) = first_return(body, body.statements()) {
-        return Err(SafetyError {
-            kind: SafetyErrorKind::ReferenceReturnWithoutSource,
-            span: body.span(expr),
-        });
-    }
-    Ok(())
-}
-
-fn first_return(body: &LinearBody, stmts: &[Stmt]) -> Option<Expr> {
-    stmts.iter().find_map(|stmt| match stmt {
-        Stmt::Return(Some(expr))
-            if !matches!(body.instructions(*expr), [.., ExprInst::Todo { .. }]) =>
-        {
-            Some(*expr)
-        }
-        Stmt::If {
-            then_branch,
-            else_branch,
-            ..
-        } => first_return(body, then_branch)
-            .or_else(|| first_return(body, else_branch.as_deref().unwrap_or_default())),
-        Stmt::While { body: stmts, .. } | Stmt::For { body: stmts, .. } | Stmt::Block(stmts) => {
-            first_return(body, stmts)
-        }
-        Stmt::Match { branches, .. } => branches
-            .iter()
-            .find_map(|(_, stmts)| first_return(body, stmts)),
-        Stmt::VariantMatch {
-            branches, default, ..
-        } => branches
-            .iter()
-            .find_map(|(_, _, stmts)| first_return(body, stmts))
-            .or_else(|| first_return(body, default.as_deref().unwrap_or_default())),
-        _ => None,
-    })
 }
 
 #[cfg(test)]

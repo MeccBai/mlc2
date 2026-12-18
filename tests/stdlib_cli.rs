@@ -131,8 +131,8 @@ import std;
 unit Cursor { pub slot:$mut u64; pub more:bool; };
 pub Cursor::func has_next(self) -> bool { return self->more; }
 pub Cursor::func to_next(mut self) { self->more = false; }
-pub Cursor::func get_ref(self) -> $mut u64 { return self->slot; }
-pub Cursor::func get_clone(self) -> u64 { return $(self->slot); }
+pub Cursor::func get_ref(self) -> $u64 { return self->slot; }
+pub Cursor::func get_mut(mut self) -> $mut u64 { return self->slot; }
 func main() -> i32 {
     var total:u64 = 0;
     var range:std::RangeIter = std::range(cast<u64>(0), cast<u64>(4));
@@ -158,7 +158,58 @@ func main() -> i32 {
         false,
     );
     assert!(!invalid.status.success());
-    assert!(String::from_utf8_lossy(&invalid.stderr).contains("for requires IteratorMut<T>"));
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("for requires IterMut<T>"));
+    for replacement in [
+        "pub Cursor::func get_mut(self) -> $mut u64 { return self->slot; }",
+        "pub Cursor::func get_mut(mut self) -> $u64 { return self->slot; }",
+        "",
+    ] {
+        let invalid = source
+            .replace("get_ref(self) -> $u64", "get_ref(self) -> $mut u64")
+            .replace(
+                "pub Cursor::func get_mut(mut self) -> $mut u64 { return self->slot; }",
+                replacement,
+            );
+        let (_, result) = compile(&invalid, false);
+        assert!(!result.status.success());
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            stderr.contains("for requires IterMut<T>") && stderr.contains("get_mut"),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+fn iterator_constraints_each_accept_the_minimal_protocol() {
+    for (bound, method) in [
+        ("Iter", ""),
+        (
+            "IterClone<i32>",
+            "pub Cursor::func get_clone(self) -> i32 { return self->item; }",
+        ),
+        (
+            "IterRef<i32>",
+            "pub Cursor::func get_ref(self) -> $i32 { return @self->item; }",
+        ),
+        (
+            "IterMut<i32>",
+            "pub Cursor::func get_mut(mut self) -> $mut i32 { return @mut self->item; }",
+        ),
+    ] {
+        let source = format!(
+            r#"
+import std::collection;
+unit Cursor {{ pub item:i32; }};
+pub Cursor::func has_next(self) -> bool {{ return true; }}
+pub Cursor::func to_next(mut self) {{ self->item = self->item + 1; }}
+{method}
+func<I: std::collection::iter::{bound}> ready(value:I) -> bool {{ return value.has_next(); }}
+func main() -> i32 {{ if (ready<Cursor>(Cursor{{0}})) {{ return 0; }} return 1; }}
+"#
+        );
+        success(&compile(&source, false).1);
+    }
 }
 
 #[test]
@@ -176,17 +227,14 @@ pub Counter::func get_clone(self) -> i32 { return self->current; }
 pub Counter::func get(self) -> i32 { return self->current; }
 unit Outer { pub counter: Counter; };
 pub Outer::func inner(self) -> Counter { return self->counter; }
-func<T, I: std::collection::iter::Iterator<T>> read(value:I) -> T { return value.get_clone(); }
+func<T, I: std::collection::iter::IterClone<T>> read(value:I) -> T { return value.get_clone(); }
 func<O: Wrapped<Counter, i32>> valid(value:O) -> i32 { var counter = value.inner(); return counter.get(); }
 func main() -> i32 { return read<i32, Counter>(Counter{42}) + valid<Outer>(Outer{Counter{1}}) - 43; }
 "#;
     success(&compile(source, true).1);
 
     for (source, message) in [
-        (
-            source.replace("Iterator<T>", "IteratorMut<T>"),
-            "return type",
-        ),
+        (source.replace("IterClone<T>", "IterMut<T>"), "get_mut"),
         (
             source.replace("read<i32, Counter>", "read<i64, Counter>"),
             "return type",
@@ -195,7 +243,7 @@ func main() -> i32 { return read<i32, Counter>(Counter{42}) + valid<Outer>(Outer
             source.replace("Wrapped<Counter, i32>", "Wrapped<Counter, f64>"),
             "an integer type is required",
         ),
-        (source.replace("Iterator<T>", "Iterator"), "generic"),
+        (source.replace("IterClone<T>", "IterClone"), "generic"),
         (
             "generic A<T:B<T>>; generic B<T:A<T>>; func main() {}".into(),
             "cyclic",
@@ -847,6 +895,9 @@ func main() -> i32 {
     }
     for $mut value in values.iter_mut() {
         $value = $value + 1;
+    }
+    for $value in values.iter_mut() {
+        if ($value != 11 && $value != 33) { return 5; }
     }
     var sum = 0;
     for $value in values.iter() {

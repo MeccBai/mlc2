@@ -18,6 +18,8 @@ pub mod union_type;
 pub use function_type::FunctionType;
 pub use union_type::UnionType;
 
+pub mod layout;
+pub use layout::{FieldLayout, Layout, PairLayout, UnionLayout};
 mod lookup;
 mod resolve;
 pub(crate) mod visibility;
@@ -228,23 +230,7 @@ impl CompileType {
     }
 
     pub fn size(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> usize {
-        match self {
-            Self::MacroType(_) => panic!("Macro metadata has no runtime size"),
-            Self::Str => arena
-                .target_layout()
-                .ptr_size
-                .next_multiple_of(8)
-                .saturating_add(8)
-                .next_multiple_of(arena.target_layout().ptr_align.max(8)),
-            Self::Function(_) => arena.target_layout().ptr_size,
-            Self::Qualified { base, .. } => base.size(arena),
-            Base(base) => base.size(),
-            Ref(reference) => reference.size(arena),
-            Unit(unit) => unit.size(arena),
-            List(list) => list.size(arena),
-            Enum(enm) => enm.size(arena),
-            Generic(_) => ice("Cannot get size of a Generic type."),
-        }
+        self.layout(arena).size
     }
 }
 
@@ -303,42 +289,11 @@ impl TypeIndex {
         arena.insert_type(get_ident(&name), qualified)
     }
     pub fn size(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> usize {
-        let ty = arena.get_type(*self).unqualified(arena);
-        match ty {
-            CompileType::MacroType(_) => panic!("Macro metadata has no runtime size"),
-            CompileType::Str => arena
-                .target_layout()
-                .ptr_size
-                .next_multiple_of(8)
-                .saturating_add(8)
-                .next_multiple_of(arena.target_layout().ptr_align.max(8)),
-            CompileType::Function(_) => arena.target_layout().ptr_size,
-            Base(base) => base.size(),
-            Ref(ref_type) => ref_type.size(arena),
-            Unit(unit) => unit.size(arena),
-            List(list) => list.size(arena),
-            Enum(enm) => enm.size(arena),
-            _ => {
-                ice("Cannot get size of a Generic type.");
-            }
-        }
+        self.layout(arena).size
     }
 
     pub fn align(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> usize {
-        let ty = arena.get_type(*self).unqualified(arena);
-        match ty {
-            CompileType::MacroType(_) => panic!("Macro metadata has no runtime alignment"),
-            CompileType::Str => arena.target_layout().ptr_align.max(8),
-            CompileType::Function(_) => arena.target_layout().ptr_align,
-            Base(base) => base.align(),
-            Ref(ref_type) => ref_type.align(arena),
-            Unit(unit) => unit.align(arena),
-            List(list) => list.align(arena),
-            Enum(enm) => enm.align(arena),
-            _ => {
-                ice("Cannot get alignment of a Generic type.");
-            }
-        }
+        self.layout(arena).align
     }
 
     pub fn dump(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> String {
@@ -567,3 +522,6 @@ impl TypeIndex {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod layout_tests;

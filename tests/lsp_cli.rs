@@ -316,6 +316,32 @@ fn display_short_types_const_bindings_and_complete_function_signatures() {
     );
 }
 #[test]
+fn unused_constant_body_reports_borrow_at_definition_without_execution() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let text = "export const func bad(x:i32)->i32 {\nvar y=x;\nval p=@y;\ny=2;\nreturn $p;\n}";
+    fs::write(&path, text).unwrap();
+    let mut client = Client::new();
+    let diagnostics = client.request(
+        "textDocument/diagnostic",
+        json!({"textDocument":{"uri":uri(&path)}}),
+    );
+    let conflicts = diagnostics["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| {
+            d["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("Access conflicts with a live borrow"))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(conflicts.len(), 1, "{diagnostics}");
+    assert_eq!(conflicts[0]["range"]["start"]["line"], 3);
+    assert!(!root.path().join("build/ctfe").exists());
+}
+
+#[test]
 fn semantic_errors_return_diagnostics_without_discarding_all_results() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");

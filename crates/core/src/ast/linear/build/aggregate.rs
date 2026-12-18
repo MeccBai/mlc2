@@ -418,7 +418,16 @@ pub(in crate::ast) fn prepare_binding(
             ))
     {
         let handle = unit.members[0].member_type;
-        if handle.is_ref(symbols) && !value.ty.is_empty() {
+        if handle.is_ref(symbols) && value.ty.is_empty() {
+            // Only a resource binding can translate null into its empty handle.
+            value = scalar_constant(
+                ConstValue {
+                    ty: handle,
+                    value: "0".into(),
+                },
+                span,
+            );
+        } else if handle.is_ref(symbols) {
             use crate::parser::out::FfiPolicy;
             let ffi = &unit.resource.as_ref().unwrap().declaration.ffi;
             let foreign = match &value.source {
@@ -561,14 +570,15 @@ pub(in crate::ast) fn prepare(
         OperandSource::Result {
             value: ExprResult::Const { literal, .. },
             ..
-        } if literal.ty.is_empty()
-            && matches!(symbols.get_type(target).unqualified(symbols), CompileType::Ref(r) if !r.ownership) =>
-        {
-            literal.ty = target;
-            literal.value = "0".into();
-            constant = Some(ConstantValue::Immediate(ConstantData::Scalar(
-                literal.clone(),
-            )));
+        } if literal.ty.is_empty() => {
+            return Err(illegal(
+                config,
+                IllegalUseError::TypeMismatched {
+                    expected: target.format(symbols),
+                    found: "null".into(),
+                },
+                span,
+            ));
         }
 
         OperandSource::Result {

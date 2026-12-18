@@ -217,6 +217,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "crossbeam-deque"
+version = "0.8.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "622f3fc73690be383c7214310406f28a90e6edeadc3cea882f9d71e495b9711a"
+dependencies = [
+ "crossbeam-epoch",
+ "crossbeam-utils",
+]
+
+[[package]]
+name = "crossbeam-epoch"
+version = "0.9.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d"
+dependencies = [
+ "crossbeam-utils",
+]
+
+[[package]]
+name = "crossbeam-utils"
+version = "0.8.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
+
+[[package]]
+name = "either"
+version = "1.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
+
+[[package]]
 name = "equivalent"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -240,7 +271,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "ffi_parser"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "mlc_manifest",
  "mlc_syntax",
@@ -392,7 +423,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "mlc"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "clap",
  "colored",
@@ -406,6 +437,7 @@ dependencies = [
  "mlc_macros",
  "mlc_manifest",
  "mlc_syntax",
+ "rayon",
  "rmp-serde",
  "serde",
  "serde_json",
@@ -415,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_builder"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "blake3",
  "ffi_parser",
@@ -428,6 +460,7 @@ dependencies = [
  "mlc_optimizer",
  "mlc_securer",
  "mlc_syntax",
+ "rayon",
  "rmp-serde",
  "serde",
  "serde_json",
@@ -437,14 +470,14 @@ dependencies = [
 
 [[package]]
 name = "mlc_builtin"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "mlc_syntax",
 ]
 
 [[package]]
 name = "mlc_codegen"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "mlc_builder",
  "mlc_core",
@@ -455,19 +488,21 @@ dependencies = [
 
 [[package]]
 name = "mlc_core"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "blake3",
  "mlc_builtin",
  "mlc_diagnostic",
  "mlc_manifest",
  "mlc_syntax",
+ "rayon",
+ "serde",
  "serde_json",
 ]
 
 [[package]]
 name = "mlc_ctfe"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "mlc_builder",
  "mlc_codegen",
@@ -485,7 +520,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_diagnostic"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "colored",
  "mlc_syntax",
@@ -493,7 +528,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_examples"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "mlc_manifest",
  "mlc_syntax",
@@ -501,7 +536,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_formatter"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "mlc_manifest",
  "mlc_syntax",
@@ -509,11 +544,11 @@ dependencies = [
 
 [[package]]
 name = "mlc_host"
-version = "0.4.1"
+version = "0.4.2"
 
 [[package]]
 name = "mlc_interpreter"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "mlc_core",
  "mlc_diagnostic",
@@ -522,7 +557,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_macros"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "mlc_core",
  "mlc_syntax",
@@ -531,11 +566,11 @@ dependencies = [
 
 [[package]]
 name = "mlc_manifest"
-version = "0.4.1"
+version = "0.4.2"
 
 [[package]]
 name = "mlc_optimizer"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "mlc_core",
  "mlc_syntax",
@@ -543,7 +578,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_securer"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "mlc_core",
  "mlc_diagnostic",
@@ -553,7 +588,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_syntax"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "chumsky",
  "logos",
@@ -626,6 +661,26 @@ name = "r-efi"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
+
+[[package]]
+name = "rayon"
+version = "1.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb39b166781f92d482534ef4b4b1b2568f42613b53e5b6c160e24cfbfa30926d"
+dependencies = [
+ "either",
+ "rayon-core",
+]
+
+[[package]]
+name = "rayon-core"
+version = "1.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91"
+dependencies = [
+ "crossbeam-deque",
+ "crossbeam-utils",
+]
 
 [[package]]
 name = "regex-automata"

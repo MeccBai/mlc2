@@ -145,6 +145,24 @@ fn referenced_file(root: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+// Recover the host reference even if the old target object cannot be loaded.
+fn retained_host(paths: &ArtifactPaths, next: &Metadata) -> Option<String> {
+    let old: Manifest = from_binary(&fs::read(&paths.manifest).ok()?).ok()?;
+    let prev = old.config;
+    if prev.format_version != FORMAT_VERSION
+        || prev.object != ObjectMode::Source
+        || prev.source_file != next.source_file
+        || prev.module_name != next.module_name
+        || prev.file_hash != next.file_hash
+        || prev.dependencies != next.dependencies
+    {
+        return None;
+    }
+    let hash = prev.ctfe_hash?;
+    let bytes = fs::read(paths.manifest.with_extension(mlc_manifest::CTFE_EXTENSION)).ok()?;
+    (content_hash(&bytes) == hash).then_some(hash)
+}
+
 /// Publish data first, manifest last. A failed publication never looks like a valid cache hit.
 pub fn publish(
     paths: &ArtifactPaths,
@@ -154,6 +172,9 @@ pub fn publish(
 ) -> Result<Artifact, String> {
     if manifest.config.object == ObjectMode::None && (object.is_some() || templates.is_some()) {
         return Err("Declaration-only publication cannot contain objects or templates".into());
+    }
+    if manifest.config.object == ObjectMode::Source && manifest.config.ctfe_hash.is_none() {
+        manifest.config.ctfe_hash = retained_host(paths, &manifest.config);
     }
     if let Some(bytes) = object {
         write_atomic(&paths.object, bytes)?;
@@ -290,6 +311,17 @@ pub(crate) fn publish_ctfe(manifest: &Path, bytes: &[u8]) -> Result<(), String> 
         return Ok(());
     }
     write_atomic(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// A host-only change must not republish the target object or templates.
+pub(crate) fn refresh_ctfe(artifact: &mut Artifact, bytes: &[u8]) -> Result<(), String> {
+    publish_ctfe(&artifact.path, bytes)?;
+    let digest = content_hash(bytes);
+    if artifact.manifest.config.ctfe_hash.as_ref() != Some(&digest) {
+        artifact.manifest.config.ctfe_hash = Some(digest);
+        write_atomic(&artifact.path, &to_binary(&artifact.manifest)?)?;
+    }
+    Ok(())
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {

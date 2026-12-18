@@ -8,6 +8,12 @@ pub struct ArenaStore<T> {
 }
 
 impl<T> ArenaStore<T> {
+    pub(crate) fn into_files(self) -> impl Iterator<Item = (FileId, T)> {
+        self.files.into_iter()
+    }
+    pub(crate) fn values_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.files.values_mut()
+    }
     pub fn new() -> Self {
         Self {
             files: HashMap::new(),

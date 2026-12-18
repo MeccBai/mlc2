@@ -32,14 +32,6 @@ impl ListType {
         self.length
     }
 
-    pub fn size(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> usize {
-        self.length * self.element_type.size(arena)
-    }
-
-    pub fn align(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> usize {
-        self.element_type.align(arena)
-    }
-
     pub fn format(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> String {
         SymbolName::array(&self.element_type.format(arena), self.length)
     }
@@ -79,7 +71,7 @@ impl ListType {
         let name = instance.format(symbols);
         let ident = get_ident(&name);
 
-Some(symbols.local_mut().types.insert(ident, List(instance)))
+        Some(symbols.local_mut().types.insert(ident, List(instance)))
     }
 
     pub fn type_check(

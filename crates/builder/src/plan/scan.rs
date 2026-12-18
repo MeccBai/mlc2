@@ -305,28 +305,19 @@ impl Scanner<'_> {
 impl BuildPlan {
     /// Keep file IDs stable for CTFE requests, but select host declarations before
     /// resolving aliases and expanding macros. Imports are unconditional.
-    pub fn host_sources(&mut self) -> Result<HashMap<usize, TempModule>, mlc_diagnostic::Report> {
+    pub fn select_host_sources(&mut self) -> Result<(), mlc_diagnostic::Report> {
         let host = crate::paths::HOST_TRIPLET;
         self.triplet = Some(host.into());
-        let mut modules = HashMap::new();
         for target in &mut self.targets {
-            let items = match &mut target.input {
-                TargetInput::Source {
-                    text, module, docs, ..
-                } => {
-                    if text.contains('#') {
-                        (*module, *docs) = parse_source(&target.file, text, None, host)?;
-                    }
-                    module.clone()
-                }
-                TargetInput::Builtin(builtin) => builtin.declarations(),
-                TargetInput::Declaration(artifact) => TargetInput::declaration_module(artifact),
-            };
-            modules.insert(target.id.0, items);
+            if let TargetInput::Source {
+                text, module, docs, ..
+            } = &mut target.input
+                && text.contains('#')
+            {
+                (*module, *docs) = parse_source(&target.file, text, None, host)?;
+            }
         }
-        self.expand_usings()?;
-        mlc_macros::expand(&self.macro_context(), &mut modules)?;
-        Ok(modules)
+        self.expand_usings()
     }
 }
 

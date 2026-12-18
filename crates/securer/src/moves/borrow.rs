@@ -3,7 +3,9 @@ mod contracts;
 mod expr;
 pub use expr::carries;
 mod live;
+mod routes;
 use super::*;
+use mlc_core::ast::linear::{ReturnOrigin, ReturnSource, SourceStep};
 use mlc_core::ast::{TypeIndex, types::CompileType};
 use std::{cell::RefCell, collections::BTreeSet};
 
@@ -32,6 +34,7 @@ enum Effect {
 }
 #[derive(Default)]
 struct Node {
+    block_owners: Vec<Place>,
     prev: Vec<Edge>,
     effects: Vec<Effect>,
     result: Origins,
@@ -39,11 +42,64 @@ struct Node {
 #[derive(Default)]
 struct Trace {
     summarizing: bool,
-    returned: Origins,
+    returned: BTreeSet<ReturnSource>,
+    inputs: HashMap<usize, (ReturnSource, TypeIndex)>,
+    projected: BTreeMap<ReturnSource, usize>,
     nodes: BTreeMap<Expr, Node>,
     loans: Vec<Loan>,
     sites: HashMap<usize, Vec<usize>>,
 }
+impl Trace {
+    fn input(
+        &mut self,
+        entry: &mut State,
+        storage: Place,
+        source: ReturnOrigin,
+        ty: TypeIndex,
+        mutable: bool,
+    ) {
+        let id = self.loans.len();
+        entry.store(storage.clone(), &Origins::from([id]), true);
+        if self.summarizing {
+            self.inputs.insert(id, (source.into(), ty));
+        }
+        self.loans.push(Loan {
+            site: None,
+            place: storage.project(Projection::Indirect(Element::Fixed(0))),
+            mutable,
+            parents: Origins::new(),
+        });
+    }
+
+    fn record_return(&mut self, output: &[SourceStep], ids: &Origins, params: &[VariableId]) {
+        let mut pending: Vec<_> = ids.iter().copied().collect();
+        let mut seen = Origins::new();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if let Some((source, _)) = self.inputs.get(&id) {
+                self.returned.insert(ReturnSource {
+                    output: output.to_vec(),
+                    ..source.clone()
+                });
+                continue;
+            }
+            let loan = &self.loans[id];
+            if loan.parents.is_empty() {
+                if let Some(index) = params.iter().position(|p| *p == loan.place.root) {
+                    self.returned.insert(ReturnSource {
+                        output: output.to_vec(),
+                        ..ReturnOrigin::Direct(index).into()
+                    });
+                }
+            } else {
+                pending.extend(&loan.parents);
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Edge {
     from: Expr,
@@ -152,7 +208,7 @@ pub(crate) fn check(body: &LinearBody, symbols: &dyn TypeLookup) -> Result<(), S
 pub fn return_sources(
     body: &LinearBody,
     symbols: &dyn TypeLookup,
-) -> Result<Vec<usize>, SafetyError> {
+) -> Result<Vec<ReturnSource>, SafetyError> {
     let trace = analyze(body, symbols, true)?;
     Ok(trace.returned.into_iter().collect())
 }
@@ -167,7 +223,7 @@ fn analyze(
         ..Trace::default()
     };
     let mut entry = State::default();
-    for param in body.parameters() {
+    for (index, param) in body.parameters().iter().enumerate() {
         if param.ty.is_empty() {
             continue;
         }
@@ -177,13 +233,27 @@ fn analyze(
         };
         if reference.is_some() || (summarizing && expr::carries(param.ty, symbols)) {
             let storage = Place::local(param);
-            entry.store(storage.clone(), &Origins::from([trace.loans.len()]), true);
-            trace.loans.push(Loan {
-                site: None,
-                place: storage.project(Projection::Indirect(Element::Fixed(0))),
-                mutable: reference.is_some_and(|r| r.mut_base),
-                parents: Origins::new(),
-            });
+            trace.input(
+                &mut entry,
+                storage.clone(),
+                ReturnOrigin::Direct(index),
+                param.ty,
+                reference.is_some_and(|r| r.mut_base),
+            );
+            // Reading a reference from the pointee and borrowing the pointee
+            // itself must remain distinguishable throughout summary inference.
+            if summarizing
+                && let Some(r) = reference
+                && (r.level > 1 || expr::carries(r.base, symbols))
+            {
+                trace.input(
+                    &mut entry,
+                    storage.project(Projection::Indirect(Element::Fixed(0))),
+                    ReturnOrigin::Stored(index),
+                    r.base,
+                    r.mut_base,
+                );
+            }
         }
     }
     let trace = RefCell::new(trace);
@@ -243,7 +313,7 @@ impl Forward for Analysis<'_> {
         if v.fresh {
             s.tasks.lock(b);
         }
-        s.store(Place::local(b), &v.ids, true);
+        s.store_value(Place::local(b), &v, true);
         Ok(Some(s))
     }
     fn assign(&self, l: Expr, r: Expr, mut s: State) -> Result<Option<State>, SafetyError> {
@@ -287,7 +357,7 @@ impl Forward for Analysis<'_> {
         let node = trace.nodes.get_mut(&r).unwrap();
         let strong = left.paths.len() == 1;
         for path in left.paths {
-            s.store(path.place.clone(), &right.ids, strong);
+            s.store_value(path.place.clone(), &right, strong);
             node.effects
                 .push(Effect::Access(path, true, self.body.span(l)));
         }
@@ -303,11 +373,8 @@ impl Forward for Analysis<'_> {
         s.tasks.finish()?;
         if self.trace.borrow().summarizing {
             let mut trace = self.trace.borrow_mut();
-            for id in v.ids {
-                let root = &trace.loans[id].place.root;
-                if let Some(index) = self.body.parameters().iter().position(|p| p == root) {
-                    trace.returned.insert(index);
-                }
+            for (path, ids) in v.parts() {
+                trace.record_return(path, ids, self.body.parameters());
             }
             return Ok(());
         }
@@ -333,6 +400,14 @@ impl Forward for Analysis<'_> {
         for stmt in stmts {
             if let Stmt::Declare { binding, .. } = stmt {
                 s.tasks.leave(binding)?;
+            }
+            if let Stmt::Declare { initializer, .. } = stmt
+                && self.body.block_temporaries(*initializer)
+                && let Some(node) = self.trace.borrow().nodes.get(initializer)
+            {
+                self.leave_places(s, |p| {
+                    node.block_owners.iter().any(|owner| p.same_root(owner))
+                });
             }
         }
         let local = |p: &Place| {

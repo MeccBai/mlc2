@@ -7,18 +7,32 @@ use crate::ast::{
     types::{CompileType, UnitType},
 };
 
+use std::{collections::HashMap, sync::Arc};
+
+/// Sparse lowering view. Unchanged symbols keep borrowing the semantic arena.
+#[derive(Debug, Default)]
+struct Linkage {
+    functions: HashMap<FuncIndex, FuncSymbol>,
+    interfaces: HashMap<InterfaceIndex, InterfaceSymbol>,
+}
+
 #[derive(Debug)]
 pub struct PackageSymbolTable {
-    pub function_sources: std::collections::HashMap<FuncIndex, Vec<usize>>,
-    pub interface_sources: std::collections::HashMap<InterfaceIndex, Vec<usize>>,
+    pub(super) claims: Option<super::Workers>,
+    linkage: Option<Linkage>,
+    pub(super) completed_instances: Vec<crate::ast::linear::Callable>,
+    pub function_sources:
+        std::collections::HashMap<FuncIndex, Vec<crate::ast::linear::ReturnSource>>,
+    pub interface_sources:
+        std::collections::HashMap<InterfaceIndex, Vec<crate::ast::linear::ReturnSource>>,
     pub ctfe_worker: bool,
     pub(super) arenas: ArenaStore<SymbolTable>,
-    pub(super) names: std::collections::HashMap<String, FileId>,
-    pub(super) configs: std::collections::HashMap<FileId, Config>,
-    pub(super) exports: std::collections::HashMap<FileId, ExportTable>,
-    pub(super) aliases: std::collections::HashMap<String, (String, FileId)>,
-    pub(super) searchable: std::collections::HashMap<String, ExportSymbol>,
-    scopes: std::collections::HashMap<FileId, super::ResolveScope>,
+    pub(super) names: Arc<HashMap<String, FileId>>,
+    pub(super) configs: Arc<HashMap<FileId, Config>>,
+    pub(super) exports: Arc<HashMap<FileId, ExportTable>>,
+    pub(super) aliases: Arc<HashMap<String, (String, FileId)>>,
+    pub(super) searchable: Arc<HashMap<String, ExportSymbol>>,
+    scopes: Arc<HashMap<FileId, super::ResolveScope>>,
 }
 
 impl Default for PackageSymbolTable {
@@ -28,22 +42,68 @@ impl Default for PackageSymbolTable {
 }
 
 impl PackageSymbolTable {
+    /// Resolution needs imported signatures, bindings and cached instance
+    /// identities. Previously generated bodies remain with the coordinator.
+    pub(crate) fn worker_view(&self) -> Self {
+        let mut arenas = ArenaStore::new();
+        for (id, file) in self.arenas.iter() {
+            let view = SymbolTable {
+                declarations: file.declarations.clone(),
+                types: file.types.clone(),
+                functions: file.functions.clone(),
+                interfaces: file.interfaces.clone(),
+                generics: file.generics.clone(),
+                exported_globals: file.exported_globals.clone(),
+                globals: file.globals.clone(),
+                instances: super::InstanceTable {
+                    keys: file.instances.keys.clone(),
+                    ..Default::default()
+                },
+                global_initializers: Ok(Default::default()),
+                purity: file.purity.clone(),
+                ctfe_eligibility: file.ctfe_eligibility.clone(),
+            };
+            arenas.register(id, view).unwrap();
+        }
+        Self {
+            claims: self.claims.clone(),
+            linkage: None,
+            completed_instances: Vec::new(),
+            function_sources: Default::default(),
+            interface_sources: Default::default(),
+            ctfe_worker: self.ctfe_worker,
+            arenas,
+            names: self.names.clone(),
+            configs: self.configs.clone(),
+            exports: self.exports.clone(),
+            aliases: self.aliases.clone(),
+            searchable: self.searchable.clone(),
+            scopes: self.scopes.clone(),
+        }
+    }
+    pub fn take_completed_instances(&mut self) -> Vec<crate::ast::linear::Callable> {
+        std::mem::take(&mut self.completed_instances)
+    }
+
     pub fn new() -> Self {
         let mut arenas = ArenaStore::new();
         arenas
             .register(FileId::TYPES, SymbolTable::for_file(FileId::TYPES))
             .unwrap();
         Self {
+            linkage: None,
+            claims: None,
             function_sources: Default::default(),
+            completed_instances: Vec::new(),
             interface_sources: Default::default(),
             ctfe_worker: false,
             arenas,
-            names: std::collections::HashMap::new(),
-            configs: std::collections::HashMap::new(),
-            exports: std::collections::HashMap::new(),
-            aliases: std::collections::HashMap::new(),
-            searchable: std::collections::HashMap::new(),
-            scopes: std::collections::HashMap::new(),
+            names: Default::default(),
+            configs: Default::default(),
+            exports: Default::default(),
+            aliases: Default::default(),
+            searchable: Default::default(),
+            scopes: Default::default(),
         }
     }
 
@@ -56,8 +116,7 @@ impl PackageSymbolTable {
     }
 
     pub fn set_imports(&mut self, current: FileId, imports: impl IntoIterator<Item = FileId>) {
-        self.scopes
-            .insert(current, super::ResolveScope::new(current, imports));
+        Arc::make_mut(&mut self.scopes).insert(current, super::ResolveScope::new(current, imports));
     }
 
     pub fn resolve_scope(&self, current: FileId) -> super::ResolveScope {
@@ -146,7 +205,7 @@ impl PackageSymbolTable {
                 return Err(((*name).clone(), **span));
             }
         }
-        self.names
+        Arc::make_mut(&mut self.names)
             .extend(declarations.into_iter().map(|(name, _)| (name.clone(), id)));
         Ok(())
     }
@@ -168,7 +227,7 @@ impl PackageSymbolTable {
     }
 
     pub(crate) fn update_config(&mut self, config: &Config) {
-        self.configs.insert(config.file_id(), config.clone());
+        Arc::make_mut(&mut self.configs).insert(config.file_id(), config.clone());
     }
 
     pub fn get_type(&self, index: TypeIndex) -> &CompileType {
@@ -177,13 +236,24 @@ impl PackageSymbolTable {
             .types
             .get(index)
     }
-    pub fn get_type_mut(&mut self, index: TypeIndex) -> &mut CompileType {
-        self.file_mut(index.file_id())
-            .expect("registered type arena")
-            .types
-            .get_mut(index)
+    /// Install only after qualification of all modules succeeds.
+    pub fn install_linkage(
+        &mut self,
+        functions: HashMap<FuncIndex, FuncSymbol>,
+        interfaces: HashMap<InterfaceIndex, InterfaceSymbol>,
+    ) {
+        self.linkage = Some(Linkage {
+            functions,
+            interfaces,
+        });
     }
+
     pub fn get_function(&self, index: FuncIndex, generic: bool) -> &FuncSymbol {
+        if !generic
+            && let Some(symbol) = self.linkage.as_ref().and_then(|l| l.functions.get(&index))
+        {
+            return symbol;
+        }
         let file = self
             .file(index.file_id())
             .expect("registered function arena");
@@ -194,6 +264,11 @@ impl PackageSymbolTable {
         }
     }
     pub fn get_interface(&self, index: InterfaceIndex, generic: bool) -> &InterfaceSymbol {
+        if !generic
+            && let Some(symbol) = self.linkage.as_ref().and_then(|l| l.interfaces.get(&index))
+        {
+            return symbol;
+        }
         let file = self
             .file(index.file_id())
             .expect("registered interface arena");

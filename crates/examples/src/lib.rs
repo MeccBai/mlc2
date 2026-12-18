@@ -353,7 +353,7 @@ pub const EXAMPLES: &[Example] = &[
     ),
     example!(
         "iterator-constraints",
-        "Use a parameterized Iterator<T> constraint",
+        "Use a parameterized IterClone<T> constraint",
         "iterator_constraints",
         "Standard library",
         "first=7\n"

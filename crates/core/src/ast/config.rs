@@ -4,7 +4,10 @@ use crate::diagnostic::{
     warning::{self, WarningHandle},
 };
 use crate::parser::out::Span;
-use std::rc::Rc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 
 /// Assigned by the entry unit; also identifies the file's future arena.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -33,7 +36,7 @@ impl FileId {
 /// Share one allocator across the entry unit and all recursively loaded files.
 #[derive(Debug, Clone, Default)]
 pub struct GlobalConfig {
-    next_file_id: std::rc::Rc<std::cell::Cell<usize>>,
+    next_file_id: Arc<AtomicUsize>,
 }
 
 impl GlobalConfig {
@@ -42,9 +45,10 @@ impl GlobalConfig {
     }
 
     pub fn next_file_id(&self) -> FileId {
-        let next = self.next_file_id.get();
-        assert!(next < usize::MAX, "file identity space exhausted");
-        self.next_file_id.set(next + 1);
+        let next = self
+            .next_file_id
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+            .expect("file identity space exhausted");
         FileId::from_target(next)
     }
 
@@ -70,9 +74,8 @@ impl GlobalConfig {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub(crate) const_arguments: super::const_generic::ConstArguments,
-    pub semantic: Option<Rc<std::cell::RefCell<Vec<super::semantic::Occurrence>>>>,
-    pub ptr_size: usize,
-    pub ptr_align: usize,
+    pub semantic: Option<super::semantic::SemanticIndex>,
+    layout: TargetLayout,
     suppress_pointer_warning: bool,
     statement_locations: bool,
     pub release_build: bool,
@@ -85,10 +88,31 @@ pub struct Config {
     err_h: ErrorHandle,
     warning_h: WarningHandle,
     poisoned: bool,
-    source_lines: Option<Rc<mlc_syntax::lexer::LineTable>>,
+    source_lines: Option<Arc<mlc_syntax::lexer::LineTable>>,
 }
 
 impl Config {
+    /// Keep the source context but collect this body's effects independently.
+    pub(crate) fn worker(&self) -> Self {
+        Self {
+            err_h: ErrorHandle::new(self.err_h.file.clone()),
+            warning_h: WarningHandle::new(self.warning_h.file.clone()),
+            poisoned: false,
+            semantic: self.semantic.as_ref().map(|_| Default::default()),
+            ..self.clone()
+        }
+    }
+
+    /// Invoked by the owner in lexical order, after the worker has finished.
+    pub(crate) fn merge_worker(&mut self, worker: Self) {
+        assert_eq!(self.file_id, worker.file_id);
+        self.poisoned |= worker.poisoned;
+        self.err_h.merge(worker.err_h);
+        self.warning_h.warnings.extend(worker.warning_h.warnings);
+        if let (Some(index), Some(body)) = (&self.semantic, worker.semantic) {
+            index.append(body);
+        }
+    }
     pub fn new(
         file_id: FileId,
         system_path: Vec<String>,
@@ -101,8 +125,7 @@ impl Config {
         Self {
             const_arguments: Default::default(),
             semantic: None,
-            ptr_size: std::mem::size_of::<usize>(),
-            ptr_align: std::mem::align_of::<usize>(),
+            layout: TargetLayout::default(),
             suppress_pointer_warning: false,
             statement_locations: false,
             release_build: false,
@@ -127,14 +150,10 @@ impl Config {
     }
     pub fn set_target_layout(&mut self, layout: TargetLayout) {
         assert!(layout.ptr_size > 0 && layout.ptr_align.is_power_of_two());
-        self.ptr_size = layout.ptr_size;
-        self.ptr_align = layout.ptr_align;
+        self.layout = layout;
     }
     pub fn target_layout(&self) -> TargetLayout {
-        TargetLayout {
-            ptr_size: self.ptr_size,
-            ptr_align: self.ptr_align,
-        }
+        self.layout
     }
 
     pub fn symbol_prefix(&self) -> String {
@@ -146,7 +165,7 @@ impl Config {
     }
 
     pub fn set_source_lines(&mut self, lines: mlc_syntax::lexer::LineTable) {
-        self.source_lines = Some(std::rc::Rc::new(lines));
+        self.source_lines = Some(Arc::new(lines));
     }
 
     pub fn set_statement_locations(&mut self, enabled: bool) {

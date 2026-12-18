@@ -67,7 +67,7 @@ pub(super) fn complete(
                 span,
             ));
         }
-        binding.read_count.set(binding.read_count.get() + 1);
+        binding.read_count.increment();
         arguments.push((
             span,
             ResolvedOperand::value(

@@ -129,7 +129,9 @@ fn interface_has_priority_over_function_and_preserves_generic_kind() {
     let function = ast.symbols.functions.get_by_name(&"item".into()).unwrap();
     let mut symbol = ast.symbols.functions.get(function).clone();
     symbol.name = ast.config.symbol_name("A::item");
-    ast.symbols.functions.insert(symbol.name.clone(), symbol);
+    ast.symbols
+        .functions
+        .insert_instance(symbol.name.clone(), symbol);
     let result = ast.symbols.resolve_path(
         &ast.config,
         &TempPath {

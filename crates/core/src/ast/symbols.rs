@@ -1,7 +1,11 @@
+pub mod active;
+mod workers;
+pub(crate) use workers::Request;
+pub use workers::Workers;
 pub(in crate::ast) mod resolver;
 mod type_resolution;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::arena::{FuncArena, FuncIndex, GenericIndex, TypeArena, TypeIndex};
 use super::config::Config;
@@ -29,30 +33,69 @@ use crate::parser::{TempGlobalStmt, TempModule};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SymbolTable {
-    pub(crate) functions_declared: bool,
+    declarations: Arc<DeclarationTable>,
     pub types: TypeArena,
-    pub base_type_view: HashMap<usize, TypeIndex>,
     pub functions: FuncArena,
     pub interfaces: InterfaceArena,
-    pub(crate) operator_interfaces:
-        HashMap<(String, mlc_syntax::operators::Operator), Vec<(InterfaceIndex, bool)>>,
     pub generics: GenericTable,
     pub exported_globals: HashSet<String>,
     pub purity: std::collections::BTreeMap<String, bool>,
     pub ctfe_eligibility: std::collections::BTreeMap<String, bool>,
-    pub globals: HashMap<String, (usize, Rc<Binding>)>,
+    pub globals: HashMap<String, (usize, Arc<Binding>)>,
     pub global_initializers: Result<super::linear::GlobalInitializers, super::linear::EirError>,
+    pub instances: InstanceTable,
+}
+
+/// Declaration metadata is read-only to consumers, including instance resolution.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct DeclarationTable {
     pub names: HashSet<String>,
     pub(crate) declaration_spans: HashMap<String, crate::parser::out::Span>,
     pub usings: UsingTable,
     pub exported_usings: HashSet<String>,
-    pub(crate) instances:
+    pub(crate) operator_interfaces:
+        HashMap<(String, mlc_syntax::operators::Operator), Vec<(InterfaceIndex, bool)>>,
+    pub base_type_view: HashMap<usize, TypeIndex>,
+    pub(crate) functions_declared: bool,
+    pub(crate) function_templates: HashMap<FuncIndex, crate::parser::Scope>,
+    pub(crate) interface_templates: HashMap<InterfaceIndex, crate::parser::Scope>,
+    frozen: bool,
+}
+
+impl std::ops::Deref for SymbolTable {
+    type Target = DeclarationTable;
+    fn deref(&self) -> &Self::Target {
+        &self.declarations
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct InstanceTable {
+    pub(crate) keys:
         HashMap<ast::function::instantiate::InstanceKey, ast::function::instantiate::InstanceIndex>,
-    pub function_instances: HashMap<FuncIndex, FuncBody>,
-    pub interface_instances: HashMap<InterfaceIndex, Interface>,
+    pub functions: HashMap<FuncIndex, FuncBody>,
+    pub interfaces: HashMap<InterfaceIndex, Interface>,
 }
 
 impl SymbolTable {
+    pub(super) fn declarations_mut(&mut self) -> &mut DeclarationTable {
+        assert!(
+            !self.declarations.frozen,
+            "cannot modify frozen declaration metadata"
+        );
+        Arc::get_mut(&mut self.declarations).expect("exclusive declaration phase")
+    }
+    pub(super) fn freeze_declarations(&mut self) {
+        self.declarations_mut().frozen = true;
+        self.functions.freeze();
+        self.interfaces.freeze();
+        self.types.freeze();
+        self.generics.functions.freeze();
+        self.generics.interfaces.freeze();
+        self.generics.units.freeze();
+        self.generics.requires.freeze();
+    }
+
     pub fn declaration_span(&self, name: &str) -> Option<crate::parser::out::Span> {
         self.declaration_spans.get(name).copied()
     }
@@ -69,23 +112,18 @@ impl SymbolTable {
         Self {
             types,
             functions: FuncArena::for_file(file_id),
-            functions_declared: false,
             interfaces: InterfaceArena::for_file(file_id),
-            operator_interfaces: HashMap::new(),
             generics: GenericTable::for_file(file_id),
             globals: HashMap::new(),
             exported_globals: HashSet::new(),
             purity: Default::default(),
             ctfe_eligibility: Default::default(),
             global_initializers: Ok(Default::default()),
-            names: HashSet::new(),
-            declaration_spans: HashMap::new(),
-            usings: UsingTable::new(),
-            exported_usings: HashSet::new(),
-            base_type_view: view,
-            instances: HashMap::new(),
-            function_instances: HashMap::new(),
-            interface_instances: HashMap::new(),
+            declarations: Arc::new(DeclarationTable {
+                base_type_view: view,
+                ..Default::default()
+            }),
+            instances: InstanceTable::default(),
         }
     }
 

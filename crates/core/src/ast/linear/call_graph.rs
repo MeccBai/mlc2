@@ -41,19 +41,21 @@ impl Callable {
     }
     pub fn is_instance(self, file: &SymbolTable) -> bool {
         match self {
-            Self::Function(id) => file.function_instances.contains_key(&id),
-            Self::Interface(id) => file.interface_instances.contains_key(&id),
+            Self::Function(id) => file.instances.functions.contains_key(&id),
+            Self::Interface(id) => file.instances.interfaces.contains_key(&id),
         }
     }
     pub fn instance(self, file: &SymbolTable) -> Option<Function> {
         match self {
             Self::Function(id) => file
-                .function_instances
+                .instances
+                .functions
                 .get(&id)
                 .cloned()
                 .map(Function::Func),
             Self::Interface(id) => file
-                .interface_instances
+                .instances
+                .interfaces
                 .get(&id)
                 .cloned()
                 .map(Function::Interface),

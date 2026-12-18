@@ -14,7 +14,7 @@ use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::infer::operator_type;
 use crate::parser::out::{Span, Spanned, TempExpr, TempForBinding, TempScope};
 use mlc_syntax::operators::Operator;
-use std::{cell::Cell, rc::Rc};
+use std::sync::Arc;
 
 impl Statement {
     pub(super) fn create_for(
@@ -38,21 +38,22 @@ impl Statement {
         let ty = ty.with_immutability(false, symbols);
         let iterator_init =
             build::prepare(config, iterator, ty, span, symbols).map(|(input, _)| input);
-        let iterator = Rc::new(Binding {
+        let iterator = Arc::new(Binding {
             constant: Default::default(),
-            read_count: Cell::new(3),
+            read_count: 3.into(),
             declaration_span: span,
             name: format!("$for.{}.{}", binding.0, binding.1.start),
             var_type: ty,
         });
         let mut calls = Vec::new();
         let mut methods = Vec::new();
-        let accessor = if mode == TempForBinding::Clone {
-            "get_clone"
-        } else {
-            "get_ref"
+        let accessor = match mode {
+            TempForBinding::Clone => ("get_clone", false),
+            TempForBinding::Ref => ("get_ref", false),
+            TempForBinding::MutRef => ("get_mut", true),
         };
-        for (name, mutable_self) in [(accessor, false), ("has_next", false), ("to_next", true)] {
+        let protocol = [accessor, ("has_next", false), ("to_next", true)];
+        for (name, mutable_self) in protocol {
             let Some((index, generic)) = associated_candidate(owner, name, symbols) else {
                 let reason = if name == "get_clone" {
                     "missing get_clone() -> T".into()
@@ -161,13 +162,16 @@ impl Statement {
                     || !matches!(
                         symbols.get_type(returned).unqualified(symbols),
                         CompileType::Ref(reference) if !reference.ownership
-                            && (mode != TempForBinding::MutRef || reference.mut_base)
                     )
                 {
                     return invalid_iterator(
                         config,
                         mode,
-                        "get_ref() must return a compatible reference",
+                        if mode == TempForBinding::MutRef {
+                            "get_mut(mut self) must return $mut T"
+                        } else {
+                            "get_ref(self) must return $T"
+                        },
                         span,
                     );
                 }
@@ -176,13 +180,11 @@ impl Statement {
             }
         };
         let boolean = symbols.get_base(DataType::Boolean, 8, true);
-        for ((name, returned, mutable_self), index) in [
-            (accessor, Some(returned), false),
-            ("has_next", Some(boolean), false),
-            ("to_next", None, true),
-        ]
-        .into_iter()
-        .zip(methods)
+        for (((name, mutable_self), index), returned) in
+            protocol
+                .into_iter()
+                .zip(methods)
+                .zip([Some(element_type), Some(boolean), None])
         {
             let requirement = InterfaceRequire {
                 name: name.into(),
@@ -202,7 +204,7 @@ impl Statement {
             source: value,
             target,
         });
-        let element = Rc::new(Binding {
+        let element = Arc::new(Binding {
             constant: Default::default(),
             read_count: Default::default(),
             declaration_span: binding.1,
@@ -253,10 +255,10 @@ fn invalid_iterator(
     reason: &str,
     span: Span,
 ) -> Statement {
-    let requirement = if mode == TempForBinding::MutRef {
-        "IteratorMut<T>"
-    } else {
-        "Iterator<T> or IteratorMut<T>"
+    let requirement = match mode {
+        TempForBinding::Clone => "IterClone<T>",
+        TempForBinding::Ref => "IterRef<T>",
+        TempForBinding::MutRef => "IterMut<T>",
     };
     config.submit_error(
         CompileError::IllegalUse(IllegalUseError::InvalidIterator {

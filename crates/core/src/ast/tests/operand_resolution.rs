@@ -23,6 +23,32 @@ fn literal(kind: TempLiteralKind, text: &str) -> TempExpr {
 }
 
 #[test]
+fn ordinary_references_reject_null_literals() {
+    valid(
+        "resource Handle:$i32{null=null;deconstruct=release(self);} func release(p:$i32){} func main(){var h:res<Handle> = null;}",
+    );
+    for source in [
+        "func main(){val p:$i32=null;}",
+        "#[unsafe]# func main(){var p:$i32=null;}",
+        "func read(p:$i32){}func main(){read(null);}",
+        "func bad()->$i32{return null;}",
+        "unit Cell{pub p:$i32;};func main(){val c=Cell{null};}",
+        "func main(){val a:[$i32:1]=[null];}",
+        "func main(){var n=0;var p=@n;p=null;}",
+        "unit Cell{pub p:$i32;};func main(){var n=0;var c=Cell{@n};c.p=null;}",
+    ] {
+        assert_error(
+            source,
+            "null",
+            CompileError::IllegalUse(IllegalUseError::TypeMismatched {
+                expected: "$i32".into(),
+                found: "null".into(),
+            }),
+        );
+    }
+}
+
+#[test]
 fn global_bindings_reject_mutability_and_direct_reference_types() {
     assert_error(
         "global var counter = 1;",
@@ -32,8 +58,8 @@ fn global_bindings_reject_mutability_and_direct_reference_types() {
     for (declaration, at) in [
         ("global val p = @n;", "@n"),
         ("global val p:$i32 = @n;", "$i32"),
-        ("global val p:$mut i32 = null;", "$mut i32"),
-        ("global val p:$$i32 = null;", "$$i32"),
+        ("global val p:$mut i32 = todo();", "$mut i32"),
+        ("global val p:$$i32 = todo();", "$$i32"),
     ] {
         let source = format!("global const n = 1; {declaration}");
         assert_error(
@@ -234,7 +260,7 @@ fn ordinary_call_never_falls_back_to_the_same_named_generic() {
             assert!(resolved.is_err());
             assert!(config.is_poisoned());
         }
-        assert!(symbols.function_instances.is_empty());
+        assert!(symbols.instances.functions.is_empty());
     }
 }
 

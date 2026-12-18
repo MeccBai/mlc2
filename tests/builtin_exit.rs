@@ -323,6 +323,7 @@ fn debug_vec_accessors_abort_on_invalid_index() {
         "var iter=values.iter();iter.get_ref();",
         "var iter=values.iter();iter.get_clone();",
         "var iter=values.iter_mut();iter.get_ref();",
+        "var iter=values.iter_mut();iter.get_mut();",
         "var iter=values.iter_mut();iter.get_clone();",
     ] {
         let (_, result) = invoke_with_args(

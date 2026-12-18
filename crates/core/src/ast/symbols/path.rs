@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::{StatementContext, SymbolTable};
 use crate::ast::{
@@ -33,7 +33,7 @@ pub const PATH_SEARCH_ORDER: [PathSymbolKind; 7] = [
 #[derive(Debug, Clone)]
 pub enum PathSymbol {
     GenericParameter(GenericIndex),
-    Variable(Rc<Binding>),
+    Variable(Arc<Binding>),
     EnumValue(crate::ast::operand::EnumValue),
     Interface {
         index: InterfaceIndex,

@@ -5,7 +5,7 @@ fn infers_associated_swap_and_reuses_explicit_instances() {
     let ast = valid(
         "unit Base {}; pub Base::func<T> swap(a:$mut T,b:$mut T) { val temp=$a; $a=$b; $b=temp; } func main() { var a=10; var b=100; var fa=20.0; var fb=80.0; Base::swap(@mut a,@mut b); Base::swap(@mut fa,@mut fb); Base::swap<i32>(@mut a,@mut b); Base::swap<f64>(@mut fa,@mut fb); }",
     );
-    assert_eq!(ast.symbols.interface_instances.len(), 2);
+    assert_eq!(ast.symbols.instances.interfaces.len(), 2);
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn infers_swap_references_and_reuses_the_explicit_instance() {
     let ast = valid(
         "generic Base { std::generic::is_integer; }; func<T:Base> swap(a:$mut T,b:$mut T) { var temporary = $a; $a = $b; $b = temporary; } func main() { var a = 1; var b = 2; swap(@mut a,@mut b); swap<i32>(@mut a,@mut b); }",
     );
-    assert_eq!(ast.symbols.function_instances.len(), 1);
+    assert_eq!(ast.symbols.instances.functions.len(), 1);
 }
 
 #[test]

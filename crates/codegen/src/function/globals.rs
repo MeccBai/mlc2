@@ -29,7 +29,7 @@ impl<'a> FunctionGenerator<'a> {
             StackPosition::default(),
             "function.return".into(),
         );
-        let mut generated = generator.finish(false);
+        let mut generated = generator.finish(false).render();
         generated.ir = generated.ir.replacen("define ", "define internal ", 1);
         generated
     }

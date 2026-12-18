@@ -1,8 +1,15 @@
 use crate::ast::symbols::Resolution;
+
+// Test-only statements and production EIR must both remain shareable.
+const _: () = {
+    const fn shared<T: Send + Sync>() {}
+    shared::<super::linear::LinearBody>();
+    shared::<super::Function>();
+};
 use crate::visibility::TempVisibilityExt;
 use std::{
     collections::{HashMap, HashSet},
-    rc::Rc,
+    sync::Arc,
 };
 
 use crate::ast::arena::{FuncIndex, InterfaceIndex, get_ident};
@@ -20,7 +27,7 @@ use crate::parser::Scope;
 use crate::parser::out::{TempFuncSymbol, TempInterfaceSymbol, TempType, TempVisibility};
 
 pub(crate) mod bindings;
-pub(crate) mod constant;
+mod constant;
 pub(crate) mod instantiate;
 pub use instantiate::InstantiationActives;
 
@@ -30,7 +37,7 @@ use super::linear::VariableId;
 pub struct FuncBody {
     pub span: Span,
     pub symbol: FuncIndex,
-    pub eir: Result<Rc<super::linear::LinearBody>, super::linear::EirError>,
+    pub eir: Result<Arc<super::linear::LinearBody>, super::linear::EirError>,
     #[cfg(test)]
     pub body: Vec<Statement>,
 }
@@ -60,7 +67,7 @@ pub struct FuncSymbol {
 pub struct Interface {
     pub span: Span,
     pub symbol: InterfaceIndex,
-    pub eir: Result<Rc<super::linear::LinearBody>, super::linear::EirError>,
+    pub eir: Result<Arc<super::linear::LinearBody>, super::linear::EirError>,
     #[cfg(test)]
     pub body: Vec<Statement>,
 }
@@ -544,7 +551,7 @@ fn plan_checked_body(
     parameters: Vec<VariableId>,
     return_type: Option<TypeIndex>,
     span: Span,
-) -> Result<Rc<super::linear::LinearBody>, super::linear::EirError> {
+) -> Result<Arc<super::linear::LinearBody>, super::linear::EirError> {
     if config.is_poisoned() {
         return Err(super::linear::EirError { span });
     }
@@ -577,7 +584,7 @@ fn plan_checked_body(
         );
         return Err(super::linear::EirError { span });
     }
-    Ok(Rc::new(eir))
+    Ok(Arc::new(eir))
 }
 
 #[cfg(test)]

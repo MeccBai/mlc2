@@ -10,7 +10,17 @@ pub(super) enum Layout {
     Float {
         size: usize,
     },
-    String,
+    String {
+        size: usize,
+        data_offset: usize,
+        length_offset: usize,
+    },
+    Array {
+        size: usize,
+        stride: usize,
+        length: usize,
+        element: Box<Layout>,
+    },
     Aggregate {
         size: usize,
         fields: Vec<(usize, Layout)>,
@@ -31,26 +41,29 @@ impl Layout {
             CompileType::Ref(_) | CompileType::Function(_) => {
                 return Err("Constant function results cannot contain pointers".into());
             }
-            CompileType::Str => Self::String,
-            CompileType::List(list) => Self::Aggregate {
+            CompileType::Str => {
+                let pair = symbols.target_layout().str_layout();
+                Self::String {
+                    size: pair.size,
+                    data_offset: pair.data.offset,
+                    length_offset: pair.length.offset,
+                }
+            }
+            CompileType::List(list) => Self::Array {
                 size: ty.size(symbols),
-                fields: (0..list.length)
-                    .map(|i| {
-                        Ok((
-                            i * list.element_type.size(symbols),
-                            Self::of(list.element_type, symbols)?,
-                        ))
-                    })
-                    .collect::<Result<_, String>>()?,
+                stride: list.element_type.layout(symbols).stride(),
+                length: list.length,
+                element: Box::new(Self::of(list.element_type, symbols)?),
             },
             CompileType::Unit(unit) if unit.variant.is_none() => {
-                let mut offset: usize = 0;
-                let mut fields = Vec::new();
-                for member in &unit.members {
-                    offset = offset.next_multiple_of(member.member_type.align(symbols));
-                    fields.push((offset, Self::of(member.member_type, symbols)?));
-                    offset += member.member_type.size(symbols);
-                }
+                let fields = unit
+                    .members
+                    .iter()
+                    .zip(unit.field_layouts(symbols))
+                    .map(|(member, field)| {
+                        Ok((field.offset, Self::of(member.member_type, symbols)?))
+                    })
+                    .collect::<Result<_, String>>()?;
                 Self::Aggregate {
                     size: ty.size(symbols),
                     fields,
@@ -61,10 +74,11 @@ impl Layout {
     }
     pub(super) fn size(&self) -> usize {
         match self {
-            Self::Integer { size, .. } | Self::Float { size } | Self::Aggregate { size, .. } => {
-                *size
-            }
-            Self::String => std::mem::size_of::<usize>() + 8,
+            Self::Integer { size, .. }
+            | Self::Float { size }
+            | Self::Aggregate { size, .. }
+            | Self::Array { size, .. }
+            | Self::String { size, .. } => *size,
         }
     }
 }

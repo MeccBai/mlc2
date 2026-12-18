@@ -141,7 +141,7 @@ impl IrGenerator {
                 }
                 generator.add_declaration(call);
             }
-            generator.bodys.push_str(&generated.ir);
+            generator.auxiliary_ir.push_str(&generated.ir);
             generator.initializers.push(name);
         });
     }

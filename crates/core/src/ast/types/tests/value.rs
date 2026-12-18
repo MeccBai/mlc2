@@ -62,7 +62,13 @@ fn pointer_size_and_alignment_follow_config_for_all_type_queries() {
         ptr_size: 4,
         ptr_align: 4,
     });
-    assert_eq!((config.ptr_size, config.ptr_align), (4, 4));
+    assert_eq!(
+        (
+            config.target_layout().ptr_size,
+            config.target_layout().ptr_align
+        ),
+        (4, 4)
+    );
     let mut symbols = SymbolTable::new();
     symbols.types.layout = config.target_layout();
     let integer = symbols.get_base(DataType::Integer, 32, true);
@@ -73,8 +79,10 @@ fn pointer_size_and_alignment_follow_config_for_all_type_queries() {
         assert_eq!(ty.align(&symbols), 4);
         assert_eq!(symbols.types.get(ty).size(&symbols), 4);
     }
-    config.ptr_size = 16;
-    config.ptr_align = 16;
+    config.set_target_layout(crate::ast::config::TargetLayout {
+        ptr_size: 16,
+        ptr_align: 16,
+    });
     symbols.types.layout = config.target_layout();
     for ty in [reference, function] {
         assert_eq!(ty.size(&symbols), 16);

@@ -117,11 +117,14 @@ unsafe fn read(layout: &Layout, data: *const u8) -> Value {
                 }
                 .to_string(),
             ),
-            Layout::String => {
-                let pointer = std::ptr::read_unaligned(data.cast::<*const u8>());
+            Layout::String {
+                data_offset,
+                length_offset,
+                ..
+            } => {
+                let pointer = std::ptr::read_unaligned(data.add(*data_offset).cast::<*const u8>());
                 let length =
-                    std::ptr::read_unaligned(data.add(std::mem::size_of::<usize>()).cast::<u64>())
-                        as usize;
+                    std::ptr::read_unaligned(data.add(*length_offset).cast::<u64>()) as usize;
                 Value::String(if length == 0 {
                     String::new()
                 } else {
@@ -129,6 +132,16 @@ unsafe fn read(layout: &Layout, data: *const u8) -> Value {
                         .into_owned()
                 })
             }
+            Layout::Array {
+                stride,
+                length,
+                element,
+                ..
+            } => Value::Array(
+                (0..*length)
+                    .map(|i| read(element, data.add(i * stride)))
+                    .collect(),
+            ),
             Layout::Aggregate { fields, .. } => Value::Array(
                 fields
                     .iter()

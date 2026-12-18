@@ -7,7 +7,7 @@ use crate::ast::{
 };
 use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::parser::out::{Span, TempEnvBinding, TempScope};
-use std::rc::Rc;
+use std::sync::Arc;
 
 pub(super) fn build(
     config: &mut Config,
@@ -46,7 +46,7 @@ pub(super) fn build(
             return Statement::Poison;
         }
         let name = entry.name;
-        let binding = Rc::new(Binding {
+        let binding = Arc::new(Binding {
             name: format!("$env_{name}"),
             var_type: result.ty.with_immutability(true, symbols),
             declaration_span: entry.name_span,

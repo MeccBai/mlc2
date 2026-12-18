@@ -21,6 +21,17 @@ pub(super) fn build(
     progress: &Progress,
     objects_only: bool,
 ) -> Result<Option<std::path::PathBuf>, Report> {
+    let paths = prepare(cli, global, root, name, progress)?;
+    prepared(cli, paths, entry, name, kind, progress, objects_only)
+}
+
+pub(super) fn prepare(
+    cli: &Cli,
+    global: &GlobalConfig,
+    root: &Path,
+    name: Option<&str>,
+    progress: &Progress,
+) -> Result<PathResolver, Report> {
     let mut timing = mlc_builder::timing::Timer::new("build");
     progress.stage("Discovering sources", 0);
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -60,15 +71,24 @@ pub(super) fn build(
         paths.requirements = requirements.clone();
     }
     paths.package_identity = cli.package_identity.clone();
-    {
-        // Package preparation can recursively build into shared installation caches.
-        static PACKAGE_PREPARATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _guard = (progress.multiple_targets && name.is_some())
-            .then(|| PACKAGE_PREPARATION.lock().unwrap());
-        paths.resolve_packages()?;
-        packages::prepare(cli, global, &mut paths, progress)?;
-    }
+    paths.resolve_packages()?;
+    packages::prepare(cli, global, &mut paths, progress)?;
     timing.mark("config_packages");
+    Ok(paths)
+}
+
+pub(super) fn prepared(
+    cli: &Cli,
+    mut paths: PathResolver,
+    entry: &Path,
+    name: Option<&str>,
+    kind: TargetKind,
+    progress: &Progress,
+    objects_only: bool,
+) -> Result<Option<std::path::PathBuf>, Report> {
+    let mut timing = mlc_builder::timing::Timer::new("build");
+    let output_root = paths.build_root.clone();
+    let mode = paths.mode;
     let output = output_root.join(mode.directory());
     if entry.is_dir() && paths.package_identity.is_none() {
         let name = name.ok_or("Library directory builds require a target name")?;
@@ -99,9 +119,6 @@ pub(super) fn build(
         return Err("Debug line tables currently require a Windows target".into());
     }
     let optimized = mode.optimized();
-    if cli.jobs == Some(0) {
-        return Err("--jobs must be greater than zero".into());
-    }
     let linking = !objects_only && !matches!(cli.command, Commands::Ll { .. });
     let stem = name
         .map(str::to_owned)
@@ -205,6 +222,11 @@ pub(super) fn build(
     }
     timing.mark("frontend");
     for (id, path) in generated.ctfe {
+        // Setup visits every source as an entry. Only that visit owns its
+        // published host object, independent of macros expanded by consumers.
+        if matches!(cli.command, Commands::Setup { .. }) && id != plan.entry.0 {
+            continue;
+        }
         plan.targets[id].ctfe = Some(path);
     }
     if isolated_target.is_some() {
@@ -256,11 +278,7 @@ pub(super) fn build(
         compiler_id: format!("mlc-build-{}", mlc_manifest::BUILD_NUMBER),
         compiler_options: vec![format!("kind={kind:?}"), format!("debug-lines-v3={debug}")],
         module_fingerprints,
-        workers: cli.jobs.unwrap_or_else(|| {
-            std::thread::available_parallelism()
-                .map(usize::from)
-                .unwrap_or(1)
-        }),
+        workers: rayon::current_num_threads(),
     };
     let pending = deps.map(|deps| {
         let graph = deps.capture(&plan);

@@ -32,16 +32,28 @@ impl Symbols {
                 }
                 TempGlobalStmt::Import(_) => {}
                 item => {
-                    let mut item = item.clone();
-                    match &mut item {
-                        TempGlobalStmt::Func(v) => v.body = None,
-                        TempGlobalStmt::Interface(v) => v.body = None,
-                        TempGlobalStmt::MacroFunc(v) => {
-                            v.pre = None;
-                            v.body.statements.clear();
-                        }
-                        _ => {}
-                    }
+                    let item = match item {
+                        TempGlobalStmt::Func(v) => TempGlobalStmt::Func(TempFunc {
+                            symbol: v.symbol.clone(),
+                            body: None,
+                        }),
+                        TempGlobalStmt::Interface(v) => TempGlobalStmt::Interface(TempInterface {
+                            symbol: v.symbol.clone(),
+                            body: None,
+                        }),
+                        TempGlobalStmt::MacroFunc(v) => TempGlobalStmt::MacroFunc(TempMacroFunc {
+                            receiver: v.receiver.clone(),
+                            visibility: v.visibility,
+                            name: v.name.clone(),
+                            name_span: v.name_span,
+                            generics: v.generics.clone(),
+                            params: v.params.clone(),
+                            return_type: v.return_type.clone(),
+                            pre: None,
+                            body: TempScope { statements: vec![] },
+                        }),
+                        _ => item.clone(),
+                    };
                     symbols.inner.push((item, *span));
                 }
             }

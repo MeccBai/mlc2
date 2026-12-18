@@ -4,6 +4,31 @@ use crate::ast::config::{Config, FileId};
 use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::parser::out::Span;
 
+/// Run within an existing owner scope, without access to implementations
+/// supplied by the instantiating module. Check names before resolving bounds.
+pub(crate) fn definition_site<R>(
+    symbols: &mut dyn Resolution,
+    arguments: impl IntoIterator<Item = crate::ast::TypeIndex>,
+    work: impl FnOnce(&mut dyn Resolution) -> R,
+) -> Result<R, String> {
+    let owner = symbols.local().types.file_id();
+    for ty in arguments {
+        if let Some(name) =
+            crate::ast::types::visibility::unavailable_type(ty, symbols, &|name, _, _| {
+                symbols.visible_type_name(owner, name).is_some()
+            })
+        {
+            return Err(name);
+        }
+    }
+    let previous = symbols.select_definition_site();
+    let result = work(symbols);
+    if let Some(previous) = previous {
+        symbols.restore_scope(previous);
+    }
+    Ok(result)
+}
+
 pub(crate) fn in_owner<R>(
     config: &mut Config,
     symbols: &mut dyn Resolution,

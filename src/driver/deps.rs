@@ -42,6 +42,8 @@ struct Snapshot {
 
 #[derive(Serialize, Deserialize)]
 struct Module {
+    #[serde(skip)]
+    publishes_host: bool,
     name: String,
     file: Option<PathBuf>,
     source: String,
@@ -146,7 +148,7 @@ impl Dependencies {
             Vec::new()
         };
         let config = semantic_hash(&(
-            "project-triplet-universal-v2",
+            "project-triplet-universal-v4-macro-roots",
             mlc_builder::paths::HOST_TRIPLET,
             roots,
             options,
@@ -216,6 +218,7 @@ impl Dependencies {
             plan.targets
                 .iter()
                 .map(|t| Module {
+                    publishes_host: t.ctfe.is_some(),
                     name: t.module_name.clone(),
                     file: (!matches!(t.input, TargetInput::Builtin(_))).then(|| t.file.clone()),
                     source: match &t.input {
@@ -275,6 +278,7 @@ impl Dependencies {
                 checks += 1;
             }
             if !matches!(result, NodeResult::Built(_))
+                && !module.publishes_host
                 && let Some(&(old, snapshot)) = previous.get(file)
                 && !self.dirty.contains(file)
                 && (declaration || old.source == module.source)
@@ -301,7 +305,9 @@ impl Dependencies {
             module.interface = signature.symbols_hash;
             module.generic = signature.generic_hash;
             module.object = artifact.object_hash.clone();
-            if let Some(digest) = &meta.ctfe_hash {
+            if (declaration || module.publishes_host)
+                && let Some(digest) = &meta.ctfe_hash
+            {
                 record(
                     artifact.path.with_extension(mlc_manifest::CTFE_EXTENSION),
                     Some(digest.clone()),

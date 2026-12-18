@@ -59,7 +59,7 @@ fn invalid_iterator_preserves_span() {
         "func main() { for i in true { var a = missing; } }",
         "true",
         CompileError::IllegalUse(IllegalUseError::InvalidIterator {
-            requirement: "Iterator<T> or IteratorMut<T>",
+            requirement: "IterClone<T>",
             reason: "missing get_clone() -> T".into(),
         }),
     );

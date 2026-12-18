@@ -512,6 +512,23 @@ func main()->i32{
     );
 }
 #[test]
+fn shared_mutex_reference_cannot_escape() {
+    check(
+        r#"
+import std;
+func bad(m:$std::Mutex<i32>)->$i32{
+    val g=m->get();
+    return g.get_ref();
+}
+func main()->i32{
+    val m=std::Mutex<i32>::new(0);
+    return $bad(@m);
+}
+"#,
+        Some("outlives this function"),
+    );
+}
+#[test]
 fn mutex_reference_cannot_escape() {
     check(
         r#"

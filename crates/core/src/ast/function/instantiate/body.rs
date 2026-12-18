@@ -40,7 +40,7 @@ fn build_body(
     for (name, (ty, value)) in config.const_arguments.clone() {
         context.insert_parameter(
             config,
-            std::rc::Rc::new(crate::ast::statement::Binding {
+            std::sync::Arc::new(crate::ast::statement::Binding {
                 constant: crate::ast::statement::BindingConstant::Value(value),
                 read_count: Default::default(),
                 declaration_span: span,

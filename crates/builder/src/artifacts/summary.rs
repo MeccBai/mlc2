@@ -93,10 +93,10 @@ mod tests {
         symbols.summary.purity.insert("read".into(), false);
         let purity = symbols.public_hash().unwrap();
         assert_ne!(empty, purity);
-        symbols
-            .summary
-            .return_sources
-            .insert("borrow".into(), vec![0]);
+        symbols.summary.return_sources.insert(
+            "borrow".into(),
+            vec![mlc_core::ast::linear::ReturnOrigin::Direct(0).into()],
+        );
         let sources = symbols.public_hash().unwrap();
         assert_ne!(purity, sources);
         symbols
@@ -110,7 +110,7 @@ mod tests {
         );
         let value = serde_json::to_value(&symbols).unwrap();
         assert_eq!(value["Purity"]["read"], false);
-        assert_eq!(value["ReturnSources"]["borrow"][0], 0);
+        assert_eq!(value["ReturnSources"]["borrow"][0]["origin"]["Direct"], 0);
         assert_eq!(value["GlobalSignatures"]["n"][0], "i32");
         let public = symbols.public_hash().unwrap();
         symbols

@@ -1,5 +1,6 @@
 use crate::Error;
 use mlc_syntax::parser::out::*;
+use std::alloc::Layout;
 use std::collections::{HashMap, HashSet};
 
 pub(super) fn module(module: &TempModule) -> Result<(), Error> {
@@ -84,44 +85,34 @@ fn accessible(name: &str, span: Span) -> Result<(), Error> {
 fn layout(
     ty: &TempType,
     units: &HashMap<&str, &TempUnit>,
-    layouts: &mut HashMap<String, (usize, usize)>,
-) -> Option<(usize, usize)> {
+    layouts: &mut HashMap<String, Layout>,
+) -> Option<Layout> {
     if let TempType::Path(path) = ty {
         if let Some(layout) = layouts.get(&path.segments[0]) {
             return Some(*layout);
         }
     }
     let result = match ty {
-        TempType::Reference { .. } => (8, 8),
+        TempType::Reference { .. } => Layout::from_size_align(8, 8).ok()?,
         TempType::Array { element, length } => {
-            let (size, align) = layout(&element.0, units, layouts)?;
-            (size.checked_mul(*length)?, align)
+            let element = layout(&element.0, units, layouts)?;
+            Layout::from_size_align(element.size().checked_mul(*length)?, element.align()).ok()?
         }
         TempType::Path(path) => match path.segments[0].as_str() {
-            "bool" | "i8" | "u8" => (1, 1),
-            "i16" | "u16" => (2, 2),
-            "i32" | "u32" | "f32" => (4, 4),
-            "i64" | "u64" | "f64" => (8, 8),
+            "bool" | "i8" | "u8" => Layout::from_size_align(1, 1).ok()?,
+            "i16" | "u16" => Layout::from_size_align(2, 2).ok()?,
+            "i32" | "u32" | "f32" => Layout::from_size_align(4, 4).ok()?,
+            "i64" | "u64" | "f64" => Layout::from_size_align(8, 8).ok()?,
             name => {
-                let mut offset = 0usize;
-                let mut alignment = 1;
+                let mut record = Layout::new::<()>();
                 for member in &units[name].members {
-                    let (size, align) = layout(&member.ty.0, units, layouts)?;
-                    offset = offset.checked_add(align - 1)? & !(align - 1);
-                    offset = offset.checked_add(size)?;
-                    alignment = alignment.max(align);
+                    record = record.extend(layout(&member.ty.0, units, layouts)?).ok()?.0;
                 }
-                (
-                    (offset.checked_add(alignment - 1)? & !(alignment - 1)),
-                    alignment,
-                )
+                record.pad_to_align()
             }
         },
         _ => return None,
     };
-    if result.0 > isize::MAX as usize {
-        return None;
-    }
     if let TempType::Path(path) = ty {
         layouts.insert(path.segments[0].clone(), result);
     }

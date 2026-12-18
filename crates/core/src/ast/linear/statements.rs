@@ -14,6 +14,14 @@ impl LinearBody {
             Statement::SourcePosition(span) => Stmt::SourcePosition(span),
             Statement::LoweringError(error) => return Err(error),
             Statement::Poison => unreachable!("poisoned statement reached linear lowering"),
+            Statement::CompoundPlace(var, place) => {
+                let initializer = self.append_operand(place);
+                self.expressions[initializer.0].block_temporaries = true;
+                Stmt::Declare {
+                    binding: var.as_ref().into(),
+                    initializer,
+                }
+            }
             Statement::VariableDecl(var, initializer) => Stmt::Declare {
                 binding: var.as_ref().into(),
                 initializer: self.append_operand(initializer),

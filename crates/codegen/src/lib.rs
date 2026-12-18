@@ -22,6 +22,7 @@ use mlc_core::ast::types;
 pub use value::LlvmValue;
 mod debug;
 mod deconstruct;
+
 pub use debug::CodegenConfig;
 pub mod error;
 pub mod expr;
@@ -43,11 +44,10 @@ pub struct IrGenerator {
     defines: String,
     declarations: Vec<(String, std::ops::Range<usize>)>,
     initializers: Vec<String>,
-    bodys: String,
+    auxiliary_ir: String,
+    bodies: Vec<String>,
     errors: error::GenerationErrorHandle,
 }
-
-use mlc_manifest::IR_RESERVE_SIZE;
 
 impl IrGenerator {
     pub fn new(tiplet: String) -> IrGenerator {
@@ -58,8 +58,7 @@ impl IrGenerator {
         let coff = tiplet.contains("windows");
         let mut header = format!("target triple =  \"{}\"\n", tiplet);
 
-        let mut bodys = String::new();
-        bodys.reserve(IR_RESERVE_SIZE);
+        let auxiliary_ir = String::new();
         header.reserve(1024 * 10);
 
         IrGenerator {
@@ -77,7 +76,8 @@ impl IrGenerator {
             defines: String::new(),
             declarations: Vec::new(),
             initializers: Vec::new(),
-            bodys,
+            auxiliary_ir,
+            bodies: Vec::new(),
             errors: error::GenerationErrorHandle::default(),
         }
     }
@@ -87,7 +87,12 @@ impl IrGenerator {
         task: impl Into<String>,
         work: impl FnOnce(&mut Self) -> T,
     ) -> Option<T> {
-        let lengths = (self.header.len(), self.defines.len(), self.bodys.len());
+        let lengths = (
+            self.header.len(),
+            self.defines.len(),
+            self.auxiliary_ir.len(),
+            self.bodies.len(),
+        );
         let symbol_count = self.symbol_order.len();
         let string_count = self.strings.len();
         let declaration_count = self.declarations.len();
@@ -100,7 +105,8 @@ impl IrGenerator {
             self.strings.truncate(string_count);
             self.header.truncate(lengths.0);
             self.defines.truncate(lengths.1);
-            self.bodys.truncate(lengths.2);
+            self.auxiliary_ir.truncate(lengths.2);
+            self.bodies.truncate(lengths.3);
             self.declarations.truncate(declaration_count);
             self.initializers.truncate(initializer_count);
             while self.symbol_order.len() > symbol_count {
@@ -134,7 +140,10 @@ impl IrGenerator {
                 self.header.push_str(&self.defines[range.clone()]);
             }
         }
-        self.header.push_str(&self.bodys);
+        self.header
+            .reserve(self.auxiliary_ir.len() + self.bodies.iter().map(String::len).sum::<usize>());
+        self.header.push_str(&self.auxiliary_ir);
+        self.header.extend(self.bodies);
         if let Some(debug) = self.debug {
             self.header.push_str(&debug.finish());
         }
@@ -148,12 +157,13 @@ impl IrGenerator {
         }
 
         let members = if let Some(variant) = &unit.variant {
-            let align = variant.align(symbols);
+            let layout = variant.layout(symbols);
+            let align = layout.payload.align;
             vec![
-                instruction::LlvmType::Int(32),
+                instruction::LlvmType::Int((layout.tag.size * 8) as u32),
                 instruction::LlvmType::Array {
                     element: Box::new(instruction::LlvmType::Int((align * 8) as u32)),
-                    length: variant.payload_size(symbols) / align,
+                    length: layout.payload.size / align,
                 },
             ]
         } else {
@@ -204,8 +214,17 @@ impl IrGenerator {
 
     /// Emit a body into a supplementary module without re-defining its owner's globals.
     pub fn generate_body(&mut self, package: &PackageSymbolTable, func: Function) {
-        // Include signature construction in the isolated task too.
-        let task = match &func {
+        if let Some((debug, lowered)) = self.lower_body(package, &func) {
+            self.append_body(package, func, debug, || lowered.render());
+        }
+    }
+
+    fn lower_body(
+        &mut self,
+        package: &PackageSymbolTable,
+        func: &Function,
+    ) -> Option<(bool, function::LoweredFunction)> {
+        let task = match func {
             Function::Func(f) => package.get_function(f.symbol, false).name.clone(),
             Function::Interface(f) => package.get_interface(f.symbol, false).name.clone(),
         };
@@ -213,18 +232,18 @@ impl IrGenerator {
             if let Ok(body) = func.eir() {
                 generator.declare_globals(body, package);
             }
-            let abi = match &func {
+            let abi = match func {
                 Function::Func(f) => package.get_function(f.symbol, false).llvm_func(package),
                 Function::Interface(f) => package.get_interface(f.symbol, false).llvm_func(package),
             };
             let abi = abi.unwrap_or_else(|error| error.abort_generation());
             if !generator.remember_symbol(format!("definition::{}", abi.name())) {
-                return;
+                return None;
             }
             let source_debug =
-                generator.debug.is_some() && debug::has_source_body(&func, abi.name(), package);
-            let generated = function::FunctionGenerator::generate_for_debug(
-                &func,
+                generator.debug.is_some() && debug::has_source_body(func, abi.name(), package);
+            let generated = function::FunctionGenerator::lower(
+                func,
                 func.eir()
                     .unwrap_or_else(|error| crate::error::fail(&error.to_string())),
                 package,
@@ -251,10 +270,28 @@ impl IrGenerator {
                 }
                 generator.add_declaration(call);
             }
+            Some((source_debug, generated))
+        })
+        .flatten()
+    }
+
+    fn append_body(
+        &mut self,
+        package: &PackageSymbolTable,
+        func: Function,
+        source_debug: bool,
+        render: impl FnOnce() -> function::GeneratedFunction,
+    ) {
+        let task = match &func {
+            Function::Func(f) => package.get_function(f.symbol, false).name.clone(),
+            Function::Interface(f) => package.get_interface(f.symbol, false).name.clone(),
+        };
+        self.collect(task, |generator| {
+            let generated = render();
             let ir = match &mut generator.debug {
                 Some(debug) if source_debug => debug.function(
                     &func,
-                    abi.name(),
+                    &generated.name,
                     &generated.ir,
                     &generated.locations,
                     &generated.debug_events,
@@ -262,8 +299,10 @@ impl IrGenerator {
                 ),
                 _ => generated.ir,
             };
-            generator.bodys.push_str(&ir);
-            generator.bodys.push_str(&generated.debug_helpers);
+            generator.bodies.push(ir);
+            if !generated.debug_helpers.is_empty() {
+                generator.bodies.push(generated.debug_helpers);
+            }
         });
     }
 

@@ -14,6 +14,41 @@ use mlc_syntax::operators::Operator;
 
 use std::ops::Range;
 
+/// How a returned loan reaches a caller's argument.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+pub enum ReturnOrigin {
+    Direct(usize),
+    Stored(usize),
+}
+
+/// Relative paths are independent of a function's local variable and loan ids.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+pub enum SourceStep {
+    Field(usize),
+    Index(Option<usize>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub struct ReturnSource {
+    pub origin: ReturnOrigin,
+    pub input: Vec<SourceStep>,
+    pub output: Vec<SourceStep>,
+}
+
+impl From<ReturnOrigin> for ReturnSource {
+    fn from(origin: ReturnOrigin) -> Self {
+        Self {
+            origin,
+            input: Vec::new(),
+            output: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct GlobalInitializers {
     pub static_values: std::collections::HashMap<String, ConstantData>,
@@ -442,6 +477,7 @@ pub enum Stmt {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ExpressionInfo {
+    block_temporaries: bool,
     result: ExprResult,
     span: Span,
     temps: Range<usize>,
@@ -466,12 +502,18 @@ impl LinearBody {
         let (result, span) = self.lower_input(input);
         let index = self.expressions.len();
         self.expressions.push(ExpressionInfo {
+            block_temporaries: false,
             result,
             span,
             temps: temp_start..self.temp_count,
             instructions: start..self.instructions.len(),
         });
         Expr(index)
+    }
+
+    /// Lowered compound assignments retain the place until their synthetic block ends.
+    pub fn block_temporaries(&self, expr: Expr) -> bool {
+        self.expressions[expr.0].block_temporaries
     }
 
     pub fn range(&self, expr: Expr) -> Range<usize> {

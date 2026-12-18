@@ -5,54 +5,37 @@ use crate::project::SafeConfig;
 use mlc_core::ast::{Function, config::FileId, symbols::PackageSymbolTable};
 use mlc_diagnostic::{Diagnostic, Report};
 pub use reachability::{is_instance, reachable};
-use std::{path::Path, rc::Rc, sync::Arc};
+use std::{path::Path, sync::Arc};
 
-pub fn check_function(
+pub(crate) fn check_function(
     function: &Function,
     package: &PackageSymbolTable,
     source_file: &Path,
 ) -> Result<(), Report> {
-    let (result, params, receiver) = match function {
-        Function::Func(function) => {
-            let symbol = package.get_function(function.symbol, false);
-            (symbol.ret_type, symbol.params.as_slice(), None)
-        }
-        Function::Interface(function) => {
-            let symbol = package.get_interface(function.symbol, false);
-            (
-                symbol.ret_type,
-                symbol.params.as_slice(),
-                symbol.receiver_type,
-            )
-        }
-    };
     let body = function.eir().map_err(|error| error.to_string())?;
-    mlc_securer::check(body, result, params, receiver, package)
-        .map_err(|error| safety_report(source_file, error))
+    mlc_securer::check(body, package).map_err(|error| safety_report(source_file, error))
 }
 
-pub fn finalize_function(
+/// Apply backend-specific guards and optimizations to EIR validated by Pipeline.
+pub fn prepare_function(
     function: &mut Function,
     package: &PackageSymbolTable,
     safe: SafeConfig,
     optimized: bool,
-    source_file: &Path,
-) -> Result<(), Report> {
-    check_function(function, package, source_file)?;
+) {
     if !optimized && !safe.array_bounds && !safe.divide {
-        return Ok(());
+        return;
     }
     let (body, file) = match function {
         Function::Func(function) => (&mut function.eir, function.symbol.file_id()),
         Function::Interface(function) => (&mut function.eir, function.symbol.file_id()),
     };
-    let body = Rc::make_mut(body.as_mut().map_err(|error| error.to_string())?);
+    let body = Arc::make_mut(body.as_mut().expect("Pipeline validated function EIR"));
     apply_guards(body, file, safe);
     if optimized {
         evaluation::fold_constants(body, file, package);
         mlc_optimizer::eliminate_dead_code(body, package);
     }
-    Ok(())
 }
 
 fn apply_guards(body: &mut mlc_core::ast::linear::LinearBody, file: FileId, safe: SafeConfig) {
@@ -63,7 +46,7 @@ fn apply_guards(body: &mut mlc_core::ast::linear::LinearBody, file: FileId, safe
     }
 }
 
-pub fn check_globals(
+pub(crate) fn check_globals(
     package: &PackageSymbolTable,
     file: FileId,
     source_file: &Path,
@@ -77,19 +60,12 @@ pub fn check_globals(
     Ok(())
 }
 
-pub fn finalize_globals(
-    package: &mut PackageSymbolTable,
-    file: FileId,
-    safe: SafeConfig,
-    source_file: &Path,
-) -> Result<(), Report> {
-    check_globals(package, file, source_file)?;
+pub fn prepare_globals(package: &mut PackageSymbolTable, file: FileId, safe: SafeConfig) {
     if let Some(symbols) = package.file_mut(file)
         && let Ok(initializers) = &mut symbols.global_initializers
     {
         apply_guards(&mut initializers.body, file, safe);
     }
-    Ok(())
 }
 
 pub(crate) fn safety_report(source_file: &Path, error: mlc_securer::SafetyError) -> Report {

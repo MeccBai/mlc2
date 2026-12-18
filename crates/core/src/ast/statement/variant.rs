@@ -147,7 +147,7 @@ impl Statement {
                 return Self::Poison;
             }
             let var_type = candidate.make_ref(symbols, mutable);
-            let variable = Rc::new(Binding {
+            let variable = Arc::new(Binding {
                 constant: Default::default(),
                 read_count: Default::default(),
                 declaration_span: binding.1,

@@ -6,6 +6,30 @@ use super::{
     types::{CompileType, TypeLookup},
 };
 use crate::parser::out::Span;
+use std::sync::{Arc, Mutex};
+
+#[derive(Debug, Clone, Default)]
+pub struct SemanticIndex(Arc<Mutex<Vec<Occurrence>>>);
+
+impl PartialEq for SemanticIndex {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.snapshot() == other.snapshot()
+    }
+}
+impl Eq for SemanticIndex {}
+
+impl SemanticIndex {
+    pub fn snapshot(&self) -> Vec<Occurrence> {
+        self.0.lock().unwrap().clone()
+    }
+    pub(crate) fn push(&self, occurrence: Occurrence) {
+        self.0.lock().unwrap().push(occurrence);
+    }
+    pub(crate) fn append(&self, body: Self) {
+        let mut entries = std::mem::take(&mut *body.0.lock().unwrap());
+        self.0.lock().unwrap().append(&mut entries);
+    }
+}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Occurrence {
     pub symbol: Option<String>,
@@ -36,19 +60,14 @@ pub fn type_occurrence(config: &mut Config, span: Span, ty: TypeIndex, symbols: 
                 .declaration_span(name.split('<').next().unwrap_or(name))
         })
         .map(|s| (declaration.file_id(), s));
-    config
-        .semantic
-        .as_ref()
-        .unwrap()
-        .borrow_mut()
-        .push(Occurrence {
-            symbol: None,
-            span,
-            ty: display_type(ty, symbols),
-            kind,
-            definition,
-            parameters: vec![],
-        });
+    config.semantic.as_ref().unwrap().push(Occurrence {
+        symbol: None,
+        span,
+        ty: display_type(ty, symbols),
+        kind,
+        definition,
+        parameters: vec![],
+    });
 }
 
 pub(super) fn value(
@@ -60,7 +79,7 @@ pub(super) fn value(
     declaration: Option<crate::parser::out::Span>,
 ) {
     if let Some(semantic) = &config.semantic {
-        semantic.borrow_mut().push(Occurrence {
+        semantic.push(Occurrence {
             symbol: None,
             span,
             ty: display_type(ty, symbols),
@@ -83,7 +102,7 @@ pub(super) fn property(
         else {
             unreachable!("checked property belongs to a unit");
         };
-        semantic.borrow_mut().push(Occurrence {
+        semantic.push(Occurrence {
             symbol: Some(format!("{}::{name}", unit.name)),
             span,
             ty: display_type(projection.ty, symbols),

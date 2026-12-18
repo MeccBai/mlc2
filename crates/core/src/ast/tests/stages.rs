@@ -62,7 +62,7 @@ fn export_keeps_private_generic_templates_but_does_not_build_bodies() {
         ExportSymbol::Function { generic: true, .. }
     ));
     let file = package.file(FileId::new(7)).unwrap();
-    assert_eq!(file.generics.function_templates.len(), 1);
+    assert_eq!(file.function_templates.len(), 1);
     assert!(exports.lookup("unit::helper", FileId::new(8)).is_none());
     assert!(exports.lookup("unit::helper", FileId::new(7)).is_some());
     assert!(exports.lookup("unit::entry", FileId::new(8)).is_some());
@@ -161,7 +161,7 @@ fn recursion_registry_does_not_reuse_another_files_same_named_instance() {
         types: vec![concrete],
         constants: vec![],
     };
-    actives.borrow_mut().insert(
+    actives.insert(
         foreign_key.clone(),
         InstanceIndex::Function(FuncIndex::empty()),
     );
@@ -175,8 +175,8 @@ fn recursion_registry_does_not_reuse_another_files_same_named_instance() {
     assert!(!index.is_empty());
     assert_eq!(index.file_id(), FileId::new(9));
     assert!(!ast.config.is_poisoned());
-    assert_eq!(actives.borrow().len(), 1);
-    assert!(actives.borrow().contains_key(&foreign_key));
+    assert_eq!(actives.len(), 1);
+    assert!(actives.get(&foreign_key).is_some());
 }
 
 #[test]

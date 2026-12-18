@@ -57,11 +57,11 @@ impl PackageSymbolTable {
                     .map(|target| (name.clone(), (target.clone(), id)))
             })
             .collect();
-        self.aliases.retain(|_, (_, owner)| *owner != id);
-        self.aliases.extend(aliases);
-        self.searchable.retain(|_, symbol| symbol.file_id() != id);
-        self.searchable.extend(table.searchable.clone());
-        self.exports.insert(id, table);
+        std::sync::Arc::make_mut(&mut self.aliases).retain(|_, (_, owner)| *owner != id);
+        std::sync::Arc::make_mut(&mut self.aliases).extend(aliases);
+        std::sync::Arc::make_mut(&mut self.searchable).retain(|_, symbol| symbol.file_id() != id);
+        std::sync::Arc::make_mut(&mut self.searchable).extend(table.searchable.clone());
+        std::sync::Arc::make_mut(&mut self.exports).insert(id, table);
         Ok(())
     }
 }

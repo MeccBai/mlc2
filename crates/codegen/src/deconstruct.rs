@@ -173,12 +173,12 @@ impl IrGenerator {
         } else {
             String::new()
         };
-        self.bodys.push_str(&format!(
+        self.auxiliary_ir.push_str(&format!(
             "define linkonce_odr void {name}(ptr %r0){comdat} {{\nentry:\n"
         ));
         InstructionBuffer { instructions: code }
-            .write_to(&mut self.bodys)
+            .write_to(&mut self.auxiliary_ir)
             .expect("String write");
-        self.bodys.push_str("}\n");
+        self.auxiliary_ir.push_str("}\n");
     }
 }

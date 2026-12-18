@@ -302,11 +302,23 @@ doc {
     summary: "Mutably borrow the current element.",
     returns: "A mutable reference to the current element.",
 }
-api VecIterMut<T>::func get_ref(self) -> $mut T {
+api VecIterMut<T>::func get_mut(mut self) -> $mut T {
     if (std::builtin::is_debug()) {
         check_index(self -> index, self -> length);
     }
     return @mut self -> data[self -> index];
+}
+
+
+doc {
+    summary: "Borrow the current element.",
+    returns: "A read-only reference to the current element.",
+}
+api VecIterMut<T>::func get_ref(self) -> $T {
+    if (std::builtin::is_debug()) {
+        check_index(self -> index, self -> length);
+    }
+    return @self -> data[self -> index];
 }
 
 

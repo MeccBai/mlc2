@@ -44,7 +44,7 @@ impl SymbolTable {
                 matches!(statement, TempGlobalStmt::Interface(v) if v.symbol.owner.is_some());
             let reserved =
                 !has_owner && ast::builtins::lookup(name.rsplit("::").next().unwrap()).is_some();
-            if reserved || !self.names.insert(name.clone()) {
+            if reserved || !self.declarations_mut().names.insert(name.clone()) {
                 config.submit_error(
                     CompileError::IllegalUse(IllegalUseError::DuplicateSymbol { name }),
                     span,
@@ -75,10 +75,12 @@ impl SymbolTable {
                 }
                 _ => Vec::new(),
             };
-            self.declaration_spans.insert(name.clone(), span);
+            self.declarations_mut()
+                .declaration_spans
+                .insert(name.clone(), span);
             for (member, span) in members {
                 let member_name = SymbolName::member(&name, member);
-                if !self.names.insert(member_name.clone()) {
+                if !self.declarations_mut().names.insert(member_name.clone()) {
                     config.submit_error(
                         CompileError::IllegalUse(IllegalUseError::DuplicateSymbol {
                             name: member_name,
@@ -87,7 +89,9 @@ impl SymbolTable {
                     );
                     return;
                 }
-                self.declaration_spans.insert(member_name, span);
+                self.declarations_mut()
+                    .declaration_spans
+                    .insert(member_name, span);
             }
             if let TempGlobalStmt::Using(using) = statement {
                 let TempType::Path(_) = &using.target.0 else {
@@ -98,7 +102,7 @@ impl SymbolTable {
                     return;
                 };
                 if using.visibility == out::TempVisibility::Export {
-                    self.exported_usings.insert(name.clone());
+                    self.declarations_mut().exported_usings.insert(name.clone());
                 }
             }
         }

@@ -33,8 +33,7 @@ fn pointers(ty: TypeIndex, symbols: &dyn Resolution, seen: &mut HashSet<TypeInde
 }
 type Failure = (String, Span);
 
-pub(in crate::ast) fn validate_boundary(
-    owner: crate::ast::config::FileId,
+fn validate_boundary(
     symbol: &super::FuncSymbol,
     symbols: &dyn Resolution,
     span: Span,
@@ -46,7 +45,7 @@ pub(in crate::ast) fn validate_boundary(
     {
         return Err((
             format!(
-                "const function input parameter {name} cannot contain pointers when called outside a const function: {}",
+                "const function input parameter {name} cannot contain pointers: {}",
                 ty.format(symbols)
             ),
             span,
@@ -58,20 +57,6 @@ pub(in crate::ast) fn validate_boundary(
     {
         return Err((
             "Constant function results cannot contain pointers".into(),
-            span,
-        ));
-    }
-    if let Some((name, types, _)) = &symbol.const_instance
-        && let Some(ty) = types.iter().find_map(|ty| {
-            crate::ast::types::visibility::unavailable_type(*ty, symbols, &|name, _, _| {
-                symbols.visible_type_name(owner, name).is_some()
-            })
-        })
-    {
-        return Err((
-            format!(
-                "CTFE type argument `{ty}` is not visible in the module declaring `{name}`. Import the type or expose it through a visible alias or re-export"
-            ),
             span,
         ));
     }
@@ -104,8 +89,12 @@ impl FuncBody {
     ) -> bool {
         use crate::ast::attribute::FuncAttribute;
 
-        if !symbols.get_function_regular(index).constant {
+        let symbol = symbols.get_function_regular(index);
+        if !symbol.constant {
             return true;
+        }
+        if !report(validate_boundary(symbol, symbols, symbol.span), config) {
+            return false;
         }
         if let Some(span) = body.mutable_global_span() {
             return report(

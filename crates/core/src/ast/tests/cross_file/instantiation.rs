@@ -20,7 +20,8 @@ fn imported_associated_calls_infer_and_share_explicit_instances() {
         package
             .file(FileId::new(1))
             .unwrap()
-            .interface_instances
+            .instances
+            .interfaces
             .len(),
         1
     );
@@ -42,10 +43,58 @@ fn imported_generic_calls_infer_arguments_and_share_explicit_instances() {
         package
             .file(FileId::new(1))
             .unwrap()
-            .function_instances
+            .instances
+            .functions
             .len(),
         1
     );
+}
+
+#[test]
+fn definition_site_checks_types_before_resolving_bounds() {
+    let mut package = PackageSymbolTable::new();
+    let mut provider = ast(
+        1,
+        "provider",
+        "generic HasGet { func get(self)->i32; }; export const func<T:HasGet> read(x:T)->i32{return x.get();}",
+    );
+    publish(&mut package, &mut provider);
+    package.set_imports(FileId::new(2), [FileId::new(1)]);
+    let mut caller = ast(
+        2,
+        "caller",
+        "unit Local{}; func main(){const x=provider::read<Local>(Local{});}",
+    );
+    caller.analysis(&mut package);
+    let diagnostics = format!("{:?}", caller.config.error_handle());
+    assert!(
+        diagnostics.contains("not visible") && diagnostics.contains("Local"),
+        "{diagnostics}"
+    );
+}
+
+#[test]
+fn definition_site_hides_caller_methods_and_restores_normal_resolution() {
+    let mut package = PackageSymbolTable::new();
+    let mut provider = ast(1, "provider", "export unit Value{};");
+    publish(&mut package, &mut provider);
+    let mut caller = ast(
+        2,
+        "caller",
+        "export unit P {}; api P::func get(self)->i32{return 42;}",
+    );
+    publish(&mut package, &mut caller);
+    let mut symbols = package.resolve_context(FileId::new(1));
+    let ty = symbols
+        .table(FileId::new(2))
+        .types
+        .get_by_name(&"caller::P".into())
+        .unwrap();
+    let lookup = |s: &dyn Resolution| s.associated_interface(ty, "caller::P::get");
+    assert!(lookup(&symbols).is_some());
+    crate::ast::symbols::owner::definition_site(&mut symbols, [], |s| assert!(lookup(s).is_none()))
+        .unwrap();
+    assert!(lookup(&symbols).is_some());
 }
 
 #[test]
@@ -103,7 +152,7 @@ fn exported_generic_instantiation_uses_definition_inner_and_arenas_once() {
     }
     let b = package.file(FileId::new(1)).unwrap();
     assert_eq!(
-        b.function_instances.len(),
+        b.instances.functions.len(),
         2,
         "id and its private helper are shared across callers"
     );
@@ -113,10 +162,11 @@ fn exported_generic_instantiation_uses_definition_inner_and_arenas_once() {
         package
             .file(FileId::new(2))
             .unwrap()
-            .function_instances
+            .instances
+            .functions
             .is_empty()
     );
-    for instance in b.function_instances.values() {
+    for instance in b.instances.functions.values() {
         assert_eq!(instance.symbol.file_id(), FileId::new(1));
         assert!(!instance.body.is_empty());
     }
@@ -141,7 +191,8 @@ fn generic_body_uses_definition_imports_not_callers_imports() {
         package
             .file(FileId::new(4))
             .unwrap()
-            .function_instances
+            .instances
+            .functions
             .len(),
         1
     );
@@ -149,7 +200,8 @@ fn generic_body_uses_definition_imports_not_callers_imports() {
         package
             .file(FileId::new(1))
             .unwrap()
-            .function_instances
+            .instances
+            .functions
             .len(),
         1
     );
@@ -208,7 +260,7 @@ fn imported_generic_interfaces_instantiate_their_body_in_owner_arena() {
     package.set_imports(FileId::new(2), [FileId::new(1)]);
     let mut a = ast(2, "a", "func main() { var x = b::P::id<i32>(1); }");
     analyze(&mut package, &mut a);
-    let instances = &package.file(FileId::new(1)).unwrap().interface_instances;
+    let instances = &package.file(FileId::new(1)).unwrap().instances.interfaces;
     assert_eq!(instances.len(), 1);
     let instance = instances.values().next().unwrap();
     assert_eq!(instance.symbol.file_id(), FileId::new(1));
@@ -302,7 +354,7 @@ fn failed_foreign_instance_is_not_reused_as_a_valid_cached_symbol() {
         assert!(a.config.is_poisoned());
         let b = package.file(FileId::new(1)).unwrap();
         assert!(b.functions.get_by_name(&"bad<i32>".into()).is_none());
-        assert!(b.function_instances.is_empty());
+        assert!(b.instances.functions.is_empty());
     }
 }
 
@@ -318,7 +370,7 @@ fn foreign_recursive_function_reuses_active_owner_instance() {
     package.set_imports(FileId::new(2), [FileId::new(1)]);
     let mut a = ast(2, "a", "func main() { var x = b::recur<i32>(1); }");
     analyze(&mut package, &mut a);
-    let instances = &package.file(FileId::new(1)).unwrap().function_instances;
+    let instances = &package.file(FileId::new(1)).unwrap().instances.functions;
     assert_eq!(instances.len(), 1);
     let instance = instances.values().next().unwrap();
     let Statement::ReturnBlock(ret) = &instance.body[0] else {
@@ -380,7 +432,7 @@ fn foreign_generic_spans_belong_to_the_definition_file() {
     let mut caller = ast(2, "caller", "func main(){var value=owner::id(1);}");
     analyze(&mut package, &mut caller);
     let file = package.file(FileId::new(1)).unwrap();
-    let instance = file.function_instances.values().next().unwrap();
+    let instance = file.instances.functions.values().next().unwrap();
     assert_eq!(instance.symbol.file_id(), FileId::new(1));
     assert_eq!(
         &source[instance.span.into_range()],
@@ -411,6 +463,6 @@ fn two_callers_share_the_same_reference_instance() {
         analyze(&mut package, &mut caller);
     }
     let owner = package.file(FileId::new(1)).unwrap();
-    assert_eq!(owner.function_instances.len(), 1);
-    assert_eq!(owner.instances.len(), 1);
+    assert_eq!(owner.instances.functions.len(), 1);
+    assert_eq!(owner.instances.keys.len(), 1);
 }

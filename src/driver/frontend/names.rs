@@ -8,19 +8,15 @@ pub(super) fn qualify(
     embedded: bool,
 ) -> Result<(), String> {
     let mut handlers = std::collections::HashSet::new();
+    let mut functions = std::collections::HashMap::new();
+    let mut interfaces = std::collections::HashMap::new();
     let allow_missing = package.ctfe_worker;
     for target in &plan.targets {
-        let Some(file) = package.file_mut(FileId::from_target(target.id.0)) else {
+        let Some(file) = package.file(FileId::from_target(target.id.0)) else {
             assert!(allow_missing, "analyzed file");
             continue;
         };
-        let functions: Vec<_> = file
-            .functions
-            .entries()
-            .map(|(_, index, _)| index)
-            .collect();
-        for index in functions {
-            let symbol = file.functions.get_mut(index);
+        for (_, index, symbol) in file.functions.entries() {
             if embedded {
                 let mut interrupts =
                     symbol
@@ -43,33 +39,72 @@ pub(super) fn qualify(
                     if !handlers.insert(name.clone()) {
                         return Err(format!("Duplicate interrupt handler symbol: {name}"));
                     }
-                    symbol.name = name;
-                    symbol.attributes.insert(FuncAttribute::Cabi);
+                    let mut linked = symbol.clone();
+                    linked.name = name;
+                    linked.attributes.insert(FuncAttribute::Cabi);
+                    functions.insert(index, linked);
+                    continue;
                 }
             }
-            if !symbol.attributes.iter().any(FuncAttribute::uses_c_abi) {
-                symbol.name = qualified(&target.module_name, &symbol.name);
+            if !symbol.attributes.iter().any(FuncAttribute::uses_c_abi)
+                && let Some(name) = qualified(&target.module_name, &symbol.name)
+            {
+                let mut linked = symbol.clone();
+                linked.name = name;
+                functions.insert(index, linked);
             }
         }
-        let interfaces: Vec<_> = file
-            .interfaces
-            .entries()
-            .map(|(_, index, _)| index)
-            .collect();
-        for index in interfaces {
-            let symbol = file.interfaces.get_mut(index);
-            if !symbol.attributes.iter().any(FuncAttribute::uses_c_abi) {
-                symbol.name = qualified(&target.module_name, &symbol.name);
+        for (_, index, symbol) in file.interfaces.entries() {
+            if !symbol.attributes.iter().any(FuncAttribute::uses_c_abi)
+                && let Some(name) = qualified(&target.module_name, &symbol.name)
+            {
+                let mut linked = symbol.clone();
+                linked.name = name;
+                interfaces.insert(index, linked);
             }
         }
     }
+    package.install_linkage(functions, interfaces);
     Ok(())
 }
 
-fn qualified(module: &str, name: &str) -> String {
-    if name.starts_with(&format!("{module}::")) {
-        name.into()
-    } else {
-        format!("{module}::{name}")
-    }
+fn qualified(module: &str, name: &str) -> Option<String> {
+    (!name
+        .strip_prefix(module)
+        .is_some_and(|tail| tail.starts_with("::")))
+    .then(|| format!("{module}::{name}"))
+}
+
+#[test]
+fn qualification_keeps_semantic_declarations_intact() {
+    use mlc_builder::frontend::{Mode, Pipeline};
+    let root = tempfile::tempdir().unwrap();
+    let entry = root.path().join("main.mml");
+    std::fs::write(&entry, "func main()->i32{return 0;}").unwrap();
+    let plan = BuildPlan::discover(&entry, &mlc_builder::plan::ImportResolver { lib_dirs: vec![] })
+        .unwrap();
+    let mut modules = Pipeline::load(&plan, mlc_manifest::Target::default().triplet()).unwrap();
+    let mut package = PackageSymbolTable::new();
+    let pipeline = Pipeline::new(&plan, Default::default(), Mode::Compile);
+    let ast = pipeline.export(
+        &mut package,
+        plan.entry,
+        modules.remove(&plan.entry.0).unwrap(),
+        entry.to_string_lossy().into_owned(),
+        false,
+        |_| {},
+    );
+    assert!(!ast.config.is_poisoned());
+    let id = ast.config.file_id();
+    let (_, index, original) = package
+        .file(id)
+        .unwrap()
+        .functions
+        .entries()
+        .find(|(_, _, symbol)| symbol.name == "main")
+        .unwrap();
+    let original = original.clone();
+    qualify(&mut package, &plan, false).unwrap();
+    assert_eq!(package.get_function(index, false).name, "main::main");
+    assert_eq!(package.file(id).unwrap().functions.get(index), &original);
 }

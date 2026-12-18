@@ -18,18 +18,23 @@ use std::collections::HashSet;
 pub struct ResolveScope {
     pub current: FileId,
     pub imports: HashSet<FileId>,
+    definition_site: bool,
 }
 impl ResolveScope {
     pub fn new(current: FileId, imports: impl IntoIterator<Item = FileId>) -> Self {
         Self {
             current,
             imports: imports.into_iter().collect(),
+            definition_site: false,
         }
     }
 }
 
 /// The same parser works with a standalone table or a package-backed view.
 pub trait Resolution: TypeStorage {
+    fn workers(&self) -> Option<&super::Workers> {
+        None
+    }
     fn imports_file(&self, _file: FileId) -> bool {
         false
     }
@@ -41,6 +46,7 @@ pub trait Resolution: TypeStorage {
     }
     fn local(&self) -> &SymbolTable;
     fn local_mut(&mut self) -> &mut SymbolTable;
+    fn instance_ready(&mut self, _node: crate::ast::linear::Callable) {}
     fn table(&self, file: FileId) -> &SymbolTable;
     fn lookup_export(&self, _name: &str) -> Option<ExportSymbol> {
         None
@@ -55,6 +61,9 @@ pub trait Resolution: TypeStorage {
         None
     }
     fn restore_scope(&mut self, _scope: ResolveScope) {}
+    fn select_definition_site(&mut self) -> Option<ResolveScope> {
+        None
+    }
 
     fn get_function(&self, index: FuncIndex, generic: bool) -> &FuncSymbol {
         let file = self.table(index.file_id());
@@ -86,14 +95,12 @@ pub trait Resolution: TypeStorage {
     }
     fn function_template(&self, index: FuncIndex) -> Option<TempScope> {
         self.table(index.file_id())
-            .generics
             .function_templates
             .get(&index)
             .cloned()
     }
     fn interface_template(&self, index: InterfaceIndex) -> Option<TempScope> {
         self.table(index.file_id())
-            .generics
             .interface_templates
             .get(&index)
             .cloned()
@@ -318,6 +325,12 @@ impl TypeStorage for ResolveContext<'_> {
     }
 }
 impl Resolution for ResolveContext<'_> {
+    fn workers(&self) -> Option<&super::Workers> {
+        self.package.claims.as_ref()
+    }
+    fn instance_ready(&mut self, node: crate::ast::linear::Callable) {
+        self.package.completed_instances.push(node);
+    }
     fn declaration_file(&self, name: &str) -> Option<FileId> {
         self.package.declared_file(name)
     }
@@ -353,6 +366,9 @@ impl Resolution for ResolveContext<'_> {
             .cloned()
     }
     fn associated_interface(&self, owner: TypeIndex, name: &str) -> Option<InterfaceIndex> {
+        if self.scope.definition_site {
+            return self.find_interface(name);
+        }
         let type_name = self.get_type(owner).unqualified(self).format(self);
         let file = self
             .package
@@ -402,9 +418,20 @@ impl Resolution for ResolveContext<'_> {
     fn restore_scope(&mut self, scope: ResolveScope) {
         self.scope = scope;
     }
+    fn select_definition_site(&mut self) -> Option<ResolveScope> {
+        let previous = self.scope.clone();
+        self.scope.definition_site = true;
+        Some(previous)
+    }
 }
 
 impl<T: Resolution + ?Sized> Resolution for &mut T {
+    fn workers(&self) -> Option<&super::Workers> {
+        (**self).workers()
+    }
+    fn instance_ready(&mut self, node: crate::ast::linear::Callable) {
+        (**self).instance_ready(node);
+    }
     fn declaration_file(&self, name: &str) -> Option<FileId> {
         (**self).declaration_file(name)
     }
@@ -440,5 +467,8 @@ impl<T: Resolution + ?Sized> Resolution for &mut T {
     }
     fn restore_scope(&mut self, scope: ResolveScope) {
         (**self).restore_scope(scope)
+    }
+    fn select_definition_site(&mut self) -> Option<ResolveScope> {
+        (**self).select_definition_site()
     }
 }

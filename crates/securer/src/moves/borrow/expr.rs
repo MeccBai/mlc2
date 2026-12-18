@@ -1,9 +1,14 @@
 use super::*;
+use mlc_core::ast::linear::Init;
 
 #[derive(Clone, Default)]
 pub(super) struct Value {
     pub(super) paths: Vec<Path>,
+    // Loans crossed while addressing a place. Only a new borrow of the
+    // place depends on these loans. Reading a stored reference forwards it.
+    through_loans: Origins,
     pub(super) ids: Origins,
+    pub(super) fields: BTreeMap<Vec<SourceStep>, Origins>,
     reservation: bool,
     pub(super) fresh: bool,
 }
@@ -15,19 +20,16 @@ struct Eval<'a> {
     temps: HashMap<usize, Value>,
 }
 impl Eval<'_> {
-    fn locations(&self, paths: Vec<Path>) -> Value {
-        let ids = paths
-            .iter()
-            .flat_map(|p| self.state.load(&p.place))
-            .collect();
-        Value {
-            paths,
-            ids,
-            reservation: false,
-            fresh: false,
+    fn locations(&mut self, paths: Vec<Path>) -> Value {
+        let mut result = Value::default();
+        for path in &paths {
+            self.state
+                .read_into(&path.place, &mut result, self.trace, self.symbols);
         }
+        result.paths = paths;
+        result
     }
-    fn value(&self, r: &ExprResult) -> Value {
+    fn value(&mut self, r: &ExprResult) -> Value {
         match r {
             ExprResult::Variable { id, .. } | ExprResult::Global { id, .. } => {
                 let mut p = Place::local(id);
@@ -79,11 +81,12 @@ impl Eval<'_> {
                 .push(Effect::Access(path, exclusive, span))
         }
         self.demand(&v.ids, span)?;
+        v.through_loans.clear();
         Ok(v)
     }
     fn call_arguments(
         &mut self,
-        sources: Option<&[usize]>,
+        sources: Option<&[ReturnSource]>,
         args: &[ExprResult],
         span: Span,
     ) -> Result<Value, SafetyError> {
@@ -99,6 +102,23 @@ impl Eval<'_> {
             }
             for &id in &value.ids {
                 let loan = &self.trace.loans[id];
+                // An exclusive receiver can access the mutable references it holds.
+                // A live reborrow of one of those references blocks that access.
+                if loan.mutable {
+                    for child in self.state.load(&loan.place) {
+                        let held = &self.trace.loans[child];
+                        if held.mutable {
+                            self.node.effects.push(Effect::Access(
+                                Path {
+                                    place: held.place.clone(),
+                                    via: Some(child),
+                                },
+                                true,
+                                operand_span(arg).unwrap_or(span),
+                            ));
+                        }
+                    }
+                }
                 self.node.effects.push(Effect::Access(
                     Path {
                         place: loan.place.clone(),
@@ -109,8 +129,30 @@ impl Eval<'_> {
                 ));
             }
             // All arguments participate in access checks, only selected loans escape.
-            if sources.is_none_or(|indices| indices.contains(&index)) {
-                result.ids.extend(value.ids);
+            let Some(sources) = sources else {
+                result.ids.extend(&value.ids);
+                continue;
+            };
+            for source in sources {
+                match source.origin {
+                    ReturnOrigin::Direct(i) if i == index => {
+                        result.map_input(&value, source, self.trace, self.symbols)
+                    }
+                    ReturnOrigin::Stored(i) if i == index => {
+                        let mut stored = Value::default();
+                        for &id in &value.ids {
+                            let place = self.trace.loans[id].place.clone();
+                            if !self
+                                .state
+                                .read_into(&place, &mut stored, self.trace, self.symbols)
+                            {
+                                stored.add(&[], &Origins::from([id]));
+                            }
+                        }
+                        result.map_input(&stored, source, self.trace, self.symbols);
+                    }
+                    _ => {}
+                }
             }
         }
         if !activate.is_empty() {
@@ -127,6 +169,7 @@ impl Eval<'_> {
                 .push(Effect::Access(path.clone(), false, span));
         }
         self.demand(&v.ids, span)?;
+        let mut through_loans = v.through_loans;
         let paths = if v.ids.is_empty() {
             v.paths
                 .into_iter()
@@ -136,6 +179,9 @@ impl Eval<'_> {
                 })
                 .collect()
         } else {
+            // Following a stored pointer replaces the current addressing paths.
+            // Preserve how we reached the pointer for a later explicit reborrow.
+            through_loans.extend(v.paths.iter().filter_map(|path| path.via));
             v.ids
                 .iter()
                 .map(|&id| {
@@ -154,16 +200,20 @@ impl Eval<'_> {
                 })
                 .collect()
         };
-        Ok(self.locations(paths))
+        let mut result = self.locations(paths);
+        result.through_loans = through_loans;
+        Ok(result)
     }
-    fn project(&self, mut v: Value, projection: Projection) -> Value {
+    fn project(&mut self, mut v: Value, projection: Projection) -> Value {
         if v.paths.is_empty() {
             return v;
         }
         for p in &mut v.paths {
             p.place.projections.push(projection);
         }
-        self.locations(v.paths)
+        let mut result = self.locations(v.paths);
+        result.through_loans = v.through_loans;
+        result
     }
     fn borrow(&mut self, site: TempId, v: Value, mutable: bool, span: Span) -> Value {
         if v.paths.is_empty() {
@@ -209,10 +259,41 @@ impl Eval<'_> {
         self.node.effects.push(Effect::Borrow(ids.clone(), span));
         Value {
             ids,
-            paths: vec![],
             reservation: mutable,
-            fresh: false,
+            ..Value::default()
         }
+    }
+}
+
+/// Aggregates and owned pointers introduce storage. A plain pointer
+/// returned by a call keeps its existing provenance.
+fn temporary_owner(inst: &ExprInst, symbols: &dyn TypeLookup) -> Option<(TypeIndex, Span)> {
+    use ExprInst::*;
+    let (ty, span) = match inst {
+        Call {
+            result_type: Some(ty),
+            span,
+            ..
+        }
+        | Intrinsic {
+            result_type: Some(ty),
+            span,
+            ..
+        }
+        | Initialize {
+            init: Init::Aggregate { owner: ty, .. },
+            span,
+            ..
+        }
+        | InitializeUnion {
+            owner: ty, span, ..
+        } if !ty.is_empty() => (*ty, *span),
+        _ => return None,
+    };
+    match symbols.get_type(ty).unqualified(symbols) {
+        CompileType::Unit(_) | CompileType::List(_) => Some((ty, span)),
+        CompileType::Ref(r) if r.ownership => Some((ty, span)),
+        _ => None,
     }
 }
 
@@ -262,6 +343,7 @@ impl Analysis<'_> {
         let mut skip = 0;
         let mut fresh = 0;
         let mut conditional = false;
+        let mut owners = Vec::new();
         for (offset, inst) in body.range(e).zip(body.instructions(e)) {
             if offset < skip {
                 continue;
@@ -274,7 +356,11 @@ impl Analysis<'_> {
                     dst, place, span, ..
                 } => {
                     let mutable = matches!(inst, MutRefOf { .. } | SubRef { mutable: true, .. });
-                    (dst.id, ev.borrow(dst.id, ev.value(place), mutable, *span))
+                    let mut addressed = ev.value(place);
+                    let through_loans = std::mem::take(&mut addressed.through_loans);
+                    let mut borrowed = ev.borrow(dst.id, addressed, mutable, *span);
+                    borrowed.ids.extend(through_loans);
+                    (dst.id, borrowed)
                 }
                 RefCopy {
                     dst,
@@ -332,10 +418,10 @@ impl Analysis<'_> {
                     }
                     (dst.id, ev.project(v, Projection::Field(*field)))
                 }
-                DerefAddress { dst, source, span } => (
-                    dst.id,
-                    ev.through(ev.value(source), Element::Fixed(0), *span)?,
-                ),
+                DerefAddress { dst, source, span } => {
+                    let value = ev.value(source);
+                    (dst.id, ev.through(value, Element::Fixed(0), *span)?)
+                }
                 Unary {
                     dst, input, span, ..
                 } => {
@@ -356,13 +442,29 @@ impl Analysis<'_> {
 
                 InitializeUnion {
                     dst, payload, span, ..
-                } => (*dst, ev.consume(payload, false, *span)?),
+                } => {
+                    let mut v = ev.consume(payload, false, *span)?;
+                    v.fields.clear();
+                    (*dst, v)
+                }
                 Initialize {
-                    dst, values, span, ..
+                    dst,
+                    values,
+                    span,
+                    init,
                 } => {
                     let mut v = Value::default();
-                    for arg in values {
-                        v.ids.extend(ev.consume(arg, false, *span)?.ids);
+                    for (index, arg) in values.iter().enumerate() {
+                        let field = ev.consume(arg, false, *span)?;
+                        match init {
+                            Init::Aggregate {
+                                structure: true, ..
+                            } => v.member(SourceStep::Field(index), &field),
+                            Init::Aggregate {
+                                structure: false, ..
+                            } => v.member(SourceStep::Index(Some(index)), &field),
+                            Init::String { .. } => v.ids.extend(field.ids),
+                        }
                     }
                     (*dst, v)
                 }
@@ -392,9 +494,15 @@ impl Analysis<'_> {
                         _ => None,
                     };
                     let mut v = ev.call_arguments(sources, args, *span)?;
-                    if creates {
-                        // A stored mutable reference must not remain usable through
-                        // its original name while the worker owns a reborrow.
+                    let returned_ref = result_type.filter(|ty| !ty.is_empty()).and_then(|ty| {
+                        match self.symbols.get_type(ty).unqualified(self.symbols) {
+                            CompileType::Ref(r) if !r.ownership => Some(r.mut_base),
+                            _ => None,
+                        }
+                    });
+                    if creates || (matches!(inst, Call { .. }) && returned_ref.is_some()) {
+                        // Each transfer of an exclusive input has its own lifetime.
+                        // Reusing the parent's id would make sibling calls aliases.
                         let mut captured = Origins::new();
                         for id in v.ids {
                             let loan = &ev.trace.loans[id];
@@ -410,7 +518,7 @@ impl Analysis<'_> {
                                             paths: vec![path],
                                             ..Value::default()
                                         },
-                                        true,
+                                        returned_ref.unwrap_or(true),
                                         *span,
                                     )
                                     .ids,
@@ -420,6 +528,7 @@ impl Analysis<'_> {
                             }
                         }
                         v.ids = captured;
+                        v.fields.clear();
                     }
                     if matches!(
                         inst,
@@ -454,7 +563,8 @@ impl Analysis<'_> {
                         && !v.ids.is_empty()
                         && !result_type.is_some_and(|ty| carries(ty, self.symbols))
                     {
-                        v.ids.clear()
+                        v.ids.clear();
+                        v.fields.clear();
                     }
                     (*dst, v)
                 }
@@ -476,6 +586,19 @@ impl Analysis<'_> {
                     return Ok(None);
                 }
             };
+            // A direct projection such as @make()[0] borrows an unnamed owner.
+            // Keep its storage separate from the references stored inside it.
+            if let Some((ty, declaration)) = temporary_owner(inst, self.symbols) {
+                let place = Place::local(&VariableId {
+                    name: format!("#temp{}", dst.0),
+                    ty,
+                    declaration,
+                    constant: false,
+                });
+                ev.state.store_value(place.clone(), &v, true);
+                owners.push(place.clone());
+                v.paths.push(Path::direct(place));
+            }
             // A projection may select a scalar from a value carrying other references.
             if !v.ids.is_empty()
                 && let MemberAddress { dst, .. }
@@ -484,8 +607,10 @@ impl Analysis<'_> {
                 && !carries(dst.ty, self.symbols)
             {
                 v.ids.clear();
+                v.fields.clear();
             }
             if ev.trace.summarizing
+                && v.ids.is_empty()
                 && let MemberAddress { dst, .. }
                 | IndexAddress { dst, .. }
                 | DerefAddress { dst, .. } = inst
@@ -512,6 +637,18 @@ impl Analysis<'_> {
             });
         }
         ev.node.result = v.ids.clone();
+        if body.block_temporaries(e) {
+            ev.node.block_owners = std::mem::take(&mut owners);
+        }
+        for owner in owners {
+            ev.state.store(owner.clone(), &Origins::new(), true);
+            ev.state.expired.extend(
+                v.ids
+                    .iter()
+                    .copied()
+                    .filter(|&id| ev.trace.loans[id].place.same_root(&owner)),
+            );
+        }
         ev.trace.nodes.insert(e, ev.node);
         Ok(Some(v))
     }

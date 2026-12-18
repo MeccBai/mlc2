@@ -22,6 +22,7 @@ pub fn reachable<'a>(
     functions: impl Iterator<Item = (&'a Function, bool)>,
     package: &PackageSymbolTable,
     entry_file: Option<FileId>,
+    macro_providers: impl IntoIterator<Item = FileId>,
 ) -> Reachable {
     let mut pending = Vec::new();
     let mut ordinary = Vec::new();
@@ -62,7 +63,9 @@ pub fn reachable<'a>(
         }
     }
 
-    let mut exported_templates = HashSet::new();
+    // Exported macros can introduce calls in a future consumer, after the
+    // defining module's object has already been cached.
+    let mut exported_templates: HashSet<_> = macro_providers.into_iter().collect();
     for (file_id, file) in package.arenas().iter() {
         // Uninstantiated exported templates can still refer to private helpers
         // when a consumer instantiates them in another compilation.

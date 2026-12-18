@@ -149,7 +149,11 @@ pub(super) fn resolve_builtin(
         )
     };
     let str_type = symbols.local_type("str").expect("native str");
-    let uintptr = symbols.get_base(DataType::Integer, config.ptr_size * 8, false);
+    let uintptr = symbols.get_base(
+        DataType::Integer,
+        config.target_layout().ptr_size * 8,
+        false,
+    );
     match kind {
         Builtin::IsDebug => return Ok(boolean_constant(!config.release_build, span, symbols)),
         Builtin::HostOs => {

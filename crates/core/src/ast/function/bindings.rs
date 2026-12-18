@@ -5,7 +5,7 @@ use crate::ast::{
 };
 use std::{
     collections::{HashMap, HashSet},
-    rc::Rc,
+    sync::Arc,
 };
 
 use crate::ast::{
@@ -201,7 +201,7 @@ pub(super) fn context(
         }
     }
     for parameter in parameters {
-        let binding = Rc::new(Binding {
+        let binding = Arc::new(Binding {
             constant: Default::default(),
             read_count: Default::default(),
             declaration_span: parameter.declaration,

@@ -259,8 +259,7 @@ fn finish(
         require_unsafe(config, symbols, context, &symbol.name, span)?;
     }
     let constant = pointer.is_none() && symbol.constant;
-    if constant && (parent_is_const || (!config.ctfe_worker && index.file_id() == config.file_id()))
-    {
+    if constant && (parent_is_const || index.file_id() == config.file_id()) {
         let reason = if parent_is_const {
             "const functions cannot call other const functions or themselves"
         } else {
@@ -272,21 +271,6 @@ fn finish(
                 reason: reason.into(),
             },
             span,
-        ));
-    }
-    if constant
-        && !parent_is_const
-        && let Err((reason, at)) = crate::ast::function::constant::validate_boundary(
-            index.file_id(),
-            symbol,
-            symbols,
-            span,
-        )
-    {
-        return Err(illegal(
-            config,
-            IllegalUseError::ConstantEvaluation { reason },
-            at,
         ));
     }
     check_async_transfer(config, result_type, &arguments, symbols, span)?;
@@ -315,23 +299,21 @@ fn finish(
         .unzip();
     if let Some(semantic) = &config.semantic {
         let symbol = symbols.get_function_regular(index);
-        semantic
-            .borrow_mut()
-            .push(crate::ast::semantic::Occurrence {
-                symbol: Some(symbol.name.clone()),
-                span,
-                ty: crate::ast::semantic::function_signature(
-                    &symbol.name,
-                    false,
-                    &symbol.generics,
-                    &params,
-                    result_type,
-                    symbols,
-                ),
-                kind: "function",
-                definition: Some((index.file_id(), symbol.span)),
-                parameters: parameter_spans,
-            });
+        semantic.push(crate::ast::semantic::Occurrence {
+            symbol: Some(symbol.name.clone()),
+            span,
+            ty: crate::ast::semantic::function_signature(
+                &symbol.name,
+                false,
+                &symbol.generics,
+                &params,
+                result_type,
+                symbols,
+            ),
+            kind: "function",
+            definition: Some((index.file_id(), symbol.span)),
+            parameters: parameter_spans,
+        });
     }
     let source = match pointer {
         Some(pointer) => OperandSource::IndirectCall {
@@ -362,6 +344,47 @@ fn finish(
             });
     }
     Ok(value)
+}
+
+impl crate::constant_eval::CtfeInstance {
+    /// Resolve the template in the host arena. No target arena index crosses the boundary.
+    pub fn instantiate(
+        &self,
+        config: &mut Config,
+        package: &mut crate::ast::symbols::PackageSymbolTable,
+    ) -> Result<FuncIndex, String> {
+        let mut symbols = package.resolve_context(config.file_id());
+        let path = crate::parser::out::TempPath {
+            segments: self.name.split("::").map(str::to_owned).collect(),
+        };
+        let Some(PathSymbol::Function {
+            index,
+            generic: true,
+        }) = symbols.resolve_path(config, &path, None)
+        else {
+            return Err(format!("Missing host CTFE template `{}`", self.name));
+        };
+        let symbol = symbols.get_function(index, true);
+        if !symbol.constant || index.file_id() != config.file_id() {
+            return Err(format!("Invalid host CTFE template `{}`", self.name));
+        }
+        let span = symbol.span;
+        instantiate_explicit(
+            config,
+            index,
+            self.arguments.clone(),
+            span,
+            &mut symbols,
+            None,
+        )
+        .map_err(|_| {
+            config
+                .error_handle()
+                .first_error()
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| format!("Could not instantiate host template `{}`", self.name))
+        })
+    }
 }
 
 pub(super) fn instantiate_explicit(
@@ -496,6 +519,7 @@ fn argument_with_constant(
         })
     );
     if !contextual_todo
+        && !(literal && actual.is_empty())
         && !crate::infer::numeric::accepts_argument(actual, target, literal, symbols)
     {
         return Err(illegal(

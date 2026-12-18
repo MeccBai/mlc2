@@ -624,23 +624,21 @@ fn finish(
         .collect::<Result<Vec<_>, _>>()?;
     let result_type = symbol.ret_type;
     if let Some(semantic) = &config.semantic {
-        semantic
-            .borrow_mut()
-            .push(crate::ast::semantic::Occurrence {
-                symbol: Some(symbol.name.clone()),
-                span,
-                ty: crate::ast::semantic::function_signature(
-                    &symbol.name,
-                    false,
-                    &symbol.generics,
-                    &symbol.params,
-                    result_type,
-                    symbols,
-                ),
-                kind: "method",
-                definition: Some((index.file_id(), symbol.span)),
-                parameters,
-            });
+        semantic.push(crate::ast::semantic::Occurrence {
+            symbol: Some(symbol.name.clone()),
+            span,
+            ty: crate::ast::semantic::function_signature(
+                &symbol.name,
+                false,
+                &symbol.generics,
+                &symbol.params,
+                result_type,
+                symbols,
+            ),
+            kind: "method",
+            definition: Some((index.file_id(), symbol.span)),
+            parameters,
+        });
     }
     Ok(ResolvedOperand::value(
         OperandSource::Call {

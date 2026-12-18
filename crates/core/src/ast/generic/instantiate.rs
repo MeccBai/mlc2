@@ -71,7 +71,7 @@ impl GenericIndex {
             types: arguments.to_vec(),
             constants: vec![],
         };
-        if actives.borrow().contains_key(&key) {
+        if actives.get(&key).is_some() {
             config.submit_error(
                 CompileError::Resolve(ResolveError::Constraint(
                     ConstraintError::CyclicRequirements {
@@ -82,12 +82,14 @@ impl GenericIndex {
             );
             return None;
         }
-        if let Some(InstanceIndex::Requirement(index)) = symbols.local().instances.get(&key) {
-            return Some(*index);
-        }
-        actives
-            .borrow_mut()
-            .insert(key.clone(), InstanceIndex::Requirement(self));
+        use crate::ast::symbols::Request;
+        let lease = match Request::claim(symbols, &key, config) {
+            Request::Build(lease) => lease,
+            Request::Use(InstanceIndex::Requirement(index)) => return Some(index),
+            Request::Failed => return None,
+            _ => unreachable!(),
+        };
+        actives.insert(key.clone(), InstanceIndex::Requirement(self));
         let result = (|| {
             let bindings = template
                 .parameters
@@ -113,14 +115,24 @@ impl GenericIndex {
                     }
                 }
             }
-            Some(symbols.local_mut().generics.requires.insert(name, instance))
+            Some(
+                symbols
+                    .local_mut()
+                    .generics
+                    .requires
+                    .insert_instance(name, instance),
+            )
         })();
-        actives.borrow_mut().remove(&key);
+        actives.remove(&key);
         if let Some(id) = result {
             symbols
                 .local_mut()
                 .instances
+                .keys
                 .insert(key, InstanceIndex::Requirement(id));
+            if let Some(owner) = lease {
+                owner.complete(InstanceIndex::Requirement(id));
+            }
         }
         result
     }

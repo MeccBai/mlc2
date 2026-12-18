@@ -124,7 +124,7 @@ pub(in crate::ast) fn variable(
     symbols: &dyn Resolution,
     context: Option<&crate::ast::symbols::StatementContext>,
     span: crate::parser::out::Span,
-) -> Result<std::rc::Rc<crate::ast::statement::Binding>, ()> {
+) -> Result<std::sync::Arc<crate::ast::statement::Binding>, ()> {
     use crate::ast::symbols::PathSymbol;
     let error = match symbols.resolve_path(config, path, context) {
         Some(PathSymbol::Variable(variable)) => {
@@ -132,7 +132,7 @@ pub(in crate::ast) fn variable(
                 config.propagate_poison();
                 return Err(());
             }
-            variable.read_count.set(variable.read_count.get() + 1);
+            variable.read_count.increment();
             return Ok(variable);
         }
         Some(PathSymbol::EnumValue(_)) => {

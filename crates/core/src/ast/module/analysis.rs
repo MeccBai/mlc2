@@ -1,67 +1,69 @@
 use super::*;
 use crate::ast::function::{FuncBody, Interface};
 use crate::ast::symbols::Resolution;
-pub(super) fn parse(
-    config: &mut Config,
-    symbols: &mut dyn Resolution,
-    pending: PendingBodies,
-) -> Vec<Function> {
-    let PendingBodies {
-        globals,
-        functions: temp_funcs,
-        interfaces: temp_interfaces,
-    } = pending;
-    global_initializer::declare(config, symbols, globals);
-    let functions = bodies(config, symbols, temp_funcs, temp_interfaces);
-    if !config.is_poisoned() {
-        crate::ast::eligibility::check(config, symbols, &functions);
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[derive(Clone)]
+enum Job {
+    Function(arena::FuncIndex, parser::out::TempScope),
+    Interface(arena::InterfaceIndex, parser::out::TempScope),
+}
+impl Job {
+    fn analyze(self, config: &mut Config, package: &mut PackageSymbolTable) -> Function {
+        let mut symbols = package.resolve_context(config.file_id());
+        match self {
+            Self::Function(id, scope) => {
+                Function::Func(FuncBody::new(config, id, Some(scope), &mut symbols))
+            }
+            Self::Interface(id, scope) => {
+                Function::Interface(Interface::new(config, id, Some(scope), &mut symbols))
+            }
+        }
     }
-    functions
 }
 
-fn bodies(
-    mut config: &mut Config,
-    mut symbols: &mut dyn Resolution,
-    temp_funcs: Vec<PendingFunction>,
-    temp_interfaces: Vec<PendingInterface>,
+pub(super) fn parse(
+    config: &mut Config,
+    package: &mut PackageSymbolTable,
+    pending: PendingBodies,
 ) -> Vec<Function> {
-    let mut body = Vec::new();
-    temp_funcs.into_iter().for_each(|(index, temp_body)| {
-        if config.is_poisoned() {
-            return;
-        }
-        if temp_body.is_none() {
-            return;
-        }
-        match index {
-            EnumBool::True(func_index) => {
-                let func_body = FuncBody::new(&mut config, func_index, temp_body, &mut symbols);
-                body.push(Function::Func(func_body));
+    let mut symbols = package.resolve_context(config.file_id());
+    global_initializer::declare(config, &mut symbols, pending.globals);
+    if config.is_poisoned() {
+        return Vec::new();
+    }
+    let jobs: Vec<_> = pending
+        .functions
+        .into_iter()
+        .filter_map(|(id, scope)| match id {
+            EnumBool::True(id) => Some(Job::Function(id, scope?)),
+            _ => None,
+        })
+        .chain(
+            pending
+                .interfaces
+                .into_iter()
+                .filter_map(|(id, scope)| match id {
+                    EnumBool::True(id) => Some(Job::Interface(id, scope?)),
+                    _ => None,
+                }),
+        )
+        .collect();
+    let mut body = parallel(&jobs, config, package).unwrap_or_else(|| {
+        let mut bodies = Vec::new();
+        for job in jobs {
+            if config.is_poisoned() {
+                break;
             }
-            EnumBool::False(_) => {}
+            bodies.push(job.analyze(config, package));
         }
+        bodies
     });
-
-    temp_interfaces.into_iter().for_each(|(index, temp_body)| {
-        if config.is_poisoned() {
-            return;
-        }
-        if temp_body.is_none() {
-            return;
-        }
-        match index {
-            EnumBool::True(interface_index) => {
-                let interface_body =
-                    Interface::new(&mut config, interface_index, temp_body, &mut symbols);
-                body.push(Function::Interface(interface_body));
-            }
-            EnumBool::False(_) => {}
-        }
-    });
-
+    let mut symbols = package.resolve_context(config.file_id());
     let mut functions = symbols
         .local()
-        .function_instances
+        .instances
+        .functions
         .values()
         .cloned()
         .collect::<Vec<_>>();
@@ -69,12 +71,83 @@ fn bodies(
     body.extend(functions.into_iter().map(Function::Func));
     let mut interfaces = symbols
         .local()
-        .interface_instances
+        .instances
+        .interfaces
         .values()
         .cloned()
         .collect::<Vec<_>>();
     interfaces.sort_by_key(|body| symbols.get_interface_regular(body.symbol).name.clone());
     body.extend(interfaces.into_iter().map(Function::Interface));
 
+    if !config.is_poisoned() {
+        crate::ast::eligibility::check(config, &mut symbols, &body);
+    }
     body
+}
+
+// A worker holding an Active lease must not steal a task which can wait
+// for that lease. A nested host compilation continues on this same worker.
+thread_local! { static RESOLVING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+struct Resolving;
+impl Drop for Resolving {
+    fn drop(&mut self) {
+        RESOLVING.set(false);
+    }
+}
+fn parallel(
+    jobs: &[Job],
+    config: &mut Config,
+    package: &mut PackageSymbolTable,
+) -> Option<Vec<Function>> {
+    use rayon::prelude::*;
+    if jobs.len() < 2 || RESOLVING.get() {
+        return None;
+    }
+    let workers = rayon::current_num_threads().min(jobs.len());
+    if workers < 2 {
+        return None;
+    }
+    let mut batch = package.worker_batch();
+    let cursor = AtomicUsize::new(0);
+    let executor = crate::constant_eval::executor();
+    let results: Vec<_> = (0..workers)
+        .into_par_iter()
+        .filter_map(|_| {
+            let first = cursor.fetch_add(1, Ordering::Relaxed);
+            if first >= jobs.len() {
+                return None;
+            }
+            RESOLVING.set(true);
+            let _resolving = Resolving;
+            let _guard = crate::constant_eval::install_optional(executor.clone());
+            let mut view = batch.worker_view();
+            let mut output = Vec::new();
+            let mut i = first;
+            while let Some(job) = jobs.get(i) {
+                let mut local = config.worker();
+                let f = job.clone().analyze(&mut local, &mut view);
+                output.push((i, local, f));
+                i = cursor.fetch_add(1, Ordering::Relaxed);
+            }
+            Some((view, output))
+        })
+        .collect();
+    let mut ordered = Vec::with_capacity(jobs.len());
+    for (view, output) in results {
+        batch.join_worker(view);
+        ordered.extend(output);
+    }
+    if !package.commit_workers(batch) {
+        return None;
+    }
+    ordered.sort_unstable_by_key(|(i, _, _)| *i);
+    Some(
+        ordered
+            .into_iter()
+            .map(|(_, local, body)| {
+                config.merge_worker(local);
+                body
+            })
+            .collect(),
+    )
 }

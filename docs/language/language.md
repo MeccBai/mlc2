@@ -53,7 +53,7 @@ func main() -> i32 {
 保留关键字：doc、union、func、var、val、const、mut、res、unit、using、generic、enum、
 import、export、pub、global、api、in、true、false、if、else、while、for、break、
 continue、match、return、null、anonymous；`_` 是 match 默认分支标记。
-null 已有词法与临时节点，但尚无完整的公共空指针初始化约定，不应视为通用可用的指针值。
+`null` 可以声明引用句柄资源的空值，也可以初始化对应的 `res` 绑定。普通引用禁止在声明、赋值、传参、返回或聚合初始化时直接使用 `null`，即使在 `unsafe` 中也一样。
 
 嵌套泛型允许连续 `>>`、`>>>` 闭合，`<<`、`>>` 不再是移位运算符；
 泛型类型紧接 `=>` 时写 `Type<T> =>`，避免 `>=` 合并。
@@ -443,6 +443,8 @@ func main() -> i32 {
 
 ## 13. 泛型与约束
 
+泛型函数体的语法错误在定义时报告。函数体中的名称与类型在实例化时检查。即使某个函数名与类型参数无关，未使用的模板里写错这个名字也要到首次实例化时才会报错。
+
 方法可以声明常量泛型参数。调用时把编译期常量放在方法名后的尖括号中，普通参数仍放在圆括号中。`.` 和 `->` 都支持这种写法。
 
 ```mlc
@@ -461,12 +463,12 @@ func main() -> i32 {
 }
 ```
 
-约束可以声明类型参数。使用带参数的约束时显式提供类型实参，例如 `I: std::collection::iter::Iterator<T>`。在 `import std::collection;` 后可以使用 `Iterator<T>` 和 `IteratorMut<T>` 的完整名称。
+约束可以声明类型参数。使用带参数的约束时显式提供类型实参，例如 `I: std::collection::iter::IterClone<T>`。
 
 ```mlc
 import std::collection;
 
-func<T, I: std::collection::iter::Iterator<T>> current(iter: I) -> T {
+func<T, I: std::collection::iter::IterClone<T>> current(iter: I) -> T {
     return iter.get_clone();
 }
 ```
@@ -668,7 +670,15 @@ func main() -> i32 {
 }
 ```
 
-`for e in iter` 每次调用 `get_clone()` 取得值。`for $e in iter` 通过 `get_ref()` 取得只读引用，`for $mut e in iter` 要求迭代器满足 `IteratorMut<T>`，并通过 `get_ref()` 取得可写引用。
+`std::collection::iter::Iter` 只要求两个公开方法，分别是 `has_next(self) -> bool` 和 `to_next(mut self)`。每种 `for` 写法在此基础上只要求一个取值方法。
+
+| 写法 | 对应约束 | 取值方法 | 循环变量 |
+| --- | --- | --- | --- |
+| `for e in iter` | `IterClone<T>` | `get_clone(self) -> T` | 值 |
+| `for $e in iter` | `IterRef<T>` | `get_ref(self) -> $T` | 只读引用 |
+| `for $mut e in iter` | `IterMut<T>` | `get_mut(mut self) -> $mut T` | 可写引用 |
+
+`range` 返回的迭代器只提供按值取出的方式。`Vec.iter_mut()` 返回的迭代器支持三种写法。自定义迭代器要支持可写循环，必须单独实现 `get_mut(mut self)`。即使 `get_ref()` 返回可写引用，`for $e` 中的 `e` 也只能读取。
 
 导入 `std` 后，可以用 `std::range(start, end)` 或 `std::range_step(start, end, step)` 创建 `RangeIter`。参数都是 `u64`，区间左闭右开。步长为零时区间为空。迭代器表达式只求值一次。循环绑定只在循环体内可见，`continue` 会前进到下一项。
 边界需要相符整数类型；不支持步长参数、逆向循环、C 三段式 for。
@@ -811,7 +821,21 @@ Unit 和固定数组递归析构资源成员；Union 只析构活跃候选。
 
 移动、生命周期和借用检查始终开启。引用不能比它指向的对象活得更久。即使把引用放进结构体、数组或返回值中，也不能借此延长原对象的寿命。例如，不能把局部变量的引用写进调用方传入的对象，让它在函数返回后仍可被使用。
 
+无参函数可以返回全局值的引用。函数即使接收了引用参数，也不能返回另一个局部变量的引用。若不同分支返回不同来源的引用，每个来源都必须在返回后仍然有效。通过 `unsafe` 构造或从 FFI 取得的外部地址，需要自行保证在使用期间有效。
+
 共享引用允许并行读取。独占引用有效期间，访问同一位置必须经过该引用或从它派生的引用。借用通常在最后一次可能使用后结束，可以早于变量离开作用域。
+
+当 `data` 是引用字段时，`return self->data;` 直接转发已有引用。写成 `return @self->data[0];` 或 `return @mut self->data[0];` 会重新借用元素。新引用的使用期不能超过接收者和底层数据各自的有效期。例如，通过锁守卫重新借用的数据只能在持有守卫期间访问。
+
+如果方法取出的是对象中保存的引用，该引用可以比临时对象活得更久。例如下面的 `p` 指向向量元素。使用 `p` 之前不能再次调用 `v.push`，因为扩容可能使元素地址失效。
+
+```mml
+var v = std::Vec<i32>::new();
+v.push(1);
+val p = v.get_mut(0).unwrap();
+$p = 2;
+v.push(3);
+```
 
 ```mml
 func identity(p: $i32) -> $i32 { return p; }
@@ -1197,7 +1221,13 @@ func main() -> i32 {
 
 入口内部可以使用循环、调用普通函数、读取已求值的 `global const`。普通辅助函数可以使用已折叠的上游求值结果。入口不能递归调用自身，也不能直接调用任何其他 `const func`。
 
-泛型入口的类型实参中涉及的具名类型，必须在入口所属模块中可见。直接导入、转导出和可见的 `using` 别名都有效。依赖模块私下导入的类型仍不可见。即使 `math::width<T>()` 只返回 `size<T>()`，也不能传入只在调用方定义的 `Body` 或 `[Body:2]`。可以把 `Body` 放到双方共同导入的模块中并导出。实例化所需的函数实现也必须在入口模块或其上游可用。
+泛型 `const func` 采用**定义处解析**。类型实参涉及的具名类型和约束要求的接口实现，都必须能在函数定义的模块中解析。直接导入、转导出和可见的类型别名都可以让类型可见。依赖模块私下导入的类型仍不可见。仅在调用处提供的接口实现不能满足约束。
+
+即使 `math::width<T>()` 只返回 `size<T>()`，也不能传入只在调用方定义的 `Body` 或 `[Body:2]`。可以把 `Body` 放到双方共同导入的模块中并导出。
+
+跨平台求值时，宿主和目标上的入口参数与返回类型必须严格一致，包括 `val`、`mut str` 等限定。数组长度与元素类型、同名 Unit 的字段名、顺序和类型、同名 Enum 的底层类型与所有变体名和值都要一致。签名不一致会在调用处报错。平台间的对齐和字段偏移可以不同。
+
+例如，在 64 位宿主上为 32 位目标编译时，返回 `u64` 的入口可以直接返回 `size<$i32>()`，结果为 `8`。如果返回的是 `enum Width(u64) { Native(size<$i32>()) };`，两端的 `Native` 分别为 `8` 和 `4`，这次调用会被拒绝。
 
 编译期执行禁止 C FFI、间接调用、访问 `global val`、原子存储访问和构造任意地址。局部引用可以在求值内部使用。输入和结果不能包含指针、引用、函数指针及资源，聚合值也受此限制。`str` 按内容传递。导入 `std::ctfe` 后可以用 `std::ctfe::print!` 和 `std::ctfe::println!` 输出文字。
 

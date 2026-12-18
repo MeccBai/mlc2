@@ -3,8 +3,24 @@ use crate::ast::{symbols::SymbolTable, types::base_type::DataType};
 use crate::diagnostic::error::ErrorHandle;
 use crate::diagnostic::warning::WarningHandle;
 
-fn variable(name: &str) -> Rc<Binding> {
-    Rc::new(Binding {
+#[test]
+fn shared_binding_counts_reads_from_each_worker() {
+    let shared = variable("shared");
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            let binding = Arc::clone(&shared);
+            scope.spawn(move || {
+                for _ in 0..128 {
+                    binding.read_count.increment();
+                }
+            });
+        }
+    });
+    assert_eq!(shared.read_count.get(), 512);
+}
+
+fn variable(name: &str) -> Arc<Binding> {
+    Arc::new(Binding {
         constant: Default::default(),
         read_count: Default::default(),
         declaration_span: (0..0).into(),
@@ -26,16 +42,16 @@ fn shadowing_is_rejected_and_existing_binding_survives() {
     let span = (3..8).into();
     let mut context = StatementContext::new(EnumBool::False(FuncIndex::empty()));
     let outer = variable("value");
-    assert!(context.declare(&mut config, Rc::clone(&outer), span));
+    assert!(context.declare(&mut config, Arc::clone(&outer), span));
     context.push_frame();
     let inner = variable("value");
-    assert!(!context.declare(&mut config, Rc::clone(&inner), span));
-    let ast_reference = Rc::clone(context.lookup("value").unwrap());
-    assert!(Rc::ptr_eq(&ast_reference, &outer));
+    assert!(!context.declare(&mut config, Arc::clone(&inner), span));
+    let ast_reference = Arc::clone(context.lookup("value").unwrap());
+    assert!(Arc::ptr_eq(&ast_reference, &outer));
     assert!(config.is_poisoned());
     assert_eq!(config.error_handle().errors.len(), 1);
     let exited = context.pop_frame().unwrap();
-    assert!(Rc::ptr_eq(context.lookup("value").unwrap(), &outer));
+    assert!(Arc::ptr_eq(context.lookup("value").unwrap(), &outer));
     drop(exited);
     assert_eq!(ast_reference.name, "value");
     assert!(context.pop_frame().is_none());
@@ -74,10 +90,10 @@ fn lookup_includes_receiver_generics_and_parameters_and_blocks_shadowing() {
 fn duplicate_does_not_replace_binding_or_change_cleanup_order() {
     let mut frame = ScopeFrame::new();
     let first = variable("first");
-    frame.declare(Rc::clone(&first)).unwrap();
+    frame.declare(Arc::clone(&first)).unwrap();
     frame.declare(variable("second")).unwrap();
     let existing = frame.declare(variable("first")).unwrap_err();
-    assert!(Rc::ptr_eq(&existing, &first));
+    assert!(Arc::ptr_eq(&existing, &first));
     assert_eq!(frame.locals().len(), 2);
     assert_eq!(
         frame

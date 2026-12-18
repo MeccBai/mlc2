@@ -7,7 +7,7 @@ use mlc_builder::{
 use mlc_core::{
     ast::{
         config::FileId,
-        semantic::Occurrence,
+        semantic::{Occurrence, SemanticIndex},
         symbols::{PackageSymbolTable, UsingTable},
     },
     parser::out::*,
@@ -17,7 +17,6 @@ use mlc_syntax::lexer::{self, Lexed, TokenPack};
 use mlc_syntax::parser::documentation::{DocBlock, DocKey};
 use serde_json::{Value, json};
 use std::{
-    cell::RefCell,
     collections::HashMap,
     path::{Path, PathBuf},
     rc::Rc,
@@ -119,28 +118,24 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
         .map_err(|e| e.to_string())?
         .target_layout();
     let mut files = HashMap::new();
-    let mut parsed_modules = HashMap::new();
+    use mlc_builder::frontend::{Mode, Pipeline};
+    let mut parsed_modules = Pipeline::load(&plan, &paths.triplet)?;
     let mut declarations = HashMap::new();
     let mut documentation = HashMap::new();
     for id in &plan.order {
         let target = &plan.targets[id.0];
-        let (module, text, path) = match &target.input {
-            TargetInput::Builtin(module) => {
-                (module.declarations(), String::new(), target.file.clone())
-            }
-            TargetInput::Source { module, text, .. } => {
-                (module.clone(), text.clone(), target.file.clone())
-            }
+        let module = &parsed_modules[&id.0];
+        let (text, path) = match &target.input {
+            TargetInput::Builtin(_) => (String::new(), target.file.clone()),
+            TargetInput::Source { text, .. } => (text.clone(), target.file.clone()),
             TargetInput::Declaration(artifact) => {
                 let manifest = &artifact.manifest;
-                let module = TargetInput::declaration_module(artifact);
                 let path = if manifest.config.source_file.is_empty() {
                     target.file.clone()
                 } else {
                     PathBuf::from(&manifest.config.source_file)
                 };
                 (
-                    module,
                     artifact
                         .source_text
                         .as_deref()
@@ -154,7 +149,7 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
         let mut generics = vec![];
         let mut reflected = Vec::new();
         let mut receivers = vec![];
-        for (item, span) in &module {
+        for (item, span) in module {
             if let TargetInput::Source { docs, .. } = &target.input
                 && let Some(doc) = docs.id(*span)
                 && let Some(name) = documented_name(item)
@@ -355,20 +350,16 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
                 reflected,
             },
         );
-        parsed_modules.insert(id.0, module);
     }
-    let macro_calls = mlc_macros::expand_indexed(&plan.macro_context(), &mut parsed_modules, true)?;
+    let macro_calls = Pipeline::expand(&plan, &mut parsed_modules, Mode::Index)?;
     let mut diagnostics = vec![];
     let mut package = PackageSymbolTable::new();
     let mut asts = vec![];
     let mut indexes = HashMap::new();
-    let pipeline = mlc_builder::frontend::Pipeline {
-        plan: &plan,
-        layout,
-    };
+    let mut pipeline = Pipeline::new(&plan, layout, Mode::Index);
     for id in &plan.order {
         let file = &files[&id.0];
-        let index = Rc::new(RefCell::new(vec![]));
+        let index = SemanticIndex::default();
         let ast = pipeline.export(
             &mut package,
             *id,
@@ -384,23 +375,30 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
         asts.push((id.0, ast));
     }
     // There is deliberately no constant executor, optimizer or IR generation here.
+    let mut can_finish = true;
     for (id, ast) in &mut asts {
         if !ast.config.is_poisoned() {
-            if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 pipeline.analyze(&mut package, ast)
             })) {
-                let message = panic
-                    .downcast_ref::<String>()
-                    .cloned()
-                    .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
-                    .unwrap_or_else(|| "Semantic analysis failed".into());
-                diagnostics.push(Diagnostic::error(message).at(
-                    files[id].path.to_string_lossy(),
-                    std::sync::Arc::<str>::from(files[id].text.as_str()),
-                    0..0,
-                ));
+                Ok(Ok(_)) => {}
+                Ok(Err(report)) => diagnostics.extend(report.diagnostics),
+                Err(panic) => {
+                    can_finish = false;
+                    let message = panic
+                        .downcast_ref::<String>()
+                        .cloned()
+                        .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
+                        .unwrap_or_else(|| "Semantic analysis failed".into());
+                    diagnostics.push(Diagnostic::error(message).at(
+                        files[id].path.to_string_lossy(),
+                        std::sync::Arc::<str>::from(files[id].text.as_str()),
+                        0..0,
+                    ));
+                }
             }
         }
+        can_finish &= !ast.config.is_poisoned();
         let source: std::sync::Arc<str> = files[id].text.as_str().into();
         diagnostics.extend(ast.config.error_handle().diagnostics(source.clone()));
         diagnostics.extend(ast.config.warning_handle().warnings.iter().map(|w| {
@@ -411,33 +409,12 @@ pub fn analyze(entry: &Path) -> Result<Snapshot, Report> {
             )
         }));
     }
-    for (id, ast) in &asts {
-        if ast.config.is_poisoned() {
-            continue;
-        }
-        let path = &files[id].path;
-        if matches!(plan.targets[*id].input, TargetInput::Source { .. })
-            && let Err(report) = mlc_builder::eir_sources::infer(&mut package, &ast.body, path)
-        {
-            diagnostics.extend(report.diagnostics);
-            continue;
-        }
-        if let Err(report) =
-            mlc_builder::eir::check_globals(&package, FileId::from_target(*id), path)
-        {
-            diagnostics.extend(report.diagnostics);
-        }
-        for function in &ast.body {
-            if function.eir().is_ok()
-                && let Err(report) = mlc_builder::eir::check_function(function, &package, path)
-            {
-                diagnostics.extend(report.diagnostics);
-            }
-        }
+    if can_finish && let Err(report) = pipeline.finish(&mut package) {
+        diagnostics.extend(report.diagnostics);
     }
     let mut occurrences: HashMap<usize, Vec<Occurrence>> = indexes
         .into_iter()
-        .map(|(id, index)| (id, index.borrow().clone()))
+        .map(|(id, index)| (id, index.snapshot()))
         .collect();
     for call in macro_calls {
         occurrences.entry(call.owner).or_default().insert(

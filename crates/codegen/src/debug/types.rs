@@ -27,8 +27,9 @@ impl DebugInfoBuilder {
         // under construction can point at the final structure definition.
         let id = self.node(String::new());
         self.types.insert(ty, id);
-        let size = ty.size(package) * 8;
-        let align = ty.align(package) * 8;
+        let layout = ty.layout(package);
+        let size = layout.size * 8;
+        let align = layout.align * 8;
         let text = match source {
             CompileType::Base(base) => {
                 let encoding = match base.data_type() {
@@ -52,15 +53,22 @@ impl DebugInfoBuilder {
                         layout.ptr_size * 8,
                         "DW_ATE_unsigned",
                     ));
-                    let data =
-                        self.member_type(id, "data", pointer, layout.ptr_size, layout.ptr_align, 0);
+                    let pair = layout.resource_layout();
+                    let data = self.member_type(
+                        id,
+                        "data",
+                        pointer,
+                        pair.data.size,
+                        pair.data.align,
+                        pair.data.offset,
+                    );
                     let length = self.member_type(
                         id,
                         "count",
                         count,
-                        layout.ptr_size,
-                        layout.ptr_align,
-                        layout.ptr_size,
+                        pair.length.size,
+                        pair.length.align,
+                        pair.length.offset,
                     );
                     self.structure_type(&reference.format(package), size, align, &[data, length])
                 } else {
@@ -72,15 +80,22 @@ impl DebugInfoBuilder {
                 let byte = self.node(Self::basic_type("u8", 8, "DW_ATE_unsigned"));
                 let pointer = self.pointer_type(Some(byte), layout.ptr_size, layout.ptr_align);
                 let length_type = self.node(Self::basic_type("u64", 64, "DW_ATE_unsigned"));
-                let data =
-                    self.member_type(id, "data", pointer, layout.ptr_size, layout.ptr_align, 0);
+                let pair = layout.str_layout();
+                let data = self.member_type(
+                    id,
+                    "data",
+                    pointer,
+                    pair.data.size,
+                    pair.data.align,
+                    pair.data.offset,
+                );
                 let length = self.member_type(
                     id,
                     "length",
                     length_type,
-                    8,
-                    8,
-                    layout.ptr_size.next_multiple_of(8),
+                    pair.length.size,
+                    pair.length.align,
+                    pair.length.offset,
                 );
                 self.structure_type("str", size, align, &[data, length])
             }
@@ -101,24 +116,19 @@ impl DebugInfoBuilder {
                     self.nodes[id] = text;
                     return Some(id);
                 }
-                let mut offset = 0usize;
                 let mut members = Vec::new();
                 if unit.variant.is_none() {
-                    for member in &unit.members {
-                        let member_size = member.member_type.size(package);
-                        let member_align = member.member_type.align(package).max(1);
-                        offset = offset.next_multiple_of(member_align);
+                    for (member, field) in unit.members.iter().zip(unit.field_layouts(package)) {
                         if let Some(base) = self.debug_type(member.member_type, package) {
                             members.push(self.member_type(
                                 id,
                                 &member.name,
                                 base,
-                                member_size,
-                                member_align,
-                                offset,
+                                field.size,
+                                field.align,
+                                field.offset,
                             ));
                         }
-                        offset += member_size;
                     }
                 }
                 self.structure_type(&unit.name, size, align, &members)
@@ -222,10 +232,22 @@ impl DebugInfoBuilder {
         package: &PackageSymbolTable,
     ) -> Vec<usize> {
         use std::fmt::Write;
-        let align = variant.align(package);
-        let size = variant.payload_size(package);
-        let tag_type = self.node(Self::basic_type("u32", 32, "DW_ATE_unsigned"));
-        let tag = self.member_type(scope, "__mlc_tag", tag_type, 4, 4, 0);
+        let layout = variant.layout(package);
+        let size = layout.payload.size;
+        let align = layout.payload.align;
+        let tag_type = self.node(Self::basic_type(
+            "u32",
+            layout.tag.size * 8,
+            "DW_ATE_unsigned",
+        ));
+        let tag = self.member_type(
+            scope,
+            "__mlc_tag",
+            tag_type,
+            layout.tag.size,
+            layout.tag.align,
+            layout.tag.offset,
+        );
         let payload_type = self.node(String::new());
         let mut variants = Vec::new();
         for (index, &candidate) in variant.candidates.iter().enumerate() {
@@ -239,12 +261,13 @@ impl DebugInfoBuilder {
             for byte in candidate.format(package).bytes() {
                 write!(field, "{byte:02x}").expect("String write");
             }
+            let candidate = candidate.layout(package);
             variants.push(Some(self.member_type(
                 payload_type,
                 &field,
                 base,
-                candidate.size(package),
-                candidate.align(package),
+                candidate.size,
+                candidate.align,
                 0,
             )));
         }
@@ -255,7 +278,14 @@ impl DebugInfoBuilder {
             size * 8,
             align * 8
         );
-        let payload = self.member_type(scope, "__mlc_payload", payload_type, size, align, align);
+        let payload = self.member_type(
+            scope,
+            "__mlc_payload",
+            payload_type,
+            size,
+            align,
+            layout.payload.offset,
+        );
         vec![tag, payload]
     }
 

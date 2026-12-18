@@ -1,11 +1,16 @@
 use crate::ast::{Config, FuncIndex, TypeIndex, linear::ConstantData, symbols::Resolution};
 use crate::parser::out::Span;
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::Cell,
+    marker::PhantomData,
+    sync::{Arc, MutexGuard},
+};
 
 mod arithmetic;
+mod instance;
 pub mod scalar;
-mod source;
 pub use arithmetic::{checked_integer, float_operation};
+pub use instance::CtfeInstance;
 mod value;
 pub(crate) use value::{ConstantValue, check_arithmetic, check_integer_range, reject_zero_divisor};
 
@@ -18,39 +23,7 @@ pub struct CtfeCall<'a> {
     pub span: Span,
 }
 
-impl CtfeCall<'_> {
-    /// Only generic specializations need a syntax entry. Ordinary arguments
-    /// are transferred through the host ABI and never become source text.
-    pub fn instance_source(&self, symbols: &dyn Resolution) -> Result<Option<String>, String> {
-        let symbol = symbols.get_function_regular(self.function);
-        let Some((name, types, values)) = &symbol.const_instance else {
-            return Ok(None);
-        };
-        let render = |ty| source::type_in(ty, symbols, Some(self.function.file_id()));
-        let params = symbol
-            .params
-            .iter()
-            .enumerate()
-            .map(|(i, (ty, _))| format!("a{i}:{}", render(*ty)))
-            .collect::<Vec<_>>()
-            .join(",");
-        let arguments = (0..symbol.params.len())
-            .map(|i| format!("a{i}"))
-            .collect::<Vec<_>>()
-            .join(",");
-        let returns = render(self.result_type);
-        let mut args = types.iter().map(|ty| render(*ty)).collect::<Vec<_>>();
-        for value in values {
-            args.push(format!("({})", source::data_source(value, symbols)?));
-        }
-        let callee = format!("{name}<{}>", args.join(","));
-        Ok(Some(format!(
-            "func __mlc_ctfe_value({params})->{returns} {{return {callee}({arguments});}}"
-        )))
-    }
-}
-
-pub trait Executor {
+pub trait Executor: Send + Sync {
     fn ctfe_call(
         &self,
         call: CtfeCall<'_>,
@@ -58,10 +31,17 @@ pub trait Executor {
         config: &mut Config,
     ) -> Result<Option<ConstantData>, String>;
 }
-thread_local! { static EXECUTOR: RefCell<Option<Rc<dyn Executor>>> = RefCell::new(None); }
-pub struct Guard(Option<Rc<dyn Executor>>);
-pub fn install(executor: Rc<dyn Executor>) -> Guard {
-    Guard(EXECUTOR.replace(Some(executor)))
+thread_local! { static EXECUTOR: Cell<Option<Arc<dyn Executor>>> = const {Cell::new(None)}; }
+// A TLS installation must be restored on its originating thread.
+pub struct Guard(
+    Option<Arc<dyn Executor>>,
+    PhantomData<MutexGuard<'static, ()>>,
+);
+pub fn install(executor: Arc<dyn Executor>) -> Guard {
+    install_optional(Some(executor))
+}
+pub(crate) fn install_optional(executor: Option<Arc<dyn Executor>>) -> Guard {
+    Guard(EXECUTOR.replace(executor), PhantomData)
 }
 impl Drop for Guard {
     fn drop(&mut self) {
@@ -70,6 +50,51 @@ impl Drop for Guard {
         });
     }
 }
-pub(crate) fn executor() -> Option<Rc<dyn Executor>> {
-    EXECUTOR.with(|slot| slot.borrow().clone())
+pub fn executor() -> Option<Arc<dyn Executor>> {
+    EXECUTOR.with(|slot| {
+        let current = slot.take();
+        slot.set(current.clone());
+        current
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Stub;
+    impl Executor for Stub {
+        fn ctfe_call(
+            &self,
+            _: CtfeCall<'_>,
+            _: &dyn Resolution,
+            _: &mut Config,
+        ) -> Result<Option<ConstantData>, String> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn workers_restore_their_own_executor_after_nested_install() {
+        let shared: Arc<dyn Executor> = Arc::new(Stub);
+        let _guard = install(shared.clone());
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                let captured = executor().unwrap();
+                scope.spawn(move || {
+                    assert!(executor().is_none());
+                    {
+                        let _worker = install(captured.clone());
+                        {
+                            let _nested = install(Arc::new(Stub));
+                            assert!(!Arc::ptr_eq(&executor().unwrap(), &captured));
+                        }
+                        assert!(Arc::ptr_eq(&executor().unwrap(), &captured));
+                    }
+                    assert!(executor().is_none());
+                });
+            }
+        });
+        assert!(Arc::ptr_eq(&executor().unwrap(), &shared));
+    }
 }

@@ -191,11 +191,6 @@ impl ConstantValue {
                 arguments,
                 span,
             } => {
-                // The synthetic entry calls its own implementation in the host
-                // process. Imported entries can still initialize upstream constants.
-                if config.ctfe_worker && function.file_id() == config.file_id() {
-                    return None;
-                }
                 let executor = crate::constant_eval::executor()?;
                 let symbol = symbols.get_function_regular(function);
                 let result_type = symbol.ret_type?;

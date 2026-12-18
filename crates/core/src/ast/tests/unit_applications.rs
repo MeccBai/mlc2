@@ -3,7 +3,6 @@ use crate::ast::{
     statement::Statement,
     types::{CompileType, ValueType},
 };
-use std::rc::Rc;
 
 #[test]
 fn ordinary_units_reject_recursive_value_layouts_without_use_sites() {
@@ -25,7 +24,7 @@ fn ordinary_units_reject_recursive_value_layouts_without_use_sites() {
 
 fn concrete_signature(source: &str, expected: &str) -> AnalyzedAst {
     let ast = valid(source);
-    let instance = ast.symbols.function_instances.values().next().unwrap();
+    let instance = ast.symbols.instances.functions.values().next().unwrap();
     let symbol = ast.symbols.functions.get(instance.symbol);
     let expected = ast
         .symbols
@@ -109,7 +108,7 @@ fn body_locals_and_uses_share_concrete_unit_instance() {
     let ast = valid(
         "unit Box<T> { pub value:T; }; func<T> same(a:Box<T>) -> Box<T> { var local:Box<T> = a; val frozen:Box<T> = local; return local; } func main() { var result = same<i32>(Box<i32>{1}); }",
     );
-    let instance = ast.symbols.function_instances.values().next().unwrap();
+    let instance = ast.symbols.instances.functions.values().next().unwrap();
     let concrete = ast
         .symbols
         .types
@@ -143,7 +142,7 @@ fn body_locals_and_uses_share_concrete_unit_instance() {
 #[test]
 fn recursive_generic_unit_uses_holder_without_recursing_forever() {
     let ast = valid(
-        "unit Node<T> { pub next:$Node<T>; pub value:T; }; func<T> inspect(a:$Node<T>) -> $Node<T> { return a; } func main() { var node = Node<i32>{null,1}; var result = inspect<i32>(@node); }",
+        "unit Node<T> { pub next:$Node<T>; pub value:T; }; func<T> inspect(a:$Node<T>) -> $Node<T> { return a; } func build(next:$Node<i32>) { var node = Node<i32>{next,1}; var result = inspect<i32>(@node); }",
     );
     let concrete = ast
         .symbols

@@ -72,6 +72,24 @@ fn exclusive_parameters_are_independent_of_runtime_guards() {
 }
 
 #[test]
+fn exported_macro_keeps_private_helpers_before_expansion() {
+    for visibility in ["export ", ""] {
+        let source = format!(
+            "import std::meta; func helper()->i32 {{ return 42; }}
+             {visibility}macro func answer!()->i32 {{ return helper(); }}
+             func main() {{}}"
+        );
+        let ir = generate_eir(&source, SafeConfig::default(), true).unwrap();
+        assert_eq!(
+            ir.lines()
+                .any(|line| line.starts_with("define ") && line.contains("main::helper")),
+            !visibility.is_empty(),
+            "{ir}"
+        );
+    }
+}
+
+#[test]
 fn reachability_crosses_instance_boundaries() {
     let source = "func<T> unused(x:T)->T{return x;} func dead()->i32{return unused(1);} \
         func helper()->i32{return 3;} func<T> live(x:T)->i32{return helper();} \

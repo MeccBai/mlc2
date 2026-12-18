@@ -36,7 +36,7 @@ impl UnitType {
             &source.const_generics,
             &constants,
         );
-        if let Some(InstanceIndex::Type(id)) = symbols.local().instances.get(&key) {
+        if let Some(InstanceIndex::Type(id)) = symbols.local().instances.keys.get(&key) {
             return *id;
         }
         let const_keys = source
@@ -67,10 +67,11 @@ impl UnitType {
         let id = symbols
             .local_mut()
             .types
-            .insert(name, CompileType::Unit(unit));
+            .insert_instance(name, CompileType::Unit(unit));
         symbols
             .local_mut()
             .instances
+            .keys
             .insert(key, InstanceIndex::Type(id));
         id
     }
