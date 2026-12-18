@@ -5,6 +5,7 @@ use std::process::Command;
 pub fn run(cli: Cli) -> Result<i32, String> {
     let worker = match cli.command {
         Commands::Fmt { .. } => "mlc-fmt",
+        Commands::Example { .. } => "mlc-example",
         _ => "mlc-build",
     };
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
@@ -14,7 +15,7 @@ pub fn run(cli: Cli) -> Result<i32, String> {
         .join(format!("{worker}{}", mlc_manifest::EXE_SUFFIX));
     if !path.is_file() {
         return Err(format!(
-            "Command worker not found: {}\nInstall mlc, mlc-build and mlc-fmt together; for source builds use cargo build --bins.",
+            "Command worker not found: {}\nInstall mlc, mlc-build, mlc-fmt and mlc-example together; for source builds use cargo build --bins.",
             path.display()
         ));
     }

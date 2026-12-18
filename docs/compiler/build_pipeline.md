@@ -225,6 +225,8 @@ Windows 默认使用 `x86_64-pc-windows-msvc` 和安装目录 tools 下的 `lld-
 mlc.exe
 mlc-build.exe
 mlc-fmt.exe
+mlc-example.exe
+mlc-lsp.exe
 LLVM-C.dll
 tools/
   ld.lld.exe

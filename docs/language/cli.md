@@ -1,7 +1,7 @@
 # CLI
 
-CLI 由同目录的 `mlc`、`mlc-build`、`mlc-fmt` 组成，用户仍统一调用 `mlc`。
-`fmt` 分发给 mlc-fmt，其余业务命令交给 mlc-build；`--help` 和 `--version` 不启动工作进程。
+CLI 由同目录的 `mlc`、`mlc-build`、`mlc-fmt`、`mlc-example` 组成，用户仍统一调用 `mlc`。
+`fmt` 分发给 mlc-fmt，`example` 分发给 mlc-example，其余业务命令交给 mlc-build。`--help` 和 `--version` 不启动工作进程。
 
 - `mlc clean` 清除所有 profile 的目标文件、链接产物和导出的 LLVM IR，保留 `mlc.deps`、语法树、前端 IR、符号、泛型和 CTFE 缓存。
 - `mlc clean --all` 删除整个构建输出目录，包括上述缓存。
@@ -107,6 +107,9 @@ mlc run main       # 构建项目 target 并运行
 mlc run            # 项目恰好只有一个 bin 时自动选择
 mlc build lib.mml --type static
 mlc build lib.mml --type shared
+mlc example               # 交互浏览，按 G 生成同名项目
+mlc example unions -o unions
+mlc example driver -o demo
 mlc example list          # 列出内嵌示例
 mlc example hello-world   # 仅打印源码，不编译或运行
 mlc example generics
@@ -128,7 +131,7 @@ mlc symbols native.h --module c_std::native --triplet x86_64-pc-windows-msvc
 `mlc example driver` 展示多文件项目和逐个保存文件的命令，详见 [Driver 项目](examples.md#driver-项目)。
 `mlc example macros` 展示可直接调用的宏，`mlc example type-bound-macros` 展示如何绑定宏来生成接口方法。
 建议先运行 `mlc example list`，再按列表顺序学习。示例目录见 [示例指南](examples.md)。
-源码编译时内嵌到 mlc，安装后不需要额外部署示例目录；example 命令不读取项目或全局配置。
+源码编译时内嵌到 mlc-example，安装后不需要额外部署示例目录；example 命令不读取项目或全局配置。
 单文件示例的源码保存为 `.mml` 后可以正常编译，普通输出使用 std::print! / std::println!；标准库示例展示 String、format! 与 Display，C 互操作单独展示。
 
 `symbols` 将受限 `.h` 或 `Object = "None"` 的 TOML 声明转为 `.sym`。

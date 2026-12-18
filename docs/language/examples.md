@@ -1,6 +1,16 @@
 # 内置示例指南
 
-单文件示例无需 Project.toml。[Driver 项目](#driver-项目) 需要同时保存项目配置、生成器和应用入口。`mlc example list` 会显示当前示例总数。
+在终端运行 `mlc example` 打开浏览器。左侧按主题选择示例，右侧预览项目文件。按 `↑`、`↓` 切换示例，`Tab`、`Shift+Tab` 切换文件，`PgUp`、`PgDn` 翻页，`←`、`→` 横向滚动。也可以点击示例名称，用滚轮浏览。按 `Q` 或 `Esc` 退出。
+
+按 `G` 或点击底部的 **Generate project**，在当前目录生成与示例同名的项目。指定其他输出路径时使用 `-o`。目标目录必须是新目录。普通示例生成 `Project.toml` 和 `src/main.mml`，[Driver 项目](#driver-项目) 保留原有的多个文件。
+
+```powershell
+mlc example unions -o unions
+cd unions
+mlc run
+```
+
+单文件示例也可以直接保存源码运行。非交互环境中，省略名称会输出与 `mlc example list` 相同的文本。
 
 ```powershell
 mlc example list
@@ -77,9 +87,8 @@ mlc run swap.mml
 `mlc example driver` 展示完整示例。在仓库的 [driver 目录](../../crates/examples/sources/driver) 中可以直接运行 `mlc run app`。使用已安装的新版 mlc 时，在空目录中执行以下命令。
 
 ```powershell
-mlc example driver/Project.toml > Project.toml
-mlc example driver/names.mml > names.mml
-mlc example driver/main.mml > main.mml
+mlc example driver -o demo
+cd demo
 mlc run app
 ```
 

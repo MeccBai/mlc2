@@ -98,7 +98,7 @@ function Publish-File([string]$Source, [string]$Destination) {
         catch { Write-Host "Previous executable is still running; restart its process to release $backup" }
     }
 }
-$programs = @('mlc.exe', 'mlc-build.exe', 'mlc-fmt.exe', 'mlc-lsp.exe')
+$programs = @('mlc.exe', 'mlc-build.exe', 'mlc-fmt.exe', 'mlc-example.exe', 'mlc-lsp.exe')
 foreach ($program in $programs) { Require-File (Join-Path $artifactRoot $program) | Out-Null }
 if ($BinariesOnly) {
     [IO.Directory]::CreateDirectory($installationRoot) | Out-Null

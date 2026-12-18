@@ -74,20 +74,6 @@ fn shared_pool_respects_jobs_and_defaults_to_available_cpus() {
     }
 }
 
-fn print_example(name: &str) -> Result<i32, Report> {
-    let output = mlc_examples::render(name)?;
-    if crate::output::enabled() {
-        crate::output::info(output);
-        return Ok(0);
-    }
-    use std::io::Write;
-    return std::io::stdout()
-        .lock()
-        .write_all(output.as_bytes())
-        .map(|()| 0)
-        .map_err(|error| Report::from(error.to_string()));
-}
-
 fn symbols_convert(
     cli: &Cli,
     root: &PathBuf,
@@ -142,7 +128,7 @@ fn run_inner(cli: Cli, progress: &Progress) -> Result<i32, Report> {
         Commands::Init { project } => initialize::run(&root, project).map_err(Into::into),
         Commands::Fmt { .. } => Err("Use mlc fmt to invoke the formatting worker".into()),
         Commands::Symbols { input, module } => symbols_convert(&cli, &root, input, module),
-        Commands::Example { name } => print_example(name),
+        Commands::Example { .. } => Err("Use mlc example to invoke the example browser".into()),
         Commands::Ll { input } => {
             let global = load_config(&root, &cli)?;
             build(

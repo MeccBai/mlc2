@@ -430,24 +430,83 @@ const DRIVER_FILES: &[(&str, &str)] = &[
     ("main.mml", include_str!("../sources/driver/main.mml")),
 ];
 
+pub struct Project {
+    pub name: &'static str,
+    pub files: Vec<(&'static str, String)>,
+}
+
+/// The first file is always the runnable entry. Preview and export use identical bytes.
+pub fn project(name: &str) -> Result<Project, String> {
+    if name == "driver" {
+        let mut files: Vec<_> = DRIVER_FILES
+            .iter()
+            .map(|&(path, text)| (path, text.to_owned()))
+            .collect();
+        files.reverse();
+        return Ok(Project {
+            name: "driver",
+            files,
+        });
+    }
+    let example =
+        find(name).ok_or_else(|| format!("Unknown example `{name}`; run 'mlc example list'"))?;
+    let main = example
+        .source
+        .lines()
+        .enumerate()
+        .map(
+            |(index, line)| {
+                if index == 1 { "// Run: mlc run" } else { line }
+            },
+        )
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    let manifest = format!(
+        r#"[Project]
+Name = "{name}"
+Version = "0.1.0"
+OutputDir = "build"
+
+[[Project.Targets]]
+Name = "{name}"
+Type = "bin"
+Entry = "src/main.mml"
+"#
+    );
+    Ok(Project {
+        name: example.name,
+        files: vec![("src/main.mml", main), ("Project.toml", manifest)],
+    })
+}
+
+pub fn catalog() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
+    EXAMPLES
+        .iter()
+        .map(|e| (e.name, e.category, e.description))
+        .chain(std::iter::once((
+            "driver",
+            "Projects",
+            "Generate an enum-to-string function with reflection and inject",
+        )))
+}
+
 /// Project examples support both an overview and exact per-file output.
 pub fn render(name: &str) -> Result<String, String> {
     if name == "list" {
         let mut output = format!(
-            "MLC examples ({} total, grouped in learning order)\nView source: mlc example <name>\nSave and run: mlc example hello-world > {file}\n              mlc run {file}\nEach source includes explanations and expected output.\n",
-            EXAMPLES.len() + 1,
+            "MLC examples ({} total, grouped in learning order)\nBrowse: mlc example\nCreate project: mlc example <name> -o <directory>\nView source: mlc example <name>\nSave and run: mlc example hello-world > {file}\n              mlc run {file}\nEach source includes explanations and expected output.\n",
+            catalog().count(),
             file = mlc_manifest::source_file!("hello"),
         );
         let mut category = "";
-        for example in EXAMPLES {
-            if category != example.category {
-                category = example.category;
+        for (name, group, description) in catalog() {
+            if category != group {
+                category = group;
                 writeln!(output, "\n[{category}]").unwrap();
             }
-            writeln!(output, "{:<22} {}", example.name, example.description)
-                .expect("writing to String cannot fail");
+            writeln!(output, "{name:<22} {description}").unwrap();
         }
-        output.push_str("\n[Projects]\ndriver                 Generate an enum-to-string function with reflection and inject\n");
         return Ok(output);
     }
     if name == "driver" {

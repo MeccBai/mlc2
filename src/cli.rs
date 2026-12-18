@@ -121,8 +121,8 @@ pub enum Commands {
         #[arg(long)]
         module: Option<String>,
     },
-    /// List bundled examples or print one example's source code.
-    Example { name: String },
+    /// Browse examples, print <name> or list, or create a project with <name> -o <directory>.
+    Example { name: Option<String> },
     /// Build a source entry file (ignoring Project.toml), a named target, or all targets.
     Build { target: Option<String> },
     /// Build and run a source file, a named bin, or the project's only bin.
