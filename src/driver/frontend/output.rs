@@ -164,7 +164,7 @@ impl OutputPlan<'_> {
             });
         }
         let any_instances = !instances.is_empty() || !helpers.is_empty();
-        let (mut ir, has_instances) =
+        let (ir, has_instances) =
             self.lower_instances(package, &mut pending, instances, helpers)?;
         timing.mark("finalize_eir");
         let mut modules = Vec::new();
@@ -183,8 +183,11 @@ impl OutputPlan<'_> {
             let mut generator = IrGenerator::with_config(triplet.into(), config);
             generator.generate_globals(FileId::from_target(id.0), package);
             let file_initializers = generator.global_initializers().to_vec();
+            let dll = kind == TargetKind::Shared
+                && triplet.contains("windows")
+                && plan.targets[id.0].project_source;
             for function in functions {
-                generator.generate_body(package, function);
+                generator.generate_module_body(package, function, dll);
             }
             let mut ir = generator.finish().map_err(|e| format!("{e:?}"))?;
             let dependencies = plan.targets[id.0]
@@ -192,23 +195,11 @@ impl OutputPlan<'_> {
                 .iter()
                 .filter_map(|dependency| init_names.get(dependency).cloned())
                 .collect::<Vec<_>>();
-            startup::append_initializer(
-                &mut ir,
-                init_name,
-                &dependencies,
-                &file_initializers,
-                kind == TargetKind::Shared && id == plan.entry,
-            );
-            if kind == TargetKind::Shared && triplet.contains("windows") {
-                ir = startup::export_definitions(&ir);
-            }
+            startup::append_initializer(&mut ir, init_name, &dependencies, &file_initializers);
             modules.push((id.0, ir));
         }
         timing.mark("module_ir");
 
-        if kind == TargetKind::Shared && triplet.contains("windows") {
-            ir = startup::export_definitions(&ir);
-        }
         let (supplement, entry_return) =
             startup::finish_supplement(ir, kind, entry.clone(), &initializers, has_instances)?;
         timing.mark("instance_ir");

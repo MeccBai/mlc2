@@ -214,8 +214,23 @@ impl IrGenerator {
 
     /// Emit a body into a supplementary module without re-defining its owner's globals.
     pub fn generate_body(&mut self, package: &PackageSymbolTable, func: Function) {
+        self.generate_module_body(package, func, false);
+    }
+
+    /// Only source definitions in the DLL's own modules can be DLL exports.
+    pub fn generate_module_body(
+        &mut self,
+        package: &PackageSymbolTable,
+        func: Function,
+        dll: bool,
+    ) {
         if let Some((debug, lowered)) = self.lower_body(package, &func) {
-            self.append_body(package, func, debug, || lowered.render());
+            let export = dll
+                && match &func {
+                    Function::Func(f) => package.get_function(f.symbol, false).exported,
+                    Function::Interface(f) => package.get_interface(f.symbol, false).exported,
+                };
+            self.append_body(package, func, debug, || lowered.render_definition(export));
         }
     }
 

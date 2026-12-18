@@ -438,7 +438,7 @@ impl<'a> FunctionGenerator<'a> {
         };
         self.code.push(Instruction::Return { value: result });
         let mut ir = format!(
-            "define {} {}(",
+            "{} {}(",
             self.abi.result().ty,
             IrValue::Global(self.abi.name().into())
         );
@@ -514,8 +514,20 @@ pub(super) struct LoweredFunction {
 }
 
 impl LoweredFunction {
-    pub fn render(mut self) -> GeneratedFunction {
+    pub fn render(self) -> GeneratedFunction {
+        self.render_definition(false)
+    }
+
+    pub(super) fn render_definition(mut self, dll_export: bool) -> GeneratedFunction {
         let mut ir = self.ir;
+        ir.insert_str(
+            0,
+            if dll_export {
+                "define dllexport "
+            } else {
+                "define "
+            },
+        );
         let debug_helpers = if self.debug {
             super::debug::step_over_calls(&mut self.code, &self.name)
         } else {

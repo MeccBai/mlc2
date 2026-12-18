@@ -16,6 +16,8 @@ struct Scanner<'a> {
     paths: Option<&'a PathResolver>,
     resolver: &'a ImportResolver,
     project: PathBuf,
+    project_root: Option<PathBuf>,
+    library_roots: Vec<PathBuf>,
     targets: Vec<Target>,
     known: HashMap<PathBuf, (TargetIndex, State)>,
     stack: Vec<PathBuf>,
@@ -38,7 +40,17 @@ pub(super) fn discover(
         )
     })?;
     let is_library = entry.is_dir();
+    let roots = if paths.is_some() {
+        resolver.source_roots()
+    } else {
+        resolver.lib_dirs.clone()
+    };
     let mut scan = Scanner {
+        project_root: paths.and_then(|p| p.project_root.canonicalize().ok()),
+        library_roots: roots
+            .into_iter()
+            .filter_map(|r| r.canonicalize().ok())
+            .collect(),
         resolved,
         cache,
         paths,
@@ -99,6 +111,7 @@ impl Scanner<'_> {
         }
         let id = TargetIndex(self.targets.len());
         self.targets.push(Target {
+            project_source: false,
             artifact_stems: vec![],
             id,
             file: PathBuf::from("<builtin>").join(module.name().replace("::", "/")),
@@ -238,6 +251,13 @@ impl Scanner<'_> {
         let id = TargetIndex(self.targets.len());
         self.known.insert(file.clone(), (id, State::Resolving));
         self.targets.push(Target {
+            project_source: matches!(input, TargetInput::Source { .. })
+                && (file.starts_with(&self.project)
+                    || self
+                        .project_root
+                        .as_ref()
+                        .is_some_and(|root| file.starts_with(root)))
+                && !self.library_roots.iter().any(|root| file.starts_with(root)),
             artifact_stems: self
                 .paths
                 .map(|paths| paths.artifact_stems(&file, &module_name))
@@ -295,18 +315,13 @@ impl Scanner<'_> {
             return name;
         }
         // Canonical paths also normalize relative library roots and Windows prefixes.
-        let roots = if self.paths.is_some() {
-            self.resolver.source_roots()
-        } else {
-            self.resolver.lib_dirs.clone()
-        };
-        let library_relative = roots.iter().find_map(|root| {
-            let root = root.canonicalize().ok()?;
-            file.strip_prefix(root).ok().map(Path::to_owned)
-        });
+        let library_relative = self
+            .library_roots
+            .iter()
+            .find_map(|root| file.strip_prefix(root).ok().map(Path::to_owned));
         let project_relative = self
-            .paths
-            .and_then(|paths| paths.project_root.canonicalize().ok())
+            .project_root
+            .as_ref()
             .and_then(|root| file.strip_prefix(root).ok());
         let relative = library_relative
             .as_deref()

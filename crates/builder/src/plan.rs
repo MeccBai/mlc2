@@ -64,6 +64,7 @@ impl TargetInput {
 
 #[derive(Debug, Clone)]
 pub struct Target {
+    pub project_source: bool,
     pub artifact_stems: Vec<PathBuf>,
     pub id: TargetIndex,
     pub file: PathBuf,

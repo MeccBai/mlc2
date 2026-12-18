@@ -197,3 +197,42 @@ fn prebuilt_imports_keep_global_init_metadata_and_startup_calls() {
         )
         .unwrap();
 }
+
+#[test]
+fn windows_dll_exports_only_explicit_project_functions() {
+    let root = tempfile::tempdir().unwrap();
+    let lib = root.path().join("vendor");
+    std::fs::create_dir(&lib).unwrap();
+    let entry = root.path().join("library.mml");
+    std::fs::write(
+        lib.join("dep.mml"),
+        "export func external() -> i32 { return 40; }",
+    )
+    .unwrap();
+    std::fs::write(
+        root.path().join("local.mml"),
+        "export func local_value() -> i32 { return 2; }",
+    )
+    .unwrap();
+    std::fs::write(&entry, "import dep; import local; func hidden() -> i32 { return dep::external(); } #[c_abi]# export func answer() -> i32 { return hidden()+local::local_value(); }").unwrap();
+    let plan = BuildPlan::discover(
+        &entry,
+        &ImportResolver {
+            lib_dirs: vec![lib],
+        },
+    )
+    .unwrap();
+    let generated = generate(&plan, "x86_64-pc-windows-msvc", TargetKind::Shared).unwrap();
+    let ir = generated
+        .modules
+        .into_iter()
+        .map(|(_, ir)| ir)
+        .collect::<String>()
+        + &generated.supplement.unwrap();
+    let exports: Vec<_> = ir.lines().filter(|s| s.contains("dllexport")).collect();
+    assert_eq!(exports.len(), 2, "{exports:?}");
+    assert!(exports.iter().any(|s| s.contains("answer")));
+    assert!(exports.iter().any(|s| s.contains("local::local_value")));
+    assert!(ir.contains("dep::external"));
+    assert!(ir.contains("library::hidden"));
+}
