@@ -131,7 +131,7 @@ pub(super) fn run(
             .into_temp_path();
         crate::llvm::IrCompiler::with_optimization(&options.target, optimize)
             .map_err(|e| e.to_string())?
-            .emit(ir, &path)
+            .emit_target(ir, &path, mode)
             .map_err(|e| e.to_string())?;
         Some(fs::read(&path).map_err(|e| e.to_string())?)
     } else {

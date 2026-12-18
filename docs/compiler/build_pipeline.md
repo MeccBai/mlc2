@@ -65,7 +65,7 @@ CLI 在进入对象调度前统一分析模块，生成模块 IR 和实例补充
 不会搜索旧安装对象目录。普通 Source 包的独立原生库缓存位于 MLC/cache/artifacts/。
 
 - `.sym`：MessagePack 二进制，保存版本、模块名、源文件路径、目标、构建键、依赖指纹和声明。
-- `.obj` / `.o`：LLVM 输出，根据 target 选择后缀。
+- `.obj` / `.o` 按目标平台选择后缀，内容由模块构建模式决定。
 - `.mg` 只保存需要在下游展开的实现，采用带版本头的 MessagePack 编码。
 
 [模板分包](../../crates/builder/src/artifacts/templates.rs) 将普通泛型函数、泛型 `const func`、泛型方法及泛型所属类型的方法体写入 `.mg`，宏函数还会写入 `pre` 和宏体。没有这些实现时无需生成 `.mg`。普通函数和非泛型 `const func` 的函数体均不进入模板包。
@@ -200,11 +200,25 @@ $env:MLC = (Get-Location).Path
 setup 转换注册包中的所有声明输入，并预编译所有源码模块。工具及运行库配置见 [安装分发](../language/distribution.md)。
 标准库 `.mml` 的对象文件与模板缓存由正常构建按需生成。
 
-标准库只提供 debug/release 两档，Project.toml 的 `[Project]` 或 target 可设置 `std_type = "debug"` / `"release"`；target 优先。省略时 default/debug 使用 debug，release/rel-with-info 使用 release。该设置没有 CLI 选项，单文件入口继续忽略 Project.toml。
-
-`mlc setup` prepares registered Source packages, converts their declaration inputs, and writes artifacts inside each package.
+标准库预编译分为 debug 和 release 两档。项目或目标可用 `Std` 显式选择 `"debug"`、`"release"` 或 `"None"`。省略时 default 和 debug 选用 debug，release 和 rel-with-info 选用 release。
 
 ## CLI 构建后端
+
+### Release 与 Full LTO
+
+[对象发射](../../crates/builder/src/llvm/emit.rs)先设置目标和数据布局，验证 IR，再按模块的实际模式选择管线。
+
+| 模式 | 模块处理 | 写入对象文件的内容 |
+|---|---|---|
+| default、debug | 直接生成机器码 | 原生对象 |
+| rel-with-info | `default<O3>` | 带调试信息的原生对象 |
+| release | `lto-pre-link<O3>` | LLVM Bitcode |
+
+普通模块、补充实例模块和编译器生成的嵌入式启动模块共用这条输出路径。CTFE 与 Driver 的宿主执行独立于目标构建。静态库由 llvm-ar 归档，保留 Bitcode，直到最终链接。
+
+Release 链接时，lld-link 使用 `/opt:lldlto=3,lldltocgo=3`，ld.lld 使用 `--lto-O3 --lto-CGO3`。嵌入式链接同时传递 CPU。LLD 合并参与链接的 Bitcode 做跨模块优化，再生成机器码。原生对象和预编译动态库仍可链接，函数体不参与合并。对象、补充模块、包和最终链接缓存记录管线版本，避免复用旧 Release 原生对象。
+
+Cortex-M 启动代码通过 `@llvm.used` 保留硬件读取的中断向量表。链接脚本的 `KEEP(*(.isr_vector))` 只在链接器清理节时生效，无法恢复被 LTO 提前删除的表。
 
 ### 当前链接工具
 
@@ -268,11 +282,9 @@ Core 用 Active 状态检测同文件的全局初值依赖环。可完整求值�
 
 `global_initializer` 在优化前复用 const 检查的 EIR 全局读取和调用遍历。从动态初值与导出函数、Interface 建立调用关系，将全局 val 读取和间接调用沿反向边传播到调用者，递归环内的结果保持一致。具体泛型实例按需检查。局部变量、按值参数及被覆盖目标可能触发的资源释放函数也纳入调用链。缺少函数体和 Pure 摘要的普通调用按 Impure 处理。导出符号的 Pure 结果进入 `.sym` 及接口哈希，增量缓存恢复相同信息。
 
-bin 自动调用根入口；shared 在加载时通过 LLVM global constructors 调用根入口，
-并导出它。static 不注册自动构造器，外部使用者须在使用库前显式调用根入口；
-MLC 导入预编译模块时会根据 `GlobalInit` 自动接入这条依赖链。普通 C ABI 调用，
-不要求调用者理解 MLC 内部 ABI。入口引用依赖和自身初始化函数，使链接器能从
-静态归档中提取所需对象。
+可执行程序调用根初始化入口。共享库通过 LLVM 全局构造器在加载时运行初始化。Windows DLL 仅导出当前项目显式导出的函数，初始化入口、依赖和实例只参与链接。
+
+静态库不注册自动构造器。MLC 导入预编译模块时通过 `GlobalInit` 接入初始化依赖链。外部调用方须在使用静态库前调用根初始化入口。该入口引用依赖和自身初始化函数，链接器据此从归档中提取对象。
 
 初始化按启动阶段同步串行约定执行，不使用 atomic，也不保证并发调用安全。
 BuildPlan 已拒绝循环依赖，所以只需完成标记，不需要“初始化中”状态。

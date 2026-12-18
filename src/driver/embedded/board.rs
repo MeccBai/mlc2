@@ -183,6 +183,8 @@ ASSERT(_ebss < _estack, \"No RAM left for stack\")"
             vectors.len()
         )
         .unwrap();
+        // The CPU reads this table directly. Linker KEEP runs after LTO's global DCE.
+        ir.push_str("@llvm.used = appending global [1 x ptr] [ptr @__mlc_vectors], section \"llvm.metadata\"\n");
         let mut emitted = std::collections::HashSet::new();
         for name in vectors.into_iter().skip(2).flatten() {
             if emitted.insert(name) {

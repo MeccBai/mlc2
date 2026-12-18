@@ -388,7 +388,7 @@ pub(super) fn prepared(
         if !hit {
             mlc_builder::llvm::IrCompiler::with_optimization(&paths.triplet, optimized)
                 .map_err(|e| e.to_string())?
-                .emit(ir, &object)
+                .emit_target(ir, &object, mode)
                 .map_err(|e| e.to_string())?;
             cache::record(&object, &key)?;
         }
@@ -421,7 +421,7 @@ pub(super) fn prepared(
     let link_hit = reusable && outputs.iter().all(|file| cache::matches(file, &link_key));
     timing.mark("link_hashes");
     if !link_hit {
-        link::link(cli, &objects, &artifact, kind, &paths.triplet, debug)?;
+        link::link(cli, &objects, &artifact, kind, &paths.triplet, mode)?;
         timing.mark("link");
         for file in &outputs {
             cache::record(file, &link_key)?;

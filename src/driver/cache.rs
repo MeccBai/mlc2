@@ -97,6 +97,10 @@ pub(super) fn link_context(
     });
     let link_key = mlc_builder::artifacts::semantic_hash(&(
         "native-lld-table-v2",
+        paths
+            .mode
+            .optimized()
+            .then_some(mlc_builder::llvm::OPTIMIZATION_PIPELINE),
         debug,
         &paths.triplet,
         format!("{kind:?}"),

@@ -98,9 +98,7 @@ C 头文件在类型注册之前检查声明大小。这个入口和 Core 共用
 
 项目完整命中时可以跳过未使用的中间产物。后续需要读取它们时再验证并按需重建。包声明由 `mlc setup` 管理。编译器构建号控制序列化兼容性，升级后需重新准备旧包声明。
 
-## 第一轮验证（拆分前端之前）
-
-Windows 工作区执行 `cargo test --workspace --no-fail-fast`，按各测试程序汇总，1042 项通过，19 项标记为忽略，0 项失败。覆盖语言文档独立示例、CTFE、全局资源移动限制和四种 profile 互斥选择。
+## 复合赋值的借用边界
 
 复合赋值读取左值时保留共享借用。标量和重载类型均拒绝右侧同时可变借用该左值。[回归测试](../../tests/compound_assign.rs)同时验证修改独立变量的副作用，以及左值位置只求值一次。
 
@@ -115,12 +113,12 @@ Windows 工作区执行 `cargo test --workspace --no-fail-fast`，按各测试�
 3. [模块产物](../../crates/builder/src/artifacts.rs)共用一次模板收集结果生成接口和 `.mg`。普通函数和非泛型常量函数的实现不进入模板包。泛型函数体的语义检查统一推迟至[实例化](../design.md#泛型函数体的检查时机)。
 4. [实例输出](../../src/driver/frontend/output.rs)按限定符号名排序。当前编译线程完成降低和渲染，模块生成器共享声明、字符串池和调试编号，按顺序接收函数的 LLVM IR 字符串，最终输出一个 `instance.ll`。优化模式在生成文本前先统一计算可达性。
 
-## 仅评估，尚未实施
+## 宿主执行与目标优化
 
-| 项目 | 现有入口与依赖 | 待决定 |
-|---|---|---|
-| [Driver](driver.md) | 已接入宿主执行、依赖绑定、反射组装、包装函数和声明注入。LSP 只读构建发布的注入结果 | 按 Target 名和入口函数名定位，Code<Module> 可追加多种声明 |
-| LLVM LTO | [LLVM 发射](../../crates/builder/src/llvm.rs)按模块输出原生对象，[链接](../../src/driver/link.rs)消费对象。需要补充 bitcode 产物和对应的缓存身份 | Full 或 Thin，Release 自动启用或显式开启，缺少 bitcode 的预编译包如何参与 |
-| 试探求值 | [折叠入口](../../crates/builder/src/eir/evaluation.rs)处理简单常量，[解释器](../../crates/interpreter/src/lib.rs)已有执行预算。需要限定可试探的无副作用 EIR，保留宿主环境语义 | 仅用于可选优化还是也参与强制求值，预算耗尽和不支持的指令如何回退，真实求值错误如何保留 |
+[Driver](driver.md) 与 CTFE 共享宿主执行引擎。目标 Release 构建使用 [Full LTO](build_pipeline.md#release-与-full-lto)。
+
+## 待讨论
+
+[解释器](../../crates/interpreter/src/lib.rs)已用于简单表达式折叠。是否扩大到常量函数的试探求值仍待确定，包括执行预算、回退条件和求值错误的保留方式。
 
 精确模块依赖分析本轮保持原状。可达性分析仍采用保守根集合。

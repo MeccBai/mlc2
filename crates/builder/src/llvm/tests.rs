@@ -179,3 +179,31 @@ fn linker_launch_error_preserves_io_cause() {
         matches!(link::link(&program, &[]), Err(BackendError::LinkerLaunch { source, .. }) if source.kind() == std::io::ErrorKind::NotFound)
     );
 }
+
+#[test]
+fn only_release_emits_full_lto_bitcode() {
+    use crate::project::BuildMode;
+    let root = tempfile::tempdir().unwrap();
+    for mode in [
+        BuildMode::Release,
+        BuildMode::Default,
+        BuildMode::Debug,
+        BuildMode::RelWithInfo,
+    ] {
+        let output = root.path().join(mode.directory());
+        let compiler = IrCompiler::with_optimization(
+            mlc_manifest::Target::default().triplet(),
+            mode.optimized(),
+        )
+        .unwrap();
+        compiler
+            .emit_target("define i32 @sample() { ret i32 42 }".into(), &output, mode)
+            .unwrap();
+        let bytes = std::fs::read(output).unwrap();
+        assert_eq!(
+            bytes.starts_with(b"BC\xc0\xde"),
+            mode == BuildMode::Release,
+            "{mode:?}"
+        );
+    }
+}

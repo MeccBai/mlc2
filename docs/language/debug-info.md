@@ -1,31 +1,16 @@
-# Basic debugging information
+# 调试信息
 
-Build modes are mutually exclusive; no separate -g option is exposed.
+构建模式决定优化级别和调试信息，选项见 [CLI 构建模式](cli.md#构建模式)。调试时优先使用 `mlc run main.mml --debug`。需要观察优化后的代码时使用 `--rel-with-info`，此时部分语句可能合并或跳过，部分变量可能不可见。`--release` 默认启用 Full LTO，不生成调试信息。
 
-| CLI | Project.toml Mode | Optimization | Debug information |
-| --- | --- | --- | --- |
-| no flag / `--default` | `default` | off | off |
-| `--debug` | `debug` | off | on |
-| `--release` | `release` | on | off |
-| `--rel-with-info` | `rel-with-info` | on | on |
+Windows 下，启用调试信息后，PDB 与可执行文件位于同一目录。Debug 模式下可以查看函数参数和当前作用域内已初始化的局部变量，包括标量、引用、定长数组和 unit 成员。
 
-For example, `mlc run main.mml --rel-with-info`. The selected profile determines both optimization and debug information.
+- 普通函数可按源码行单步执行，泛型函数可进入模板源码。
+- 单步执行通常跳过宏体和流水线阶段。参数中的显式函数调用仍可进入。
+- 入口包装、初始化和析构辅助函数没有用户源码行号。
 
-Project builds may set any of the four `Mode` values above in [Project] or an individual [[Project.Targets]] table. Precedence: command line, target, project, unoptimized default. A standalone .mml entry continues to ignore Project.toml.
+## 在 LLDB 中查看 union
 
-Windows builds with debug information produce a PDB beside the executable. In optimized builds, stepping may skip or combine source statements.
-
-In a Debug build, the debugger can inspect function parameters and initialized local variables in their lexical scopes. It can display scalars, references, fixed arrays, and unit members using the target layout. Optimized builds may report some variables as unavailable.
-
-- Ordinary functions have source line tables and can be stepped into.
-- Generic functions can be stepped into at the template source.
-- Stepping normally skips macro bodies. Explicit function calls in arguments remain debuggable.
-- Stepping normally skips pipeline stages. Explicit function calls in their arguments remain debuggable.
-- Generated entry, initialization and destruction helpers have no user line tables.
-
-For active `union` variants in LLDB, import the MLC formatter once per
-session. A full deployment installs `mlc_lldb.py` beside `mlc.exe`.
-From a source checkout, use the absolute path to `debugger/mlc_lldb.py` instead.
+使用支持 Python 的 LLDB。每次调试会话导入一次格式化脚本，即可在 Debug 模式查看当前分支及其数据。完整安装后，脚本位于 `mlc.exe` 旁边。直接使用仓库时，请将以下路径改为 `debugger/mlc_lldb.py` 的绝对路径。
 
 ```text
 (lldb) command script import D:/mlc/mlc_lldb.py
@@ -34,6 +19,3 @@ From a source checkout, use the absolute path to `debugger/mlc_lldb.py` instead.
   value = 42
 }
 ```
-
-The formatter requires LLDB with Python and displays only the current
-candidate and payload in Debug builds.

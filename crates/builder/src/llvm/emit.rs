@@ -35,12 +35,19 @@ impl Drop for Module {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Pipeline {
+    Native,
+    O3,
+    FullLto,
+}
+
 pub(super) fn object(
     machine: LLVMTargetMachineRef,
     triplet: &CStr,
     ir: &str,
     output: &Path,
-    o3: bool,
+    pipeline: Pipeline,
 ) -> Result<(), BackendError> {
     let path = output
         .to_str()
@@ -79,10 +86,15 @@ pub(super) fn object(
         if invalid != 0 {
             return Err(BackendError::Codegen(diagnostic));
         }
-        if o3 {
+        if pipeline != Pipeline::Native {
             use llvm_sys::transforms::pass_builder::*;
             let options = LLVMCreatePassBuilderOptions();
-            let failure = LLVMRunPasses(module.module, c"default<O3>".as_ptr(), machine, options);
+            let passes = if pipeline == Pipeline::FullLto {
+                c"lto-pre-link<O3>"
+            } else {
+                c"default<O3>"
+            };
+            let failure = LLVMRunPasses(module.module, passes.as_ptr(), machine, options);
             LLVMDisposePassBuilderOptions(options);
             if !failure.is_null() {
                 let text = llvm_sys::error::LLVMGetErrorMessage(failure);
@@ -92,6 +104,17 @@ pub(super) fn object(
             }
         }
         let mut error = ptr::null_mut();
+        if pipeline == Pipeline::FullLto {
+            if llvm_sys::bit_writer::LLVMWriteBitcodeToFile(module.module, path.as_ptr().cast())
+                != 0
+            {
+                return Err(BackendError::Codegen(format!(
+                    "Cannot write LLVM bitcode to {}",
+                    output.display()
+                )));
+            }
+            return Ok(());
+        }
         if LLVMTargetMachineEmitToFile(
             machine,
             module.module,

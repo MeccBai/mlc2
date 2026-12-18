@@ -82,18 +82,19 @@ runtimes、packages，以及项目配置的输出、缓存和库目录。静态�
 处理范围内相同拼写的标识符统一替换。模块路径和 C ABI 声明保留原拼写。
 目标名称冲突或命名类别冲突时整次报错。跨文件改名使用项目模式。
 
+## 构建与运行
+
 ```powershell
-cargo build --bins
-target/debug/mlc.exe --help
-target/debug/mlc.exe build tests/fixtures/hello_world.mml --lib-dir lib -o build
-./build/hello_world.exe
+mlc example hello-world -o hello
+cd hello
+mlc run
 ```
 
 `mlc run` 返回被运行程序的退出码。非零退出时，stderr 会提示程序退出失败及退出码；`--json` 将提示放入 `diagnostics`，程序原始输出和退出码保留在 `run` 中。Unix 信号终止按 `128 + signal` 返回。
 
 `std::builtin::abort()` 使用 `exit(-1)`：Windows 下退出码为 `-1`（`0xFFFFFFFF`），Unix shell 下为 `255`。
 
-`--lib-dir lib` 用于开发仓库布局；正式安装默认使用 mlc 可执行文件旁的 lib。
+`--lib-dir` 添加模块搜索目录。安装包通过工具链的 `packages/packages.toml` 注册。
 项目模式读取当前目录的 Project.toml（兼容 project.toml）。
 参数以 `.mml` 结尾时作为源码入口，完全忽略项目文件，仍读取 ~/.mlc/config.toml。
 `-o` 是输出目录，不是可执行文件名。源码模式的输出名使用源码文件名。
@@ -147,8 +148,7 @@ TOML 沿用原有字段和 `$none` 表示法。
 普通 import 可以加载源码、`.sym` 声明或内建模块。声明 TOML 和头文件需要先转换。
 旧版本生成的构建缓存需要重新生成。
 
-Type 仅为 bin/static/shared。project target 的 Triplet、LibDirs、LibCacheDir
-覆盖项目与全局配置；CLI 的 --triplet、--lib-dir、-o 优先于配置。
+目标类型包括 `bin`、`static`、`shared` 和 [`driver`](macros.md#driver-与反射)。目标的 `Triplet`、`LibDirs`、`LibCacheDir` 覆盖项目与全局配置。命令行指定的 `--triplet`、`--lib-dir`、`-o` 优先。
 
 所有导入都依次查找项目、当前目标 triplet、通用目录和编译器内建模块。同一层内按 `LibDirs` 的配置顺序查找。例如 `LibDirs = ["a", "b"]` 时，`b/<triplet>/leaf.mml` 优先于 `a/universal/leaf.mml`。通用目录也支持直接放在库根目录的模块。项目中的 `std/atomic.mml` 可以覆盖标准库的同名模块。
 可用 `--config` 指定全局配置文件。默认使用系统允许当前进程使用的全部逻辑核心。`-j N` 或 `--jobs N` 设置本次构建共享的工作线程数，N 必须为正整数。多目标构建也共用这一额度。例如 `mlc build -j 6` 允许所有目标合计使用 6 个构建工作线程，`mlc build -j 1` 串行构建。
@@ -161,7 +161,7 @@ Windows 默认使用 MSVC 目标，也可用 `--triplet x86_64-pc-windows-gnu` �
 
 可执行目标需要一个无参数、返回 `i32` 或无返回值的 `main`。
 
-## Debug and release builds
+## 构建模式
 
 `mlc build <target>` 和 `mlc run <target>` 默认读取选中 target 的 `Profile`：
 
@@ -173,23 +173,28 @@ Type = "bin"
 Profile = "release"
 ```
 
-可选值为 default/debug/release/rel-with-info。优先级：显式 CLI 模式 > target Profile >
-target Mode > Project Mode > default。省略 Profile 的现有项目仍可使用 Mode；
-显式 Profile="default" 也会覆盖旧 Mode。`mlc build` 构建全部 target 时分别使用各自配置。
-显式 `.mml` 入口仍不读取 Project.toml。
+| 命令行 | Profile | 优化 | 调试信息 |
+|---|---|---|---|
+| `--default` | `default` | 关闭 | 无 |
+| `--debug` | `debug` | 关闭 | 有 |
+| `--release` | `release` | O3 和 Full LTO | 无 |
+| `--rel-with-info` | `rel-with-info` | O3 | 有 |
 
-Use `--default` (neither optimization nor debug information), `--debug` (debug information only), `--release` (optimization only), or `--rel-with-info` (both). These flags are mutually exclusive. Project and target tables accept the matching `Mode = "default"`, `"debug"`, `"release"`, or `"rel-with-info"`; explicit flags take precedence. Standalone source files ignore Project.toml. The default is no optimization and no debug information. See [basic debugging information](debug-info.md) for PDB output and stepping rules.
+四个命令行选项互斥。依次使用命令行选项、目标的 `Profile`、目标的 `Mode`、项目的 `Mode`，均未指定时使用 `default`。单文件入口忽略 Project.toml。构建全部目标时，各目标分别选择模式。调试方式见[调试信息](debug-info.md)。
+
+Release 自动进行跨模块优化，无需设置 LTO。发布 Release 静态库或单独使用其对象文件时，请使用与工具链 LLVM 版本兼容的链接器。已有原生库可以一起链接，但其中的函数无法跨库内联。
 
 构建目录按模式隔离：对象为 `build/objects/<mode>/<triplet>/`，IR 为 `build/ll/<mode>/<triplet>/`，最终产物为 `build/<mode>/main.exe`（PDB 同目录）。`-o` 替换整个 build 根目录。
 
 标准库构建模式默认随项目模式选择。可在项目或 target 设置 Std = "debug"、"release" 或 "None"，target 优先。"None" 关闭自动引入标准库。
 
 通用固定宽度 C 声明可使用 `mlc symbols portable.h --triplet universal --module c_std::portable`，由 `mlc setup` 写入包内声明缓存。这不会放宽头文件语法限制；ABI 不同的接口仍必须绑定具体 triplet。新增常用 C API 的模块和限制见 [c_std](c_std.md)。
-## Initialize a project and prepare libraries
+
+## 初始化项目与准备依赖
 
 ```powershell
-mlc setup                  # prepare registered Source packages for debug and release
-mlc setup --release        # prepare only the release library variant
+mlc setup                  # 准备注册源码包的 debug 和 release 产物
+mlc setup --release        # 只准备 release 产物
 mlc setup --triplet x86_64-pc-windows-msvc
 
 mlc init hello
@@ -198,11 +203,9 @@ mlc build
 mlc run hello
 ```
 
-`init <project>` creates a new directory containing `Project.toml` and `src/main.mml` with a Hello World program. The executable target uses the directory name. Existing directories/files are never overwritten. A parent directory supplied as part of the path must already exist.
+`mlc init hello` 创建 `hello/Project.toml` 和 `hello/src/main.mml`，可执行目标与目录同名。父目录必须存在，已有文件或目录不会被覆盖。
 
-`setup` reads packages/packages.toml beneath MLC, converts all package .h/.toml declarations first, and compiles all .mml modules into each package's .compiled directory. It ignores Project.toml/user configuration and invokes no linker or archiver. --triplet and profile flags restrict preparation; setup rejects --lib-dir and -o.
-
-Missing imports report the actual source and symbol paths searched. Missing entries, declaration inputs, Project.toml, explicit config files and native tools/libraries include their expected paths. The optional default user configuration may still be absent.
+`mlc setup` 读取安装目录的 `packages/packages.toml`，先转换包中的声明，再预编译源码到各包的 `.compiled` 目录。可指定 triplet 和构建模式。该命令忽略项目和用户配置，不接受 `--lib-dir` 或 `-o`。
 
 ## 独占借用
 
@@ -243,9 +246,9 @@ MaxTime = 3.0
 忽略 Project.toml，使用默认 3 秒。LSP 不执行 CTFE，因此不消耗此预算。
 
 
-## Local package installation
+## 安装本地包
 
-Declare a library target with Type = "lib" (also accepts "static" or "shared"). Library targets are defined without Entry. The compiler uses src/ when present, or the project directory otherwise.
+库目标省略 `Entry`，类型可以是 `static`、`shared` 或静态库别名 `lib`。编译器优先使用 `src/`，没有该目录时使用项目目录。
 
 ~~~toml
 [[Project.Targets]]
@@ -254,9 +257,9 @@ Type = "lib"
 Public = ["my_library::values"]
 ~~~
 
-In this example, import my_library::values resolves to src/my_library/values.mml. A root module, src/my_library.mml, is optional. Public controls direct imports from outside the package. An omitted or empty Public list makes every module private, while Public = ["*"] exposes every module. Symbols still use the language’s export rules.
-Run mlc install <target> from its project directory. Installation always builds first;
-failed builds do not publish a package. The default representation is Source.
+这里的 `import my_library::values` 对应 `src/my_library/values.mml`，无需创建 `src/my_library.mml`。`Public` 控制包外可直接导入的模块。省略或留空表示全部私有，`["*"]` 表示全部公开。模块内的符号仍遵守 `export` 规则。
+
+在项目目录运行 `mlc install <target>`。构建成功才会安装，默认发布源码包。
 
 ~~~powershell
 mlc install my_library
@@ -265,17 +268,11 @@ mlc install my_library --package-type static
 mlc install my_library --package-type shared
 ~~~
 
-Packages are installed beneath $MLC/packages/<target>/<Project.Version>/source/ for Source,
-or <debug|release>/<static|shared>/ for binary representations.
-The installation root falls back to the compiler directory when MLC is unset.
-Project.Version must be an exact major.minor.patch version. An installed representation
-is immutable; publish changes with a new version. Source installations include the
-package source modules and successful build artifacts in .compiled/.
+安装根目录由 `MLC` 指定，未设置时使用编译器目录。包位于 `packages/<target>/<Project.Version>/`。版本必须是完整的 `主版本.次版本.修订号`。同版本的同一发布形式不能覆盖，修改后请升级版本。
 
-The installation's packages/packages.toml records available representations, public modules, binary
-triplets and transitive requirements. Source is registered once at [Packages.Source]. Each declared Debug/Release profile must contain Static or Shared; both can coexist. Default/Debug consumers use debug binaries;
-Release/RelWithInfo consumers use release binaries. The Source tree is shared by all profiles. Source packages are compiled and
-cached separately in $MLC/cache/artifacts/ for the consumer's triplet and chosen linkage.
+- 源码位于 `source/`，包含 `.compiled/` 构建产物。所有模式共享源码，按使用方的 triplet 和链接方式分别缓存。
+- 二进制包位于 `<debug|release>/<static|shared>/`。default 和 debug 使用 debug 包，release 和 rel-with-info 使用 release 包。
+- `packages/packages.toml` 记录可用形式、公开模块、目标平台和传递依赖。源码只注册一次，每个二进制模式可同时提供静态库和共享库。
 
 ~~~toml
 [Project]

@@ -84,8 +84,9 @@ pub fn link(
     output: &Path,
     kind: TargetKind,
     triplet: &str,
-    debug: bool,
+    mode: mlc_builder::project::BuildMode,
 ) -> Result<(), String> {
+    let debug = mode.debug_info();
     let parent = output.parent().ok_or("Output has no parent")?;
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let staging = tempfile::tempdir_in(parent).map_err(|e| e.to_string())?;
@@ -104,6 +105,13 @@ pub fn link(
         }
         let runtime = runtime_path(cli, triplet)?;
         command.args(targets::profile(triplet)?.arguments(&runtime, objects, &staged, kind)?);
+        if mode == mlc_builder::project::BuildMode::Release {
+            if triplet.ends_with("-msvc") {
+                command.arg("/opt:lldlto=3,lldltocgo=3");
+            } else {
+                command.args(["--lto-O3", "--lto-CGO3"]);
+            }
+        }
         if debug {
             let pdb = staged.with_extension(mlc_manifest::PDB_EXTENSION);
             if triplet.ends_with("msvc") {

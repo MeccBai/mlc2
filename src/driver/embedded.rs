@@ -152,7 +152,7 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &ProjectFile) -> Result<i32, 
                 .ok_or("Missing firmware initializer")?;
             let startup = board.startup(&main_return.to_string(), initializer)?;
             compiler
-                .emit(startup, &startup_object)
+                .emit_target(startup, &startup_object, mode)
                 .map_err(|e| e.to_string())?;
         }
         let mut objects = vec![startup_object.clone()];
@@ -164,7 +164,9 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &ProjectFile) -> Result<i32, 
             .enumerate()
         {
             let object = staging.path().join(format!("module-{index}.o"));
-            compiler.emit(ir, &object).map_err(|e| e.to_string())?;
+            compiler
+                .emit_target(ir, &object, mode)
+                .map_err(|e| e.to_string())?;
             objects.push(object);
         }
         let directory = root
@@ -180,8 +182,14 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &ProjectFile) -> Result<i32, 
             .as_ref()
             .map(|p| root.join(p).into_os_string())
             .unwrap_or_else(|| format!("ld.lld{}", mlc_manifest::EXE_SUFFIX).into());
+        let mut command = Command::new(linker);
+        if mode == BuildMode::Release {
+            command
+                .args(["--lto-O3", "--lto-CGO3"])
+                .arg(format!("--plugin-opt=mcpu={cpu}"));
+        }
         invoke(
-            Command::new(linker)
+            command
                 .current_dir(root)
                 .arg("-T")
                 .arg(&script)

@@ -8,7 +8,7 @@ mod target;
 pub use config::BackendConfig;
 pub use error::{BackendError, DiagnosticLine, DiagnosticSeverity, LinkDiagnostic};
 /// Cache identity for the IR and machine-code optimization pipeline.
-pub const OPTIMIZATION_PIPELINE: &str = "llvm-default-o3-v1";
+pub const OPTIMIZATION_PIPELINE: &str = "llvm-o3-release-full-lto-v2";
 use llvm_sys::target_machine::*;
 use mlc_manifest as manifest;
 use std::{
@@ -138,15 +138,43 @@ impl IrCompiler {
         )
     }
     pub fn emit_o3(&self, ir: String, output: &Path) -> Result<(), BackendError> {
-        emit::object(self.machine, &self.triplet, &ir, output, true)
+        emit::object(self.machine, &self.triplet, &ir, output, emit::Pipeline::O3)
     }
 
     pub fn config(&self) -> &BackendConfig {
         &self.config
     }
 
+    pub fn emit_target(
+        &self,
+        ir: String,
+        output: &Path,
+        mode: crate::project::BuildMode,
+    ) -> Result<(), BackendError> {
+        if mode == crate::project::BuildMode::Release {
+            return emit::object(
+                self.machine,
+                &self.triplet,
+                &ir,
+                output,
+                emit::Pipeline::FullLto,
+            );
+        }
+        self.emit(ir, output)
+    }
+
     pub fn emit(&self, ir: String, output: &Path) -> Result<(), BackendError> {
-        emit::object(self.machine, &self.triplet, &ir, output, self.optimize_ir)?;
+        emit::object(
+            self.machine,
+            &self.triplet,
+            &ir,
+            output,
+            if self.optimize_ir {
+                emit::Pipeline::O3
+            } else {
+                emit::Pipeline::Native
+            },
+        )?;
         if ir.contains("!llvm.dbg.cu")
             && self
                 .triplet
