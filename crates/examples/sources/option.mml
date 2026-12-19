@@ -4,11 +4,11 @@
 import std;
 
 func read_or(item: std::Option<$i32>, fallback: i32) -> i32 {
-    match (p = @item) {
+    return match p = @item {
         // p points to the stored reference. Dereference twice to read the integer.
-        $i32 => { return $$p; },
-        std::None => { return fallback; }
-    }
+        $i32 => $$p,
+        std::None => fallback
+    };
 }
 
 

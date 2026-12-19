@@ -27,7 +27,7 @@ export unit<T> RcBlock {
 };
 
 func<T> retain_rc(block:$mut RcBlock<T>) -> $mut RcBlock<T> {
-    if (block->count == u64::max()) { std::builtin::abort(); }
+    if block->count == u64::max() { std::builtin::abort(); }
     block->count += 1;
     return block;
 }
@@ -35,7 +35,7 @@ func<T> retain_rc(block:$mut RcBlock<T>) -> $mut RcBlock<T> {
 #[unsafe]#
 pub RcBlock<T>::func release_owner($mut self) {
     self->count -= 1;
-    if (self->count == 0) {
+    if self->count == 0 {
         std::mem::unsafe_delete(self);
     }
 }
@@ -88,13 +88,13 @@ export unit<T> ArcBlock {
 };
 
 func<T> retain_arc(block:$mut ArcBlock<T>) -> $mut ArcBlock<T> {
-    if (block->count.fetch_add<Order::Relaxed>(1) >= i64::max()) { std::builtin::abort(); }
+    if block->count.fetch_add<Order::Relaxed>(1) >= i64::max() { std::builtin::abort(); }
     return block;
 }
 
 #[unsafe]#
 pub ArcBlock<T>::func release_owner($mut self) {
-    if (self->count.fetch_sub<Order::AcqRel>(1) == 1) {
+    if self->count.fetch_sub<Order::AcqRel>(1) == 1 {
         std::mem::unsafe_delete(self);
     }
 }

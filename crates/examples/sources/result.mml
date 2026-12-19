@@ -4,10 +4,11 @@
 import std;
 
 func divide(n: i32, d: i32) -> std::Result<i32, i32> {
-    if (d == 0) {
-        return std::Result{std::Failure{1}};
-    }
-    return std::Result{std::Success{n / d}};
+    return if d == 0 {
+        std::Result{std::Failure{1}}
+    } else {
+        std::Result{std::Success{n / d}}
+    };
 }
 
 
@@ -16,11 +17,10 @@ func main() -> i32 {
     val answer = divide(42, 6);
     val quotient = answer.unwrap();
     val attempt = divide(42, 0);
-    match (p = attempt) {
+    val error = match p = attempt {
         std::Success => { return 1; },
-        std::Failure => {
-            std::println!("quotient={} error={}", quotient, p.error);
-        }
-    }
+        std::Failure => p.error
+    };
+    std::println!("quotient={} error={}", quotient, error);
     return 0;
 }

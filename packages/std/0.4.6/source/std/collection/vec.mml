@@ -30,7 +30,7 @@ doc {
 }
 export Vec<T>::func new_with_cap(capacity: u64) -> Vec<T> {
     var initial_capacity = capacity;
-    if (initial_capacity == 0) {
+    if initial_capacity == 0 {
         initial_capacity = 1;
     }
     var data: res = std::mem::null_alloc<T>(initial_capacity);
@@ -67,15 +67,15 @@ doc {
     param @1: "Value to store as the new last element.",
 }
 api Vec<T>::func push($mut self, value: T) {
-    if (self -> length == self -> capacity) {
+    if self -> length == self -> capacity {
         const two: u64 = 2;
-        if (self -> capacity > u64::max() / two) {
+        if self -> capacity > u64::max() / two {
             std::builtin::abort();
         }
         val capacity = self -> capacity * two;
         var data: res = std::mem::null_alloc<T>(capacity);
         var i: u64 = 0;
-        while (i < self -> length) {
+        while i < self -> length {
             data[i] = self -> data[i];
             i = i + 1;
         }
@@ -88,7 +88,7 @@ api Vec<T>::func push($mut self, value: T) {
 
 
 func check_index(index: u64, length: u64) {
-    if (index >= length) {
+    if index >= length {
         std::builtin::abort();
     }
 }
@@ -116,12 +116,12 @@ doc {
 }
 #[operator(Eq)]#
 api Vec<T>::func equals($self, other:$Vec<T>) -> bool {
-    if (self->length != other->len()) {
+    if self->length != other->len() {
         return false;
     }
     var i:u64 = 0;
-    while (i < self->length) {
-        if (!(self->data[i] == $other->at(i))) {
+    while i < self->length {
+        if !(self->data[i] == $other->at(i)) {
             return false;
         }
         i += 1;
@@ -136,12 +136,12 @@ doc {
 api Vec<T>::func add($self, other:$Vec<T>) -> Vec<T> {
     var result = Vec<T>::new();
     var i:u64 = 0;
-    while (i < self->length) {
+    while i < self->length {
         result.push(self->data[i].clone());
         i += 1;
     }
     i = 0;
-    while (i < other->len()) {
+    while i < other->len() {
         result.push(other->at(i)->clone());
         i += 1;
     }
@@ -155,14 +155,11 @@ doc {
     returns: "A read-only reference, or None if the index is out of range.",
 }
 api Vec<T>::func get($self, index: u64) -> std::utils::Option<$T> {
-    if (index < self->length) {
-        return std::utils::Option{
-            @self->data[index]
-        };
-    }
-    else {
-        return std::utils::Option{std::utils::None{}};
-    }
+    return if index < self->length {
+        std::utils::Option{@self->data[index]}
+    } else {
+        std::utils::Option{std::utils::None{}}
+    };
 }
 
 
@@ -172,14 +169,11 @@ doc {
     returns: "A mutable reference, or None if the index is out of range.",
 }
 api Vec<T>::func get_mut($mut self, index: u64) ->  std::utils::Option<$mut T> {
-    if (index < self->length) {
-        return std::utils::Option{
-            @mut self -> data[index]
-        };
-    }
-    else {
-        return std::utils::Option{std::utils::None{}};
-    }
+    return if index < self->length {
+        std::utils::Option{@mut self->data[index]}
+    } else {
+        std::utils::Option{std::utils::None{}}
+    };
 }
 
 
@@ -189,7 +183,7 @@ doc {
     param @2: "Replacement value.",
 }
 api Vec<T>::func set($mut self, index: u64, value: T) {
-    if (std::builtin::is_debug()) {
+    if std::builtin::is_debug() {
         check_index(index, self -> length);
     }
     self -> data[index] = value;
@@ -262,7 +256,7 @@ doc {
     returns: "A read-only reference to the current element.",
 }
 api VecIter<T>::func get_ref($self) -> $T {
-    if (std::builtin::is_debug()) {
+    if std::builtin::is_debug() {
         check_index(self -> index, self -> length);
     }
     return @self -> data[self -> index];
@@ -274,7 +268,7 @@ doc {
     returns: "The current element.",
 }
 api VecIter<T>::func get_clone($self) -> T {
-    if (std::builtin::is_debug()) {
+    if std::builtin::is_debug() {
         check_index(self -> index, self -> length);
     }
     return self -> data[self -> index];
@@ -303,7 +297,7 @@ doc {
     returns: "A mutable reference to the current element.",
 }
 api VecIterMut<T>::func get_mut($mut self) -> $mut T {
-    if (std::builtin::is_debug()) {
+    if std::builtin::is_debug() {
         check_index(self -> index, self -> length);
     }
     return @mut self -> data[self -> index];
@@ -315,7 +309,7 @@ doc {
     returns: "A read-only reference to the current element.",
 }
 api VecIterMut<T>::func get_ref($self) -> $T {
-    if (std::builtin::is_debug()) {
+    if std::builtin::is_debug() {
         check_index(self -> index, self -> length);
     }
     return @self -> data[self -> index];
@@ -327,7 +321,7 @@ doc {
     returns: "The current element.",
 }
 api VecIterMut<T>::func get_clone($self) -> T {
-    if (std::builtin::is_debug()) {
+    if std::builtin::is_debug() {
         check_index(self -> index, self -> length);
     }
     return self -> data[self -> index];

@@ -28,22 +28,22 @@ func destroy(lock:$mut u64) {}
 
 #[os(linux,macos)]#
 #[unsafe]# func init(lock:$mut u64) {
-    if (system::pthread::pthread_mutex_init(lock, 0) != 0) { std::builtin::abort(); }
+    if system::pthread::pthread_mutex_init(lock, 0) != 0 { std::builtin::abort(); }
 }
 
 #[os(linux,macos)]#
 #[unsafe]# func acquire(lock:$mut u64) {
-    if (system::pthread::pthread_mutex_lock(lock) != 0) { std::builtin::abort(); }
+    if system::pthread::pthread_mutex_lock(lock) != 0 { std::builtin::abort(); }
 }
 
 #[os(linux,macos)]#
 #[unsafe]# func unlock(lock:$mut u64) {
-    if (system::pthread::pthread_mutex_unlock(lock) != 0) { std::builtin::abort(); }
+    if system::pthread::pthread_mutex_unlock(lock) != 0 { std::builtin::abort(); }
 }
 
 #[os(linux,macos)]#
 #[unsafe]# func destroy(lock:$mut u64) {
-    if (system::pthread::pthread_mutex_destroy(lock) != 0) { std::builtin::abort(); }
+    if system::pthread::pthread_mutex_destroy(lock) != 0 { std::builtin::abort(); }
 }
 
 // Keep the lock and payload at a stable address until the last guard is dropped.

@@ -48,7 +48,7 @@ api std::base::String::func hash($self) -> u64 {
     val text = self->view();
     var result:u64 = 0;
     var i:u64 = 0;
-    while (i < str::len(text)) {
+    while i < str::len(text) {
         val byte:u64 = str::at(text, i);
         result = result * 131 + byte;
         i = i + 1;
@@ -81,8 +81,8 @@ export HashMap<K,V>::func new() -> HashMap<K,V> {
 
 export HashMap<K,V>::func new_with_cap(capacity:u64) -> HashMap<K,V> {
     var count:u64 = 8;
-    while (count / 2 < capacity) {
-        if (count > u64::max() / 2) { std::builtin::abort(); }
+    while count / 2 < capacity {
+        if count > u64::max() / 2 { std::builtin::abort(); }
         count *= 2;
     }
     var entries:res = std::mem::null_alloc<Pair<K,V>>(count / 2);
@@ -104,8 +104,8 @@ func<K:Hashable> same_key(left:$K, right:$K) -> bool {
 
 HashMap<K,V>::func slot($self, key:$K) -> u64 {
     var i = bucket(key, self->capacity);
-    while (self->slots[i] != 0) {
-        if (same_key(@self->entries[self->slots[i] - 1].key, key)) { return i; }
+    while self->slots[i] != 0 {
+        if same_key(@self->entries[self->slots[i] - 1].key, key) { return i; }
         i = (i + 1) % self->capacity;
     }
     return i;
@@ -116,24 +116,24 @@ doc {
 }
 api HashMap<K,V>::func insert($mut self, key:K, value:V) {
     var index = self->slot(@key);
-    if (self->slots[index] != 0) {
+    if self->slots[index] != 0 {
         self->entries[self->slots[index] - 1].value = value;
         return;
     }
-    if (self->length >= self->capacity / 2) {
-        if (self->capacity > u64::max() / 2) { std::builtin::abort(); }
+    if self->length >= self->capacity / 2 {
+        if self->capacity > u64::max() / 2 { std::builtin::abort(); }
         val count = self->capacity * 2;
         var entries:res = std::mem::null_alloc<Pair<K,V>>(count / 2);
         var slots:res = std::mem::null_alloc<u64>(count);
         var i:u64 = 0;
-        while (i < self->length) {
+        while i < self->length {
             entries[i] = self->entries[i];
             i = i + 1;
         }
         i = 0;
-        while (i < self->length) {
+        while i < self->length {
             var dest = bucket(@entries[i].key, count);
-            while (slots[dest] != 0) {
+            while slots[dest] != 0 {
                 dest = (dest + 1) % count;
             }
             slots[dest] = i + 1;
@@ -155,18 +155,20 @@ api HashMap<K,V>::func contains_key($self, key:K) -> bool {
 
 api HashMap<K,V>::func get($self, key:K) -> std::utils::Option<$V> {
     val i = self->slot(@key);
-    if (self->slots[i] != 0) {
-        return std::utils::Option{@self->entries[self->slots[i] - 1].value};
-    }
-    return std::utils::Option{std::utils::None{}};
+    return if self->slots[i] != 0 {
+        std::utils::Option{@self->entries[self->slots[i] - 1].value}
+    } else {
+        std::utils::Option{std::utils::None{}}
+    };
 }
 
 api HashMap<K,V>::func get_mut($mut self, key:K) -> std::utils::Option<$mut V> {
     val i = self->slot(@key);
-    if (self->slots[i] != 0) {
-        return std::utils::Option{@mut self->entries[self->slots[i] - 1].value};
-    }
-    return std::utils::Option{std::utils::None{}};
+    return if self->slots[i] != 0 {
+        std::utils::Option{@mut self->entries[self->slots[i] - 1].value}
+    } else {
+        std::utils::Option{std::utils::None{}}
+    };
 }
 
 doc {

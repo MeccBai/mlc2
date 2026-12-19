@@ -9,7 +9,7 @@ import system::pthread;
 #[os(windows)]#
 #[unsafe]# func native_start(entry:u64, context:u64) -> u64 {
     val handle = system::windows::CreateThread(0, 0, entry, context, 0, 0);
-    if (handle == 0) { std::builtin::abort(); }
+    if handle == 0 { std::builtin::abort(); }
     return handle;
 }
 
@@ -17,13 +17,13 @@ import system::pthread;
 #[unsafe]# func native_wait(handle:u64) {
     val status = system::windows::WaitForSingleObject(handle, u32::max());
     val closed = system::windows::CloseHandle(handle);
-    if (status != 0 || closed == 0) { std::builtin::abort(); }
+    if status != 0 || closed == 0 { std::builtin::abort(); }
 }
 
 #[os(linux,macos)]#
 #[unsafe]# func native_start(entry:u64, context:u64) -> u64 {
     var handle:u64 = 0;
-    if (system::pthread::pthread_create(@mut handle, 0, entry, context) != 0) {
+    if system::pthread::pthread_create(@mut handle, 0, entry, context) != 0 {
         std::builtin::abort();
     }
     return handle;
@@ -31,7 +31,7 @@ import system::pthread;
 
 #[os(linux,macos)]#
 #[unsafe]# func native_wait(handle:u64) {
-    if (system::pthread::pthread_join(handle, 0) != 0) { std::builtin::abort(); }
+    if system::pthread::pthread_join(handle, 0) != 0 { std::builtin::abort(); }
 }
 
 using Atomic = std::atomic::AtomicNumeric;
@@ -40,21 +40,21 @@ using _ = std::atomic::Order;
 #[os(windows)]#
 #[unsafe]# func create_key() -> u32 {
     val key = system::windows::TlsAlloc();
-    if (key == u32::max()) { std::builtin::abort(); }
+    if key == u32::max() { std::builtin::abort(); }
     return key;
 }
 
 #[os(linux)]#
 #[unsafe]# func create_key() -> u32 {
     var key:u32 = 0;
-    if (system::pthread::pthread_key_create(@mut key, 0) != 0) { std::builtin::abort(); }
+    if system::pthread::pthread_key_create(@mut key, 0) != 0 { std::builtin::abort(); }
     return key;
 }
 
 #[os(macos)]#
 #[unsafe]# func create_key() -> u64 {
     var key:u64 = 0;
-    if (system::pthread::pthread_key_create(@mut key, 0) != 0) { std::builtin::abort(); }
+    if system::pthread::pthread_key_create(@mut key, 0) != 0 { std::builtin::abort(); }
     return key;
 }
 
@@ -62,12 +62,12 @@ global val cancel_key = create_key();
 
 #[os(windows)]#
 #[unsafe]# func set_flag(flag:u64) {
-    if (system::windows::TlsSetValue(cancel_key, flag) == 0) { std::builtin::abort(); }
+    if system::windows::TlsSetValue(cancel_key, flag) == 0 { std::builtin::abort(); }
 }
 
 #[os(linux,macos)]#
 #[unsafe]# func set_flag(flag:u64) {
-    if (system::pthread::pthread_setspecific(cancel_key, flag) != 0) { std::builtin::abort(); }
+    if system::pthread::pthread_setspecific(cancel_key, flag) != 0 { std::builtin::abort(); }
 }
 
 #[os(windows)]#
@@ -158,7 +158,7 @@ doc {
 #[unsafe]#
 export func cancelled() -> bool {
     val flag = get_flag();
-    if (flag == 0) { return false; }
+    if flag == 0 { return false; }
     val token = std::mem::address<Atomic<u32>>(flag);
     return token->load<Order::Acquire>() != 0;
 }

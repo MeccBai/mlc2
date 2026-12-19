@@ -2,10 +2,10 @@
 // IRQ 0 is the window watchdog. This example leaves it disabled.
 #[interrupt(WWDG_IRQHandler)]#
 func on_watchdog() {
-    while (true) {}
+    while true {}
 }
 
 #[c_abi]#
 func main() {
-    while (true) {}
+    while true {}
 }

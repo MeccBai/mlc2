@@ -10,7 +10,7 @@ using Counter = std::atomic::AtomicNumeric;
 
 func count(counter: $Counter<i32>) -> i32 {
     var i = 0;
-    while (i < 1000) {
+    while i < 1000 {
         counter->fetch_add<Order::Relaxed>(1);
         i += 1;
     }

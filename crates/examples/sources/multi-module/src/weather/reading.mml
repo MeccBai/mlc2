@@ -5,8 +5,5 @@ export unit<T> Reading {
 };
 
 export func warmer(left: Reading<i32>, right: Reading<i32>) -> Reading<i32> {
-    if (left.value > right.value) {
-        return left;
-    }
-    return right;
+    return if left.value > right.value { left } else { right };
 }

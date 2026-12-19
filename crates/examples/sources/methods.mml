@@ -50,7 +50,7 @@ func main() -> i32 {
     // Use an arrow for a reference.
     borrowed -> set(21);
     val doubled = counter.doubled();
-    if (counter.read() != 21) { return 1; }
+    if counter.read() != 21 { return 1; }
     println!("value={}", doubled.into_value());
     return 0;
 }

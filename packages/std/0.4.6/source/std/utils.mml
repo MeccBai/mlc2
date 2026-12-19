@@ -117,7 +117,7 @@ doc {
     returns: "Successful payload.",
 }
 api Result<T,U>::func unwrap(self) -> T {
-    match (value = self) {
+    match value = self {
         Success => {
             return value.value;
         },
@@ -134,7 +134,7 @@ doc {
     returns: "Present payload.",
 }
 api Option<T>::func unwrap(self) -> T {
-    match (value = self) {
+    match value = self {
         T => {
             return value;
         },

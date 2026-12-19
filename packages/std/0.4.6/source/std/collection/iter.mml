@@ -82,7 +82,7 @@ doc {
     summary: "Advance by one step, stopping at the exclusive upper bound.",
 }
 api RangeIter::func to_next($mut self) {
-    if (self->current >= self->end || self->step >= self->end - self->current) {
+    if self->current >= self->end || self->step >= self->end - self->current {
         self->current = self->end;
     } else {
         self->current = self->current + self->step;

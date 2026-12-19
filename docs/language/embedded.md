@@ -45,7 +45,7 @@ Entry = "src/main.mml"
 ```mml
 #[c_abi]#
 func main() {
-    while (true) {}
+    while true {}
 }
 ```
 
@@ -93,7 +93,7 @@ Region = "Ram"
 ```mml
 #[interrupt(WWDG_IRQHandler)]#
 func on_watchdog() {
-    while (true) {}
+    while true {}
 }
 ```
 

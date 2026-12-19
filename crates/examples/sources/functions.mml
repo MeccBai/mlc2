@@ -6,10 +6,11 @@ import std;
 using _ = std::println;
 
 func fibonacci(n: i32) -> i32 {
-    if (n == 0 || n == 1) {
-        return n;
-    }
-    return fibonacci(n - 1) + fibonacci(n - 2);
+    return if n == 0 || n == 1 {
+        n
+    } else {
+        fibonacci(n - 1) + fibonacci(n - 2)
+    };
 }
 
 

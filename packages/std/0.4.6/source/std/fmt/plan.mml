@@ -13,22 +13,22 @@ export const func<const Positions: u64, const Escapes: u64> scan_format(pattern:
     var index: u64 = 0;
     var count: u64 = 0;
     var escape_count: u64 = 0;
-    while (index < length) {
+    while index < length {
         val byte = data[index];
-        if (byte == cast<i8>("{".first_byte()) || byte == cast<i8>("}".first_byte())) {
+        if byte == cast<i8>("{".first_byte()) || byte == cast<i8>("}".first_byte()) {
             index += 1;
-            if (index >= length) {
+            if index >= length {
                 return FormatPlan{holes, escaped, escape_count, false};
             }
             val next = data[index];
-            if (byte == cast<i8>("{".first_byte()) && next == cast<i8>("}".first_byte())) {
-                if (count >= Positions) {
+            if byte == cast<i8>("{".first_byte()) && next == cast<i8>("}".first_byte()) {
+                if count >= Positions {
                     return FormatPlan{holes, escaped, escape_count, false};
                 }
                 holes[count] = index - 1;
                 count += 1;
             } else {
-                if (byte != next) {
+                if byte != next {
                     return FormatPlan{holes, escaped, escape_count, false};
                 }
                 escaped[escape_count] = index - 1;

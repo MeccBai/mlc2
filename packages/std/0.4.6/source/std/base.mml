@@ -29,7 +29,7 @@ doc {
     returns: "A fresh string.",
 }
 api String::func with_capacity(capacity: u64) -> String {
-    if (capacity == u64::max()) {
+    if capacity == u64::max() {
         std::builtin::abort();
     }
     val allocated = capacity + 1;
@@ -89,12 +89,12 @@ doc {
     param @1: "Required capacity in bytes, including space for the terminator.",
 }
 api String::func reserve($mut self, required: u64) {
-    if (required <= self -> capacity) {
+    if required <= self -> capacity {
         return;
     }
     var capacity = self -> capacity;
-    while (capacity < required) {
-        if (capacity > u64::max() / 2) {
+    while capacity < required {
+        if capacity > u64::max() / 2 {
             capacity = required;
         } else {
             capacity = capacity * 2;
@@ -102,7 +102,7 @@ api String::func reserve($mut self, required: u64) {
     }
     var fresh: res = std::mem::alloc<i8>(capacity);
     var i: u64 = 0;
-    while (i < self -> length) {
+    while i < self -> length {
         fresh[i] = self -> data[i];
         i = i + 1;
     }
@@ -120,14 +120,14 @@ api String::func append($mut self, value: str) {
     val length = str::len(value);
     val source = str::as_ptr(value);
     const maximum: u64 = u64::max();
-    if (length >= maximum - self -> length) {
+    if length >= maximum - self -> length {
         std::builtin::abort();
     }
     val required = self -> length + length + 1;
-    if (required > self -> capacity) {
+    if required > self -> capacity {
         var capacity = self -> capacity;
-        while (capacity < required) {
-            if (capacity > u64::max() / 2) {
+        while capacity < required {
+            if capacity > u64::max() / 2 {
                 capacity = required;
             } else {
                 capacity = capacity * 2;
@@ -135,12 +135,12 @@ api String::func append($mut self, value: str) {
         }
         var fresh: res = std::mem::alloc<i8>(capacity);
         var old: u64 = 0;
-        while (old < self -> length) {
+        while old < self -> length {
             fresh[old] = self -> data[old];
             old = old + 1;
         }
         var extra: u64 = 0;
-        while (extra < length) {
+        while extra < length {
             fresh[self -> length + extra] = source[extra];
             extra = extra + 1;
         }
@@ -150,7 +150,7 @@ api String::func append($mut self, value: str) {
         self -> capacity = capacity;
     } else {
         var i: u64 = 0;
-        while (i < length) {
+        while i < length {
             self -> data[self -> length + i] = source[i];
             i = i + 1;
         }
@@ -175,7 +175,7 @@ doc {
     param @1: "Raw byte to append.",
 }
 api String::func push_byte($mut self, value: i8) {
-    if (self -> length > u64::max() - 2) {
+    if self -> length > u64::max() - 2 {
         std::builtin::abort();
     }
     self -> reserve(self -> length + 2);
@@ -193,13 +193,13 @@ doc {
 api String::func from(value: str) -> String {
     val length = str::len(value);
     val source = str::as_ptr(value);
-    if (length == u64::max()) {
+    if length == u64::max() {
         std::builtin::abort();
     }
     val capacity = length + 1;
     var data: res = std::mem::alloc<i8>(capacity);
     var i: u64 = 0;
-    while (i < length) {
+    while i < length {
         data[i] = source[i];
         i = i + 1;
     }
@@ -239,7 +239,7 @@ doc {
 }
 #[operator(Index)]#
 api String::func at($self, index:u64) -> $i8 {
-    if (index >= self->length) {
+    if index >= self->length {
         std::builtin::abort();
     }
     return @self->data[index];
@@ -250,7 +250,7 @@ doc {
 }
 #[operator(IndexMut)]#
 api String::func at_mut($mut self, index:u64) -> $mut i8 {
-    if (index >= self->length) {
+    if index >= self->length {
         std::builtin::abort();
     }
     return @mut self->data[index];

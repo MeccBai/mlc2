@@ -7,7 +7,7 @@ func main() -> i32 {
     var values = std::vec!(10, 20);
     for index in std::range(0, 3) {
         val item = values.get_mut(index);
-        match (p = @item) {
+        match p = @item {
             // The slot is read-only, but the stored reference allows writes.
             $mut i32 => { $$p += 1; },
             _ => { break; }

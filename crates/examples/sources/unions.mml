@@ -20,7 +20,7 @@ union<T> Result[
 
 func main() -> i32 {
     var result = Result<i32> {Success {42}};
-    match (value = @result) {
+    match value = @result {
         Success => {
             println!("value={}", value -> value);
         },

@@ -12,10 +12,7 @@ doc {
     returns: "The smaller argument.",
 }
 func<T:std::Integer> minimum(a: T, b: T) -> T {
-    if (a > b) {
-        return b;
-    }
-    return a;
+    return if a > b { b } else { a };
 }
 
 

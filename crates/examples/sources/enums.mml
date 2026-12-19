@@ -14,16 +14,11 @@ func main() -> i32 {
     val state = State::Running;
     // i32: 1. No runtime call.
     val raw = state.value();
-    match (state) {
-        State::Waiting => {
-            println!("waiting");
-        },
-        State::Running => {
-            println!("running");
-        },
-        State::Stopped => {
-            println!("stopped");
-        }
-    }
+    val label = match state {
+        State::Waiting => "waiting",
+        State::Running => "running",
+        State::Stopped => "stopped"
+    };
+    println!("{}", label);
     return 0;
 }
