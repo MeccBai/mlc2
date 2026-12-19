@@ -41,6 +41,29 @@ fn success(result: &Output) {
 }
 
 #[test]
+fn integer_literal_bases_share_evaluation_and_type_inference() {
+    let (_, result) = compile(
+        r#"
+import std;
+enum Mode(i32) { Idle(0b0), Active(0X2A) };
+global const mask = 0xFF_00;
+func main()->i32 {
+    val data:[i32:0b11] = [0o7_55, 012, -0B1_010];
+    val max:u64 = 0xFFFF_FFFF_FFFF_FFFF;
+    const n = 1_000 + 0O10;
+    val mode = Mode::Active;
+    if (mode.value() != 42 || mask != 65280 || n != 1008) { return 1; }
+    if (data[0] != 493 || data[0x1] != 12 || data[2] != -10) { return 2; }
+    if (max != 18446744073709551615) { return 3; }
+    return 0;
+}
+"#,
+        true,
+    );
+    success(&result);
+}
+
+#[test]
 fn reflection_units_own_nested_fields_and_code_source() {
     let (_, result) = compile(
         r#"

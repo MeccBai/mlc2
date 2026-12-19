@@ -33,12 +33,6 @@ pub(in crate::ast) fn member_projection(
     let CompileType::Unit(unit) = symbols.get_type(owner).unqualified(symbols) else {
         return Err(MemberAccessError::MissingMember);
     };
-    if unit
-        .attributes
-        .contains(&crate::ast::attribute::UnitAttribute::Atomic)
-    {
-        return Err(MemberAccessError::MissingMember);
-    }
     let (field, member) = unit
         .members
         .iter()

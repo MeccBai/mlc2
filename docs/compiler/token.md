@@ -10,6 +10,8 @@
 |-------|--------------|-------|------------|---------|---------------|
 | `1.5` | FloatLiteral | `123` | IntLiteral | `"abc"` | StringLiteral |
 
+整数统一使用 `IntLiteral`。词法分析器检查 `0x`、`0b`、`0o` 及其大写前缀对应的数字和分隔符，将带前缀的值转为十进制文本，并去掉整数中的下划线。解析器、常量求值和类型推断共用该文本。源码区间仍覆盖原始字面量，供诊断和格式化使用。
+
 ### Operators
 
 | Token | SymbolName  | Token | SymbolName | Token  | SymbolName     |

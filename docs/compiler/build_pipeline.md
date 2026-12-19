@@ -380,7 +380,7 @@ CTFE 只使用宿主布局和 ABI。编译时固定开启 EIR 优化、LLVM O3�
 
 `std::builtin`、`std::bit`、`std::mem` 和 `std::atomic::intrinsics` 都可由构建计划提供虚拟模块。解析导入时先查找项目、目标 triplet 专用目录和通用目录，文件均未命中时才使用内置声明。虚拟模块不生成目标文件或 `.sym`，也可通过 `export import` 转导出。只有 `TargetInput::Builtin` 生成的声明会被标记为内建函数。项目同名模块按普通源码处理。`std::builtin` 的 `System` 枚举、函数声明和悬停文档均由编译器提供。
 
-`std::atomic::intrinsics` 提供 `Order` 枚举和六个原子操作。标准库源码 `std/atomic.mml` 转导出这些符号，并用普通常量泛型方法实现 `AtomicNumeric<T>`。编译器按内建符号和 `#[atomic]#` 属性生成原子指令。
+`std::atomic::intrinsics` 提供 `Order` 枚举和六个原子操作。标准库源码 `std/atomic.mml` 转导出这些符号，并用普通常量泛型方法实现 `AtomicNumeric<T>`。`#[atomic]#` 不限制成员声明或字段访问。只有在降低原子内建调用时才检查接收者的存储布局、整数位宽和内存序。指令从对象起始地址访问首字段，不把 union 的判别值当作成员存储。
 
 ### 声明与泛型缓存格式
 

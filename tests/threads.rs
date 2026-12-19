@@ -213,10 +213,61 @@ func main()->i32{var a=0;var j=begin(@mut a);j.finish();a=2;return a-2;}
         "#[unlock]# func bad(){}func main(){}",
         Some("unlock method"),
     );
+    check(&src.replace("#[async]#", "#[async,atomic]#"), None);
+}
+
+#[test]
+fn atomic_members_follow_ordinary_visibility_and_access_rules() {
     check(
-        "#[atomic]# unit Bad{pub x:i32;};func main(){}",
-        Some("atomic unit"),
+        "#[atomic]# unit Secret{n:i32;};func read(x:$Secret)->i32{return x->n;}func main(){}",
+        Some("Invalid member access"),
     );
+    check(
+        r#"
+        #[atomic]# unit Empty {};
+        #[atomic]# union Choice[i32, str];
+        #[atomic]# unit<const N:u64> Buffer { pub data:[i32:N]; };
+        #[atomic]# unit<T> Pair { pub label:T; value:i32; };
+        pub Pair<T>::func set(mut self, n:i32) { self->value=n; }
+        pub Pair<T>::func read(self)->i32 { return self->value; }
+        pub Pair<T>::func new(label:T)->Pair<T> {return Pair<T>{label,0};}
+        func main()->i32 {
+            var pair=Pair<f64>::new(1.0);
+            pair.label=2.0;
+            var buffer=Buffer<2>{[20,22]};
+            pair.set(buffer.data[0]+buffer.data[1]);
+            if(pair.label!=2.0){return 1;}
+            return pair.read()-42;
+        }
+    "#,
+        None,
+    );
+}
+
+#[test]
+fn atomic_storage_is_checked_only_by_integer_intrinsics() {
+    check(
+        r#"
+        import std::atomic;
+        #[atomic]# unit Counter { pub n:i32; pub other:i32; };
+        func main()->i32 {
+            var x=Counter{4,7};
+            x.n=5;
+            std::atomic::store(@x, 42, std::atomic::Order::Release);
+            if(x.other!=7){return 1;}
+            return std::atomic::load(@x,std::atomic::Order::Acquire)-42;
+        }
+    "#,
+        None,
+    );
+    for declaration in ["unit X {};", "unit X {pub n:f32;};", "union X[i32,str];"] {
+        check(
+            &format!(
+                "import std::atomic; #[atomic]# {declaration} func read(x:$X){{std::atomic::load(x,std::atomic::Order::Acquire);}} func main(){{}}"
+            ),
+            Some("Atomic operations require"),
+        );
+    }
 }
 
 #[test]

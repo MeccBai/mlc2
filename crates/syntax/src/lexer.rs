@@ -64,6 +64,39 @@ pub fn without_utf8_bom(source: &str) -> &str {
     source.strip_prefix(UTF8_BOM).unwrap_or(source)
 }
 
+// Integer consumers (including array lengths and const arguments) share the
+// decimal spelling. The original spelling remains available through the span.
+fn integer_text(raw: &str) -> Result<String, &'static str> {
+    let radix = match raw.as_bytes() {
+        [b'0', b'x' | b'X', ..] => 16,
+        [b'0', b'b' | b'B', ..] => 2,
+        [b'0', b'o' | b'O', ..] => 8,
+        _ if !raw.contains('_') => return Ok(raw.to_owned()),
+        _ => 10,
+    };
+    let digits = if radix == 10 { raw } else { &raw[2..] };
+    if digits.is_empty() {
+        return Err("Expected digits after integer base prefix");
+    }
+    if digits.starts_with('_') || digits.ends_with('_') || digits.contains("__") {
+        return Err("Use a single underscore between integer digits");
+    }
+    let digits = digits.replace('_', "");
+    if radix == 10 {
+        return Ok(digits);
+    }
+    i128::from_str_radix(&digits, radix)
+        .map(|n| n.to_string())
+        .map_err(|err| match err.kind() {
+            std::num::IntErrorKind::PosOverflow => "Integer literal is too large",
+            _ => match radix {
+                2 => "Invalid binary digit (expected 0 or 1)",
+                8 => "Invalid octal digit (expected 0 through 7)",
+                _ => "Invalid hexadecimal digit (expected 0-9, a-f or A-F)",
+            },
+        })
+}
+
 pub fn tokenize(source: &str) -> Result<Lexed, TokenError> {
     let mut tokens = Vec::new();
     let mut comments = Vec::new();
@@ -146,6 +179,15 @@ pub fn tokenize(source: &str) -> Result<Lexed, TokenError> {
         }
 
         let packed = match token {
+            Token::IntLiteral => {
+                let raw = &source[range.clone()];
+                let text = integer_text(raw).map_err(|reason| TokenError {
+                    span: range.clone(),
+                    context: raw.to_owned(),
+                    reason: Some(reason),
+                })?;
+                TokenPack::Data { kind: token, text }
+            }
             Token::Ident => TokenPack::Ident(source[range.clone()].to_owned()),
             token if token.is_operator() => TokenPack::Operator(token),
             token if token.is_data() => TokenPack::Data {
@@ -206,6 +248,64 @@ fn comment_boundary(before: Option<&TokenPack>, after: Option<&TokenPack>) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn integer_bases_preserve_spans_and_share_decimal_values() {
+        for (raw, expected) in [
+            ("0xFf_00", "65280"),
+            ("0X2A", "42"),
+            ("0b10_10", "10"),
+            ("0B11", "3"),
+            ("0o7_55", "493"),
+            ("0O12", "10"),
+            ("012", "012"),
+            ("1_000", "1000"),
+            ("0xFFFF_FFFF_FFFF_FFFF", "18446744073709551615"),
+        ] {
+            let source = format!("-{raw};");
+            let lexed = tokenize(&source).unwrap();
+            let (token, span) = &lexed.tokens[1];
+            assert_eq!(&source[span.into_range()], raw);
+            assert!(
+                matches!(token, TokenPack::Data {kind: Token::IntLiteral,text} if text == expected),
+                "{raw}"
+            );
+        }
+        for raw in ["1e3", "1.5", ".5", "1.e-2"] {
+            assert!(matches!(
+                tokenize(raw).unwrap().tokens.as_slice(),
+                [(
+                    TokenPack::Data {
+                        kind: Token::FloatLiteral,
+                        ..
+                    },
+                    _
+                )]
+            ));
+        }
+    }
+
+    #[test]
+    fn malformed_integer_is_one_diagnostic() {
+        for raw in [
+            "0x",
+            "0B",
+            "0o",
+            "0b102",
+            "0O89",
+            "0xFFg",
+            "0x_FF",
+            "0b1_",
+            "0o1__0",
+            "12_",
+            "1__2",
+            "0x80000000000000000000000000000000",
+        ] {
+            let err = tokenize(&format!("n = {raw};")).unwrap_err();
+            assert_eq!(err.span, 4..4 + raw.len(), "{raw}");
+            assert_eq!(err.context, raw);
+        }
+    }
 
     #[test]
     fn rejects_inline_block_and_expression_comments() {

@@ -111,7 +111,18 @@ pub(super) fn lower(
     {
         return Err(invalid(config));
     }
-    let ty = unit.members[0].member_type;
+    // These intrinsics operate on the integer at offset zero. A union starts
+    // with its discriminant, not the storage of its first candidate.
+    let Some(field) = unit.members.first() else {
+        return Err(illegal(config, IllegalUseError::InvalidAtomic, args[0].1));
+    };
+    let ty = field.member_type;
+    if unit.variant.is_some()
+        || !ty.is_integer(symbols)
+        || !matches!(ty.size(symbols), 1 | 2 | 4 | 8)
+    {
+        return Err(illegal(config, IllegalUseError::InvalidAtomic, args[0].1));
+    }
     let CompileType::Base(base) = symbols.get_type(ty).unqualified(symbols) else {
         return Err(invalid(config));
     };

@@ -3,6 +3,14 @@ mod layout;
 mod separation;
 
 #[test]
+fn preserves_integer_prefix_case_and_separators() {
+    let text = stable("func main(){var x=[0Xff_FF,0b10_01,0O7_55,1_000,012];}");
+    for literal in ["0Xff_FF", "0b10_01", "0O7_55", "1_000", "012"] {
+        assert!(text.contains(literal), "{text}");
+    }
+}
+
+#[test]
 fn formats_resource_declaration_and_handle_type() {
     let text = stable(
         "resource<T> Handle:$T{null=null;no_send=true;deconstruct=release<T>(self);} func run(p:res<Handle,$i32>){}",

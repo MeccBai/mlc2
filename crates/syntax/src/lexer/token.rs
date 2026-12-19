@@ -27,7 +27,9 @@ pub enum Token {
     )]
     FloatLiteral,
 
-    #[regex("[0-9]+")]
+    // Consume the whole candidate so a bad digit cannot start a second token.
+    #[regex(r"0[xXbBoO][a-zA-Z0-9_]*")]
+    #[regex(r"[0-9][0-9_]*")]
     IntLiteral,
 
     #[regex(r#""([^"\\]|\\.)*""#)]
