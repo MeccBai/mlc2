@@ -369,7 +369,7 @@ fn strict_reclassifies_project_warnings_on_cache_hits_and_in_the_editor() {
     .unwrap();
     fs::write(
         &file,
-        "export func read()->i32{var n=42;val p=@mut n;return $p;}",
+        "#[no_warning]# func destroy(lock:$mut u64) {} export func read()->i32{var n=42;val p=@mut n;return $p;}",
     )
     .unwrap();
     let mut client = Client::new();
@@ -414,6 +414,36 @@ Strict={strict}
             "{report}"
         );
     }
+}
+
+#[test]
+fn print_macro_reads_the_borrow_in_editor_analysis() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let text = r#"import std;
+func main()->i32 {
+    var t = std::sum!(1, 2, 3);
+    std::println!("Sum: {}", t);
+    val s = @mut t;
+    std::println!("Sum: {}", s);
+    return 0;
+}"#;
+    fs::write(&path, text).unwrap();
+    let mut client = Client::new();
+    let report = client.request(
+        "textDocument/diagnostic",
+        json!({"textDocument":{"uri":uri(&path)}}),
+    );
+    let items = report["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{report}");
+    assert_eq!(items[0]["severity"], 2);
+    assert_eq!(items[0]["range"]["start"], position(text, "s = @mut"));
+    assert!(
+        items[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Reference `s` is only read")
+    );
 }
 
 #[test]

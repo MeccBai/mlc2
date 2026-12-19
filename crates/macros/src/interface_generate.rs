@@ -291,6 +291,9 @@ impl Expander<'_> {
             ));
         }
         symbol.macro_generated = true;
+        if def.value.attributes.iter().any(|a| a == "no_warning") {
+            symbol.attributes.push("no_warning".into());
+        }
         if self.signatures_only {
             return Ok(TempInterface { symbol, body: None });
         }
@@ -336,7 +339,14 @@ impl Expander<'_> {
                 self.location(def.owner, def.value.name_span)
             )
         })?;
-        self.diagnostic_entry(&mut body, owner, span, vec![], vec![]);
+        self.diagnostic_entry(
+            &mut body,
+            owner,
+            span,
+            vec![],
+            vec![],
+            symbol.attributes.iter().any(|a| a == "no_warning"),
+        );
         Ok(TempInterface {
             symbol,
             body: Some(body),

@@ -142,7 +142,10 @@ pub(super) fn parse(
                 return None;
             }
             let (symbol, body) = temp_func.split();
-            let (mut symbol, name_span) = FuncSymbol::new(&mut config, symbol, &mut symbols);
+            let suppressed = symbol.attributes.iter().any(|a| a == "no_warning");
+            let (mut symbol, name_span) = config.with_warning_scope(suppressed, |config| {
+                FuncSymbol::new(config, symbol, &mut symbols)
+            });
             if symbol.exported && !config.is_poisoned() {
                 crate::ast::types::visibility::check_exported_types(
                     config,
@@ -194,7 +197,10 @@ pub(super) fn parse(
                 );
                 return None;
             }
-            let (mut symbol, name_span) = InterfaceSymbol::new(&mut config, symbol, &mut symbols);
+            let suppressed = symbol.attributes.iter().any(|a| a == "no_warning");
+            let (mut symbol, name_span) = config.with_warning_scope(suppressed, |config| {
+                InterfaceSymbol::new(config, symbol, &mut symbols)
+            });
             let overload = if config.is_poisoned() {
                 return None;
             } else {

@@ -373,7 +373,16 @@ pub(super) fn finish(
         .map(|(i, (at, arg))| {
             let (input, recipe) = match params[..fixed].get(i) {
                 Some((target, _)) => {
-                    arg.passed_to(*target, symbols, context);
+                    let macro_read = i
+                        .checked_sub(params.len() - symbol.macro_reads.len())
+                        .and_then(|slot| symbol.macro_reads.get(slot))
+                        .and_then(|slot| slot.get())
+                        == Some(&true);
+                    if macro_read {
+                        arg.shared_read(context);
+                    } else {
+                        arg.passed_to(*target, symbols, context);
+                    }
                     argument_with_constant(config, arg, *target, at, span, symbols)?
                 }
                 None => {

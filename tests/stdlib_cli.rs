@@ -1172,6 +1172,47 @@ fn string_concat_accepts_formatted_temporary() {
 }
 
 #[test]
+fn macro_args_forward_only_proven_shared_reads() {
+    let (_, result) = compile(
+        r#"
+import std;
+import std::meta;
+#[no_warning]# macro func update!(args:std::meta::Args) {
+    var hidden=1;
+    static for arg in args { $arg=hidden; }
+}
+func main()->i32 {
+    var t=std::sum!(1,3,4,42,525,2,52,52,5,123,21313,1231312,35345,435346);
+    std::println!("Sum: {}",t);
+    val s=@mut t;
+    std::println!("Sum: {}",s);
+    var n=0;
+    val w=@mut n;
+    update!(w);
+    return n;
+}
+"#,
+        false,
+    );
+    success(&result);
+    let text = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(
+        text.matches("Reference `s` is only read").count(),
+        1,
+        "{text}"
+    );
+    for unexpected in [
+        "Reference `w`",
+        "Variable `t`",
+        "Variable `hidden`",
+        "Parameter `lock`",
+        "__macro_arg",
+    ] {
+        assert!(!text.contains(unexpected), "{text}");
+    }
+}
+
+#[test]
 fn macro_args_accepts_an_unconstrained_pack() {
     let (_, result) = compile(
         "import std::meta; macro func accept!(args:std::meta::Args) {} func main(){accept!(1,true);}",

@@ -77,6 +77,7 @@ pub struct Config {
     pub semantic: Option<super::semantic::SemanticIndex>,
     layout: TargetLayout,
     suppress_pointer_warning: bool,
+    suppress_warnings: bool,
     statement_locations: bool,
     pub release_build: bool,
     pub(crate) result_count: usize,
@@ -129,6 +130,7 @@ impl Config {
             semantic: None,
             layout: TargetLayout::default(),
             suppress_pointer_warning: false,
+            suppress_warnings: false,
             statement_locations: false,
             release_build: false,
             result_count: 0,
@@ -205,7 +207,21 @@ impl Config {
         self.poisoned = true;
     }
 
+    pub(crate) fn with_warning_scope<T>(
+        &mut self,
+        suppressed: bool,
+        work: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let previous = std::mem::replace(&mut self.suppress_warnings, suppressed);
+        let result = work(self);
+        self.suppress_warnings = previous;
+        result
+    }
+
     pub fn submit_warning(&mut self, warning: warning::Warning, span: Span) {
+        if self.suppress_warnings {
+            return;
+        }
         self.warning_h.submit_warning(warning, span);
     }
 

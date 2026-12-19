@@ -411,7 +411,13 @@ impl FuncIndex {
             owner.publish(InstanceIndex::Function(index));
         }
         actives.insert(key.clone(), InstanceIndex::Function(index));
-        let body = FuncBody::instantiation(config, index, self, params, symbols, actives, span);
+        let suppressed = symbols
+            .get_function_regular(index)
+            .attributes
+            .contains(&crate::ast::attribute::FuncAttribute::NoWarning);
+        let body = config.with_warning_scope(suppressed, |config| {
+            FuncBody::instantiation(config, index, self, params, symbols, actives, span)
+        });
         actives.remove(&key);
         if config.is_poisoned() {
             symbols.local_mut().functions.forget_name(&name);
@@ -548,7 +554,13 @@ impl InterfaceIndex {
             owner.publish(InstanceIndex::Interface(index));
         }
         actives.insert(key.clone(), InstanceIndex::Interface(index));
-        let body = Interface::instantiation(config, index, self, params, symbols, actives, span);
+        let suppressed = symbols
+            .get_interface_regular(index)
+            .attributes
+            .contains(&crate::ast::attribute::FuncAttribute::NoWarning);
+        let body = config.with_warning_scope(suppressed, |config| {
+            Interface::instantiation(config, index, self, params, symbols, actives, span)
+        });
         actives.remove(&key);
         if config.is_poisoned() {
             symbols.local_mut().interfaces.forget_name(&name);

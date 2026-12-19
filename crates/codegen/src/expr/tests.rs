@@ -340,6 +340,7 @@ fn array_index_and_call_pass_llvm_verification() {
         environment: 0,
         parameter_spans: Vec::new(),
         const_generics: vec![],
+        macro_reads: Default::default(),
         const_instance: None,
         const_signature: None,
         constant: false,

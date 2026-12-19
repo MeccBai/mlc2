@@ -24,6 +24,7 @@ using _ = std::rc::Arc;
 }
 
 #[os(windows)]#
+#[no_warning]#
 func destroy(lock:$mut u64) {}
 
 #[os(linux,macos)]#

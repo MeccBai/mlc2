@@ -124,6 +124,35 @@ func main()->i32 { var n=1; val ptr=@mut n; return $ptr; }
 }
 
 #[test]
+fn no_warning_is_local_to_the_callable_and_preserves_errors() {
+    let ast = super::valid(
+        r#"
+unit Cell { pub x:i32; };
+#[no_warning]# pub Cell::func read($mut self)->i32 { return self->x; }
+#[no_warning]# func destroy(lock:$mut u64) {}
+#[no_warning]# export const func constant()->i32 { var hidden=1; return hidden; }
+func<T> inner(x:T)->T { var visible=x; return visible; }
+#[no_warning]# func outer()->i32 { var a=1; return inner(a); }
+#[no_warning]# func<T> quiet(x:T)->T { var hidden=x; return hidden; }
+func main()->i32 { var after=outer();return quiet(after); }
+"#,
+    );
+    let mut names: Vec<_> = ast
+        .config
+        .warning_handle()
+        .warnings
+        .iter()
+        .map(|w| match &w.warning {
+            Warning::UnnecessaryVar { name } => name.as_str(),
+            other => panic!("unexpected warning {other:?}"),
+        })
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["after", "visible"]);
+    super::invalid_semantics("#[no_warning]# func main(){ val a=1; a=2; }");
+}
+
+#[test]
 fn nested_scope_usage_is_counted_before_warning() {
     let ast =
         build("func main() -> i32 { var a = 10; if (a == 10) { var unused = a; } return a; }");

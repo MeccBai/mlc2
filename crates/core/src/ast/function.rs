@@ -44,6 +44,9 @@ pub struct FuncBody {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FuncSymbol {
+    /// One slot per trailing Args parameter. Template slots are empty and
+    /// cloned into each specialization before its body is analyzed.
+    pub macro_reads: Box<[std::sync::OnceLock<bool>]>,
     pub const_generics: Vec<super::const_generic::ConstParam>,
     pub const_instance: Option<(String, Vec<TypeIndex>, Vec<super::linear::ConstantData>)>,
     pub const_signature: Option<(
@@ -156,6 +159,12 @@ impl FuncSymbol {
             !prototype.generics.is_empty(),
             name_span,
         );
+        let macro_reads = prototype
+            .generics
+            .iter()
+            .filter(|parameter| !prototype.constant && parameter.allow_reference)
+            .map(|_| std::sync::OnceLock::new())
+            .collect();
         let name = SymbolName::callable(None, &prototype.name);
         let (type_params, const_generics) = super::const_generic::split(config, prototype.generics);
         let (generics, generic_map, types) =
@@ -195,6 +204,7 @@ impl FuncSymbol {
         (
             Self {
                 const_generics,
+                macro_reads,
                 const_instance: None,
                 const_signature,
                 span: name_span,

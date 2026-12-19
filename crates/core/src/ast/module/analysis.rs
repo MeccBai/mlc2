@@ -11,14 +11,19 @@ enum Job {
 impl Job {
     fn analyze(self, config: &mut Config, package: &mut PackageSymbolTable) -> Function {
         let mut symbols = package.resolve_context(config.file_id());
-        match self {
+        let attributes = match &self {
+            Self::Function(id, _) => &symbols.get_function_regular(*id).attributes,
+            Self::Interface(id, _) => &symbols.get_interface_regular(*id).attributes,
+        };
+        let suppressed = attributes.contains(&crate::ast::attribute::FuncAttribute::NoWarning);
+        config.with_warning_scope(suppressed, |config| match self {
             Self::Function(id, scope) => {
                 Function::Func(FuncBody::new(config, id, Some(scope), &mut symbols))
             }
             Self::Interface(id, scope) => {
                 Function::Interface(Interface::new(config, id, Some(scope), &mut symbols))
             }
-        }
+        })
     }
 }
 

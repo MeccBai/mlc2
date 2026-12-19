@@ -230,6 +230,7 @@ fn ordinary_call_never_falls_back_to_the_same_named_generic() {
             environment: 0,
             parameter_spans: Vec::new(),
             const_generics: vec![],
+            macro_reads: Default::default(),
             const_instance: None,
             const_signature: None,
             constant: false,

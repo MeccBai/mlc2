@@ -15,6 +15,7 @@ static FUNC_ATTRIBUTE_MAP: LazyLock<HashMap<&'static str, FuncAttribute>> = Lazy
     m.insert("unlock", FuncAttribute::Unlock);
     m.insert("abort", FuncAttribute::Abort);
     m.insert("unsafe", FuncAttribute::Unsafe);
+    m.insert("no_warning", FuncAttribute::NoWarning);
     m
 });
 
@@ -28,6 +29,7 @@ static UNIT_ATTRIBUTE_MAP: LazyLock<HashMap<&'static str, UnitAttribute>> = Lazy
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub enum FuncAttribute {
+    NoWarning,
     Unlock,
     Unsafe,
     Empty,

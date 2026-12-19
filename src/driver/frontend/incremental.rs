@@ -73,7 +73,7 @@ impl Session {
             })
             .collect::<Vec<_>>();
         let key = semantic_hash(&(
-            "project-macro-helpers-v3-borrow-warnings",
+            "project-macro-helpers-v4-macro-warnings",
             mlc_ctfe::HOST_ABI,
             artifacts::FORMAT_VERSION,
             options,

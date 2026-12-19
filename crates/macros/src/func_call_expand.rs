@@ -11,6 +11,7 @@ impl Expander<'_> {
         span: Span,
         captures: Vec<(TempParam, Spanned<TempExpr>)>,
         mut generics: Vec<TempGenericParam>,
+        no_warning: bool,
     ) {
         let Some((
             TempStmt::Precheck {
@@ -118,7 +119,11 @@ impl Expander<'_> {
                 generics,
                 params,
                 return_type: Some(ty("bool", span)),
-                attributes: vec![],
+                attributes: if no_warning {
+                    vec!["no_warning".into()]
+                } else {
+                    vec![]
+                },
             },
             body: Some(TempScope {
                 statements: vec![(contract, span), (TempStmt::Return(Some(no)), span)],
@@ -308,6 +313,7 @@ impl Expander<'_> {
                 ty: Some(element),
             });
         }
+        let no_warning = def.value.attributes.iter().any(|a| a == "no_warning");
         let mut body = def.value.body.clone();
         if let Some(mut check) = def.value.pre.clone() {
             let mut values = HashMap::new();
@@ -394,7 +400,14 @@ impl Expander<'_> {
                 )
                 .map(|(param, arg)| Ok((param, arg?)))
                 .collect::<Result<Vec<_>, String>>()?;
-            self.diagnostic_entry(&mut body, def.owner, span, captures, generics.clone());
+            self.diagnostic_entry(
+                &mut body,
+                def.owner,
+                span,
+                captures,
+                generics.clone(),
+                no_warning,
+            );
         }
         let function = TempFunc {
             symbol: TempFuncSymbol {
@@ -405,7 +418,11 @@ impl Expander<'_> {
                 generics,
                 params: parameters,
                 return_type,
-                attributes: vec![],
+                attributes: if no_warning {
+                    vec!["no_warning".into()]
+                } else {
+                    vec![]
+                },
             },
             body: Some(body),
         };

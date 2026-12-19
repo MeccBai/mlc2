@@ -151,7 +151,7 @@ impl Dependencies {
             Vec::new()
         };
         let config = semantic_hash(&(
-            "project-triplet-universal-v5-warning-origin",
+            "project-triplet-universal-v6-macro-warnings",
             mlc_ctfe::HOST_ABI,
             mlc_builder::paths::HOST_TRIPLET,
             roots,

@@ -52,6 +52,7 @@ impl FunctionType {
             name.clone(),
             FuncSymbol {
                 const_generics: vec![],
+                macro_reads: Default::default(),
                 const_instance: None,
                 const_signature: None,
                 constant: false,

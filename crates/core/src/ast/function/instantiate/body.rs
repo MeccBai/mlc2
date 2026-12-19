@@ -54,7 +54,19 @@ fn build_body(
     // Each statement is built once, with concrete parameter variables and the
     // newly registered symbol as its owner. No post-build substitution pass.
     let (body, tail) = Statement::parse_scope_with_tail(config, scope, symbols, &mut context);
-    bindings::warn_mut_parameters(config, &context, parameters, symbols);
+    let mut declared = parameters;
+    if let EnumBool::False(index) = *context.belong() {
+        let slots = &symbols.get_function_regular(index).macro_reads;
+        let (fixed, args) = parameters.split_at(parameters.len() - slots.len());
+        for (slot, parameter) in slots.iter().zip(args) {
+            let shared = context
+                .lookup(&parameter.name)
+                .is_some_and(|binding| binding.usage.only_shared_reads());
+            slot.set(shared).unwrap();
+        }
+        declared = fixed;
+    }
+    bindings::warn_mut_parameters(config, &context, declared, symbols);
     Statement::warn_unused(&body, config);
     (body, tail)
 }

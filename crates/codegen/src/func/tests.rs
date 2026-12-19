@@ -203,6 +203,7 @@ fn symbol(params: Vec<TypeIndex>, ret: Option<TypeIndex>) -> FuncSymbol {
         environment: 0,
         parameter_spans: Vec::new(),
         const_generics: vec![],
+        macro_reads: Default::default(),
         const_instance: None,
         const_signature: None,
         constant: false,
