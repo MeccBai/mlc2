@@ -3,11 +3,25 @@ import std::builtin;
 import std::bit;
 import std::mem;
 import std::meta;
+import std::ctfe;
 import c_std::runtime;
 import c_std::lib;
 import c_std::io;
 import std::base;
 export using _ = std::base::String;
+
+func report_format_error(syntax_valid: bool, expected: u64, supplied: u64) {
+    if !syntax_valid {
+        std::ctfe::println!("Invalid format string: use {} for a placeholder and {{ or }} for a literal brace");
+        return;
+    }
+    val required = decimal(expected, false);
+    val actual = decimal(supplied, false);
+    std::ctfe::print!("Format argument count mismatch: expected ");
+    std::ctfe::print!(required.view());
+    std::ctfe::print!(", got ");
+    std::ctfe::println!(actual.view());
+}
 
 
 doc {
@@ -74,6 +88,9 @@ export macro func format!(
 ) -> String
     pre plan = std::fmt::plan::scan_format<(args.count), (str::len(pattern))>(pattern)
     check plan.valid
+    override {
+        report_format_error(plan.syntax_valid, plan.placeholder_count, args.count);
+    }
 {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
@@ -499,6 +516,9 @@ export macro func print!(
 )
     pre plan = scan_format<(args.count), (str::len(pattern))>(pattern)
     check plan.valid
+    override {
+        report_format_error(plan.syntax_valid, plan.placeholder_count, args.count);
+    }
 {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
@@ -523,6 +543,9 @@ export macro func println!(
 )
     pre plan = scan_format<(args.count), (str::len(pattern))>(pattern)
     check plan.valid
+    override {
+        report_format_error(plan.syntax_valid, plan.placeholder_count, args.count);
+    }
 {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
@@ -551,7 +574,16 @@ doc {
     param @1: "Compile-time format pattern.",
     param @2: "Arguments for the placeholders, in order.",
 }
-export macro func eprint!(pattern: str, args: std::meta::Args<std::fmt::Display>) pre plan = std::fmt::plan::scan_format<(args.count), (str::len(pattern))>(pattern) check plan.valid {
+export macro func eprint!(
+    pattern: str,
+    args: std::meta::Args<std::fmt::Display>
+)
+    pre plan = scan_format<(args.count), (str::len(pattern))>(pattern)
+    check plan.valid
+    override {
+        report_format_error(plan.syntax_valid, plan.placeholder_count, args.count);
+    }
+{
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
@@ -568,7 +600,16 @@ doc {
     param @1: "Compile-time format pattern.",
     param @2: "Arguments for the placeholders, in order.",
 }
-export macro func eprintln!(pattern: str, args: std::meta::Args<std::fmt::Display>) pre plan = std::fmt::plan::scan_format<(args.count), (str::len(pattern))>(pattern) check plan.valid {
+export macro func eprintln!(
+    pattern: str,
+    args: std::meta::Args<std::fmt::Display>
+)
+    pre plan = scan_format<(args.count), (str::len(pattern))>(pattern)
+    check plan.valid
+    override {
+        report_format_error(plan.syntax_valid, plan.placeholder_count, args.count);
+    }
+{
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);

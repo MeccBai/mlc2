@@ -210,8 +210,10 @@ impl Layout {
         Ok(())
     }
 }
+// The entry and its dependencies share one zero-initialized callback slot.
+// COFF needs coalescing even when the dependency only reads the callback.
 pub(super) const OUTPUT: &str = "
-@__mlc_ctfe_output_callback = linkonce_odr global ptr null
+@__mlc_ctfe_output_callback = common global ptr null
 define internal void @__mlc_ctfe_output(ptr %text, i64 %len, i32 %newline) {
 entry:
   %callback = load ptr, ptr @__mlc_ctfe_output_callback

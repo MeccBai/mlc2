@@ -111,7 +111,7 @@ impl Executor {
         owner: usize,
         instance: Option<&CtfeInstance>,
     ) -> Result<String, String> {
-        artifacts::semantic_hash(&(self.fingerprint(owner)?, instance))
+        artifacts::semantic_hash(&(self.fingerprint(owner)?, instance, bridge::OUTPUT))
     }
     fn compile(&self, owner: usize, instance: Option<&CtfeInstance>) -> Result<Object, String> {
         // LLVM target machines belong to the worker that created them.

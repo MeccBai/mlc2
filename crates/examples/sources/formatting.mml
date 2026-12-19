@@ -18,6 +18,9 @@ func main() -> i32 {
     print!("do");
     println!("ne");
     println!("");
-    // Only {} placeholders are supported; each must have exactly one argument.
+    // Uncomment one line at a time to see the compile-time diagnostics.
+    // println!("{value}", 42);       // Invalid format string. Use {} or {{value}}.
+    // val missing = format!("{} {}", 42); // Expected 2 arguments, got 1.
+    // print!("{{}}", 42);           // Escaped braces take no arguments.
     return 0;
 }

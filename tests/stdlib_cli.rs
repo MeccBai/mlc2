@@ -493,32 +493,12 @@ fn standard_library_hides_writer_and_validates_macros() {
             "expects at least 1 arguments",
         ),
         (
-            "import std;func main(){std::print!(\"{} {}\",1);}",
-            "precondition returned false",
-        ),
-        (
-            "import std;func main(){std::println!(\"{}\");}",
-            "precondition returned false",
-        ),
-        (
             "import std::fmt;func main(){var x:std::fmt::FormatWriter=0;}",
             "Unknown type",
         ),
         (
             "import std::fmt;func main(){std::fmt::signed(1);}",
             "Unknown function",
-        ),
-        (
-            "import std;func main(){var x=std::format!(\"{} {}\",1);}",
-            "precondition returned false",
-        ),
-        (
-            "import std;func main(){var x=std::format!(\"{\",1);}",
-            "precondition returned false",
-        ),
-        (
-            "import std;func main(){var x=std::format!(\"}\");}",
-            "precondition returned false",
         ),
         (
             "import std;func main(){var bytes:[i8:2]=\"{}\";var pattern=str::mut_from_parts(@mut bytes[0],2);var x=std::format!(pattern,1);}",
@@ -537,6 +517,33 @@ fn standard_library_hides_writer_and_validates_macros() {
         assert!(!result.status.success(), "{source}");
         let stderr = String::from_utf8_lossy(&result.stderr);
         assert!(stderr.contains(message), "{source}\n{stderr}");
+    }
+}
+
+#[test]
+fn format_macros_distinguish_malformed_patterns_and_argument_counts() {
+    let syntax = "Invalid format string";
+    let count = "Format argument count mismatch";
+    for (call, expected) in [
+        (r#"std::print!("{} {}", 1)"#, "expected 2, got 1"),
+        (r#"std::println!("{}")"#, "expected 1, got 0"),
+        (r#"var x = std::format!("{} {}", 1)"#, "expected 2, got 1"),
+        (r#"std::eprint!("{{}}", 42)"#, "expected 0, got 1"),
+        (r#"var x = std::format!("{", 1)"#, syntax),
+        (r#"var x = std::format!("}")"#, syntax),
+        (r#"std::println!("{name}", 1)"#, syntax),
+        (r#"std::eprintln!("{} {")"#, syntax),
+    ] {
+        let source = format!("import std;func main(){{{call};}}");
+        let (_, result) = compile(&source, false);
+        let stdout = String::from_utf8_lossy(&result.stdout);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success(), "{source}");
+        assert!(stdout.contains(expected), "{source}\n{stdout}\n{stderr}");
+        assert_eq!(stdout.contains(syntax), expected == syntax, "{stdout}");
+        assert_eq!(stdout.contains(count), expected != syntax, "{stdout}");
+        assert!(stderr.contains("main.mml:"), "{stderr}");
+        assert!(!stderr.contains("precondition returned false"), "{stderr}");
     }
 }
 #[test]
