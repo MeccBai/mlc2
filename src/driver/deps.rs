@@ -44,6 +44,8 @@ struct Snapshot {
 struct Module {
     #[serde(skip)]
     publishes_host: bool,
+    #[serde(skip)]
+    project_source: bool,
     name: String,
     file: Option<PathBuf>,
     source: String,
@@ -58,6 +60,7 @@ struct Module {
 
 #[derive(Serialize, Deserialize)]
 struct Warning {
+    project_source: bool,
     message: String,
     file: PathBuf,
     span: std::ops::Range<usize>,
@@ -148,7 +151,7 @@ impl Dependencies {
             Vec::new()
         };
         let config = semantic_hash(&(
-            "project-triplet-universal-v4-macro-roots",
+            "project-triplet-universal-v5-warning-origin",
             mlc_ctfe::HOST_ABI,
             mlc_builder::paths::HOST_TRIPLET,
             roots,
@@ -182,18 +185,27 @@ impl Dependencies {
         })
     }
 
-    pub fn hit(&mut self, paths: &PathResolver, progress: &Progress) -> Result<bool, String> {
+    pub fn hit(
+        &mut self,
+        paths: &PathResolver,
+        progress: &Progress,
+    ) -> Result<bool, mlc_diagnostic::Report> {
         if !self.validate(paths)? {
             return Ok(false);
         }
         let snapshot = self.previous.as_ref().unwrap();
+        let mut errors = Vec::new();
         for w in &snapshot.warnings {
             let source = fs::read_to_string(&w.file).map_err(|e| e.to_string())?;
-            crate::output::diagnostic(mlc_diagnostic::Diagnostic::warning(w.message.clone()).at(
+            let diagnostic = mlc_diagnostic::Diagnostic::warning(w.message.clone()).at(
                 w.file.to_string_lossy(),
                 source,
                 w.span.clone(),
-            ));
+            );
+            crate::output::source_warning(paths.strict && w.project_source, diagnostic, &mut errors);
+        }
+        if !errors.is_empty() {
+            return Err(mlc_diagnostic::Report::new(errors));
         }
         for notice in &snapshot.notices {
             crate::output::warning(notice.clone());
@@ -220,6 +232,7 @@ impl Dependencies {
                 .iter()
                 .map(|t| Module {
                     publishes_host: t.ctfe.is_some(),
+                    project_source: t.project_source,
                     name: t.module_name.clone(),
                     file: (!matches!(t.input, TargetInput::Builtin(_))).then(|| t.file.clone()),
                     source: match &t.input {
@@ -362,8 +375,9 @@ impl Dependencies {
                 let file = PathBuf::from(source.file);
                 modules
                     .iter()
-                    .any(|m| m.file.as_ref() == Some(&file))
-                    .then_some(Warning {
+                    .find(|m| m.file.as_ref() == Some(&file))
+                    .map(|m| Warning {
+                        project_source: m.project_source,
                         message: d.message,
                         file,
                         span: source.span,

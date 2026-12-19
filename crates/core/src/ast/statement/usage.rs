@@ -39,13 +39,32 @@ impl Statement {
                         variable.declaration_span,
                     );
                 }
-                Self::VariableDecl(variable, _) if variable.usage.can_be_val() => {
-                    config.submit_warning(
-                        Warning::UnnecessaryVar {
-                            name: variable.name.clone(),
-                        },
-                        variable.declaration_span,
-                    );
+                Self::VariableDecl(variable, initializer) => {
+                    if !variable.name.starts_with('$')
+                        && variable.usage.only_shared_reads()
+                        && matches!(
+                            initializer.source,
+                            crate::ast::linear::OperandSource::Unary {
+                                op: mlc_syntax::operators::Operator::MutOf,
+                                ..
+                            }
+                        )
+                    {
+                        config.submit_warning(
+                            Warning::UnnecessaryMutBorrow {
+                                name: variable.name.clone(),
+                            },
+                            variable.declaration_span,
+                        );
+                    }
+                    if variable.usage.can_be_val() {
+                        config.submit_warning(
+                            Warning::UnnecessaryVar {
+                                name: variable.name.clone(),
+                            },
+                            variable.declaration_span,
+                        );
+                    }
                 }
                 Self::IfBlock(branch) => {
                     Self::warn_unused(&branch.then_branch, config);

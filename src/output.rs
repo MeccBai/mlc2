@@ -87,6 +87,15 @@ pub fn ctfe_output(bytes: &[u8]) {
 pub fn diagnostics() -> Vec<Diagnostic> {
     STATE.lock().unwrap().diagnostics.clone()
 }
+pub fn source_warning(strict: bool, mut warning: Diagnostic, errors: &mut Vec<Diagnostic>) {
+    if strict {
+        warning.severity = mlc_diagnostic::Severity::Error;
+        errors.push(warning);
+    } else {
+        diagnostic(warning);
+    }
+}
+
 pub fn diagnostic(diagnostic: Diagnostic) {
     let mut state = STATE.lock().unwrap();
     if !state.diagnostics.iter().any(|d| {

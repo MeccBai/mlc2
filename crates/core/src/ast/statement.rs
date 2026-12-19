@@ -25,6 +25,8 @@ mod variant;
 pub struct BindingUsage {
     reads: AtomicUsize,
     val_candidate: AtomicBool,
+    shared_reads: AtomicUsize,
+    needs_mut_ref: AtomicBool,
 }
 
 impl BindingUsage {
@@ -32,7 +34,23 @@ impl BindingUsage {
         Self {
             reads: AtomicUsize::new(0),
             val_candidate: AtomicBool::new(candidate),
+            ..Self::default()
         }
+    }
+
+    pub(crate) fn shared_read(&self) {
+        self.shared_reads.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn require_mut_ref(&self) {
+        self.needs_mut_ref.store(true, Ordering::Relaxed);
+    }
+
+    // Escapes and calls without a known shared parameter do not count as
+    // shared reads. Never infer what a callee does with an exclusive borrow.
+    pub(crate) fn only_shared_reads(&self) -> bool {
+        !self.needs_mut_ref.load(Ordering::Relaxed)
+            && self.get() == self.shared_reads.load(Ordering::Relaxed)
     }
 
     pub(crate) fn require_mutable(&self) {
@@ -66,6 +84,8 @@ impl Clone for BindingUsage {
         Self {
             reads: AtomicUsize::new(self.get()),
             val_candidate: AtomicBool::new(self.can_be_val()),
+            shared_reads: AtomicUsize::new(self.shared_reads.load(Ordering::Relaxed)),
+            needs_mut_ref: AtomicBool::new(self.needs_mut_ref.load(Ordering::Relaxed)),
         }
     }
 }

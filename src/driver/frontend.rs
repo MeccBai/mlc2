@@ -86,6 +86,9 @@ pub fn generate_with_module_configs(
         ),
     )?;
     if let Some(generated) = session.complete(plan) {
+        for id in &plan.order {
+            session.replay(plan, id.0)?;
+        }
         timing.mark("cache_hit");
         return Ok(generated);
     }
@@ -164,7 +167,7 @@ pub fn generate_with_module_configs(
                 }
             },
         );
-        if let Err(mut error) = checked(&ast) {
+        if let Err(mut error) = checked(&ast, plan.strict_for(id.0)) {
             if let Some(macro_error) = macro_error {
                 error.diagnostics.insert(0, Diagnostic::error(macro_error));
             }
@@ -183,7 +186,7 @@ pub fn generate_with_module_configs(
             session.refresh_imports(plan, id.0);
             if !session.analyze(id.0) && !ast.has_globals() {
                 session.restore_summary(&mut package, id.0);
-                session.replay(plan, id.0);
+                session.replay(plan, id.0)?;
                 continue;
             }
             #[cfg(test)]
@@ -192,7 +195,7 @@ pub fn generate_with_module_configs(
         let mut module_timer = mlc_builder::timing::Timer::new(&plan.targets[id.0].module_name);
         let sources = pipeline.analyze(&mut package, ast)?;
         module_timer.mark("analysis");
-        checked(ast)?;
+        checked(ast, plan.strict_for(id.0))?;
         if source {
             session.record_summary(
                 id.0,
@@ -232,29 +235,45 @@ pub fn generate_with_module_configs(
 pub(super) fn host_services() -> mlc_ctfe::HostServices {
     mlc_ctfe::HostServices {
         output: crate::output::ctfe_output,
-        check: |ast| checked(ast).map_err(|error| error.to_string()),
+        check: |ast| checked(ast, false).map_err(|error| error.to_string()),
         qualify: |package, plan| names::qualify(package, plan, false),
         library_roots: |triplet, root| super::link::targets::profile(triplet)?.library_roots(root),
         repository: std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
     }
 }
 
-fn checked(ast: &AbstractSyntaxTree) -> Result<(), Report> {
+fn report_warnings(strict: bool, warnings: impl Iterator<Item = Diagnostic>) -> Result<(), Report> {
+    let mut errors = vec![];
+    for diagnostic in warnings {
+        crate::output::source_warning(strict, diagnostic, &mut errors);
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(Report::new(errors))
+    }
+}
+
+fn checked(ast: &AbstractSyntaxTree, strict: bool) -> Result<(), Report> {
     if !ast.config.is_poisoned() && ast.config.warning_handle().warnings.is_empty() {
         return Ok(());
     }
     let file = &ast.config.error_handle().file;
     let source: std::sync::Arc<str> = std::fs::read_to_string(file).unwrap_or_default().into();
-    for info in &ast.config.warning_handle().warnings {
-        crate::output::diagnostic(Diagnostic::warning(info.warning.to_string()).at(
+    let warnings = ast.config.warning_handle().warnings.iter().map(|info| {
+        Diagnostic::warning(info.warning.to_string()).at(
             file.clone(),
             source.clone(),
             info.span.start..info.span.end,
-        ));
-    }
+        )
+    });
+    let mut result = report_warnings(strict, warnings);
     if ast.config.is_poisoned() {
-        Err(Report::new(ast.config.error_handle().diagnostics(source)))
-    } else {
-        Ok(())
+        let mut errors = ast.config.error_handle().diagnostics(source);
+        if let Err(warnings) = result {
+            errors.extend(warnings.diagnostics);
+        }
+        result = Err(Report::new(errors));
     }
+    result
 }

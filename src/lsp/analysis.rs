@@ -122,13 +122,17 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
                 .any(|(item, _)| matches!(item, TempGlobalStmt::Inject(_)))
         })
     };
-    if target.is_none() && discovered.as_ref().map_or(true, uses_inject) {
+    let strict_project = project
+        .as_ref()
+        .is_some_and(|p| p.project.targets.iter().any(|t| t.strict));
+    if target.is_none() && (strict_project || discovered.as_ref().map_or(true, uses_inject)) {
         let owning = project.as_ref().and_then(|p| {
             p.project.targets.iter().find_map(|t| {
-                if !t
-                    .requires
-                    .iter()
-                    .any(|r| r.kind == mlc_builder::packages::PackageType::Driver)
+                if !t.strict
+                    && !t
+                        .requires
+                        .iter()
+                        .any(|r| r.kind == mlc_builder::packages::PackageType::Driver)
                 {
                     return None;
                 }
@@ -439,7 +443,13 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
         let source: std::sync::Arc<str> = files[id].text.as_str().into();
         diagnostics.extend(ast.config.error_handle().diagnostics(source.clone()));
         diagnostics.extend(ast.config.warning_handle().warnings.iter().map(|w| {
-            Diagnostic::warning(w.warning.to_string()).at(
+            let message = w.warning.to_string();
+            let diagnostic = if plan.strict_for(*id) {
+                Diagnostic::error(message)
+            } else {
+                Diagnostic::warning(message)
+            };
+            diagnostic.at(
                 files[id].path.to_string_lossy(),
                 source.clone(),
                 w.span.start..w.span.end,

@@ -184,6 +184,38 @@ pub(super) fn source_parameters(
         .collect()
 }
 
+pub(super) fn warn_mut_parameters(
+    config: &mut Config,
+    context: &StatementContext,
+    parameters: &[VariableId],
+    symbols: &dyn Resolution,
+) {
+    if config.is_poisoned() {
+        return;
+    }
+    for parameter in parameters {
+        if parameter.declaration.start == parameter.declaration.end
+            || parameter.name.starts_with('$')
+        {
+            continue;
+        }
+        if let types::CompileType::Ref(reference) =
+            symbols.get_type(parameter.ty).unqualified(symbols)
+            && reference.mut_base
+            && !reference.ownership
+            && let Some(binding) = context.lookup(&parameter.name)
+            && binding.usage.only_shared_reads()
+        {
+            config.submit_warning(
+                crate::diagnostic::warning::Warning::PossiblyUnnecessaryMutParameter {
+                    name: parameter.name.clone(),
+                },
+                parameter.declaration,
+            );
+        }
+    }
+}
+
 pub(super) fn context(
     config: &mut Config,
     belong: symbols::EnumBool<arena::InterfaceIndex, arena::FuncIndex>,

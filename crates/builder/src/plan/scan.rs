@@ -93,6 +93,7 @@ pub(super) fn discover(
         scan.visit(entry, None)?
     };
     let mut plan = BuildPlan {
+        strict: paths.is_some_and(|p| p.strict),
         triplet: paths.map(|paths| paths.triplet.clone()),
         entry,
         targets: scan.targets,

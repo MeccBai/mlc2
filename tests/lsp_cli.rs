@@ -357,6 +357,66 @@ fn unused_constant_body_reports_borrow_at_definition_without_execution() {
 }
 
 #[test]
+fn strict_reclassifies_project_warnings_on_cache_hits_and_in_the_editor() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let file = root.join("helper.mml");
+    fs::write(root.join("config.toml"), "").unwrap();
+    fs::write(
+        root.join("app.mml"),
+        "import helper;func main()->i32{return helper::read();}",
+    )
+    .unwrap();
+    fs::write(
+        &file,
+        "export func read()->i32{var n=42;val p=@mut n;return $p;}",
+    )
+    .unwrap();
+    let mut client = Client::new();
+    for strict in [false, true, false] {
+        fs::write(
+            root.join("Project.toml"),
+            format!(
+                r#"[Project]
+Name="demo"
+Version="1.0.0"
+OutputDir="build"
+[[Project.Targets]]
+Name="app"
+Entry="app.mml"
+Type="bin"
+Strict={strict}
+"#
+            ),
+        )
+        .unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
+            .current_dir(root)
+            .env("MLC", support::library())
+            .args(["build", "app", "--config", "config.toml"])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), !strict, "{stderr}");
+        let prefix = if strict { "error:" } else { "warning:" };
+        assert!(
+            stderr.contains(&format!("{prefix} Reference `p`")),
+            "{stderr}"
+        );
+        let report = client.request(
+            "textDocument/diagnostic",
+            json!({"textDocument":{"uri":uri(&file)}}),
+        );
+        assert_eq!(report["items"].as_array().unwrap().len(), 1, "{report}");
+        assert_eq!(
+            report["items"][0]["severity"],
+            if strict { 1 } else { 2 },
+            "{report}"
+        );
+    }
+}
+
+#[test]
 fn unnecessary_var_is_a_warning_on_the_binding() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");

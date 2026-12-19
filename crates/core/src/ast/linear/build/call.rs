@@ -373,6 +373,7 @@ pub(super) fn finish(
         .map(|(i, (at, arg))| {
             let (input, recipe) = match params[..fixed].get(i) {
                 Some((target, _)) => {
+                    arg.passed_to(*target, symbols, context);
                     argument_with_constant(config, arg, *target, at, span, symbols)?
                 }
                 None => {

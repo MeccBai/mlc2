@@ -29,6 +29,7 @@ pub struct PathResolver {
     pub ctfe_max_time: std::time::Duration,
     safe: crate::project::SafeProfiles,
     pub mode: BuildMode,
+    pub strict: bool,
     pub std_type: Option<StdType>,
     pub build_root: PathBuf,
     pub imports: ImportResolver,
@@ -152,6 +153,7 @@ impl PathResolver {
                 .unwrap_or_else(|| CtfeConfig::default().max_time),
             safe: project.as_ref().map(|file| file.safe).unwrap_or_default(),
             mode,
+            strict: selected.is_some_and(|target| target.strict),
             std_type: selected.and_then(|target| target.std_type).or_else(|| {
                 project
                     .as_ref()

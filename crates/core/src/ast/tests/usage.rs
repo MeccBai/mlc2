@@ -70,7 +70,12 @@ func main()->i32 {
         })
         .collect();
     assert_eq!(candidates, ["plain"]);
-    assert_eq!(warnings.len(), 2);
+    assert!(
+        warnings
+            .iter()
+            .any(|w| matches!(&w.warning, Warning::UnnecessaryMutBorrow { name } if name == "ptr"))
+    );
+    assert_eq!(warnings.len(), 3);
 }
 
 #[test]
@@ -90,6 +95,32 @@ fn val_suggestion_in_expression_scope_and_through_reference() {
         .collect();
     names.sort_unstable();
     assert_eq!(names, ["ptr", "x"]);
+}
+
+#[test]
+fn exclusive_borrow_suggestions_are_local_and_staged() {
+    let ast = super::valid(
+        r#"
+unit Cell { pub x:i32; };
+pub Cell::func read($mut self)->i32 { return self->x; }
+pub Cell::func write($mut self) { self->x += 1; }
+func inspect(input:$mut i32)->i32 { return $input; }
+func write(out:$mut i32) { $out=2; }
+func forward(p:$mut i32)->i32 { return inspect(p); }
+func main()->i32 { var n=1; val ptr=@mut n; return $ptr; }
+"#,
+    );
+    let warnings = &ast.config.warning_handle().warnings;
+    let mut names = Vec::new();
+    for w in warnings {
+        match &w.warning {
+            Warning::PossiblyUnnecessaryMutParameter { name }
+            | Warning::UnnecessaryMutBorrow { name } => names.push(name.as_str()),
+            other => panic!("unexpected warning {other:?}"),
+        }
+    }
+    names.sort_unstable();
+    assert_eq!(names, ["input", "ptr", "self"]);
 }
 
 #[test]

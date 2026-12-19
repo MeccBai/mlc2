@@ -233,7 +233,9 @@ impl FuncBody {
                 symbol.span,
             );
             context.register_environment_parameters(&parameters, symbol.environment);
-            Statement::parse_scope_with_tail(config, prototype, symbols, &mut context)
+            let parsed = Statement::parse_scope_with_tail(config, prototype, symbols, &mut context);
+            bindings::warn_mut_parameters(config, &context, &parameters, symbols);
+            parsed
         } else {
             (Vec::new(), None)
         };
@@ -516,7 +518,9 @@ impl Interface {
                 symbol.span,
             );
             context.register_environment_parameters(&parameters, symbol.environment);
-            Statement::parse_scope_with_tail(config, prototype, symbols, &mut context)
+            let parsed = Statement::parse_scope_with_tail(config, prototype, symbols, &mut context);
+            bindings::warn_mut_parameters(config, &context, &parameters, symbols);
+            parsed
         } else {
             (Vec::new(), None)
         };

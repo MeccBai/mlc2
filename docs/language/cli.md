@@ -174,7 +174,10 @@ Name = "app"
 Entry = "src/main.mml"
 Type = "bin"
 Profile = "release"
+Strict = true
 ```
+
+`Strict` 是可选的目标配置，默认为 `false`。开启后，构建和 LSP 都把该目标项目源码中的警告视为错误。标准库和依赖包的警告不升级。切换此项不会使缓存失效，已有的警告也按当前配置处理。
 
 | 命令行 | Profile | 优化 | 调试信息 |
 |---|---|---|---|

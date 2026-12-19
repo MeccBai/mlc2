@@ -63,14 +63,56 @@ impl ResolvedOperand {
         }
     }
 
+    fn passed_to(
+        &self,
+        target: TypeIndex,
+        symbols: &dyn Resolution,
+        context: Option<&StatementContext>,
+    ) {
+        if let crate::ast::types::CompileType::Ref(reference) =
+            symbols.get_type(target).unqualified(symbols)
+            && !reference.mut_base
+            && !reference.ownership
+        {
+            self.shared_read(context);
+        }
+    }
+
+    fn shared_read(&self, context: Option<&StatementContext>) {
+        if let Some(OperandSource::Result {
+            value: ExprResult::Variable { id, .. },
+            ..
+        }) = &self.source
+            && let Some(binding) = context.and_then(|frame| frame.lookup(&id.name))
+            && binding.declaration_span == id.declaration
+        {
+            binding.usage.shared_read();
+        }
+    }
+
     // Fields and array elements require their owner to be writable. A
     // dereference writes the pointee, not the binding holding the reference.
     fn require_mutable_binding(&self, context: Option<&StatementContext>) {
         let Some(mut source) = self.source.as_ref() else {
             return;
         };
+        let mut indirect = false;
         loop {
             match source {
+                OperandSource::Deref { source: base, .. }
+                | OperandSource::Member {
+                    base,
+                    through_ref: true,
+                    ..
+                }
+                | OperandSource::Index {
+                    base,
+                    through_ref: true,
+                    ..
+                } => {
+                    indirect = true;
+                    source = base;
+                }
                 OperandSource::Member {
                     base,
                     through_ref: false,
@@ -88,7 +130,11 @@ impl ResolvedOperand {
                     if let Some(binding) = context.and_then(|frame| frame.lookup(&id.name))
                         && binding.declaration_span == id.declaration
                     {
-                        binding.usage.require_mutable();
+                        if indirect {
+                            binding.usage.require_mut_ref();
+                        } else {
+                            binding.usage.require_mutable();
+                        }
                     }
                     return;
                 }
@@ -341,6 +387,8 @@ pub(in crate::ast) fn resolve(
             .map_err(|error| illegal(config, error, span))?;
             if op == Operator::MutOf {
                 input.require_mutable_binding(context);
+            } else if op == Operator::Dereference {
+                input.shared_read(context);
             }
             let inferred = operator_type(&op, input.ty, symbols);
             let constant = match op {
@@ -414,6 +462,7 @@ pub(in crate::ast) fn resolve(
                 return Err(EirError { span: index_span });
             }
             let constant = if projection.through_ref {
+                base.shared_read(context);
                 None
             } else {
                 base.constant
@@ -607,6 +656,7 @@ fn project_member(
             },
         )?;
     let constant = if projection.through_ref {
+        base.shared_read(context);
         None
     } else {
         base.constant

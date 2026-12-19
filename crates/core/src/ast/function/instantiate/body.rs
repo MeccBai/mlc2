@@ -54,6 +54,7 @@ fn build_body(
     // Each statement is built once, with concrete parameter variables and the
     // newly registered symbol as its owner. No post-build substitution pass.
     let (body, tail) = Statement::parse_scope_with_tail(config, scope, symbols, &mut context);
+    bindings::warn_mut_parameters(config, &context, parameters, symbols);
     Statement::warn_unused(&body, config);
     (body, tail)
 }

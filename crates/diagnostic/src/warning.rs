@@ -6,6 +6,8 @@ use mlc_syntax::lexer::Span;
 pub enum Warning {
     UnusedVariable { name: String },
     UnnecessaryVar { name: String },
+    UnnecessaryMutBorrow { name: String },
+    PossiblyUnnecessaryMutParameter { name: String },
     AttributeNotFound,
     ArrayInitializerZeroFilled { supplied: usize, length: usize },
 }
@@ -17,6 +19,18 @@ impl std::fmt::Display for Warning {
             Self::UnnecessaryVar { name } => write!(
                 f,
                 "Variable `{name}` does not need to be mutable. Use `val` instead of `var`"
+            ),
+            Self::UnnecessaryMutBorrow { name } => write!(
+                f,
+                "Reference `{name}` is only read. Use `@` instead of `@mut` and a shared reference type"
+            ),
+            Self::PossiblyUnnecessaryMutParameter { name } if name == "self" => write!(
+                f,
+                "This method may only need `$self` instead of `$mut self`. Check the required signature"
+            ),
+            Self::PossiblyUnnecessaryMutParameter { name } => write!(
+                f,
+                "Parameter `{name}` may not need `$mut`. Check the required signature before using `$`"
             ),
             Self::AttributeNotFound => write!(f, "Unknown attribute"),
             Self::ArrayInitializerZeroFilled { supplied, length } => write!(

@@ -144,6 +144,8 @@ pub struct Project {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
 pub struct Target {
+    #[serde(default)]
+    pub strict: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub public: Vec<String>,
     #[serde(default)]

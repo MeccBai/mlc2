@@ -81,6 +81,7 @@ pub struct Target {
 
 #[derive(Debug, Clone)]
 pub struct BuildPlan {
+    pub strict: bool,
     pub triplet: Option<String>,
     pub entry: TargetIndex,
     pub targets: Vec<Target>,
@@ -89,6 +90,10 @@ pub struct BuildPlan {
 }
 
 impl BuildPlan {
+    pub fn strict_for(&self, id: usize) -> bool {
+        self.strict && self.targets[id].project_source
+    }
+
     pub fn macro_context(&self) -> mlc_macros::MacroContext<'_> {
         use mlc_macros::{MacroContext, MacroTarget, TargetInput as MacroInput};
         MacroContext {

@@ -73,7 +73,7 @@ impl Session {
             })
             .collect::<Vec<_>>();
         let key = semantic_hash(&(
-            "project-macro-helpers-v2",
+            "project-macro-helpers-v3-borrow-warnings",
             mlc_ctfe::HOST_ABI,
             artifacts::FORMAT_VERSION,
             options,
@@ -216,7 +216,6 @@ impl Session {
         let mut modules = vec![];
         let mut global_inits = vec![];
         for &id in &plan.order {
-            self.replay(plan, id.0);
             let target = &plan.targets[id.0];
             if matches!(target.input, TargetInput::Source { .. }) {
                 modules.push((id.0, std::mem::take(&mut self.state.files[id.0].ir)));
@@ -302,18 +301,24 @@ impl Session {
         Some(std::mem::take(&mut file.ir))
     }
 
-    pub fn replay(&self, plan: &BuildPlan, id: usize) {
+    pub fn replay(&self, plan: &BuildPlan, id: usize) -> Result<(), mlc_diagnostic::Report> {
         let target = &plan.targets[id];
         let TargetInput::Source { text, .. } = &target.input else {
-            return;
+            return Ok(());
         };
-        for (message, start, end) in &self.state.files[id].warnings {
-            crate::output::diagnostic(Diagnostic::warning(message.clone()).at(
-                target.file.to_string_lossy(),
-                std::sync::Arc::<str>::from(text.as_str()),
-                *start..*end,
-            ));
-        }
+        super::report_warnings(
+            plan.strict_for(id),
+            self.state.files[id]
+                .warnings
+                .iter()
+                .map(|(message, start, end)| {
+                    Diagnostic::warning(message.clone()).at(
+                        target.file.to_string_lossy(),
+                        std::sync::Arc::<str>::from(text.as_str()),
+                        *start..*end,
+                    )
+                }),
+        )
     }
 
     pub fn record(&mut self, id: usize, ast: &mlc_core::ast::AbstractSyntaxTree) {

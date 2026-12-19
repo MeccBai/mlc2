@@ -79,7 +79,7 @@ pub(super) fn associated_owner(
     } else {
         index
     };
-    finish(config, index, args, false, span, symbols)
+    finish(config, index, args, false, span, symbols, context)
 }
 
 pub(super) fn member(
@@ -452,7 +452,7 @@ pub(super) fn method_values(
     } else {
         index
     };
-    finish(config, index, values, pipeline, span, symbols)
+    finish(config, index, values, pipeline, span, symbols, context)
 }
 
 pub(super) fn path_call(
@@ -504,7 +504,7 @@ pub(super) fn path_call(
             symbols,
             context,
         )?;
-        return finish(config, index, values, pipeline, span, symbols);
+        return finish(config, index, values, pipeline, span, symbols, context);
     }
     let constants = vec![];
     let mut values = resolve_arguments(config, args, symbols, context, index, generic, None)?;
@@ -532,7 +532,7 @@ pub(super) fn path_call(
     } else {
         index
     };
-    finish(config, index, values, pipeline, span, symbols)
+    finish(config, index, values, pipeline, span, symbols, context)
 }
 
 pub(in crate::ast) fn infer_instance(
@@ -637,6 +637,7 @@ fn finish(
     pipeline: bool,
     span: Span,
     symbols: &dyn Resolution,
+    context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
     let symbol = symbols.get_interface_regular(index);
     if symbol
@@ -674,7 +675,10 @@ fn finish(
     let values = args
         .into_iter()
         .map(|(at, value)| match types.next() {
-            Some(ty) => call::argument(config, value, ty, at, span, symbols),
+            Some(ty) => {
+                value.passed_to(ty, symbols, context);
+                call::argument(config, value, ty, at, span, symbols)
+            }
             None => value.into_input(at),
         })
         .collect::<Result<Vec<_>, _>>()?;

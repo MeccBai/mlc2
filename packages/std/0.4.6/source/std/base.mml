@@ -17,7 +17,7 @@ doc {
     returns: "A fresh string.",
 }
 api String::func new() -> String {
-    var data: res = std::mem::alloc<i8>(1);
+    val data: res = std::mem::alloc<i8>(1);
     data[0] = 0;
     return String {data, 0, 1};
 }
@@ -33,7 +33,7 @@ api String::func with_capacity(capacity: u64) -> String {
         std::builtin::abort();
     }
     val allocated = capacity + 1;
-    var data: res = std::mem::alloc<i8>(allocated);
+    val data: res = std::mem::alloc<i8>(allocated);
     data[0] = 0;
     return String {data, 0, allocated};
 }
@@ -100,7 +100,7 @@ api String::func reserve($mut self, required: u64) {
             capacity = capacity * 2;
         }
     }
-    var fresh: res = std::mem::alloc<i8>(capacity);
+    val fresh: res = std::mem::alloc<i8>(capacity);
     var i: u64 = 0;
     while i < self -> length {
         fresh[i] = self -> data[i];
@@ -133,7 +133,7 @@ api String::func append($mut self, value: str) {
                 capacity = capacity * 2;
             }
         }
-        var fresh: res = std::mem::alloc<i8>(capacity);
+        val fresh: res = std::mem::alloc<i8>(capacity);
         var old: u64 = 0;
         while old < self -> length {
             fresh[old] = self -> data[old];
@@ -197,7 +197,7 @@ api String::func from(value: str) -> String {
         std::builtin::abort();
     }
     val capacity = length + 1;
-    var data: res = std::mem::alloc<i8>(capacity);
+    val data: res = std::mem::alloc<i8>(capacity);
     var i: u64 = 0;
     while i < length {
         data[i] = source[i];
