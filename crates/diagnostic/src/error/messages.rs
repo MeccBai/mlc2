@@ -98,6 +98,7 @@ impl fmt::Display for IllegalUseError {
             ResourceReferenceSource => "A resource reference must be acquired directly, without an intermediate binding",
             ResourceFfiDenied => "This resource policy forbids FFI references (ffi = false)",
             ExpectedForeignResult => "This resource policy requires a direct FFI call declared in a C header (ffi = only)",
+            InvalidDispatch { reason } => return write!(f, "Dynamic dispatch: {reason}"),
             InvalidBuiltinArgument { name } => return write!(f, "Invalid argument or target type for builtin `{name}`"),
             DuplicateSymbol { name } => return write!(f, "Symbol `{name}` is already defined"),
             DuplicateVariable { name } => return write!(f, "Variable `{name}` is already defined; shadowing is not allowed"),

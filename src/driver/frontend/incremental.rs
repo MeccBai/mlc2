@@ -65,6 +65,7 @@ impl Session {
                     &t.file,
                     &t.module_name,
                     t.project_source,
+                    matches!(&t.input, TargetInput::Declaration(a) if a.shared),
                     t.requires.iter().map(|id| id.0).collect::<Vec<_>>(),
                     t.reexports.iter().map(|id| id.0).collect::<Vec<_>>(),
                     t.supers.iter().map(|id| id.0).collect::<Vec<_>>(),

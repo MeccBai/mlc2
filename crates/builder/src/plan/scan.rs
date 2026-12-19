@@ -149,7 +149,7 @@ impl Scanner<'_> {
             .extension()
             .is_some_and(|ext| ext == mlc_manifest::SYMBOL_EXTENSION)
         {
-            let artifact = crate::artifacts::load(&file)
+            let mut artifact = crate::artifacts::load(&file)
                 .and_then(|artifact| {
                     let target = &artifact.manifest.config.target;
                     if !target.is_empty()
@@ -176,6 +176,14 @@ impl Scanner<'_> {
                         format!("{}: {error}", file.display())
                     }
                 })?;
+            artifact.shared = self.paths.is_some_and(|paths| {
+                paths.packages.iter().any(|p| {
+                    p.requirement.linkage() == Some(crate::packages::LinkType::Shared)
+                        && p.symbols
+                            .canonicalize()
+                            .is_ok_and(|root| file.starts_with(root))
+                })
+            });
             let imports = artifact.manifest.requires.clone();
             let name = artifact.manifest.config.module_name.clone();
             (

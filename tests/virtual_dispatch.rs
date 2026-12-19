@@ -214,7 +214,7 @@ fn rejects_invalid_dispatch() {
                 "var q=std::meta::VPtr(Ables,@b);",
                 "var q=std::meta::VMutPtr(Ables,@b);",
             ),
-            "mutability mismatch",
+            "VMutPtr requires a writable reference",
         ),
         (
             SAMPLE.replace("pub B::func set(mut self,n:i32){self->y=n;}", ""),
@@ -230,7 +230,7 @@ fn rejects_invalid_dispatch() {
             SAMPLE.replace("func main()", "func leak()->std::meta::VPtr<Able<i32>> { var a=A{0}; return std::meta::VPtr(Ables,@a); } func main()"),
             "outlives",
         ),
-        (SAMPLE.replace("A, B);", "A, A);"), "duplicate table member"),
+        (SAMPLE.replace("A, B);", "A, A);"), "appears more than once in table"),
         (SAMPLE.replace("A, B);", "A);"), "not in this table"),
         (
             SAMPLE.replace("return read(p)", "q->set(1); return read(p)"),

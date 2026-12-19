@@ -63,6 +63,9 @@ pub enum IllegalUseError {
     ResourceReferenceSource,
     ResourceFfiDenied,
     ExpectedForeignResult,
+    InvalidDispatch {
+        reason: String,
+    },
     InvalidBuiltinArgument {
         name: String,
     },

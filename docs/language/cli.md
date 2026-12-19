@@ -127,7 +127,7 @@ mlc symbols native.h       # 固定宽度 C 声明 → native.sym
 mlc symbols native.h --module c_std::native --triplet x86_64-pc-windows-msvc
 ```
 
-Windows 下，`mlc build lib.mml --type shared` 只向 DLL 导出当前项目显式声明 `export` 的函数。标准库和其他依赖可以直接从源码编译，依赖函数、内部泛型实例和初始化代码只参与链接。需要按 C 名称调用时使用 `#[c_abi]# export func`。
+Windows 下，`mlc build lib.mml --type shared` 向 DLL 导出当前项目显式声明 `export` 的函数，以及 `export global const` 声明的[动态分发表](virtual-dispatch.md)所需的数据。私有表不会导出。标准库和其他依赖可以直接从源码编译，依赖函数、内部泛型实例和初始化代码只参与链接。需要按 C 名称调用时使用 `#[c_abi]# export func`。
 
 `run` 可以指定源码文件或 bin target。省略参数时，项目必须恰好有一个 bin，静态库和共享库不计入。构建失败时不会运行旧产物。
 程序继承当前终端的输入输出和工作目录，退出码由 mlc 原样返回。

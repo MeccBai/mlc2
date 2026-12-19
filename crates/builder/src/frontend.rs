@@ -113,6 +113,9 @@ impl<'a> Pipeline<'a> {
             && let TargetInput::Declaration(artifact) = &target.input
         {
             artifact.manifest.symbols.summary.install(package, owner);
+            if artifact.shared && !package.ctfe_worker {
+                package.import_shared_data(owner);
+            }
         }
         ast
     }

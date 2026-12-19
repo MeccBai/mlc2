@@ -69,6 +69,7 @@ impl DeclarationTable {
         self.tables.values().flat_map(|table| {
             let count_field = (table.policy.as_deref() == Some("Mem")).then_some(2);
             table.rows.iter().map(move |row| FunctionRecord {
+                exported: table.exported,
                 name: &row.name,
                 methods: &row.methods,
                 release: row.resource.map(|ty| ReleaseAdapter { ty, count_field }),

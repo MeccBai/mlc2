@@ -25,6 +25,7 @@ pub struct PackageSymbolTable {
         std::collections::HashMap<FuncIndex, Vec<crate::ast::linear::ReturnSource>>,
     pub interface_sources:
         std::collections::HashMap<InterfaceIndex, Vec<crate::ast::linear::ReturnSource>>,
+    imported_data: Arc<std::collections::HashSet<String>>,
     pub ctfe_worker: bool,
     pub(super) arenas: ArenaStore<SymbolTable>,
     pub(super) names: Arc<HashMap<String, FileId>>,
@@ -71,6 +72,7 @@ impl PackageSymbolTable {
             completed_instances: Vec::new(),
             function_sources: Default::default(),
             interface_sources: Default::default(),
+            imported_data: self.imported_data.clone(),
             ctfe_worker: self.ctfe_worker,
             arenas,
             names: self.names.clone(),
@@ -81,6 +83,20 @@ impl PackageSymbolTable {
             scopes: self.scopes.clone(),
         }
     }
+    pub fn import_shared_data(&mut self, file: FileId) {
+        let symbols = self.arenas.get(file).expect("registered shared module");
+        Arc::make_mut(&mut self.imported_data).extend(
+            symbols
+                .function_records()
+                .filter(|r| r.exported)
+                .map(|r| r.name.to_owned()),
+        );
+    }
+
+    pub fn imports_data(&self, name: &str) -> bool {
+        self.imported_data.contains(name)
+    }
+
     pub fn take_completed_instances(&mut self) -> Vec<crate::ast::linear::Callable> {
         std::mem::take(&mut self.completed_instances)
     }
@@ -96,6 +112,7 @@ impl PackageSymbolTable {
             function_sources: Default::default(),
             completed_instances: Vec::new(),
             interface_sources: Default::default(),
+            imported_data: Default::default(),
             ctfe_worker: false,
             arenas,
             names: Default::default(),

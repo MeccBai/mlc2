@@ -24,6 +24,8 @@ impl ArtifactPaths {
 
 #[derive(Debug, Clone)]
 pub struct Artifact {
+    /// Resolved linkage at this import site, independent of persisted declarations.
+    pub shared: bool,
     pub warnings: Vec<String>,
     pub path: PathBuf,
     pub manifest: Manifest,
@@ -108,6 +110,7 @@ pub fn load(path: &Path) -> Result<Artifact, String> {
         _ => return Err("Incomplete generic metadata".into()),
     };
     Ok(Artifact {
+        shared: false,
         warnings: vec![],
         path: path.to_owned(),
         manifest,

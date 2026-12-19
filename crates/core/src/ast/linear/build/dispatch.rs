@@ -10,8 +10,8 @@ use crate::parser::out::TempPath;
 fn invalid(config: &mut Config, span: Span, name: &str) -> EirError {
     illegal(
         config,
-        IllegalUseError::InvalidBuiltinArgument {
-            name: name.to_owned(),
+        IllegalUseError::InvalidDispatch {
+            reason: name.to_owned(),
         },
         span,
     )
@@ -49,7 +49,15 @@ pub(super) fn construct(
         .clone();
     let owned = kind == Builtin::ResVPtr;
     if owned != table.policy.is_some() {
-        return Err(invalid(config, at, "table ownership mismatch"));
+        return Err(invalid(
+            config,
+            at,
+            if owned {
+                "ResVPtr requires a ResVTable"
+            } else {
+                "a resource table requires ResVPtr"
+            },
+        ));
     }
     let arg_span = arg.1;
     let value = resolve(config, arg, s, cx)?;
@@ -65,11 +73,29 @@ pub(super) fn construct(
     let CompileType::Ref(r) = s.get_type(handle).unqualified(s) else {
         return Err(invalid(config, arg_span, "expected a reference"));
     };
-    if r.level != 1 || r.ownership != mem || (kind == Builtin::VMutPtr && !r.mut_base) {
+    if r.level != 1 {
         return Err(invalid(
             config,
             arg_span,
-            "reference ownership or mutability mismatch",
+            "expected a reference to a concrete value, not a nested reference",
+        ));
+    }
+    if r.ownership != mem {
+        return Err(invalid(
+            config,
+            arg_span,
+            if mem {
+                "this table requires a resource owned by Mem"
+            } else {
+                "expected a borrowed reference, found a Mem resource"
+            },
+        ));
+    }
+    if kind == Builtin::VMutPtr && !r.mut_base {
+        return Err(invalid(
+            config,
+            arg_span,
+            "VMutPtr requires a writable reference (use @mut)",
         ));
     }
     let mutable = kind == Builtin::VMutPtr || (owned && r.mut_base);

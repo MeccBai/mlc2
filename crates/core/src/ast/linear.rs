@@ -16,6 +16,7 @@ use std::ops::Range;
 
 /// Constant record of callable addresses with an optional drop adapter.
 pub struct FunctionRecord<'a> {
+    pub exported: bool,
     pub name: &'a str,
     pub methods: &'a [InterfaceIndex],
     pub release: Option<ReleaseAdapter>,

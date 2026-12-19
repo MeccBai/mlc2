@@ -77,8 +77,13 @@ impl IrGenerator {
                 let start = self.defines.len();
                 writeln!(
                     self.defines,
-                    "{} = external global {}",
+                    "{} = external {}global {}",
                     IrValue::Global(id.name.clone()),
+                    if self.coff && package.imports_data(&id.name) {
+                        "dllimport "
+                    } else {
+                        ""
+                    },
                     Self::type_lowering(id.ty, package)
                 )
                 .unwrap();
@@ -90,13 +95,18 @@ impl IrGenerator {
     fn function_record(
         &mut self,
         record: mlc_core::ast::linear::FunctionRecord<'_>,
+        dll: bool,
         package: &PackageSymbolTable,
     ) {
         let mlc_core::ast::linear::FunctionRecord {
             name,
             methods,
+            exported,
             release,
         } = record;
+        if !self.remember_symbol(format!("definition::global::{name}")) {
+            return;
+        }
         let mut values = Vec::new();
         let mut visited = HashSet::new();
         for &method in methods {
@@ -117,11 +127,11 @@ impl IrGenerator {
             self.release_thunk(adapter, &drop, package);
             values.push(format!("ptr {drop}"));
         }
-        self.remember_symbol(format!("definition::global::{name}"));
         writeln!(
             self.header,
-            "{} = constant [{} x ptr] [{}]",
+            "{} = {}constant [{} x ptr] [{}]",
             IrValue::Global(name.into()),
+            if dll && exported { "dllexport " } else { "" },
             values.len(),
             values.join(", ")
         )
@@ -132,17 +142,27 @@ impl IrGenerator {
     }
 
     pub fn generate_globals(&mut self, file: FileId, package: &PackageSymbolTable) {
+        self.generate_module_globals(file, package, false);
+    }
+
+    pub fn generate_module_globals(
+        &mut self,
+        file: FileId,
+        package: &PackageSymbolTable,
+        dll: bool,
+    ) {
         let name = SymbolName::global_initializer(file);
         self.collect(name.clone(), |generator| {
             let symbols = package
                 .file(file)
                 .unwrap_or_else(|| fail("Missing global variable arena"));
-            for record in symbols.function_records() {
-                generator.function_record(record, package);
+            if !generator.remember_symbol(format!("definition::{name}")) {
+                return;
             }
-            if symbols.globals.is_empty()
-                || !generator.remember_symbol(format!("definition::{name}"))
-            {
+            for record in symbols.function_records() {
+                generator.function_record(record, dll, package);
+            }
+            if symbols.globals.is_empty() {
                 return;
             }
             let initializers = symbols.global_initializers.as_ref().unwrap();

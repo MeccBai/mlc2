@@ -21,6 +21,89 @@ fn success(output: Output) {
     assert!(output.status.success(), "{output:?}");
 }
 #[test]
+fn exported_dispatch_rows_link_from_static_and_shared_packages() {
+    let installation = tempfile::tempdir().unwrap();
+    let library = tempfile::tempdir().unwrap();
+    let consumer = tempfile::tempdir().unwrap();
+    fs::write(
+        library.path().join("Project.toml"),
+        r#"[Project]
+Name='test'
+Version='1.5.1'
+OutputDir='build'
+[[Project.Targets]]
+Name='vdpkg'
+Type='lib'
+Public=['vdpkg::values']
+"#,
+    )
+    .unwrap();
+    fs::create_dir(library.path().join("vdpkg")).unwrap();
+    fs::write(
+        library.path().join("vdpkg/values.mml"),
+        r#"import std::meta;
+export generic Able {func get(self)->i32; func set(mut self,n:i32);};
+export unit A {pub x:i32;};
+pub A::func get(self)->i32{return self->x;}
+pub A::func set(mut self,n:i32){self->x=n;}
+export unit B {pub x:i32;};
+func offset()->i32{return 1;}
+global val delta=offset();
+pub B::func get(self)->i32{return self->x+delta;}
+pub B::func set(mut self,n:i32){self->x=n;}
+export global const Table=std::meta::VTable(Able,A,B);"#,
+    )
+    .unwrap();
+    fs::write(
+        consumer.path().join("main.mml"),
+        r#"import std::meta;
+import vdpkg::values;
+func main()->i32{
+    var a=vdpkg::values::A{20};
+    var b=vdpkg::values::B{0};
+    var p=std::meta::VPtr(vdpkg::values::Table,@a);
+    var q=std::meta::VMutPtr(vdpkg::values::Table,@mut b);
+    q->set(21);
+    return p->get()+q->get();
+}"#,
+    )
+    .unwrap();
+
+    for kind in ["shared", "static"] {
+        success(invoke(
+            library.path(),
+            installation.path(),
+            &["install", "vdpkg", "--release", "--package-type", kind],
+        ));
+        fs::write(
+            consumer.path().join("Project.toml"),
+            format!(
+                r#"[Project]
+Name='consumer'
+Version='1.0.0'
+OutputDir='build'
+[[Project.Targets]]
+Name='app'
+Entry='main.mml'
+Type='bin'
+[[Project.Targets.Requires]]
+Name='vdpkg'
+Version='1.5.1'
+Type='{kind}'
+"#
+            ),
+        )
+        .unwrap();
+        let result = invoke(
+            consumer.path(),
+            installation.path(),
+            &["run", "app", "--release"],
+        );
+        assert_eq!(result.status.code(), Some(42), "{kind}: {result:?}");
+    }
+}
+
+#[test]
 fn install_and_consume_all_representations() {
     let installation = tempfile::tempdir().unwrap();
     let library = tempfile::tempdir().unwrap();

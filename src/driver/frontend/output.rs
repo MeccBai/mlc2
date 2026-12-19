@@ -67,6 +67,8 @@ impl OutputPlan<'_> {
                             &target.module_name,
                         ))
                     }
+                    // Shared libraries run their own module startup via llvm.global_ctors.
+                    TargetInput::Declaration(manifest) if manifest.shared => None,
                     TargetInput::Declaration(manifest) => {
                         manifest.manifest.config.global_init.clone()
                     }
@@ -181,11 +183,11 @@ impl OutputPlan<'_> {
             }
             let init_name = &init_names[&id];
             let mut generator = IrGenerator::with_config(triplet.into(), config);
-            generator.generate_globals(FileId::from_target(id.0), package);
-            let file_initializers = generator.global_initializers().to_vec();
             let dll = kind == TargetKind::Shared
                 && triplet.contains("windows")
                 && plan.targets[id.0].project_source;
+            generator.generate_module_globals(FileId::from_target(id.0), package, dll);
+            let file_initializers = generator.global_initializers().to_vec();
             for function in functions {
                 generator.generate_module_body(package, function, dll);
             }

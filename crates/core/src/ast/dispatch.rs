@@ -50,7 +50,9 @@ pub struct Table {
 
 fn reject<T>(config: &mut Config, span: Span, name: impl Into<String>) -> Option<T> {
     config.submit_error(
-        CompileError::IllegalUse(IllegalUseError::InvalidBuiltinArgument { name: name.into() }),
+        CompileError::IllegalUse(IllegalUseError::InvalidDispatch {
+            reason: name.into(),
+        }),
         span,
     );
     None
@@ -354,7 +356,14 @@ fn build(
     for (ty, at) in &args[1 + owned as usize..] {
         let concrete = resolve_type_with_bindings(config, (ty.clone(), *at), s, &cx)?;
         if rows.iter().any(|r| r.concrete == concrete) {
-            return reject(config, *at, "duplicate table member");
+            return reject(
+                config,
+                *at,
+                format!(
+                    "type `{}` appears more than once in table `{name}`",
+                    concrete.format(s)
+                ),
+            );
         }
         let mut implementations = HashMap::new();
         // Resolve template implementations before structural constraint checking.
