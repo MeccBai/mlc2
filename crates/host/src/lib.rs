@@ -15,6 +15,7 @@ const PRINT: u8 = 1;
 const DONE: u8 = 2;
 const REQUEST: u8 = 3;
 const READY: u8 = 4;
+const REJECT: u8 = 5;
 
 fn send(mut w: impl Write, tag: u8, data: &[u8]) -> io::Result<()> {
     let len = u32::try_from(data.len()).map_err(io::Error::other)?;
@@ -43,6 +44,11 @@ thread_local! {static REMAINING:std::cell::Cell<usize>=const {std::cell::Cell::n
 /// # Safety
 /// The bridge must pass a valid byte slice for the duration of this callback.
 pub unsafe extern "C" fn output(text: *const u8, len: u64, mode: i32) {
+    if mode == 3 {
+        // Explicit rejection without a default message, after any user output.
+        let _ = send(io::stdout().lock(), REJECT, &[]);
+        std::process::exit(1);
+    }
     let n = REMAINING
         .get()
         .min(usize::try_from(len).unwrap_or(usize::MAX));
@@ -79,7 +85,7 @@ pub fn serve(mut run: impl FnMut(&[u8]) -> Result<Vec<u8>, String>) -> Result<()
 
 struct Worker {
     child: Child,
-    responses: mpsc::Receiver<Vec<u8>>,
+    responses: mpsc::Receiver<Option<Vec<u8>>>,
     readers: Vec<thread::JoinHandle<()>>,
     transcript: std::sync::Arc<Mutex<Vec<u8>>>,
 }
@@ -103,9 +109,13 @@ impl Worker {
                 while let Ok(Some((tag, data))) = receive(&mut out) {
                     match tag {
                         READY | DONE => {
-                            if tx.send(data).is_err() {
+                            if tx.send(Some(data)).is_err() {
                                 break;
                             }
+                        }
+                        REJECT => {
+                            let _ = tx.send(None);
+                            break;
                         }
                         PRINT => stdout.lock().unwrap().extend(data),
                         _ => break,
@@ -159,7 +169,8 @@ impl Worker {
             return Err(self.failure(&e.to_string()));
         }
         match self.responses.recv_timeout(timeout) {
-            Ok(data) => Ok((data, std::mem::take(&mut *self.transcript.lock().unwrap()))),
+            Ok(None) => Err(String::new()),
+            Ok(Some(data)) => Ok((data, std::mem::take(&mut *self.transcript.lock().unwrap()))),
             Err(mpsc::RecvTimeoutError::Timeout) => Err(self.failure(&format!(
                 "Constant evaluation exceeded MaxTime ({:.3}s)",
                 timeout.as_secs_f64()

@@ -19,7 +19,7 @@ pub struct GenericBundle {
 struct Body {
     offset: usize,
     scope: TempScope,
-    pre: Option<(TempVar, Spanned<TempExpr>)>,
+    pre: Option<TempCheck>,
 }
 
 fn generic_interface(symbol: &TempInterfaceSymbol) -> bool {

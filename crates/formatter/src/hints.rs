@@ -59,21 +59,8 @@ impl<'a> Hints<'a> {
                         );
                     }
                     this.signature(f.name_span, &f.generics, &f.params, f.return_type.as_ref());
-                    if let Some((binding, check)) = &f.pre {
-                        if let Some(pre) = this.find(span.start, binding.name_span.start, |token| {
-                            *token == TokenPack::KeyWord(Token::Pre)
-                        }) {
-                            this.lines.push(pre);
-                        }
-                        if let Some(check) =
-                            this.find(binding.initializer.1.end, check.1.start, |token| {
-                                *token == TokenPack::KeyWord(Token::Check)
-                            })
-                        {
-                            this.lines.push(check);
-                        }
-                        this.variable(binding);
-                        this.expr(check);
+                    if let Some(check) = &f.pre {
+                        this.contract(check, *span);
                     }
                     this.scope(&f.body);
                 }
@@ -471,6 +458,32 @@ impl<'a> Hints<'a> {
         }
     }
 
+    fn contract(&mut self, check: &TempCheck, span: Span) {
+        let mut start = span.start;
+        if let Some(binding) = &check.binding {
+            if let Some(i) = self.find(start, binding.name_span.start, |t| {
+                *t == TokenPack::KeyWord(Token::Pre)
+            }) {
+                self.lines.push(i);
+            }
+            self.variable(binding);
+            start = binding.initializer.1.end;
+        }
+        if let Some(i) = self.find(start, check.value.1.start, |t| {
+            *t == TokenPack::KeyWord(Token::Check)
+        }) {
+            self.lines.push(i);
+        }
+        self.expr(&check.value);
+        if let Some(block) = &check.handler {
+            if let Some(i) = self.find(check.value.1.end, span.end, |t| {
+                *t == TokenPack::KeyWord(Token::Override)
+            }) {
+                self.lines.push(i);
+            }
+            self.scope(block);
+        }
+    }
     fn scope(&mut self, scope: &TempScope) {
         for (stmt, span) in &scope.statements {
             match stmt {
@@ -547,10 +560,7 @@ impl<'a> Hints<'a> {
                 TempStmt::MacroSelect { .. }
                 | TempStmt::MacroContain { .. }
                 | TempStmt::MacroPanic(_) => (),
-                TempStmt::Precheck { binding, value, .. } => {
-                    self.expr(&binding.initializer);
-                    self.expr(value);
-                }
+                TempStmt::Precheck { check, .. } => self.contract(check, *span),
                 TempStmt::Continue | TempStmt::Break | TempStmt::Return(None) => (),
                 TempStmt::MacroAssert(value) => self.expr(value),
             }

@@ -295,13 +295,14 @@ impl Expander<'_> {
             return Ok(TempInterface { symbol, body: None });
         }
         let mut body = def.value.body;
-        if let Some((binding, value)) = def.value.pre {
+        if let Some(check) = def.value.pre {
             body.statements.insert(
                 0,
                 (
                     TempStmt::Precheck {
-                        binding,
-                        value,
+                        check: Box::new(check),
+                        diagnostic: None,
+                        caller: None,
                         function: false,
                     },
                     span,
@@ -335,6 +336,7 @@ impl Expander<'_> {
                 self.location(def.owner, def.value.name_span)
             )
         })?;
+        self.diagnostic_entry(&mut body, owner, span, vec![], vec![]);
         Ok(TempInterface {
             symbol,
             body: Some(body),

@@ -34,8 +34,9 @@ fn diagnostic_with_color(
     let line_start = source[..start].rfind('\n').map_or(0, |n| n + 1);
     let column = source[line_start..start].chars().count() + 1;
     let file = crate::display_paths(file);
+    let separator = if message.is_empty() { "" } else { ": " };
     format!(
-        "{}: {message}\n  --> {file}:{line}:{column}\n{}",
+        "{}{separator}{message}\n  --> {file}:{line}:{column}\n{}",
         label.color(color).bold(),
         context_with_color(source, 2, 2, span, color)
     )

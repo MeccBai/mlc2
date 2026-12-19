@@ -264,6 +264,7 @@ impl Execution<'_, '_> {
         let mut args = args.into_iter();
         match op {
             Atomic { .. } => Err(EvalError::Invalid("concurrency requires runtime execution")),
+            RejectCheck => Err(EvalError::Aborted(String::new())),
             Abort => Err(EvalError::Aborted("abort".into())),
             Panic => {
                 let message = match args.next() {

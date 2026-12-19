@@ -48,7 +48,7 @@ impl Expander<'_> {
         }
     }
 
-    pub(super) fn ctfe_output(&mut self, kind: Builtin, mut text: LlvmValue) -> Lowered {
+    pub(super) fn ctfe_output(&mut self, mode: i128, mut text: LlvmValue) -> Lowered {
         if self.symbols.ctfe_worker {
             let operand = self.load(&mut text);
             let aggregate = TypedValue {
@@ -83,12 +83,7 @@ impl Expander<'_> {
                         },
                         TypedValue {
                             ty: LlvmType::Int(32),
-                            value: IrValue::Integer(match kind {
-                                Builtin::CtfePrint => 0,
-                                Builtin::CtfePrintln => 1,
-                                Builtin::CtfeError => 2,
-                                _ => unreachable!(),
-                            }),
+                            value: IrValue::Integer(mode),
                         },
                     ],
                     variadic_params: None,

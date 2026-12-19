@@ -9,6 +9,7 @@ impl std::fmt::Display for Token {
             Self::Static => "static",
             Self::Pre => "pre",
             Self::Check => "check",
+            Self::Override => "override",
             Self::Union => "union",
             Self::AttributeStart => "#[",
             Self::AttributeEnd => "]#",

@@ -155,17 +155,21 @@ where
         .try_map(
             |(((constant, (generics, (name, name_span), params, return_type)), pre), mut body),
              span| {
-                if let Some((binding, value)) = pre {
+                if let Some(check) = pre {
                     if constant.is_none() || body.is_none() {
-                        return Err(Rich::custom(span, "pre requires a const func with a body"));
+                        return Err(Rich::custom(
+                            span,
+                            "check requires a const func with a body",
+                        ));
                     }
-                    let at = value.1;
+                    let at = check.span;
                     body.as_mut().unwrap().statements.insert(
                         0,
                         (
                             super::out::TempStmt::Precheck {
-                                binding,
-                                value,
+                                check: Box::new(check),
+                                diagnostic: None,
+                                caller: None,
                                 function: true,
                             },
                             at,

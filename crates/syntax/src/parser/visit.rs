@@ -58,6 +58,7 @@ children!(TempEnum, underlying, values);
 children!(TempVar, ty, initializer);
 children!(TempMacroUnit, bindings);
 children!(TempScope, statements);
+children!(TempCheck, binding, value, handler);
 children!(TempEnvBinding, value);
 children!(TempUsing, target);
 
@@ -298,9 +299,11 @@ impl Visit for TempStmt {
                 else_scope.visit(v);
             }
             MacroPanic(_) | Continue | Break => {}
-            Precheck { binding, value, .. } => {
-                binding.visit(v);
-                value.visit(v);
+            Precheck {
+                check, diagnostic, ..
+            } => {
+                check.visit(v);
+                diagnostic.visit(v);
             }
             Yield(e) | Tail(e) | MacroAssert(e) | Expression(e) => e.visit(v),
             MacroFor {

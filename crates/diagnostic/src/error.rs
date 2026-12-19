@@ -213,13 +213,31 @@ pub enum CAbiError {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ErrorInfo {
+    file: Option<String>,
     error: CompileError,
     span: Span,
 }
 
 impl ErrorInfo {
+    fn origin<'a>(
+        &'a self,
+        file: &'a str,
+        source: &'a str,
+    ) -> (&'a str, std::borrow::Cow<'a, str>) {
+        match self.file.as_deref() {
+            Some(path) if path != file => (
+                path,
+                std::fs::read_to_string(path).unwrap_or_default().into(),
+            ),
+            _ => (file, source.into()),
+        }
+    }
     pub fn new(error: CompileError, span: Span) -> Self {
-        Self { error, span }
+        Self {
+            file: None,
+            error,
+            span,
+        }
     }
 }
 
@@ -281,7 +299,15 @@ impl ErrorHandle {
         let errors = self.ordered_errors();
         let diagnostics = errors
             .iter()
-            .map(|info| self.render_error(source, info.span.into_range(), &info.error.to_string()))
+            .map(|info| {
+                let (file, source) = info.origin(&self.file, source);
+                render::diagnostic(
+                    file,
+                    &source,
+                    info.span.into_range(),
+                    &info.error.to_string(),
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n");
         Self::summarize(&diagnostics, errors.len())
@@ -311,7 +337,11 @@ impl ErrorHandle {
     }
 
     pub fn submit_error(&mut self, error: CompileError, span: Span) {
-        let error_info = ErrorInfo::new(error, span);
+        self.submit_error_at(error, span, None)
+    }
+
+    pub fn submit_error_at(&mut self, error: CompileError, span: Span, file: Option<String>) {
+        let error_info = ErrorInfo { file, error, span };
         match error_info.error {
             CompileError::IllegalUse(IllegalUseError::ConstantEvaluation { .. }) => {
                 &mut self.ctfe_errors
@@ -345,9 +375,14 @@ impl ErrorHandle {
         errors
             .into_iter()
             .map(|info| {
+                let (file, text) = info.origin(&self.file, &source);
+                let text = match text {
+                    std::borrow::Cow::Borrowed(_) => source.clone(),
+                    std::borrow::Cow::Owned(s) => s.into(),
+                };
                 super::Diagnostic::error(info.error.to_string()).at(
-                    self.file.clone(),
-                    source.clone(),
+                    file.to_string(),
+                    text,
                     info.span.into_range(),
                 )
             })

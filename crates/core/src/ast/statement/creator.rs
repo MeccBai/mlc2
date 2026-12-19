@@ -13,12 +13,35 @@ use crate::diagnostic::error::IllegalUseError;
 use crate::parser::out::{Spanned, TempStmt};
 
 impl Statement {
+    fn reject_check(span: crate::lexer::Span) -> Self {
+        use crate::ast::linear::{Intrinsic, OperandInput, OperandSource};
+        Self::Evaluate(OperandInput {
+            source: OperandSource::Intrinsic {
+                op: Intrinsic::RejectCheck,
+                result_type: None,
+                span,
+                values: vec![OperandInput {
+                    source: OperandSource::String {
+                        value: String::new(),
+                        expected: None,
+                        span,
+                    },
+                    target: None,
+                    transfer: None,
+                }],
+            },
+            target: None,
+            transfer: None,
+        })
+    }
     fn check_precondition(
         config: &mut Config,
         value: Spanned<crate::parser::out::TempExpr>,
         symbols: &mut dyn Resolution,
         context: &mut StatementContext,
         function: bool,
+        handler: Option<parser::Scope>,
+        diagnostic: Option<Spanned<crate::parser::out::TempExpr>>,
     ) -> Option<Self> {
         let span = value.1;
         let expression = build::resolve(config, value, symbols, Some(context)).ok()?;
@@ -38,6 +61,22 @@ impl Statement {
             return None;
         }
         if function {
+            if let Some(block) = handler {
+                let mut child = context.clone();
+                child.push_frame();
+                child.in_override = true;
+                let mut failure = Self::parse_scope(config, block, symbols, &mut child);
+                if !config.ctfe_worker {
+                    return None;
+                }
+                failure.push(Self::reject_check(span));
+                return Some(Self::IfBlock(super::IfStatement {
+                    selector: super::BranchRecipe(None),
+                    condition: expression.into_input(span).ok()?,
+                    then_branch: vec![],
+                    else_branch: Some(failure),
+                }));
+            }
             if !config.ctfe_worker {
                 return None;
             }
@@ -78,7 +117,22 @@ impl Statement {
         let result = expression.into_constant(config, symbols);
         if let Some(ConstantData::Scalar(value)) = result {
             if value.value == "false" || value.value == "0" {
-                fail(config, "precondition returned false");
+                if let Some(call) = diagnostic {
+                    // The host rebuilds the same module. Only the original caller
+                    // schedules the diagnostic, never the host compilation itself.
+                    if config.ctfe_worker || config.semantic.is_some() {
+                        return None;
+                    }
+                    let mut child = context.clone();
+                    child.diagnostic_call = Some(call.1);
+                    let entry = build::resolve(config, call, symbols, Some(&child)).ok()?;
+                    entry.into_constant(config, symbols);
+                    if !config.is_poisoned() {
+                        fail(config, "");
+                    }
+                } else {
+                    fail(config, "precondition returned false");
+                }
             }
         }
         None
@@ -123,34 +177,45 @@ impl Statement {
         let mut failed = false;
         for statement in scope.statements {
             if let TempStmt::Precheck {
-                mut binding,
-                value,
+                check,
+                diagnostic,
+                caller,
                 function,
             } = statement.0
             {
-                if function {
-                    // A const-function pre binding may depend on its invocation parameters.
-                    binding.value_type = types::ValueType::Final;
+                let parser::out::TempCheck {
+                    binding,
+                    value,
+                    handler,
+                    ..
+                } = *check;
+                if let Some(mut binding) = binding {
+                    if function {
+                        // A const-function pre binding may depend on its invocation parameters.
+                        binding.value_type = types::ValueType::Final;
+                    }
+                    let span = binding.name_span;
+                    let binding = Self::new(
+                        config,
+                        (TempStmt::Variable(binding), span),
+                        symbols,
+                        Some(context),
+                    );
+                    if config.take_poison() {
+                        failed = true;
+                        continue;
+                    }
+                    spans.push(span);
+                    statements.push(binding);
                 }
-                let span = binding.name_span;
-                let binding = Self::new(
-                    config,
-                    (TempStmt::Variable(binding), span),
-                    symbols,
-                    Some(context),
-                );
-                if config.take_poison() {
-                    failed = true;
-                    continue;
-                }
-                spans.push(span);
-                statements.push(binding);
-                if let Some(check) =
-                    Self::check_precondition(config, value, symbols, context, function)
-                {
+                let previous = std::mem::replace(&mut config.diagnostic_file, caller);
+                if let Some(check) = Self::check_precondition(
+                    config, value, symbols, context, function, handler, diagnostic,
+                ) {
                     spans.push(statement.1);
                     statements.push(check);
                 }
+                config.diagnostic_file = previous;
                 failed |= config.take_poison();
                 continue;
             }
@@ -383,6 +448,19 @@ impl Statement {
                     Ok(input) => Self::Evaluate(input),
                     Err(error) => Self::LoweringError(error),
                 }
+            }
+            TempStmt::Return(expr) if context.as_ref().is_some_and(|c| c.in_override) => {
+                let mut statements = vec![];
+                if let Some(value) = expr {
+                    statements.push(Self::new(
+                        config,
+                        (TempStmt::Expression(value), span),
+                        symbols,
+                        context,
+                    ));
+                }
+                statements.push(Self::reject_check(span));
+                Self::AnonymousBlock(super::AnonymousBlock { statements })
             }
             TempStmt::Return(expr) => {
                 Self::create_return(config, expr, symbols, context.as_deref(), span)

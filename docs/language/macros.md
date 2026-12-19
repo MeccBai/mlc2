@@ -32,6 +32,33 @@ func main() {
 - `static for value in values` 按实参顺序展开循环体，空包展开零次。宏在编译期展开，生成的代码按普通函数参数规则求值和传递实参。
 - 跨模块使用时，在定义上写 `export macro func`，调用方导入模块后用路径调用。也可以用 `using println = std::println;` 建立别名，再写 `println!(...)`。
 
+## 前置检查与自定义诊断
+
+`macro func` 和 `export const func` 可以在函数签名后写 `check`。条件必须是编译期可求值的 `bool`。
+如果需要复用中间结果，可以先写 `pre 名称 = 表达式`。该绑定在检查、失败处理和函数体内都可见。
+
+```mml
+import std::ctfe;
+import std::meta;
+
+macro func positive!(n:i32) -> i32
+    check n > 0
+    override {
+        std::ctfe::println!("Expected a positive integer");
+    }
+{
+    return n;
+}
+```
+
+`positive!(3)` 返回 3，`positive!(0)` 在调用处报错并显示自定义消息。
+省略 `override` 时，检查失败会显示默认文案。写了 `override` 就完全替换该文案。
+`override {}` 合法，编译仍失败并保留调用位置。
+
+只有检查结果为假时才执行 `override`。块内可以使用编译期参数、局部变量、分支、循环和符合 CTFE 规则的辅助函数。
+使用 `std::ctfe::print!` 或 `std::ctfe::println!` 输出诊断消息，失败时无需开启 `--ctfe-out`。
+提前 `return` 只能结束诊断，不能让检查通过。条件本身无法求值或类型不正确时，直接报告对应错误。
+
 ## 标准库的同构参数包
 
 `import std;` 后可以直接使用 `std::sum!` 和 `std::vec!`。前者从第一个实参开始依次相加，至少需要一个值。后者按元素个数预分配容量，按顺序追加元素。空向量需要显式指定元素类型。

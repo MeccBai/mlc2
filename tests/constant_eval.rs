@@ -1135,6 +1135,122 @@ fn ctfe_cache_uses_host_release_semantics_across_profiles() {
 }
 
 #[test]
+fn override_const_check() {
+    let source = r#"import std::ctfe;
+func explain(n:i32) {
+    var i=0;
+    while i<n { std::ctfe::print!("item"); i+=1; }
+}
+export const func checked(n:i32)->i32
+    check n > 0
+    override {
+        explain(2);
+        if n==0 { std::ctfe::println!(" rejected"); return; }
+    }
+{ return n; }
+// main.mml
+import provider;
+func main()->i32{const v=provider::checked(0);return v;}"#;
+    let (_, output) = compile(source, HOST);
+    verify_override(&output, "itemitem rejected");
+    let (_, ok) = compile(&source.replace("checked(0)", "checked(2)"), HOST);
+    success(&ok);
+    let (_, silent) = compile(
+        &source
+            .replace("explain(2);", "")
+            .replace("checked(0)", "checked(-1)"),
+        HOST,
+    );
+    verify_override(&silent, "");
+}
+
+fn verify_override(output: &Output, expected: &str) {
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        !output.status.success()
+            && text.contains("main.mml:")
+            && text.contains(expected)
+            && !text.contains("precondition returned false")
+            && !text.contains("worker exited")
+            && !text.contains("internal compiler error")
+            && !text.contains("__mlc_macro_diagnostic"),
+        "{text}"
+    );
+}
+
+#[test]
+fn override_imported_macro_reports_the_caller() {
+    let (_, output) = compile(
+        r#"import std::meta;
+import std::ctfe;
+export macro func positive!(n:i32)->i32 check n>0 override {std::ctfe::println!("cross file");} {return n;}
+// main.mml
+import provider;
+func main()->i32{return provider::positive!(0);}"#,
+        HOST,
+    );
+    verify_override(&output, "cross file");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("main.mml:2:25"),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn override_generic_pack_uses_the_instantiated_type() {
+    let (_, output) = compile(
+        r#"import std::ctfe;
+import std::meta;
+macro func<T> first!(values:std::meta::Pack<T>)->i32
+    check values.count>1
+    override {if size<T>()==4 {std::ctfe::println!("too short");}}
+{return 0;}
+func main()->i32{return first!<i32>(42);}"#,
+        HOST,
+    );
+    verify_override(&output, "too short");
+}
+
+#[test]
+fn override_macro_check() {
+    let source = r#"import std::ctfe;
+import std::meta;
+macro func positive!(n:i32)->i32 check n>0 override {
+    if n==0 { std::ctfe::println!("positive required"); }
+} {return n;}
+func main()->i32{return positive!(0);}"#;
+    let (_, output) = compile(source, HOST);
+    verify_override(&output, "positive required");
+    let (_, ok) = compile(&source.replace("positive!(0)", "positive!(1)"), HOST);
+    success(&ok);
+}
+
+#[test]
+fn override_pre_binding_and_empty_handler() {
+    let source = r#"export unit Plan {pub valid:bool;};
+export const func parse(n:i32)->Plan{return Plan{n>0};}
+// main.mml
+import provider;
+import std::ctfe;
+import std::meta;
+macro func positive!(n:i32)->i32 pre plan=provider::parse(n) check plan.valid
+override {if !plan.valid {std::ctfe::println!("bad plan");}}
+{return n;}
+func main()->i32{return positive!(0);}"#;
+    let (_, output) = compile(source, HOST);
+    verify_override(&output, "bad plan");
+    let (_, silent) = compile(
+        "export const func f()->i32 check false override {} {return 1;}\n// main.mml\nimport provider;func main()->i32{const v=provider::f();return v;}",
+        HOST,
+    );
+    verify_override(&silent, "");
+}
+
+#[test]
 fn const_function_precondition_runs_with_the_actual_ctfe_argument() {
     let source = "func identity(n:i32)->i32{return n;} export const func checked(n:i32)->i32 pre value = identity(n) check value>0 {return value;} // main.mml\nimport provider;\nfunc main()->i32{const value=provider::checked(7);return value;}";
     let (root, output) = compile(source, HOST);

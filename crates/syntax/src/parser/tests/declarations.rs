@@ -578,6 +578,25 @@ fn generic_composition_rejects_operators_other_than_and() {
 }
 
 #[test]
+fn override_is_reserved_and_requires_a_check() {
+    parse_ok(
+        "export const func f(n:i32)->i32 check n>0 override {} {return n;} macro func g!() check true {}",
+    );
+    for text in [
+        "func override() {}",
+        "func f() check true {}",
+        "macro func f!() override {} {}",
+        "export const func f() pre n=1 override {} {}",
+    ] {
+        let tokens = crate::lexer::tokenize(text).unwrap();
+        assert!(
+            !super::super::parse(&tokens.tokens, text.len()).1.is_empty(),
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn check_is_reserved() {
     let text = "func check() {}";
     let tokens = crate::lexer::tokenize(text).unwrap();

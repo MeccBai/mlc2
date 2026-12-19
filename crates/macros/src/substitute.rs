@@ -53,9 +53,14 @@ pub(super) fn substitute_scope(scope: &mut TempScope, names: &HashMap<String, St
             TempStmt::Tail(v) | TempStmt::Expression(v) | TempStmt::Return(Some(v)) => {
                 substitute_expr(v, names)
             }
-            TempStmt::Precheck { binding, value, .. } => {
-                substitute_expr(&mut binding.initializer, names);
-                substitute_expr(value, names);
+            TempStmt::Precheck { check, .. } => {
+                if let Some(binding) = &mut check.binding {
+                    substitute_expr(&mut binding.initializer, names);
+                }
+                substitute_expr(&mut check.value, names);
+                if let Some(block) = &mut check.handler {
+                    substitute_scope(block, names);
+                }
             }
             TempStmt::Assignment { target, value }
             | TempStmt::CompoundAssignment { target, value, .. } => {

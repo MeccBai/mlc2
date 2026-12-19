@@ -98,8 +98,13 @@ impl RenamePlan {
                     }
                     self.generics(&m.generics);
                     self.params(&m.params);
-                    if let Some((v, _)) = &m.pre {
-                        self.variable(v);
+                    if let Some(check) = &m.pre {
+                        if let Some(v) = &check.binding {
+                            self.variable(v);
+                        }
+                        if let Some(block) = &check.handler {
+                            self.scope(block);
+                        }
                     }
                     self.scope(&m.body);
                 }
@@ -223,7 +228,15 @@ impl RenamePlan {
     fn scope(&mut self, scope: &TempScope) {
         for (stmt, _) in &scope.statements {
             match stmt {
-                TempStmt::Variable(v) | TempStmt::Precheck { binding: v, .. } => self.variable(v),
+                TempStmt::Variable(v) => self.variable(v),
+                TempStmt::Precheck { check, .. } => {
+                    if let Some(v) = &check.binding {
+                        self.variable(v);
+                    }
+                    if let Some(block) = &check.handler {
+                        self.scope(block);
+                    }
+                }
                 TempStmt::For { binding, scope, .. }
                 | TempStmt::MacroFor { binding, scope, .. } => {
                     self.add(&binding.0, Case::Snake);

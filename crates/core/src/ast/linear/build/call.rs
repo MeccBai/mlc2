@@ -336,7 +336,14 @@ pub(super) fn finish(
         require_unsafe(config, symbols, context, &symbol.name, span)?;
     }
     let constant = pointer.is_none() && symbol.constant;
-    if constant && (parent_is_const || index.file_id() == config.file_id()) {
+    let generated_diagnostic = context.is_some_and(|c| c.diagnostic_call == Some(span))
+        && symbol
+            .name
+            .rsplit("::")
+            .next()
+            .is_some_and(|n| n.starts_with("__mlc_macro_diagnostic_"));
+    if constant && !generated_diagnostic && (parent_is_const || index.file_id() == config.file_id())
+    {
         let reason = if parent_is_const {
             "const functions cannot call other const functions or themselves"
         } else {

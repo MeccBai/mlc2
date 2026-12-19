@@ -273,7 +273,11 @@ impl ConstantValue {
                     Err(reason) => {
                         config.submit_error(
                             CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
-                                reason: format!("`{}` failed: {reason}", symbol.name),
+                                reason: if reason.is_empty() {
+                                    reason
+                                } else {
+                                    format!("`{}` failed: {reason}", symbol.name)
+                                },
                             }),
                             span,
                         );

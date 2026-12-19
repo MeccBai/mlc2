@@ -1,6 +1,14 @@
 use super::{Span, Spanned, TempExpr, TempVar};
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TempCheck {
+    pub span: Span,
+    pub binding: Option<TempVar>,
+    pub value: Spanned<TempExpr>,
+    pub handler: Option<TempScope>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "data")]
 pub enum TempMatchPattern {
     Default,
@@ -54,8 +62,9 @@ pub enum TempStmt {
     },
     MacroPanic(String),
     Precheck {
-        binding: TempVar,
-        value: Spanned<TempExpr>,
+        check: Box<TempCheck>,
+        diagnostic: Option<Spanned<TempExpr>>,
+        caller: Option<String>,
         function: bool,
     },
     MacroAssert(Spanned<TempExpr>),

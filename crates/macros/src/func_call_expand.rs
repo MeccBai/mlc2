@@ -2,6 +2,132 @@
 use super::*;
 
 impl Expander<'_> {
+    // A macro's condition folds in the caller. Its diagnostic still runs as
+    // native host code. Pass the evaluated pre binding rather than repeating it.
+    pub(super) fn diagnostic_entry(
+        &mut self,
+        body: &mut TempScope,
+        owner: usize,
+        span: Span,
+        captures: Vec<(TempParam, Spanned<TempExpr>)>,
+        mut generics: Vec<TempGenericParam>,
+    ) {
+        let Some((
+            TempStmt::Precheck {
+                check,
+                diagnostic,
+                function: false,
+                ..
+            },
+            _,
+        )) = body.statements.first_mut()
+        else {
+            return;
+        };
+        let Some(handler) = check.handler.take() else {
+            return;
+        };
+        self.serial += 1;
+        let name = format!("__mlc_macro_diagnostic_{}", self.serial);
+        // A runtime argument unused by the diagnostic does not have to
+        // cross the CTFE boundary. Forward already resolved type arguments.
+        use mlc_syntax::parser::visit::{Visit, Visitor};
+        #[derive(Default)]
+        struct Names(std::collections::HashSet<String>);
+        impl Visitor for Names {
+            fn path(&mut self, path: &TempPath) {
+                if let [name] = path.segments.as_slice() {
+                    self.0.insert(name.clone());
+                }
+            }
+        }
+        let mut names = Names::default();
+        handler.visit(&mut names);
+        let (mut params, mut args): (Vec<_>, Vec<_>) = captures
+            .into_iter()
+            .filter(|(p, _)| names.0.contains(&p.name))
+            .unzip();
+        params.visit(&mut names);
+        // Bounds can reference other generic parameters.
+        loop {
+            let before = names.0.len();
+            for param in &generics {
+                if names.0.contains(&param.name) {
+                    param.visit(&mut names);
+                }
+            }
+            if before == names.0.len() {
+                break;
+            }
+        }
+        generics.retain(|g| names.0.contains(&g.name));
+        let types: Vec<_> = generics.iter().map(|g| ty(&g.name, span)).collect();
+        if let Some(binding) = &check.binding
+            && names.0.contains(&binding.name)
+        {
+            let t = "__mlc_plan";
+            generics.push(TempGenericParam {
+                name: t.into(),
+                name_span: span,
+                const_type: None,
+                allow_reference: false,
+                constraint: None,
+                constraint_args: vec![],
+            });
+            params.push(TempParam {
+                attributes: vec![],
+                environment: false,
+                name: binding.name.clone(),
+                name_span: span,
+                ty: Some(ty(t, span)),
+            });
+            args.push(expr(&binding.name, span));
+        }
+        let no = (
+            TempExpr::Literal {
+                kind: TempLiteralKind::Boolean,
+                text: "false".into(),
+            },
+            span,
+        );
+        let contract = TempStmt::Precheck {
+            check: Box::new(TempCheck {
+                span,
+                binding: None,
+                value: no.clone(),
+                handler: Some(handler),
+            }),
+            diagnostic: None,
+            caller: None,
+            function: true,
+        };
+        let callee = if !types.is_empty() && types.len() < generics.len() {
+            TempCallee::PartialPath {
+                path: path(&name),
+                args: types,
+            }
+        } else {
+            pack::callee(&name, span, types)
+        };
+        let function = TempFunc {
+            symbol: TempFuncSymbol {
+                constant: true,
+                visibility: TempVisibility::Export,
+                name: name.clone(),
+                name_span: span,
+                generics,
+                params,
+                return_type: Some(ty("bool", span)),
+                attributes: vec![],
+            },
+            body: Some(TempScope {
+                statements: vec![(contract, span), (TempStmt::Return(Some(no)), span)],
+            }),
+        };
+        self.generated.push((owner, TempGlobalStmt::Func(function)));
+        *diagnostic = Some((TempExpr::Call { callee, args }, span));
+    }
+
     pub(super) fn macro_func_call_expand(
         &mut self,
         node: &mut Spanned<TempExpr>,
@@ -183,7 +309,7 @@ impl Expander<'_> {
             });
         }
         let mut body = def.value.body.clone();
-        if let Some((mut binding, mut check)) = def.value.pre.clone() {
+        if let Some(mut check) = def.value.pre.clone() {
             let mut values = HashMap::new();
             for (i, param) in def.value.params.iter().take(fixed).enumerate() {
                 values.insert(
@@ -191,14 +317,18 @@ impl Expander<'_> {
                     immediate(&args[i], constants, false)?.clone(),
                 );
             }
-            substitute_precheck(&mut binding.initializer, &values, span);
-            substitute_precheck(&mut check, &values, span);
+            if let Some(binding) = &mut check.binding {
+                substitute_precheck(&mut binding.initializer, &values, span);
+            }
+            substitute_precheck(&mut check.value, &values, span);
             body.statements.insert(
                 0,
                 (
                     TempStmt::Precheck {
-                        binding,
-                        value: check,
+                        check: Box::new(check),
+                        diagnostic: None,
+                        caller: (owner != def.owner)
+                            .then(|| self.plan.targets[owner].file.display().to_string()),
                         function: false,
                     },
                     span,
@@ -254,6 +384,18 @@ impl Expander<'_> {
         self.reflection = reflection;
         self.pack = previous_pack;
         result?;
+        if def.value.pre.as_ref().is_some_and(|c| c.handler.is_some()) {
+            let captures = parameters
+                .iter()
+                .cloned()
+                .zip(
+                    args.iter()
+                        .map(|arg| immediate(arg, constants, false).cloned()),
+                )
+                .map(|(param, arg)| Ok((param, arg?)))
+                .collect::<Result<Vec<_>, String>>()?;
+            self.diagnostic_entry(&mut body, def.owner, span, captures, generics.clone());
+        }
         let function = TempFunc {
             symbol: TempFuncSymbol {
                 constant: false,

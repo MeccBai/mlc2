@@ -1266,6 +1266,22 @@ C ABI 函数不允许泛型，参数中不能出现非 C ABI Unit（包含经 Re
 
 ### 编译期入口
 
+常量函数可以用 `check` 限制输入。可选的 `override` 块只在检查失败时执行，具体规则见[前置检查与自定义诊断](macros.md#前置检查与自定义诊断)。
+
+```mml
+import std::ctfe;
+
+export const func checked_square(n:i32) -> i32
+    pre valid = n >= 0
+    check valid
+    override {
+        std::ctfe::println!("Expected a non-negative integer");
+    }
+{
+    return n * n;
+}
+```
+
 一个模块可以定义多个 `export const func`，包括泛型入口。每个入口都必须导出，供其他模块在常量表达式中调用。定义入口的模块不能调用自己的入口。运行期调用和获取入口函数指针都不允许。
 
 例如，`math.mml` 用普通函数实现递归，向调用方提供编译期入口。

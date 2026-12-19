@@ -38,6 +38,7 @@ impl Expander<'_> {
             Intrinsic::Cast { target } => self.emit_numeric_cast(target, first),
             Intrinsic::Address { .. } => self.emit_address(first),
             Intrinsic::Abort => self.terminate(Builtin::Abort, None, first.value),
+            Intrinsic::RejectCheck => self.ctfe_output(3, first.value),
             Intrinsic::Panic => self.terminate(
                 Builtin::Panic,
                 Some(first.value),
@@ -65,9 +66,15 @@ impl Expander<'_> {
         match kind {
             Builtin::Abort => self.terminate(kind, None, first),
             Builtin::Panic => self.terminate(kind, Some(first), values.next().unwrap().value),
-            Builtin::CtfePrint | Builtin::CtfePrintln | Builtin::CtfeError => {
-                self.ctfe_output(kind, first)
-            }
+            Builtin::CtfePrint | Builtin::CtfePrintln | Builtin::CtfeError => self.ctfe_output(
+                match kind {
+                    Builtin::CtfePrint => 0,
+                    Builtin::CtfePrintln => 1,
+                    Builtin::CtfeError => 2,
+                    _ => unreachable!(),
+                },
+                first,
+            ),
             Builtin::StrFirstByte => self.str_first_byte(first),
             Builtin::StrFromParts => {
                 let length = values.next().unwrap();

@@ -19,34 +19,38 @@ where
     just(TokenPack::Ident(name.to_owned())).ignored()
 }
 
-pub(super) fn precheck_parser<'tokens, I>() -> impl Parser<
-    'tokens,
-    I,
-    (super::out::TempVar, Spanned<super::out::TempExpr>),
-    extra::Err<ParseError<'tokens>>,
-> + Clone
+pub(super) fn precheck_parser<'tokens, I>()
+-> impl Parser<'tokens, I, super::out::TempCheck, extra::Err<ParseError<'tokens>>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
-    keyword(Token::Pre)
+    let binding = keyword(Token::Pre)
         .ignore_then(spanned_ident())
         .then_ignore(operator(Token::Assign))
         .then(super::expr::expression_parser())
+        .map(|((name, name_span), initializer)| super::out::TempVar {
+            attributes: Vec::new(),
+            exported: false,
+            value_type: crate::ValueType::Constant,
+            name,
+            name_span,
+            ty: None,
+            initializer,
+        });
+    binding
+        .or_not()
         .then_ignore(keyword(Token::Check))
         .then(super::expr::iterator_expression_parser())
-        .map(|(((name, name_span), initializer), condition)| {
-            (
-                super::out::TempVar {
-                    attributes: Vec::new(),
-                    exported: false,
-                    value_type: crate::ValueType::Constant,
-                    name,
-                    name_span,
-                    ty: None,
-                    initializer,
-                },
-                condition,
-            )
+        .then(
+            keyword(Token::Override)
+                .ignore_then(scope_parser())
+                .or_not(),
+        )
+        .map_with(|((binding, value), handler), extra| super::out::TempCheck {
+            span: extra.span(),
+            binding,
+            value,
+            handler,
         })
 }
 

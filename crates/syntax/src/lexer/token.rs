@@ -14,6 +14,8 @@ pub enum Token {
     Pre,
     #[token("check")]
     Check,
+    #[token("override")]
+    Override,
     #[token("union")]
     Union,
     #[regex(r"//[^\r\n]*", allow_greedy = true)]

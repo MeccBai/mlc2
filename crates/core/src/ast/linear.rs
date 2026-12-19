@@ -302,6 +302,7 @@ pub enum Intrinsic {
     },
     Abort,
     Panic,
+    RejectCheck,
     StrLen,
     StrPtr,
     StrFirstByte,

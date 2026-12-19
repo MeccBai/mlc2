@@ -352,9 +352,14 @@ impl Expander<'_> {
                     return Err("static for is only valid inside a macro function".into());
                 }
                 TempStmt::MacroAssert(_) => {}
-                TempStmt::Precheck { binding, value, .. } => {
-                    self.expression(&mut binding.initializer, owner, &constants, depth)?;
-                    self.expression(value, owner, &constants, depth)?
+                TempStmt::Precheck { check, .. } => {
+                    if let Some(binding) = &mut check.binding {
+                        self.expression(&mut binding.initializer, owner, &constants, depth)?;
+                    }
+                    self.expression(&mut check.value, owner, &constants, depth)?;
+                    if let Some(block) = &mut check.handler {
+                        self.scope(block, owner, &constants, depth + 1)?;
+                    }
                 }
                 _ => {}
             }
