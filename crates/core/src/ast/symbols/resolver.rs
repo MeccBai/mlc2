@@ -132,7 +132,7 @@ pub(in crate::ast) fn variable(
                 config.propagate_poison();
                 return Err(());
             }
-            variable.read_count.increment();
+            variable.usage.increment();
             return Ok(variable);
         }
         Some(PathSymbol::EnumValue(_)) => {

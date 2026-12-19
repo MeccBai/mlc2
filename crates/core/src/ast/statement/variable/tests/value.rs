@@ -27,7 +27,7 @@ fn const_requires_constant_initializer() {
             0,
             Arc::new(Binding {
                 constant: Default::default(),
-                read_count: Default::default(),
+                usage: Default::default(),
                 declaration_span: (0..0).into(),
                 name: "runtime".into(),
                 var_type: i32_type,

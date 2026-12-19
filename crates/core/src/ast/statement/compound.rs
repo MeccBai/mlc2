@@ -36,7 +36,7 @@ pub(super) fn lower(
     let ty = reference.with_immutability(true, symbols);
     let binding = Arc::new(Binding {
         constant: Default::default(),
-        read_count: Default::default(),
+        usage: Default::default(),
         declaration_span: span,
         name,
         var_type: ty,

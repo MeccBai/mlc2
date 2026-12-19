@@ -203,7 +203,7 @@ pub(super) fn context(
     for parameter in parameters {
         let binding = Arc::new(Binding {
             constant: Default::default(),
-            read_count: Default::default(),
+            usage: Default::default(),
             declaration_span: parameter.declaration,
             name: parameter.name.clone(),
             var_type: parameter.ty,

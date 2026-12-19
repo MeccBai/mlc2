@@ -388,6 +388,9 @@ pub(super) fn method_values(
     let symbol = symbols.get_interface(index, generic).clone();
     let mut values = Vec::new();
     if symbol.receiver_type.is_some() {
+        if !indirect && symbol.receiver.mutable() {
+            base.require_mutable_binding(context);
+        }
         let receiver = if symbol.receiver.owned() {
             if indirect {
                 return Err(illegal(

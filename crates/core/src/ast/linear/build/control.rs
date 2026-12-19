@@ -89,7 +89,7 @@ fn new_binding(config: &mut Config, ty: TypeIndex, span: Span) -> Arc<Binding> {
     config.result_count += 1;
     Arc::new(Binding {
         constant: Default::default(),
-        read_count: 1.into(),
+        usage: 1.into(),
         var_type: ty,
         declaration_span: span,
         name: format!("$result.{}", config.result_count),
@@ -272,6 +272,8 @@ pub(super) fn resolve_control(
         .binding
         .get()
         .ok_or_else(|| fail(config, span, "No branch produces a value"))?;
+    // Expression scopes are stored inside an operand, outside the function statement walk.
+    Statement::warn_unused(std::slice::from_ref(&body), config);
     let constant = recipe(std::slice::from_ref(&body));
     let mut result = ResolvedOperand::value(
         OperandSource::Control {

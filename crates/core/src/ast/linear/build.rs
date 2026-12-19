@@ -63,6 +63,40 @@ impl ResolvedOperand {
         }
     }
 
+    // Fields and array elements require their owner to be writable. A
+    // dereference writes the pointee, not the binding holding the reference.
+    fn require_mutable_binding(&self, context: Option<&StatementContext>) {
+        let Some(mut source) = self.source.as_ref() else {
+            return;
+        };
+        loop {
+            match source {
+                OperandSource::Member {
+                    base,
+                    through_ref: false,
+                    ..
+                }
+                | OperandSource::Index {
+                    base,
+                    through_ref: false,
+                    ..
+                } => source = base,
+                OperandSource::Result {
+                    value: ExprResult::Variable { id, .. },
+                    ..
+                } => {
+                    if let Some(binding) = context.and_then(|frame| frame.lookup(&id.name))
+                        && binding.declaration_span == id.declaration
+                    {
+                        binding.usage.require_mutable();
+                    }
+                    return;
+                }
+                _ => return,
+            }
+        }
+    }
+
     fn is_writable(&self, symbols: &dyn Resolution) -> bool {
         self.writable
             && !(self.ty.is_immutable(symbols)
@@ -305,6 +339,9 @@ pub(in crate::ast) fn resolve(
                 symbols,
             )
             .map_err(|error| illegal(config, error, span))?;
+            if op == Operator::MutOf {
+                input.require_mutable_binding(context);
+            }
             let inferred = operator_type(&op, input.ty, symbols);
             let constant = match op {
                 Operator::Negate => input
@@ -729,6 +766,7 @@ pub(in crate::ast) fn place(
             assignment_span,
         ));
     }
+    operand.require_mutable_binding(context);
     let ty = operand.ty;
     Ok((operand.into_input(span)?, ty))
 }

@@ -53,7 +53,7 @@ impl Binding {
     pub fn poison() -> Arc<Self> {
         Arc::new(Self {
             constant: Default::default(),
-            read_count: Default::default(),
+            usage: Default::default(),
             declaration_span: (0..0).into(),
             name: String::new(),
             var_type: TypeIndex::empty(),
@@ -254,7 +254,11 @@ impl Binding {
             global_recipe: if ctxt.is_none() { recipe } else { None },
             binding: Arc::new(Self {
                 constant: BindingConstant::new(constant, constant_value),
-                read_count: Default::default(),
+                usage: super::BindingUsage::local(
+                    ctxt.is_some()
+                        && temp_var.value_type == ValueType::Flex
+                        && !temp_var.name.starts_with('$'),
+                ),
                 declaration_span: temp_var.name_span,
                 name: temp_var.name,
                 var_type: ty,

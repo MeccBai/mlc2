@@ -32,9 +32,64 @@ fn unused_local_points_to_its_name() {
 
 #[test]
 fn constant_folding_preserves_source_usage() {
-    let ast = build("func main() -> i32 { const a = 10; var b = a; return b; }");
+    let ast = build("func main() -> i32 { const a = 10; val b = a; return b; }");
     assert!(!ast.config.is_poisoned());
     assert!(ast.config.warning_handle().warnings.is_empty());
+}
+
+#[test]
+fn only_unnecessary_source_var_is_reported() {
+    let source = r#"
+unit Cell { pub x:i32; };
+pub Cell::func bump($mut self) { self->x += 1; }
+func main()->i32 {
+    var plain = 1;
+    var nested = 2;
+    var direct = 3;
+    var field = Cell{4};
+    var method = Cell{5};
+    var data = [1,2];
+    var borrowed = 7;
+    var unused = 8;
+    val fixed = 9;
+    if plain > 0 { nested += 1; }
+    direct = 0;
+    field.x = 2;
+    data[0] = 4;
+    method.bump();
+    val ptr = @mut borrowed;
+    return plain + nested + direct + field.x + method.x + data[0] + $ptr + fixed;
+}"#;
+    let ast = super::valid(source);
+    let warnings = &ast.config.warning_handle().warnings;
+    let candidates: Vec<_> = warnings
+        .iter()
+        .filter_map(|w| match &w.warning {
+            Warning::UnnecessaryVar { name } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(candidates, ["plain"]);
+    assert_eq!(warnings.len(), 2);
+}
+
+#[test]
+fn val_suggestion_in_expression_scope_and_through_reference() {
+    let ast = super::valid(
+        "func main()->i32 { var n=0; var ptr=@mut n; $ptr=1; return if n>0 { var x=n; x } else { 0 }; }",
+    );
+    let mut names: Vec<_> = ast
+        .config
+        .warning_handle()
+        .warnings
+        .iter()
+        .filter_map(|w| match &w.warning {
+            Warning::UnnecessaryVar { name } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["ptr", "x"]);
 }
 
 #[test]

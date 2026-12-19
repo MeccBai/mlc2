@@ -2,7 +2,7 @@ use mlc_syntax::parser::out;
 
 use crate::ast::TypeIndex;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 mod assignment;
 mod compound;
 mod control;
@@ -20,46 +20,69 @@ mod usage;
 pub mod variable;
 mod variant;
 
-/// Read counts drive unused-variable warnings only. Binding publication is
-/// synchronized separately by the worker coordinator.
+/// Diagnostic state shared by all scopes that reference the same binding.
 #[derive(Debug, Default)]
-pub struct ReadCount(AtomicUsize);
+pub struct BindingUsage {
+    reads: AtomicUsize,
+    val_candidate: AtomicBool,
+}
 
-impl ReadCount {
+impl BindingUsage {
+    fn local(candidate: bool) -> Self {
+        Self {
+            reads: AtomicUsize::new(0),
+            val_candidate: AtomicBool::new(candidate),
+        }
+    }
+
+    pub(crate) fn require_mutable(&self) {
+        self.val_candidate.store(false, Ordering::Relaxed);
+    }
+
+    fn can_be_val(&self) -> bool {
+        self.val_candidate.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn increment(&self) {
-        self.0.fetch_add(1, Ordering::Relaxed);
+        self.reads.fetch_add(1, Ordering::Relaxed);
     }
 
     pub(crate) fn get(&self) -> usize {
-        self.0.load(Ordering::Relaxed)
+        self.reads.load(Ordering::Relaxed)
     }
 }
 
-impl From<usize> for ReadCount {
+impl From<usize> for BindingUsage {
     fn from(value: usize) -> Self {
-        Self(AtomicUsize::new(value))
+        Self {
+            reads: AtomicUsize::new(value),
+            ..Self::default()
+        }
     }
 }
 
-impl Clone for ReadCount {
+impl Clone for BindingUsage {
     fn clone(&self) -> Self {
-        self.get().into()
+        Self {
+            reads: AtomicUsize::new(self.get()),
+            val_candidate: AtomicBool::new(self.can_be_val()),
+        }
     }
 }
 
-impl PartialEq for ReadCount {
+impl PartialEq for BindingUsage {
     fn eq(&self, other: &Self) -> bool {
         std::ptr::eq(self, other) || self.get() == other.get()
     }
 }
 
-impl Eq for ReadCount {}
+impl Eq for BindingUsage {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binding {
     pub(crate) constant: BindingConstant,
     /// Source references, excluding scope bookkeeping and constant folding.
-    pub read_count: ReadCount,
+    pub usage: BindingUsage,
     pub declaration_span: out::Span,
     pub name: String,
     pub var_type: TypeIndex,

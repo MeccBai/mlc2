@@ -50,7 +50,7 @@ pub(super) fn build(
             name: format!("$env_{name}"),
             var_type: result.ty.with_immutability(true, symbols),
             declaration_span: entry.name_span,
-            read_count: Default::default(),
+            usage: Default::default(),
             constant: Default::default(),
         });
         child.environment.insert(name, binding.clone());

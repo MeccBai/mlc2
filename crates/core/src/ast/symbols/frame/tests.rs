@@ -11,18 +11,18 @@ fn shared_binding_counts_reads_from_each_worker() {
             let binding = Arc::clone(&shared);
             scope.spawn(move || {
                 for _ in 0..128 {
-                    binding.read_count.increment();
+                    binding.usage.increment();
                 }
             });
         }
     });
-    assert_eq!(shared.read_count.get(), 512);
+    assert_eq!(shared.usage.get(), 512);
 }
 
 fn variable(name: &str) -> Arc<Binding> {
     Arc::new(Binding {
         constant: Default::default(),
-        read_count: Default::default(),
+        usage: Default::default(),
         declaration_span: (0..0).into(),
         name: name.into(),
         var_type: SymbolTable::new().get_base(DataType::Integer, 32, true),

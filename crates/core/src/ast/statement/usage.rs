@@ -15,7 +15,7 @@ impl Statement {
                         && block
                             .branches
                             .iter()
-                            .all(|(_, arm, _)| arm.read_count.get() == 0)
+                            .all(|(_, arm, _)| arm.usage.get() == 0)
                     {
                         config.submit_warning(
                             Warning::UnusedVariable {
@@ -31,9 +31,17 @@ impl Statement {
                         Self::warn_unused(body, config);
                     }
                 }
-                Self::VariableDecl(variable, _) if variable.read_count.get() == 0 => {
+                Self::VariableDecl(variable, _) if variable.usage.get() == 0 => {
                     config.submit_warning(
                         Warning::UnusedVariable {
+                            name: variable.name.clone(),
+                        },
+                        variable.declaration_span,
+                    );
+                }
+                Self::VariableDecl(variable, _) if variable.usage.can_be_val() => {
+                    config.submit_warning(
+                        Warning::UnnecessaryVar {
                             name: variable.name.clone(),
                         },
                         variable.declaration_span,

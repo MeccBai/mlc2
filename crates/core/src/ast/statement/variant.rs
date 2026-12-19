@@ -185,7 +185,7 @@ impl Statement {
             };
             let variable = Arc::new(Binding {
                 constant: Default::default(),
-                read_count: Default::default(),
+                usage: Default::default(),
                 declaration_span: binding.1,
                 name: binding.0.clone(),
                 var_type,

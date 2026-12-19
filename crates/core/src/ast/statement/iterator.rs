@@ -40,7 +40,7 @@ impl Statement {
             build::prepare(config, iterator, ty, span, symbols).map(|(input, _)| input);
         let iterator = Arc::new(Binding {
             constant: Default::default(),
-            read_count: 3.into(),
+            usage: 3.into(),
             declaration_span: span,
             name: format!("$for.{}.{}", binding.0, binding.1.start),
             var_type: ty,
@@ -209,7 +209,7 @@ impl Statement {
         });
         let element = Arc::new(Binding {
             constant: Default::default(),
-            read_count: Default::default(),
+            usage: Default::default(),
             declaration_span: binding.1,
             name: binding.0,
             var_type: element_type,

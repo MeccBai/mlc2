@@ -42,7 +42,7 @@ fn build_body(
             config,
             std::sync::Arc::new(crate::ast::statement::Binding {
                 constant: crate::ast::statement::BindingConstant::Value(value),
-                read_count: Default::default(),
+                usage: Default::default(),
                 declaration_span: span,
                 name,
                 var_type: ty,

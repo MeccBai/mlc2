@@ -357,6 +357,24 @@ fn unused_constant_body_reports_borrow_at_definition_without_execution() {
 }
 
 #[test]
+fn unnecessary_var_is_a_warning_on_the_binding() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let text = "func main()->i32 { var answer=42; var n=0; n+=answer; return n; }";
+    fs::write(&path, text).unwrap();
+    let mut client = Client::new();
+    let report = client.request(
+        "textDocument/diagnostic",
+        json!({"textDocument":{"uri":uri(&path)}}),
+    );
+    let items = report["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{report}");
+    assert_eq!(items[0]["severity"], 2);
+    assert_eq!(items[0]["range"]["start"], position(text, "answer="));
+    assert!(items[0]["message"].as_str().unwrap().contains("Use `val`"));
+}
+
+#[test]
 fn semantic_errors_return_diagnostics_without_discarding_all_results() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");
@@ -620,7 +638,7 @@ fn reflection_macro_binding_indexes_signature_without_expanding_body() {
         .collect();
     for (needle, kind) in [
         ("T> func", 15),
-        ("impl_read!(self)", 16),
+        ("impl_read!($self)", 16),
         ("self)->i32{static", 8),
         ("members_of<T>", 5),
         ("assert(std", 5),
@@ -795,7 +813,7 @@ export driver func generate()->std::reflection::Code<std::reflection::Function>{
 }"#;
     fs::write(&provider, source).unwrap();
     let file = root.join("app.mml");
-    let text = "import make;\ninject make::generate#();\nfunc main()->i32 {var value=generated(); return value;}";
+    let text = "import make;\ninject make::generate#();\nfunc main()->i32 {val value=generated(); return value;}";
     fs::write(&file, text).unwrap();
     let uri = uri(&file);
     let mut client = Client::with_refresh(true);
