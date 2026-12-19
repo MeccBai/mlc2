@@ -459,14 +459,18 @@ impl<'i, 'm> Execution<'i, 'm> {
                 default,
                 ..
             } => {
-                let owner = self.expression_value(body, frame, *value)?.reference()?;
-                let Value::Variant { tag, .. } = self.at(&owner)? else {
-                    return Err(EvalError::Invalid("expected a variant"));
+                let (tag, payload) = match self.expression_value(body, frame, *value)? {
+                    Value::Variant { tag, payload } => (tag, *payload),
+                    Value::Reference(owner) => {
+                        let Value::Variant { tag, .. } = self.at(&owner)? else {
+                            return Err(EvalError::Invalid("expected a variant"));
+                        };
+                        (*tag, Value::Reference(owner.project(0)))
+                    }
+                    _ => return Err(EvalError::Invalid("expected a variant")),
                 };
-                let tag = *tag;
                 for (index, binding, statements) in branches {
                     if UnionType::tag_for_index(*index) == tag {
-                        let payload = Value::Reference(owner.project(0));
                         frame
                             .variables
                             .insert(binding.name.clone(), self.allocate(payload)?);

@@ -16,10 +16,10 @@ func main() -> i32 {
     val answer = divide(42, 6);
     val quotient = answer.unwrap();
     val attempt = divide(42, 0);
-    match (p = @attempt) {
-        std::Success<i32> => { return 1; },
-        std::Failure<i32> => {
-            std::println!("quotient={} error={}", quotient, p->error);
+    match (p = attempt) {
+        std::Success => { return 1; },
+        std::Failure => {
+            std::println!("quotient={} error={}", quotient, p.error);
         }
     }
     return 0;

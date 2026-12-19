@@ -8,7 +8,7 @@ unit Price {
 };
 
 #[operator(Add)]#
-pub Price::func add(self, other: $Price, env fee: i32) -> Price {
+pub Price::func add($self, other: $Price, env fee: i32) -> Price {
     return Price{self->cents + other->cents + fee};
 }
 

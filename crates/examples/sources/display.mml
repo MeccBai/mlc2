@@ -14,7 +14,7 @@ export unit Point {
     pub y: i32;
 };
 
-api Point::func format(self) -> std::String {
+api Point::func format($self) -> std::String {
     return format!("Point({},{})", self -> x, self -> y);
 }
 

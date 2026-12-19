@@ -76,7 +76,7 @@ impl Statement {
                 Operator::AddressOf
             };
             let symbol = symbols.get_interface(index, generic);
-            if !symbol.has_self || !symbol.params.is_empty() {
+            if !symbol.receiver.present() || symbol.receiver.owned() || !symbol.params.is_empty() {
                 return invalid_iterator(config, mode, &format!("{name}: invalid signature"), span);
             }
             let variable = OperandSource::Result {
@@ -168,9 +168,9 @@ impl Statement {
                         config,
                         mode,
                         if mode == TempForBinding::MutRef {
-                            "get_mut(mut self) must return $mut T"
+                            "get_mut($mut self) must return $mut T"
                         } else {
-                            "get_ref(self) must return $T"
+                            "get_ref($self) must return $T"
                         },
                         span,
                     );
@@ -190,8 +190,11 @@ impl Statement {
                 name: name.into(),
                 ret_type: returned,
                 params: vec![],
-                has_self: true,
-                mutable: mutable_self,
+                receiver: if mutable_self {
+                    crate::parser::out::ReceiverKind::Exclusive
+                } else {
+                    crate::parser::out::ReceiverKind::Shared
+                },
                 owner: false,
             };
             if let Some(reason) = requirement.signature_failure(index, name, symbols) {

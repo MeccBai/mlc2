@@ -360,13 +360,11 @@ fn union_target(
         return None;
     }
     let template =
-        crate::ast::symbols::resolver::generic_unit(config, &segments.join("::"), symbols)?;
-    let mut matches = candidates
-        .iter()
-        .copied()
-        .filter(|&ty| crate::infer::application(ty, symbols) == Some(template));
-    let only = matches.next()?;
-    matches.next().is_none().then_some(only)
+        crate::ast::symbols::resolver::generic_unit(config, &segments.join("::"), symbols);
+    match crate::infer::union_template(template, candidates, symbols) {
+        crate::infer::UnionTemplate::Unique(tag) => Some(candidates[tag]),
+        _ => None,
+    }
 }
 
 fn union(

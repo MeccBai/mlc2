@@ -48,7 +48,7 @@ fn compound_assignment_rejects_mutation_of_its_borrowed_left_operand() {
         r#"
         unit Pair { pub value:i32; }
         #[operator(Add)]#
-        pub Pair::func add(self, other:$Pair)->Pair {
+        pub Pair::func add($self, other:$Pair)->Pair {
             return Pair{self->value + other->value};
         }
         func change_pair(p:$mut Pair)->Pair { $p=Pair{100}; return Pair{2}; }
@@ -85,7 +85,7 @@ fn arithmetic_and_places_run_with_single_target_evaluation() {
         r#"
 unit Pair { pub value:i32; }
 #[operator(Add)]#
-pub Pair::func add(self, other:$Pair, env extra:i32)->Pair {
+pub Pair::func add($self, other:$Pair, env extra:i32)->Pair {
     return Pair{self->value + other->value + extra};
 }
 func index(count:$mut i32)->i32 { $count += 1; return 0; }

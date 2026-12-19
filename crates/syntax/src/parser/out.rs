@@ -10,7 +10,9 @@ use crate::ImportModule;
 pub use crate::lexer::Span;
 
 pub use expr::{TempCallee, TempExpr, TempLiteralKind};
-pub use func::{TempFunc, TempFuncSymbol, TempInterface, TempInterfaceSymbol, TempParam};
+pub use func::{
+    ReceiverKind, TempFunc, TempFuncSymbol, TempInterface, TempInterfaceSymbol, TempParam,
+};
 pub use stmt::{TempEnvBinding, TempForBinding, TempMatchPattern, TempScope, TempStmt};
 pub use types::{TempArrayLength, TempPath, TempType};
 

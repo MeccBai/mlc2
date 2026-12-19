@@ -41,7 +41,7 @@ inject logos::generate#(std::meta::code_of(Token));
 
 | 对象 | 特有内容 |
 | --- | --- |
-| Function、Interface | 泛型参数、形参、返回类型、constant、完整函数体。方法另有 owner、has_self、mut_self，普通形参不含 self |
+| Function、Interface | 泛型参数、形参、返回类型、constant、完整函数体。方法另有 owner、has_self、mut_self、owned_self（按值接收时为 true），普通形参不含 self |
 | Unit、Enum、Union | 字段、枚举底层类型及变体、联合成员类型，保留适用的泛型参数 |
 | Generic、GenericParam | 类型及方法要求、参数约束、const_type、allow_reference |
 | Resource | 资源类型、null 哨兵、release、ffi 三态、no_send 和泛型参数 |

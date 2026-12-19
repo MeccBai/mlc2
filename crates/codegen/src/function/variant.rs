@@ -6,12 +6,23 @@ impl FunctionGenerator<'_> {
         &mut self,
         value: Expr,
         owner: TypeIndex,
+        owned: bool,
         branches: &[(usize, VariableId, Vec<Stmt>)],
         default: Option<&[Stmt]>,
     ) {
-        let value = self.expression(value);
-        let pointer = self.load(&value);
         let llvm_type = IrGenerator::type_lowering(owner, self.package);
+        let storage = if owned {
+            let slot = self.storage_aligned(llvm_type.clone(), Some(owner.align(self.package)));
+            self.store_range(value, &slot, true);
+            slot
+        } else {
+            self.expression(value)
+        };
+        let pointer = if owned {
+            IrValue::Reg(storage.reg.unwrap())
+        } else {
+            self.load(&storage)
+        };
         let tag_slot = self.allocate();
         self.code.push(Instruction::Gep {
             target: tag_slot,
@@ -80,25 +91,38 @@ impl FunctionGenerator<'_> {
             self.block(label);
             let mark = self.variables.position();
             let debug_scope = self.begin_debug_scope(Some(variable.declaration));
-            let storage = self.storage(LlvmType::Ptr);
-            self.code.push(Instruction::Store {
-                pointer: IrValue::Reg(storage.reg.unwrap()),
-                value: TypedValue {
-                    ty: LlvmType::Ptr,
-                    value: IrValue::Reg(payload),
-                },
-                align: None,
-            });
+            // The active payload is the branch local. Only that local owns it.
+            let storage = if owned {
+                LlvmValue {
+                    code: vec![],
+                    ty: IrGenerator::type_lowering(variable.ty, self.package),
+                    reg: Some(payload),
+                    in_reg: false,
+                }
+            } else {
+                let storage = self.storage(LlvmType::Ptr);
+                self.code.push(Instruction::Store {
+                    pointer: IrValue::Reg(storage.reg.unwrap()),
+                    value: TypedValue {
+                        ty: LlvmType::Ptr,
+                        value: IrValue::Reg(payload),
+                    },
+                    align: None,
+                });
+                storage
+            };
             self.debug_variable(variable, &storage, None);
             self.bind(variable.name.clone(), variable.ty, storage);
-            falls |= self.scope(body, end.clone());
-            self.bindings.remove(&variable.name);
-            self.variables.restore(mark);
+            falls |= self.scope_from(body, end.clone(), mark);
             self.end_debug_scope(debug_scope);
         }
         self.block(invalid);
         if let Some(body) = default {
-            falls |= self.scope(body, end.clone());
+            let mark = self.variables.position();
+            if owned && owner.has_res(self.package) {
+                self.variables.push("$unmatched".into(), owner, storage);
+            }
+            falls |= self.scope_from(body, end.clone(), mark);
         } else {
             self.code.push(Instruction::Unreachable);
             self.terminated = true;

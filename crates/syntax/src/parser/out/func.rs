@@ -48,6 +48,36 @@ pub struct TempInterface {
     pub body: Option<TempScope>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ReceiverKind {
+    None,
+    Shared,
+    Exclusive,
+    Value,
+    MutableValue,
+}
+
+impl ReceiverKind {
+    pub fn present(self) -> bool {
+        self != Self::None
+    }
+    pub fn mutable(self) -> bool {
+        matches!(self, Self::Exclusive | Self::MutableValue)
+    }
+    pub fn owned(self) -> bool {
+        matches!(self, Self::Value | Self::MutableValue)
+    }
+    pub fn spelling(self) -> &'static str {
+        match self {
+            Self::None => "",
+            Self::Shared => "$self",
+            Self::Exclusive => "$mut self",
+            Self::Value => "self",
+            Self::MutableValue => "mut self",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempInterfaceSymbol {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -56,10 +86,9 @@ pub struct TempInterfaceSymbol {
     pub owner: Option<Spanned<TempPath>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owner_args: Vec<Spanned<TempType>>,
-    pub has_self: bool,
+    pub receiver: ReceiverKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receiver_span: Option<Span>,
-    pub mutable: bool,
     pub name: String,
     pub name_span: Span,
     pub generics: Vec<TempGenericParam>,
@@ -124,13 +153,14 @@ impl TempFuncSymbol {
 impl TempInterfaceSymbol {
     pub fn dump(&self) -> String {
         format!(
-            "{}\n    Owner: {:?}\n    Has self: {}\n    Mutable: {}\n    Visibility: {:?}\n    Generics: [{}]\n    Parameters: [{}]\n    Return Type: {}\n    Attributes: {:?}",
+            "{}\n    Owner: {:?}\n    Has self: {}\n    Receiver: {}\n    Mutable: {}\n    Visibility: {:?}\n    Generics: [{}]\n    Parameters: [{}]\n    Return Type: {}\n    Attributes: {:?}",
             self.name,
             self.owner
                 .as_ref()
                 .map(|(owner, _)| owner.segments.join("::")),
-            self.has_self,
-            self.mutable,
+            self.receiver.present(),
+            self.receiver.spelling(),
+            self.receiver.mutable(),
             self.visibility,
             self.generics
                 .iter()

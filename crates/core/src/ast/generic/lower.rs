@@ -222,8 +222,7 @@ fn interface_compatible(
     symbols: &dyn Resolution,
     exact: bool,
 ) -> bool {
-    a.has_self == b.has_self
-        && a.mutable == b.mutable
+    a.receiver == b.receiver
         && a.params.len() == b.params.len()
         && match (a.ret_type, b.ret_type) {
             (None, None) => true,

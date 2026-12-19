@@ -9,42 +9,42 @@ doc {
 }
 export generic Hashable {
     std::utils::Equatable;
-    func hash(self) -> u64;
+    func hash($self) -> u64;
 };
 
-api i8::func hash(self) -> u64 {
+api i8::func hash($self) -> u64 {
     return cast<u64>($self);
 }
 
-api i16::func hash(self) -> u64 {
+api i16::func hash($self) -> u64 {
     return cast<u64>($self);
 }
 
-api i32::func hash(self) -> u64 {
+api i32::func hash($self) -> u64 {
     return cast<u64>($self);
 }
 
-api i64::func hash(self) -> u64 {
+api i64::func hash($self) -> u64 {
     return cast<u64>($self);
 }
 
-api u8::func hash(self) -> u64 {
+api u8::func hash($self) -> u64 {
     return cast<u64>($self);
 }
 
-api u16::func hash(self) -> u64 {
+api u16::func hash($self) -> u64 {
     return cast<u64>($self);
 }
 
-api u32::func hash(self) -> u64 {
+api u32::func hash($self) -> u64 {
     return cast<u64>($self);
 }
 
-api u64::func hash(self) -> u64 {
+api u64::func hash($self) -> u64 {
     return $self;
 }
 
-api std::base::String::func hash(self) -> u64 {
+api std::base::String::func hash($self) -> u64 {
     val text = self->view();
     var result:u64 = 0;
     var i:u64 = 0;
@@ -90,7 +90,7 @@ export HashMap<K,V>::func new_with_cap(capacity:u64) -> HashMap<K,V> {
     return HashMap{entries, slots, 0, count};
 }
 
-api HashMap<K,V>::func len(self) -> u64 {
+api HashMap<K,V>::func len($self) -> u64 {
     return self->length;
 }
 
@@ -102,7 +102,7 @@ func<K:Hashable> same_key(left:$K, right:$K) -> bool {
     return $left == $right;
 }
 
-HashMap<K,V>::func slot(self, key:$K) -> u64 {
+HashMap<K,V>::func slot($self, key:$K) -> u64 {
     var i = bucket(key, self->capacity);
     while (self->slots[i] != 0) {
         if (same_key(@self->entries[self->slots[i] - 1].key, key)) { return i; }
@@ -114,7 +114,7 @@ HashMap<K,V>::func slot(self, key:$K) -> u64 {
 doc {
     summary: "Insert a new key or replace the value of an equal key.",
 }
-api HashMap<K,V>::func insert(mut self, key:K, value:V) {
+api HashMap<K,V>::func insert($mut self, key:K, value:V) {
     var index = self->slot(@key);
     if (self->slots[index] != 0) {
         self->entries[self->slots[index] - 1].value = value;
@@ -149,11 +149,11 @@ api HashMap<K,V>::func insert(mut self, key:K, value:V) {
     self->slots[index] = self->length;
 }
 
-api HashMap<K,V>::func contains_key(self, key:K) -> bool {
+api HashMap<K,V>::func contains_key($self, key:K) -> bool {
     return self->slots[self->slot(@key)] != 0;
 }
 
-api HashMap<K,V>::func get(self, key:K) -> std::utils::Option<$V> {
+api HashMap<K,V>::func get($self, key:K) -> std::utils::Option<$V> {
     val i = self->slot(@key);
     if (self->slots[i] != 0) {
         return std::utils::Option{@self->entries[self->slots[i] - 1].value};
@@ -161,7 +161,7 @@ api HashMap<K,V>::func get(self, key:K) -> std::utils::Option<$V> {
     return std::utils::Option{std::utils::None{}};
 }
 
-api HashMap<K,V>::func get_mut(mut self, key:K) -> std::utils::Option<$mut V> {
+api HashMap<K,V>::func get_mut($mut self, key:K) -> std::utils::Option<$mut V> {
     val i = self->slot(@key);
     if (self->slots[i] != 0) {
         return std::utils::Option{@mut self->entries[self->slots[i] - 1].value};

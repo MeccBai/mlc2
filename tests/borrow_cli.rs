@@ -158,11 +158,11 @@ func helper(a:$i32,b:$i32)->$i32 {return a;}
 export func choose(a:$i32,b:$i32,c:bool)->$i32 {if(c){return a;}return b;}
 export unit Pair { pub x:$i32; };
 export func wrap(a:$i32,b:$i32)->Pair {return Pair{a};}
-api Pair::func read(self,b:$i32)->$i32 {return self->x;}
-api Pair::func reborrow(self)->$i32 {return @self->x[0];}
+api Pair::func read($self,b:$i32)->$i32 {return self->x;}
+api Pair::func reborrow($self)->$i32 {return @self->x[0];}
 export unit Owned { pub allocation:res $mut i32; pub data:$i32; };
-api Owned::func passthrough(self)->$i32 {return self->data;}
-api Owned::func borrowed(self)->$i32 {return @self->data[0];}
+api Owned::func passthrough($self)->$i32 {return self->data;}
+api Owned::func borrowed($self)->$i32 {return @self->data[0];}
 export func second(a:$i32,b:$i32)->$i32 {return first(b,a);}
 export func chain(a:$i32,b:$i32)->$i32 {return second(b,a);}
 export func forward(p:$Pair,b:$i32)->$i32 {return p->read(b);}

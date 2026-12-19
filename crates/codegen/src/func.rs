@@ -175,17 +175,28 @@ impl LlvmFunc {
                 result.result.ty = lowered;
             }
         }
-        if let Some(owner) = receiver {
-            result.receiver = Some(ParamMapping {
-                source: owner,
+        let mapping = |ty: TypeIndex| -> Result<ParamMapping, DeclarationError> {
+            check_c_type(ty, c_abi, symbols)?;
+            let layout = ty.layout(symbols.arenas());
+            let mode = if c_abi || layout.size <= ABI_DIRECT_SIZE_LIMIT {
+                ParameterMode::Direct
+            } else if !symbols.get_type(ty).is_immutable() || ty.has_res(symbols) {
+                // Even a read-only owner can move its fields or run a destructor.
+                ParameterMode::CopyPointer
+            } else {
+                ParameterMode::ReadOnlyPointer
+            };
+            Ok(ParamMapping {
+                source: ty,
                 lowered: vec![AbiParameter {
                     noalias: false,
-                    ty: IrGenerator::type_lowering(owner, symbols),
-                    mode: ParameterMode::Direct,
-                    align: owner.align(symbols.arenas()),
+                    ty: IrGenerator::type_lowering(ty, symbols),
+                    mode,
+                    align: layout.align,
                 }],
-            });
-        }
+            })
+        };
+        result.receiver = receiver.map(mapping).transpose()?;
         for (i, (ty, name)) in params.iter().enumerate() {
             if name == "..." {
                 if i + 1 != params.len() || !ty.is_empty() {
@@ -194,24 +205,7 @@ impl LlvmFunc {
                 result.variadic = true;
                 continue;
             }
-            check_c_type(*ty, c_abi, symbols)?;
-            let layout = ty.layout(symbols.arenas());
-            let mode = if c_abi || layout.size <= ABI_DIRECT_SIZE_LIMIT {
-                ParameterMode::Direct
-            } else if !symbols.get_type(*ty).is_immutable() {
-                ParameterMode::CopyPointer
-            } else {
-                ParameterMode::ReadOnlyPointer
-            };
-            result.params.push(ParamMapping {
-                source: *ty,
-                lowered: vec![AbiParameter {
-                    noalias: false,
-                    ty: IrGenerator::type_lowering(*ty, symbols),
-                    mode,
-                    align: layout.align,
-                }],
-            });
+            result.params.push(mapping(*ty)?);
         }
         Ok(result)
     }

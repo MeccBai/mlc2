@@ -9,7 +9,7 @@ unit Count {
 };
 
 #[operator(Add)]#
-pub Count::func plus(self, other: $Count) -> Count {
+pub Count::func plus($self, other: $Count) -> Count {
     return Count{self->n + other->n};
 }
 

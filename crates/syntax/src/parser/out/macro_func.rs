@@ -22,7 +22,7 @@ pub struct TempMacroFunc {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempMacroReceiver {
     pub type_parameter: String,
-    pub mutable: bool,
+    pub kind: super::ReceiverKind,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

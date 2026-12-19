@@ -71,10 +71,7 @@ where
     let typed = operator(Token::LAngle)
         .ignore_then(spanned_ident().map(|(name, _)| name))
         .then_ignore(operator(Token::RAngle));
-    let receiver = keyword(Token::Mut)
-        .or_not()
-        .then_ignore(ident("self"))
-        .map(|mutable| mutable.is_some());
+    let receiver = super::func::receiver().map(|(kind, _)| kind);
     let params = parameter
         .clone()
         .separated_by(operator(Token::Comma))
@@ -111,7 +108,7 @@ where
                 let receiver = match (type_parameter, mutable) {
                     (Some(type_parameter), Some(mutable)) => Some(TempMacroReceiver {
                         type_parameter,
-                        mutable,
+                        kind: mutable,
                     }),
                     (None, None) => None,
                     _ => {

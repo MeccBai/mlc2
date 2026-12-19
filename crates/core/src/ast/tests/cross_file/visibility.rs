@@ -12,11 +12,11 @@ fn external_instance_calls_require_export_and_public_independently() {
         let mut owner = ast(
             1,
             "b",
-            &format!("export unit One {{}}; {visibility} One::func f(self) {{}}"),
+            &format!("export unit One {{}}; {visibility} One::func f($self) {{}}"),
         );
         publish(&mut package, &mut owner);
         for (id, source, allowed) in [
-            (2, "b::One::func m(self) { self->f(); }", self_allowed),
+            (2, "b::One::func m($self) { self->f(); }", self_allowed),
             (3, "func m(x:$b::One) { x->f(); }", object_allowed),
             (4, "func m(x:$b::One) { b::One::f(x); }", object_allowed),
         ] {
@@ -127,14 +127,14 @@ fn composed_constraints_keep_export_visibility_and_cross_file_signature_identity
     let mut owner = ast(
         1,
         "owner",
-        "generic Hidden{std::generic::is_integer;}export generic Integer=Hidden;export generic Reader{pub func read(self)->i32;}",
+        "generic Hidden{std::generic::is_integer;}export generic Integer=Hidden;export generic Reader{pub func read($self)->i32;}",
     );
     publish(&mut package, &mut owner);
     package.set_imports(FileId::new(2), [FileId::new(1)]);
     let mut caller = ast(
         2,
         "caller",
-        "generic Same{pub func read(self)->i32;}generic Both=owner::Reader && Same;generic Number=owner::Integer;unit P{};pub P::func read(self)->i32{return 42;}func<T:Both> verify(value:T){}func<T:Number> number(value:T){}func main(){verify(P{});number(42);}",
+        "generic Same{pub func read($self)->i32;}generic Both=owner::Reader && Same;generic Number=owner::Integer;unit P{};pub P::func read($self)->i32{return 42;}func<T:Both> verify(value:T){}func<T:Number> number(value:T){}func main(){verify(P{});number(42);}",
     );
     publish(&mut package, &mut caller);
     analyze(&mut package, &mut caller);

@@ -170,6 +170,25 @@ fn policy_program(source: &str) -> std::process::Output {
 }
 
 #[test]
+fn owned_match_drops_only_the_active_payload_once() {
+    let out = policy_program(r#"import c_std::io;
+resource File:i32 {null=-1;deconstruct=close(self);}
+#[unsafe]# func close(fd:i32)->i32{c_std::io::putchar(48+fd);return 0;}
+unit Holder{pub file:res<File>;};
+union Choice[Holder,bool];
+func make(n:i32)->Choice{var h:res<File> = n;return Choice{Holder{h}};}
+pub Choice::func take(self)->Holder{match(p=self){Holder=>{return p;},bool=>{var h:res<File> = -1;return Holder{h};}}}
+func main()->i32{
+    anonymous {var a=make(1);var h=a.take();}
+    match(p=make(2)){Holder=>{},bool=>{}}
+    match(p=make(3)){_=>{}}
+    return 0;
+}"#);
+    assert!(out.status.success(), "{out:?}");
+    assert!(out.stdout.ends_with(b"123"), "{out:?}");
+}
+
+#[test]
 fn resource_policy_preserves_zero_handle_and_resets_nested_moves() {
     let out = policy_program(
         r#"

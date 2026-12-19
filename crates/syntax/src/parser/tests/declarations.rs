@@ -45,7 +45,7 @@ fn parses_import() {
 #[test]
 fn env_parameters_are_marked_on_function_and_interface_signatures() {
     let module = parse_ok(
-        "func request(path:str, env KEY:str, env API:str) {} Client::func request(self, path:str, env KEY:str);",
+        "func request(path:str, env KEY:str, env API:str) {} Client::func request($self, path:str, env KEY:str);",
     );
     let TempGlobalStmt::Func(function) = &module[0].0 else {
         panic!("expected function");
@@ -56,7 +56,7 @@ fn env_parameters_are_marked_on_function_and_interface_signatures() {
     let TempGlobalStmt::Interface(method) = &module[1].0 else {
         panic!("expected interface");
     };
-    assert!(method.symbol.has_self);
+    assert!(method.symbol.receiver.present());
     assert!(!method.symbol.params[0].environment);
     assert!(method.symbol.params[1].environment);
 }
@@ -77,7 +77,7 @@ fn env_parameters_must_form_the_tail() {
 #[test]
 fn variadic_marker_is_the_last_function_or_interface_parameter() {
     let module = parse_ok(
-        "func tt(...) -> int; func mixed(a:i32, ...) -> int; Point::func method(self, a:i32, ...); generic G { func required(self, ...); };",
+        "func tt(...) -> int; func mixed(a:i32, ...) -> int; Point::func method($self, a:i32, ...); generic G { func required($self, ...); };",
     );
 
     let TempGlobalStmt::Func(first) = &module[0].0 else {
@@ -96,7 +96,7 @@ fn variadic_marker_is_the_last_function_or_interface_parameter() {
     let TempGlobalStmt::Interface(method) = &module[2].0 else {
         panic!("expected an interface");
     };
-    assert!(method.symbol.has_self);
+    assert!(method.symbol.receiver.present());
     assert_eq!(method.symbol.params[1].name, "...");
     assert!(method.symbol.params[1].ty.is_none());
 
@@ -143,8 +143,8 @@ fn only_interfaces_accept_pub_and_api_visibility() {
         }
     }
 
-    parse_ok("pub Point::func inspect(self);");
-    parse_ok("api Point::func inspect(self);");
+    parse_ok("pub Point::func inspect($self);");
+    parse_ok("api Point::func inspect($self);");
     parse_ok("export func run();");
 }
 
@@ -237,7 +237,7 @@ fn parses_explicit_generics_method_mutability_enum_and_c_abi() {
     let module = parse_ok(
         "generic number { std::generic::is_integer; }; \
          #[c_abi]# func<T:number> identity(value:T) -> T { return value; } \
-         unit Point { x:i32; }; Point::func set(mut self, value:i32) {} \
+         unit Point { x:i32; }; Point::func set($mut self, value:i32) {} \
          enum State { Waiting, Running };",
     );
 
@@ -260,8 +260,8 @@ fn parses_explicit_generics_method_mutability_enum_and_c_abi() {
         panic!("expected a method");
     };
     assert_eq!(method.symbol.owner.as_ref().unwrap().0.segments, ["Point"]);
-    assert!(method.symbol.has_self);
-    assert!(method.symbol.mutable);
+    assert!(method.symbol.receiver.present());
+    assert!(method.symbol.receiver.mutable());
     assert_eq!(method.symbol.params.len(), 1);
     assert_eq!(method.symbol.params[0].name, "value");
 
@@ -277,7 +277,7 @@ fn parses_explicit_generics_method_mutability_enum_and_c_abi() {
 #[test]
 fn generic_interface_requirement_has_only_a_symbol() {
     let module = parse_ok(
-        "generic Addable { pub func add(mut self, rhs:i32) -> i32; Point::func make() -> Point; };",
+        "generic Addable { pub func add($mut self, rhs:i32) -> i32; Point::func make() -> Point; };",
     );
     let TempGlobalStmt::Generic(generic) = &module[0].0 else {
         panic!("expected a generic declaration");
@@ -286,8 +286,8 @@ fn generic_interface_requirement_has_only_a_symbol() {
         panic!("expected an interface requirement");
     };
     assert!(symbol.owner.is_none());
-    assert!(symbol.has_self);
-    assert!(symbol.mutable);
+    assert!(symbol.receiver.present());
+    assert!(symbol.receiver.mutable());
     assert_eq!(symbol.visibility, out::TempVisibility::Public);
     assert_eq!(symbol.name, "add");
     assert_eq!(symbol.params[0].name, "rhs");
@@ -296,14 +296,14 @@ fn generic_interface_requirement_has_only_a_symbol() {
         panic!("expected an owned interface requirement");
     };
     assert_eq!(owned.owner.as_ref().unwrap().0.segments, ["Point"]);
-    assert!(!owned.has_self);
-    assert!(!owned.mutable);
+    assert!(!owned.receiver.present());
+    assert!(!owned.receiver.mutable());
     assert!(owned.params.is_empty());
 }
 
 #[test]
 fn preserves_generic_requirement_and_constraint_spans() {
-    let source = "generic G { std::generic::max_bits<16>; func verify(self); }; unit U<T:G> {};";
+    let source = "generic G { std::generic::max_bits<16>; func verify($self); }; unit U<T:G> {};";
     let module = parse_ok(source);
     let TempGlobalStmt::Generic(generic) = &module[0].0 else {
         panic!("expected a generic declaration");
@@ -314,7 +314,7 @@ fn preserves_generic_requirement_and_constraint_spans() {
     );
     assert_eq!(
         &source[generic.requirements[1].1.into_range()],
-        "func verify(self);"
+        "func verify($self);"
     );
 
     let TempGlobalStmt::Unit(unit) = &module[1].0 else {
@@ -329,8 +329,8 @@ fn preserves_generic_requirement_and_constraint_spans() {
 #[test]
 fn preserves_declaration_and_nested_name_spans() {
     let source = "unit Point<T> { x:i32; }; func run(value:i32,...) {} \
-                  Point::func get(self, index:i32) {} \
-                  generic Numeric { func verify(self); }; \
+                  Point::func get($self, index:i32) {} \
+                  generic Numeric { func verify($self); }; \
                   enum State { Ready }; using Alias = i32; global var count:i32 = 0;";
     let module = parse_ok(source);
     let at = |span: out::Span| &source[span.into_range()];
@@ -387,12 +387,12 @@ fn distinguishes_free_functions_and_interfaces_without_receivers() {
         if function.symbol.name == "make" && function.body.is_some()));
     assert!(matches!(&module[1].0, TempGlobalStmt::Interface(interface)
         if interface.symbol.owner.as_ref().unwrap().0.segments == ["Point"]
-            && !interface.symbol.has_self && !interface.symbol.mutable && interface.body.is_some()));
+            && !interface.symbol.receiver.present() && !interface.symbol.receiver.mutable() && interface.body.is_some()));
 }
 
 #[test]
 fn interface_owner_keeps_its_own_span() {
-    let source = "pkg::Point::func read(self);";
+    let source = "pkg::Point::func read($self);";
     let module = parse_ok(source);
     let TempGlobalStmt::Interface(interface) = &module[0].0 else {
         panic!("expected an interface");
@@ -405,8 +405,8 @@ fn interface_owner_keeps_its_own_span() {
 #[test]
 fn receiver_flags_live_only_on_interface_symbol() {
     let module = parse_ok(
-        "Point::func read(self, value:i32) {} \
-         Point::func write(mut self, value:i32) {} \
+        "Point::func read($self, value:i32) {} \
+         Point::func write($mut self, value:i32) {} \
          Point::func make(value:i32) {}",
     );
     for ((item, _), (has_self, mutable)) in
@@ -417,8 +417,8 @@ fn receiver_flags_live_only_on_interface_symbol() {
         let TempGlobalStmt::Interface(interface) = item else {
             panic!("expected an interface");
         };
-        assert_eq!(interface.symbol.has_self, has_self);
-        assert_eq!(interface.symbol.mutable, mutable);
+        assert_eq!(interface.symbol.receiver.present(), has_self);
+        assert_eq!(interface.symbol.receiver.mutable(), mutable);
         assert_eq!(interface.symbol.params.len(), 1);
         assert_eq!(interface.symbol.params[0].name, "value");
     }
@@ -426,7 +426,7 @@ fn receiver_flags_live_only_on_interface_symbol() {
 
 #[test]
 fn temp_dump_includes_interface_and_generic_requirements() {
-    let module = parse_ok("generic G { func run(self); }; Point::func run(self) {}");
+    let module = parse_ok("generic G { func run($self); }; Point::func run($self) {}");
     let generic_dump = module[0].0.dump();
     assert!(generic_dump.contains("Interface Requirement: run"));
     assert!(generic_dump.contains("Has self: true"));
@@ -441,7 +441,7 @@ fn temp_dump_includes_interface_and_generic_requirements() {
 fn temp_dump_covers_every_global_item() {
     let module = parse_ok(
         "import std::io; unit Point { x:i32; }; func run() {} \
-         Point::func get(self) {} using Number = i32; \
+         Point::func get($self) {} using Number = i32; \
          generic Numeric { std::generic::is_integer; }; \
          enum State { Ready }; global var count:i32 = 0;",
     );
@@ -471,7 +471,7 @@ fn temp_dump_covers_every_global_item() {
 #[test]
 fn rejects_self_outside_first_interface_parameter() {
     for source in [
-        "func invalid(self) {}",
+        "func invalid($self) {}",
         "Point::func invalid(value:i32, self) {}",
         "generic G { func invalid(value:i32, mut self); };",
     ] {
@@ -482,7 +482,7 @@ fn rejects_self_outside_first_interface_parameter() {
 }
 
 #[test]
-fn rejects_explicit_reference_syntax_for_method_receiver() {
+fn rejects_ampersand_and_explicit_self_annotations() {
     assert!(tokenize("Point::func set(&self) {}").is_err());
     for source in [
         "Point::func set(self:$Point) {}",

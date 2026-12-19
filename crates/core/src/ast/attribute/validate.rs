@@ -66,11 +66,11 @@ pub(crate) fn operator(
     let reason = if file != config.file_id() {
         Some("declare the method in the Unit's defining module")
     } else if !public || !has_self {
-        Some("the method must be public and take self")
+        Some("the method must be public and borrow self")
     } else if !mutable && matches!(operator, mlc_syntax::operators::Operator::IndexMut) {
-        Some("IndexMut requires mut self")
+        Some("IndexMut requires $mut self")
     } else if mutable && !matches!(operator, mlc_syntax::operators::Operator::IndexMut) {
-        Some("the method must take read-only self")
+        Some("the method must take $self")
     } else if unit
         .application
         .as_ref()

@@ -78,11 +78,10 @@ pub struct InterfaceSymbol {
     pub macro_generated: bool,
     pub span: Span,
     pub public: bool,
-    pub has_self: bool,
-    pub mutable: bool,
+    pub receiver: crate::parser::out::ReceiverKind,
     pub exported: bool,
     pub owner: TypeIndex,
-    /// Implicit, non-owning first parameter. The owner remains the lookup key.
+    /// Implicit first parameter. The owner remains the lookup key.
     pub receiver_type: Option<TypeIndex>,
     pub receiver_span: Option<Span>,
     pub attributes: HashSet<FuncAttribute>,
@@ -280,6 +279,21 @@ impl FuncBody {
     }
 }
 
+fn receiver_type(
+    kind: crate::parser::out::ReceiverKind,
+    owner: TypeIndex,
+    symbols: &mut dyn Resolution,
+) -> Option<TypeIndex> {
+    if owner.is_empty() || !kind.present() {
+        return None;
+    }
+    Some(if kind.owned() {
+        owner.with_immutability(!kind.mutable(), symbols)
+    } else {
+        owner.make_ref(symbols, kind.mutable())
+    })
+}
+
 impl InterfaceSymbol {
     pub fn has_generics(&self) -> bool {
         !self.generics.is_empty() || !self.const_generics.is_empty()
@@ -383,8 +397,7 @@ impl InterfaceSymbol {
             })
             .unwrap_or(TypeIndex::empty());
         if attributes.contains(&FuncAttribute::Unlock)
-            && (!prototype.has_self
-                || !prototype.mutable
+            && (prototype.receiver != crate::parser::out::ReceiverKind::Exclusive
                 || !owner.is_async(symbols)
                 || attribute::validate::unit_origin(owner, symbols)
                     .is_none_or(|(file, _)| file != config.file_id()))
@@ -407,8 +420,8 @@ impl InterfaceSymbol {
                 ret_type,
                 operator,
                 public,
-                prototype.has_self,
-                prototype.mutable,
+                prototype.receiver.present() && !prototype.receiver.owned(),
+                prototype.receiver.mutable(),
                 name_span,
             );
         }
@@ -454,8 +467,7 @@ impl InterfaceSymbol {
             symbols,
             name_span,
         );
-        let receiver_type = (prototype.has_self && !owner.is_empty())
-            .then(|| owner.make_ref(symbols, prototype.mutable));
+        let receiver_type = receiver_type(prototype.receiver, owner, symbols);
         (
             Self {
                 span: name_span,
@@ -471,8 +483,7 @@ impl InterfaceSymbol {
                 public,
                 exported,
                 macro_generated: prototype.macro_generated,
-                mutable: prototype.mutable,
-                has_self: prototype.has_self,
+                receiver: prototype.receiver,
                 owner: owner,
                 receiver_type,
                 receiver_span: prototype.receiver_span,

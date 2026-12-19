@@ -69,6 +69,7 @@ export unit Interface {
     pub return_type: String;
     pub has_self: bool;
     pub mut_self: bool;
+    pub owned_self: bool;
     pub attributes: Vec<Attribute>;
     pub body: String;
 };

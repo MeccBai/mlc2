@@ -91,6 +91,17 @@ fn contract(
     } else {
         template.instantiate_requirement(&args, config, s, &Default::default(), arg.1)?
     };
+    if s.get_generic(requirement)
+        .requires
+        .iter()
+        .any(|rule| matches!(rule, Constraints::Interface(m) if m.receiver.owned()))
+    {
+        return reject(
+            config,
+            arg.1,
+            "a virtual method must borrow its receiver with $self or $mut self",
+        );
+    }
     let local = &s.get_generic(template).name;
     let mut name = s
         .file_config(template.file_id())
@@ -164,9 +175,9 @@ pub(crate) fn pointer_type(
         row.exported = true;
         for rule in s.get_generic(contract.requirement).requires.clone() {
             if let Constraints::Interface(m) = rule
-                && m.has_self
+                && m.receiver.present()
             {
-                let mut params = vec![byte.make_ref(s, m.mutable)];
+                let mut params = vec![byte.make_ref(s, m.receiver.mutable())];
                 params.extend(m.params.iter().map(|p| p.0));
                 let ty = FunctionType::declare(params, m.ret_type, false, s);
                 row.members.push(field(&m.name, ty));
@@ -411,7 +422,7 @@ fn build(
         let mut methods = vec![];
         for rule in &s.get_generic(contract.requirement).requires {
             if let Constraints::Interface(m) = rule
-                && m.has_self
+                && m.receiver.present()
             {
                 methods.push(implementations[&m.name]);
             }

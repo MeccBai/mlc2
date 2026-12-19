@@ -45,7 +45,7 @@ mlc run swap.mml
 | 类型与资源 | [units](../../crates/examples/sources/units.mml) | 字段顺序初始化与 pub |
 | 类型与资源 | [generic-units](../../crates/examples/sources/generic_units.mml) | Box<T> 构造与结构化泛型推断 |
 | 类型与资源 | [index-operators](../../crates/examples/sources/index_operators.mml) | Index、IndexMut 与显式解引用 |
-| 类型与资源 | [methods](../../crates/examples/sources/methods.mml) | self、mut self、点号与箭头 |
+| 类型与资源 | [methods](../../crates/examples/sources/methods.mml) | 按值与借用接收者、点号与箭头 |
 | 类型与资源 | [enums](../../crates/examples/sources/enums.mml) | 枚举类型与穷举匹配 |
 | 类型与资源 | [unions](../../crates/examples/sources/unions.mml) | 带数据的候选类型与解包 |
 | 类型与资源 | [globals](../../crates/examples/sources/globals.mml) | 全局常量、只依赖常量的初始化函数与局部可变副本 |

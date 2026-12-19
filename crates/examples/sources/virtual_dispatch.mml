@@ -6,17 +6,17 @@ import std::meta;
 import std::mem;
 
 generic Counter {
-    func step(mut self);
-    func read(self) -> i32;
+    func step($mut self);
+    func read($self) -> i32;
 };
 
 unit Single { pub value: i32; };
-pub Single::func step(mut self) { self->value += 1; }
-pub Single::func read(self) -> i32 { return self->value; }
+pub Single::func step($mut self) { self->value += 1; }
+pub Single::func read($self) -> i32 { return self->value; }
 
 unit Double { pub value: i32; };
-pub Double::func step(mut self) { self->value += 2; }
-pub Double::func read(self) -> i32 { return self->value; }
+pub Double::func step($mut self) { self->value += 2; }
+pub Double::func read($self) -> i32 { return self->value; }
 
 global const Views = std::meta::VTable(Counter, Single, Double);
 global const Owners = std::meta::ResVTable(Mem, Counter, Double);

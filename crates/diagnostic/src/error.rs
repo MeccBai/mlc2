@@ -89,6 +89,7 @@ pub enum IllegalUseError {
     UnsupportedUsingTarget,
     ReservedDeconstruct,
     RecursiveUnitLayout,
+    OwnedReceiverThroughReference,
     InvalidUnion {
         reason: String,
     },
@@ -115,11 +116,15 @@ pub enum IllegalUseError {
     InvalidFailureOrder,
     InvalidUnlock,
     AsyncStorage,
-    ThreadLocalValue { name: String },
+    ThreadLocalValue {
+        name: String,
+    },
     MutableGlobal,
     ExportGlobalVal,
     GlobalValDependency,
-    ImpureInitializer { name: String },
+    ImpureInitializer {
+        name: String,
+    },
     GlobalReference,
     NestedEnvironment,
     EnvironmentArguments,

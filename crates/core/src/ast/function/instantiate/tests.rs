@@ -36,7 +36,7 @@ fn sibling_bodies_reuse_function_method_and_unit_instances() {
     use crate::ast::linear::Callee;
     let mut source = String::from(
         "unit<T> Slot { pub value:T; }; \
-         pub Slot<T>::func read(self)->T{return self->value;} \
+         pub Slot<T>::func read($self)->T{return self->value;} \
          func<T> identity(value:T)->T{return value;}",
     );
     for i in 0..16 {
@@ -245,7 +245,7 @@ fn interface_body_uses_new_symbol_and_concrete_parameter_variables() {
 #[test]
 fn generic_interface_instantiates_self_as_a_nonowning_mutable_reference() {
     let mut ast = compile(
-        "unit Owner { value:i32; }; Owner::func<T> set(mut self, value:T) { \
+        "unit Owner { value:i32; }; Owner::func<T> set($mut self, value:T) { \
          self->value=cast<i32>(value); } func main() {}",
     );
     let template = ast

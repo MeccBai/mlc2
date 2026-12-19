@@ -71,6 +71,7 @@ impl fmt::Display for IllegalUseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         use IllegalUseError::*;
         f.write_str(match self {
+            OwnedReceiverThroughReference => "Cannot call a by-value method through ->",
             InvalidUnion { reason } => return f.write_str(reason),
             InvalidStringOperation => "this operation is unavailable for str; use str::len or str::as_ptr explicitly",
             InvalidFunctionPointerOperation => "Function pointers support calling, copying and borrowing, not arithmetic or value matching",
@@ -121,7 +122,7 @@ impl fmt::Display for IllegalUseError {
             InvalidAtomicOrder => "Invalid atomic order. Load accepts Relaxed, Acquire or SeqCst. Store accepts Relaxed, Release or SeqCst",
             InvalidFailureOrder => "Invalid compare_exchange failure order. Use Relaxed, Acquire or SeqCst no stronger than the success order",
             InvalidAtomic => "Atomic operations require an 8-, 16-, 32- or 64-bit integer field at the start of the unit",
-            InvalidUnlock => "An unlock method requires mut self on an async unit",
+            InvalidUnlock => "An unlock method requires $mut self on an async unit",
             ThreadLocalValue { name } => return write!(f, "[Safe] Cannot transfer thread-local type `{name}` across threads"),
             AsyncStorage => "An async result requires a dedicated local binding",
             MutableGlobal => "Global var is not allowed. Use global val or global const",

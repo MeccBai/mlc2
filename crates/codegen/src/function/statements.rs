@@ -19,12 +19,13 @@ impl FunctionGenerator<'_> {
                 step_into: true,
             }),
             Stmt::VariantMatch {
+                owned,
                 value,
                 owner,
                 branches,
                 default,
             } => {
-                self.variant_match(*value, *owner, branches, default.as_deref());
+                self.variant_match(*value, *owner, *owned, branches, default.as_deref());
             }
             Stmt::Declare {
                 binding,

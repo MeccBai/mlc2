@@ -9,7 +9,7 @@ fn resource_units_move_recursively() {
         "unit U { pub p:res $mut i32; }; func f(p:res $mut i32) { var x = U{p}; var q:res = x.p; }",
     );
     assert!(
-        build("unit U {}; pub U::func deconstruct(self) {}")
+        build("unit U {}; pub U::func deconstruct($self) {}")
             .config
             .is_poisoned()
     );

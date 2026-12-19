@@ -50,7 +50,7 @@ fn function_pointer_errors_are_semantic_not_panics() {
         "func a(){} func<F> f(p:F){var array:[F:2]=[p];} func main(){f(function_get(a));}",
         "unit Holder<F>{callback:F;}; func a(){} func<F> f(p:F){var array:[Holder<F>:2]=[Holder<F>{p}];} func main(){f(function_get(a));}",
         "func f(x:i32){} #[c_abi]# func g(x:i32){} func main(){var p=function_get(f);p=function_get(g);}",
-        "unit U{}; pub U::func f(self){} func main(){var p=function_get(U::f);}",
+        "unit U{}; pub U::func f($self){} func main(){var p=function_get(U::f);}",
     ] {
         assert!(build(source).config.is_poisoned(), "{source}");
     }

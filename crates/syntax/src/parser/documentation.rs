@@ -125,7 +125,7 @@ fn parameter_count(params: &[super::Param]) -> usize {
 fn signature(symbol: &super::out::TempInterfaceSymbol) -> (usize, bool, usize, bool) {
     (
         parameter_count(&symbol.params),
-        symbol.has_self,
+        symbol.receiver.present(),
         symbol.generics.len(),
         symbol.return_type.is_some(),
     )
@@ -197,7 +197,7 @@ mod tests {
 doc { summary: "generic unit", generics @1: "type", member @1: "value" }
 unit Box<T> { pub value:T; }
 doc { param @0: "self", param @1: "pick", returns: "result" }
-pub Box<i32>::func get(self, pick:i32)->i32 { return pick; }
+pub Box<i32>::func get($self, pick:i32)->i32 { return pick; }
 doc { variant @2: "box" }
 union Either[i32, Box<i32>];
 "#;

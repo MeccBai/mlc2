@@ -541,7 +541,7 @@ fn debug_info_skips_macro_bound_methods() {
     let root = tempfile::tempdir().unwrap();
     fs::write(
         root.path().join("main.mml"),
-        "import std::meta;\nunit Item {pub x:i32;};\nmacro<T> func generated!(self)->i32{return 7;}\npub Item::func value(self)->i32=generated!<Item>();\nfunc main()->i32{var item=Item{5};return item.value()-7;}\n",
+        "import std::meta;\nunit Item {pub x:i32;};\nmacro<T> func generated!($self)->i32{return 7;}\npub Item::func value($self)->i32=generated!<Item>();\nfunc main()->i32{var item=Item{5};return item.value()-7;}\n",
     )
     .unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();

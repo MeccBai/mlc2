@@ -535,9 +535,7 @@ impl InterfaceIndex {
             return InterfaceIndex::empty();
         };
         symbol.owner = owner;
-        symbol.receiver_type = symbol
-            .has_self
-            .then(|| owner.make_ref(symbols, symbol.mutable));
+        symbol.receiver_type = super::receiver_type(symbol.receiver, owner, symbols);
 
         symbol.generics.clear();
         symbol.generic_map.clear();

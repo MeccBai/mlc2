@@ -501,6 +501,7 @@ pub enum Stmt {
         branches: Vec<(Option<Expr>, Vec<Stmt>)>,
     },
     VariantMatch {
+        owned: bool,
         value: Expr,
         owner: TypeIndex,
         branches: Vec<(usize, VariableId, Vec<Stmt>)>,

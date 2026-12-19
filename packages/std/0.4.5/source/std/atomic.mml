@@ -27,41 +27,41 @@ api AtomicNumeric<T>::func new(value: T) -> AtomicNumeric<T> {
 doc {
     summary: "Read the current value.",
 }
-api AtomicNumeric<T>::func<const order: Order> load(self) -> T {
+api AtomicNumeric<T>::func<const order: Order> load($self) -> T {
     return load(self, order);
 }
 
 doc {
     summary: "Replace the current value.",
 }
-api AtomicNumeric<T>::func<const order: Order> store(self, value: T) {
+api AtomicNumeric<T>::func<const order: Order> store($self, value: T) {
     store(self, value, order);
 }
 
 doc {
     summary: "Replace the value and return the previous value.",
 }
-api AtomicNumeric<T>::func<const order: Order> swap(self, value: T) -> T {
+api AtomicNumeric<T>::func<const order: Order> swap($self, value: T) -> T {
     return swap(self, value, order);
 }
 
 doc {
     summary: "Add and return the previous value.",
 }
-api AtomicNumeric<T>::func<const order: Order> fetch_add(self, value: T) -> T {
+api AtomicNumeric<T>::func<const order: Order> fetch_add($self, value: T) -> T {
     return fetch_add(self, value, order);
 }
 
 doc {
     summary: "Subtract and return the previous value.",
 }
-api AtomicNumeric<T>::func<const order: Order> fetch_sub(self, value: T) -> T {
+api AtomicNumeric<T>::func<const order: Order> fetch_sub($self, value: T) -> T {
     return fetch_sub(self, value, order);
 }
 
 doc {
     summary: "Store desired if the value equals expected. Return the previous value in either case.",
 }
-api AtomicNumeric<T>::func<const success: Order, const failure: Order> compare_exchange(self, expected: T, desired: T) -> T {
+api AtomicNumeric<T>::func<const success: Order, const failure: Order> compare_exchange($self, expected: T, desired: T) -> T {
     return compare_exchange(self, expected, desired, success, failure);
 }

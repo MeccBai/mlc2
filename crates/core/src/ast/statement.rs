@@ -141,6 +141,7 @@ pub enum Statement {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VariantMatch {
+    pub owned: bool,
     pub value: crate::ast::linear::OperandInput,
     pub owner: TypeIndex,
     pub branches: Vec<(usize, Arc<Binding>, Vec<Statement>)>,

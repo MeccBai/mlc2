@@ -28,8 +28,7 @@ pub struct InterfaceRequire {
     pub name: String,
     pub ret_type: Option<TypeIndex>,
     pub params: Vec<(TypeIndex, String)>,
-    pub has_self: bool,
-    pub mutable: bool,
+    pub receiver: crate::parser::out::ReceiverKind,
     pub owner: bool,
 }
 
@@ -72,8 +71,7 @@ impl InterfaceRequire {
             name,
             ret_type,
             params,
-            has_self: prototype.has_self,
-            mutable: prototype.mutable,
+            receiver: prototype.receiver,
             owner: prototype.owner.is_some(),
         })
     }

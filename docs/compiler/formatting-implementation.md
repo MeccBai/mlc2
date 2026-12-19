@@ -4,7 +4,7 @@ The private `std::fmt::FormatWriter` borrows the result buffer and appends liter
 segments in batches. Finalization fills the existing buffer; it does not clone
 an owned String. Each primitive conversion uses stack scratch space and creates
 its returned String with a single allocation. Custom Display implementations
-continue to use the same `format(self)->String` contract.
+continue to use the same `format($self)->String` contract.
 
 Signed and unsigned integer conversion is implemented in standard-library source,
 including the minimum signed 64-bit value. Floating-point conversion uses the

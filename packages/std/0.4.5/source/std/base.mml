@@ -52,7 +52,7 @@ doc {
     summary: "Get the current byte length.",
     returns: "Length in bytes, excluding the trailing NUL.",
 }
-api String::func len(self) -> u64 {
+api String::func len($self) -> u64 {
     return self -> length;
 }
 
@@ -61,7 +61,7 @@ doc {
     summary: "Test whether the string contains any bytes.",
     returns: "True when the length is zero.",
 }
-api String::func is_empty(self) -> bool {
+api String::func is_empty($self) -> bool {
     return self -> length == 0;
 }
 
@@ -70,7 +70,7 @@ doc {
     summary: "Borrow the current bytes as str.",
     returns: "A view into this string. Use it while the storage is alive and unchanged.",
 }
-api String::func view(self) -> str {
+api String::func view($self) -> str {
     return str::from_parts(@self -> data[0], self -> length);
 }
 
@@ -79,7 +79,7 @@ doc {
     summary: "Borrow the address of the NUL-terminated buffer.",
     returns: "A read-only pointer into this string. Growth may invalidate it.",
 }
-api String::func as_ptr(self) -> $i8 {
+api String::func as_ptr($self) -> $i8 {
     return @self -> data[0];
 }
 
@@ -88,7 +88,7 @@ doc {
     summary: "Ensure a minimum buffer capacity.",
     param @1: "Required capacity in bytes, including space for the terminator.",
 }
-api String::func reserve(mut self, required: u64) {
+api String::func reserve($mut self, required: u64) {
     if (required <= self -> capacity) {
         return;
     }
@@ -116,7 +116,7 @@ doc {
     summary: "Copy a string view onto the end of this string.",
     param @1: "Bytes to append.",
 }
-api String::func append(mut self, value: str) {
+api String::func append($mut self, value: str) {
     val length = str::len(value);
     val source = str::as_ptr(value);
     const maximum: u64 = u64::max();
@@ -165,7 +165,7 @@ doc {
     summary: "Append the bytes of an owned string and consume it.",
     param @1: "Owned string to append.",
 }
-api String::func concat(mut self, value: String) {
+api String::func concat($mut self, value: String) {
     self->append(value.view());
 }
 
@@ -174,7 +174,7 @@ doc {
     summary: "Append a single byte.",
     param @1: "Raw byte to append.",
 }
-api String::func push_byte(mut self, value: i8) {
+api String::func push_byte($mut self, value: i8) {
     if (self -> length > u64::max() - 2) {
         std::builtin::abort();
     }
@@ -212,7 +212,7 @@ doc {
     summary: "Copy this string into independent storage.",
     returns: "An owning copy.",
 }
-api String::func clone(self) -> String {
+api String::func clone($self) -> String {
     return String::from(self -> view());
 }
 
@@ -220,7 +220,7 @@ doc {
     summary: "Compare the bytes of two strings."
 }
 #[operator(Eq)]#
-api String::func equals(self, other:$String) -> bool {
+api String::func equals($self, other:$String) -> bool {
     return str::eq(self->view(), other->view());
 }
 
@@ -228,7 +228,7 @@ doc {
     summary: "Concatenate two strings into independent storage."
 }
 #[operator(Add)]#
-api String::func add(self, other:$String) -> String {
+api String::func add($self, other:$String) -> String {
     var result = self->clone();
     result.append(other->view());
     return result;
@@ -238,7 +238,7 @@ doc {
     summary: "Borrow a byte, excluding the trailing NUL."
 }
 #[operator(Index)]#
-api String::func at(self, index:u64) -> $i8 {
+api String::func at($self, index:u64) -> $i8 {
     if (index >= self->length) {
         std::builtin::abort();
     }
@@ -249,7 +249,7 @@ doc {
     summary: "Mutably borrow a byte, excluding the trailing NUL."
 }
 #[operator(IndexMut)]#
-api String::func at_mut(mut self, index:u64) -> $mut i8 {
+api String::func at_mut($mut self, index:u64) -> $mut i8 {
     if (index >= self->length) {
         std::builtin::abort();
     }
@@ -259,83 +259,83 @@ api String::func at_mut(mut self, index:u64) -> $mut i8 {
 doc {
     summary: "Copy the i8 value."
 }
-api i8::func clone(self) -> i8 {
+api i8::func clone($self) -> i8 {
     return $self;
 }
 
 doc {
     summary: "Copy the i16 value."
 }
-api i16::func clone(self) -> i16 {
+api i16::func clone($self) -> i16 {
     return $self;
 }
 
 doc {
     summary: "Copy the i32 value."
 }
-api i32::func clone(self) -> i32 {
+api i32::func clone($self) -> i32 {
     return $self;
 }
 
 doc {
     summary: "Copy the i64 value."
 }
-api i64::func clone(self) -> i64 {
+api i64::func clone($self) -> i64 {
     return $self;
 }
 
 doc {
     summary: "Copy the u8 value."
 }
-api u8::func clone(self) -> u8 {
+api u8::func clone($self) -> u8 {
     return $self;
 }
 
 doc {
     summary: "Copy the u16 value."
 }
-api u16::func clone(self) -> u16 {
+api u16::func clone($self) -> u16 {
     return $self;
 }
 
 doc {
     summary: "Copy the u32 value."
 }
-api u32::func clone(self) -> u32 {
+api u32::func clone($self) -> u32 {
     return $self;
 }
 
 doc {
     summary: "Copy the u64 value."
 }
-api u64::func clone(self) -> u64 {
+api u64::func clone($self) -> u64 {
     return $self;
 }
 
 doc {
     summary: "Copy the f32 value."
 }
-api f32::func clone(self) -> f32 {
+api f32::func clone($self) -> f32 {
     return $self;
 }
 
 doc {
     summary: "Copy the f64 value."
 }
-api f64::func clone(self) -> f64 {
+api f64::func clone($self) -> f64 {
     return $self;
 }
 
 doc {
     summary: "Copy the bool value."
 }
-api bool::func clone(self) -> bool {
+api bool::func clone($self) -> bool {
     return $self;
 }
 
 doc {
     summary: "Copy the string view."
 }
-api str::func clone(self) -> str {
+api str::func clone($self) -> str {
     return $self;
 }

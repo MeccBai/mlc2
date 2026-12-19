@@ -81,26 +81,26 @@ fn unit_and_interface_instantiation_also_report_the_specific_rule() {
 fn interface_requirements_report_missing_and_mismatched_signatures() {
     for (method, reason) in [
         ("", "was not found"),
-        ("P::func get(self) -> i32 { return 1; }", "is not public"),
+        ("P::func get($self) -> i32 { return 1; }", "is not public"),
         (
-            "pub P::func get(self) -> bool { return true; }",
+            "pub P::func get($self) -> bool { return true; }",
             "return type must be i32, but found bool",
         ),
         (
-            "pub P::func get(mut self) -> i32 { return 1; }",
+            "pub P::func get($mut self) -> i32 { return 1; }",
             "receiver mutability",
         ),
         (
-            "pub P::func get(self,x:i32) -> i32 { return x; }",
+            "pub P::func get($self,x:i32) -> i32 { return x; }",
             "expected 0 parameters, but found 1",
         ),
     ] {
         let source = format!(
-            "generic HasGet {{ func get(self) -> i32; }}; unit P {{}}; {method} func<T:HasGet> f(x:T) {{}} func main() {{ f<P>(P{{}}); }}"
+            "generic HasGet {{ func get($self) -> i32; }}; unit P {{}}; {method} func<T:HasGet> f(x:T) {{}} func main() {{ f<P>(P{{}}); }}"
         );
         let ast = invalid_semantics(&source);
         let diagnostic = format!("{:?}", ast.config.error_handle().errors);
-        assert!(diagnostic.contains("func get(self) -> i32"), "{diagnostic}");
+        assert!(diagnostic.contains("func get($self) -> i32"), "{diagnostic}");
         assert!(diagnostic.contains(reason), "{diagnostic}");
     }
 }

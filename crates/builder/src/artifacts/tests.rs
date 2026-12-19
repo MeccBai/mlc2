@@ -148,7 +148,7 @@ fn generic_hash_ignores_positions_and_ordinary_bodies_but_tracks_private_signatu
 fn compact_templates_restore_only_generic_and_macro_implementations() {
     use mlc_syntax::parser::out::TempGlobalStmt::*;
     let module = parse(
-        "export unit Box<T>{pub x:T;}; api Box<T>::func get(self)->T{return self->x;}
+        "export unit Box<T>{pub x:T;}; api Box<T>::func get($self)->T{return self->x;}
         export const func answer()->i32{return 42;} func helper(){}
         export const func<T> id(x:T)->T{return x;}
         export macro func<T> echo!(x:T)->T{return x;}",

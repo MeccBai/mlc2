@@ -72,11 +72,11 @@ fn documentation_stays_with_the_following_declaration() {
 #[test]
 fn formats_type_bound_macros_and_macro_units() {
     let output = stable(
-        "macro<T> func dump!(self){}macro unit DumpAble{pub func dump(self)=dump!();};unit Point:DumpAble&&Other{};",
+        "macro<T> func dump!($self){}macro unit DumpAble{pub func dump($self)=dump!();};unit Point:DumpAble&&Other{};",
     );
-    assert!(output.contains("macro<T> func dump!(self)"), "{output}");
+    assert!(output.contains("macro<T> func dump!($self)"), "{output}");
     assert!(
-        output.contains("pub func dump(self) = dump!();"),
+        output.contains("pub func dump($self) = dump!();"),
         "{output}"
     );
     assert!(output.contains("DumpAble && Other"), "{output}");

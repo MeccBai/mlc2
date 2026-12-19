@@ -46,7 +46,7 @@ pub(super) fn associated_owner(
         return Err(EirError { span });
     };
     let symbol = symbols.get_interface(index, generic);
-    if symbol.has_self || !interface_accessible(config, symbols, index, generic, false) {
+    if symbol.receiver.present() || !interface_accessible(config, symbols, index, generic, false) {
         return Err(illegal(
             config,
             IllegalUseError::MemberAccessViolation,
@@ -291,7 +291,7 @@ pub(super) fn auto_call(
         pointee = Some(ty);
     }
     let accessible = candidate.is_some_and(|(index, generic)| {
-        symbols.get_interface(index, generic).has_self
+        symbols.get_interface(index, generic).receiver.present()
             && (interface_accessible_from(call_site, symbols, index, generic, false)
                 || argument_owner.is_none()
                     && bound_method_accessible(context, symbols, original, name, index, generic))
@@ -388,13 +388,22 @@ pub(super) fn method_values(
     let symbol = symbols.get_interface(index, generic).clone();
     let mut values = Vec::new();
     if symbol.receiver_type.is_some() {
-        let receiver = if indirect {
+        let receiver = if symbol.receiver.owned() {
+            if indirect {
+                return Err(illegal(
+                    config,
+                    IllegalUseError::OwnedReceiverThroughReference,
+                    base_span,
+                ));
+            }
+            base
+        } else if indirect {
             base
         } else {
-            if symbol.mutable && !base.is_writable(symbols) {
+            if symbol.receiver.mutable() && !base.is_writable(symbols) {
                 return Err(illegal(config, IllegalUseError::InvalidAssignment, span));
             }
-            let op = if symbol.mutable {
+            let op = if symbol.receiver.mutable() {
                 Operator::MutOf
             } else {
                 Operator::AddressOf

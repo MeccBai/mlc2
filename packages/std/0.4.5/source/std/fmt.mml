@@ -14,7 +14,7 @@ doc {
     summary: "Constraint for types that can produce an owned display string.",
 }
 export generic Display {
-    pub func format(self) -> String;
+    pub func format($self) -> String;
 };
 
 // Private implementation detail. It never enters the module export table.
@@ -30,7 +30,7 @@ pub FormatWriter::func new(pattern: str, output: $mut String) -> FormatWriter {
     return FormatWriter {output, pattern, 0, 0, 0};
 }
 
-pub FormatWriter::func<E> append_to(mut self, end: u64, escapes: $E, count: u64) {
+pub FormatWriter::func<E> append_to($mut self, end: u64, escapes: $E, count: u64) {
     val data = str::as_ptr(self -> pattern);
     while (self -> escape_index < count) {
         val escape = ($escapes)[self -> escape_index];
@@ -52,7 +52,7 @@ pub FormatWriter::func<E> append_to(mut self, end: u64, escapes: $E, count: u64)
 }
 
 
-pub FormatWriter::func<P, E> format(mut self, fragment: String, positions: $P, escapes: $E, count: u64) {
+pub FormatWriter::func<P, E> format($mut self, fragment: String, positions: $P, escapes: $E, count: u64) {
     val end = ($positions)[self -> argument_index];
     self -> append_to(end, escapes, count);
     self -> output -> append(fragment.view());
@@ -364,7 +364,7 @@ doc {
     summary: "Format the signed decimal integer for display.",
     returns: "An owned display string.",
 }
-api i8::func format(self) -> String {
+api i8::func format($self) -> String {
     return signed(cast<i64>($self));
 }
 
@@ -373,7 +373,7 @@ doc {
     summary: "Format the signed decimal integer for display.",
     returns: "An owned display string.",
 }
-api i16::func format(self) -> String {
+api i16::func format($self) -> String {
     return signed(cast<i64>($self));
 }
 
@@ -382,7 +382,7 @@ doc {
     summary: "Format the signed decimal integer for display.",
     returns: "An owned display string.",
 }
-api i32::func format(self) -> String {
+api i32::func format($self) -> String {
     return signed(cast<i64>($self));
 }
 
@@ -391,7 +391,7 @@ doc {
     summary: "Format the signed decimal integer for display.",
     returns: "An owned display string.",
 }
-api i64::func format(self) -> String {
+api i64::func format($self) -> String {
     return signed($self);
 }
 
@@ -400,7 +400,7 @@ doc {
     summary: "Format the unsigned decimal integer for display.",
     returns: "An owned display string.",
 }
-api u8::func format(self) -> String {
+api u8::func format($self) -> String {
     return unsigned(cast<u64>($self));
 }
 
@@ -409,7 +409,7 @@ doc {
     summary: "Format the unsigned decimal integer for display.",
     returns: "An owned display string.",
 }
-api u16::func format(self) -> String {
+api u16::func format($self) -> String {
     return unsigned(cast<u64>($self));
 }
 
@@ -418,7 +418,7 @@ doc {
     summary: "Format the unsigned decimal integer for display.",
     returns: "An owned display string.",
 }
-api u32::func format(self) -> String {
+api u32::func format($self) -> String {
     return unsigned(cast<u64>($self));
 }
 
@@ -427,7 +427,7 @@ doc {
     summary: "Format the unsigned decimal integer for display.",
     returns: "An owned display string.",
 }
-api u64::func format(self) -> String {
+api u64::func format($self) -> String {
     return unsigned($self);
 }
 
@@ -436,7 +436,7 @@ doc {
     summary: "Format the floating-point number for display.",
     returns: "An owned display string.",
 }
-api f32::func format(self) -> String {
+api f32::func format($self) -> String {
     return floating(cast<f64>($self), true);
 }
 
@@ -445,7 +445,7 @@ doc {
     summary: "Format the floating-point number for display.",
     returns: "An owned display string.",
 }
-api f64::func format(self) -> String {
+api f64::func format($self) -> String {
     return floating($self, false);
 }
 
@@ -454,7 +454,7 @@ doc {
     summary: "Format the boolean value for display.",
     returns: "An owned display string.",
 }
-api bool::func format(self) -> String {
+api bool::func format($self) -> String {
     if ($self) {
         return String::from("true");
     }
@@ -466,7 +466,7 @@ doc {
     summary: "Format the string contents for display.",
     returns: "An owned display string.",
 }
-api String::func format(self) -> String {
+api String::func format($self) -> String {
     return self -> clone();
 }
 
@@ -553,7 +553,7 @@ doc {
     summary: "Format the string contents for display.",
     returns: "An owned display string.",
 }
-api str::func format(self) -> String {
+api str::func format($self) -> String {
     return String::from($self);
 }
 

@@ -662,19 +662,19 @@ fn invoke_cached(root: &std::path::Path, args: &[&str]) -> Output {
 }
 #[test]
 fn definition_site_applies_to_inferred_bounds_without_changing_ordinary_generics() {
-    let method = "api types::Body::func get(self)->i32{return self->x;}";
+    let method = "api types::Body::func get($self)->i32{return self->x;}";
     for (constant, in_caller) in [(true, false), (true, true), (false, true)] {
         let root = tempfile::tempdir().unwrap();
         let root = root.path();
         fs::write(root.join("config.toml"), "").unwrap();
         let mut types = "export unit Body{pub x:i32;};".to_owned();
         if !in_caller {
-            types.push_str("api Body::func get(self)->i32{return self->x;}");
+            types.push_str("api Body::func get($self)->i32{return self->x;}");
         }
         fs::write(root.join("types.mml"), types).unwrap();
         let modifier = if constant { "const " } else { "" };
         fs::write(root.join("provider.mml"), format!(
-            "import types; generic HasGet{{func get(self)->i32;}}; export {modifier}func<T:HasGet> read(v:T)->i32{{return v.get();}}"
+            "import types; generic HasGet{{func get($self)->i32;}}; export {modifier}func<T:HasGet> read(v:T)->i32{{return v.get();}}"
         )).unwrap();
         let extension = if in_caller { method } else { "" };
         let binding = if constant { "const" } else { "val" };

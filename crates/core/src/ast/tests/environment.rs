@@ -35,7 +35,7 @@ fn explicit_environment_overrides_a_binding_with_an_incompatible_type() {
 #[test]
 fn environment_applies_to_both_associated_and_member_calls() {
     valid(
-        "unit Counter{}; pub Counter::func read(self, env key:i32)->i32{return key;} Counter::func static_read(env key:i32)->i32{return key;} func main(){var p=Counter{};anonymous env(key=2){p.read(); Counter::read(@p); Counter::static_read();}}",
+        "unit Counter{}; pub Counter::func read($self, env key:i32)->i32{return key;} Counter::func static_read(env key:i32)->i32{return key;} func main(){var p=Counter{};anonymous env(key=2){p.read(); Counter::read(@p); Counter::static_read();}}",
     );
 }
 

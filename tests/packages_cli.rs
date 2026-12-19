@@ -42,15 +42,15 @@ Public=['vdpkg::values']
     fs::write(
         library.path().join("vdpkg/values.mml"),
         r#"import std::meta;
-export generic Able {func get(self)->i32; func set(mut self,n:i32);};
+export generic Able {func get($self)->i32; func set($mut self,n:i32);};
 export unit A {pub x:i32;};
-pub A::func get(self)->i32{return self->x;}
-pub A::func set(mut self,n:i32){self->x=n;}
+pub A::func get($self)->i32{return self->x;}
+pub A::func set($mut self,n:i32){self->x=n;}
 export unit B {pub x:i32;};
 func offset()->i32{return 1;}
 global val delta=offset();
-pub B::func get(self)->i32{return self->x+delta;}
-pub B::func set(mut self,n:i32){self->x=n;}
+pub B::func get($self)->i32{return self->x+delta;}
+pub B::func set($mut self,n:i32){self->x=n;}
 export global const Table=std::meta::VTable(Able,A,B);"#,
     )
     .unwrap();

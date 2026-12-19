@@ -37,8 +37,8 @@ fn exclusive_parameters_are_independent_of_runtime_guards() {
     let source = r#"
         unit Boxed { pub n:i32; };
         #[atomic]# unit Counter { n:i32; };
-        pub Boxed::func update(mut self, x:$mut i32) { self->n = $x; }
-        Counter::func touch(mut self) {}
+        pub Boxed::func update($mut self, x:$mut i32) { self->n = $x; }
+        Counter::func touch($mut self) {}
         #[unsafe]# func write(x:$mut i32, y:$i32) { $x = $y; }
         func ignore(x:$mut Counter) {}
         func main() {

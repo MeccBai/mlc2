@@ -56,7 +56,7 @@ fn definition_site_checks_types_before_resolving_bounds() {
     let mut provider = ast(
         1,
         "provider",
-        "generic HasGet { func get(self)->i32; }; export const func<T:HasGet> read(x:T)->i32{return x.get();}",
+        "generic HasGet { func get($self)->i32; }; export const func<T:HasGet> read(x:T)->i32{return x.get();}",
     );
     publish(&mut package, &mut provider);
     package.set_imports(FileId::new(2), [FileId::new(1)]);
@@ -81,7 +81,7 @@ fn definition_site_hides_caller_methods_and_restores_normal_resolution() {
     let mut caller = ast(
         2,
         "caller",
-        "export unit P {}; api P::func get(self)->i32{return 42;}",
+        "export unit P {}; api P::func get($self)->i32{return 42;}",
     );
     publish(&mut package, &mut caller);
     let mut symbols = package.resolve_context(FileId::new(1));
@@ -104,14 +104,14 @@ fn generic_interface_requirement_checks_cross_file_method_visibility() {
         let mut b = ast(
             1,
             "b",
-            "generic HasGet { func get(self) -> i32; }; export func<T:HasGet> read(x:T) -> i32 { return x.get(); }",
+            "generic HasGet { func get($self) -> i32; }; export func<T:HasGet> read(x:T) -> i32 { return x.get(); }",
         );
         publish(&mut package, &mut b);
         let mut c = ast(
             2,
             "c",
             &format!(
-                "export unit P {{ pub x:i32; }}; {visibility} P::func get(self) -> i32 {{ return self->x; }}"
+                "export unit P {{ pub x:i32; }}; {visibility} P::func get($self) -> i32 {{ return self->x; }}"
             ),
         );
         publish(&mut package, &mut c);

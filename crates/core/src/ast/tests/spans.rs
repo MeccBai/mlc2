@@ -138,7 +138,7 @@ fn folding_and_numeric_normalization_keep_use_site_ranges() {
 #[test]
 fn functions_and_generic_instances_use_definition_ranges() {
     let generic = "func<T> identity(x:T)->T{return x;}";
-    let method = "pub Point::func get(mut self, offset:i32)->i32{return self->x+offset;}";
+    let method = "pub Point::func get($mut self, offset:i32)->i32{return self->x+offset;}";
     let source = format!(
         "unit Point{{pub x:i32;}}; {generic} {method} func main(){{var a=identity(1);var b=identity(1.5);var p=Point{{1}};var x=p.get(2);}}"
     );

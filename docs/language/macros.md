@@ -73,7 +73,7 @@ func main() -> i32 {
 
 也可以用 `std::HashMap<K,V>::new()` 或 `new_with_cap(n)` 创建空表。`len()` 返回不同键的数量，`get(key)` 和 `get_mut(key)` 分别返回 `Option<$V>` 和 `Option<$mut V>`。查找按值接收键。
 
-整数和 `std::String` 可直接作为键。自定义键需满足 `std::Hashable`，即支持 `==` 并提供 `func hash(self) -> u64`。相等的键必须返回相同的哈希值，哈希值相同的不同键可以共存。
+整数和 `std::String` 可直接作为键。自定义键需满足 `std::Hashable`，即支持 `==` 并提供 `func hash($self) -> u64`。相等的键必须返回相同的哈希值，哈希值相同的不同键可以共存。
 
 ## 泛型宏和同构参数包
 
@@ -110,13 +110,13 @@ import std::meta;
 
 unit Counter { pub n:i32; };
 
-macro<T> func<U> first!(self, args:std::meta::Pack<U>) -> U {
+macro<T> func<U> first!($self, args:std::meta::Pack<U>) -> U {
     static for arg in args {
         return arg;
     }
 }
 
-pub Counter::func<U> first(self, a:U, b:U) -> U = first!<Counter>();
+pub Counter::func<U> first($self, a:U, b:U) -> U = first!<Counter>();
 
 func main() -> i32 {
     var c = Counter{1};
@@ -162,7 +162,7 @@ import std;
 import std::fmt;
 import std::meta;
 
-macro<T> func dump!(self) {
+macro<T> func dump!($self) {
     const name = std::meta::type_name<T>();
 
     std::print!("{}:{{", name);
@@ -188,7 +188,7 @@ unit Point {
     y: i32;
 };
 
-pub Point::func dump(self) = dump!<Point>();
+pub Point::func dump($self) = dump!<Point>();
 ```
 
 绑定左侧声明生成方法的 owner、方法名、接收者和可见性。右侧的 `dump!<Point>()` 指定宏及其编译期类型实参。`self` 由左侧的接口签名提供，所以右侧参数列表为空。对于这个示例，类型实参必须与接收者的 owner 一致。接收者签名必须与宏兼容。`macro<T>` 只能通过绑定展开，绑定完成后使用 `point.dump()` 调用生成的方法。
@@ -199,7 +199,7 @@ pub Point::func dump(self) = dump!<Point>();
 
 ```text
 macro unit DumpAble {
-    pub func dump(self) = dump!();
+    pub func dump($self) = dump!();
 };
 
 unit Point: DumpAble {
@@ -210,7 +210,7 @@ unit Point: DumpAble {
 
 `Point: DumpAble` 为 `Point` 生成 `dump()`。同一个集合可以应用到多个 Unit。用 `unit A: B && C && D {}` 按顺序应用多个集合。各集合生成的方法名必须互不冲突，且不能与 Unit 已声明的方法冲突。通过 `export macro unit` 可以让导入方应用集合。
 
-当前集合应用支持非泛型 Unit。具体的泛型实例继续使用直接绑定，例如 `pub Box<i32>::func dump(self) = dump!<Box<i32>>();`。
+当前集合应用支持非泛型 Unit。具体的泛型实例继续使用直接绑定，例如 `pub Box<i32>::func dump($self) = dump!<Box<i32>>();`。
 
 ### 展开与类型检查
 
@@ -224,7 +224,7 @@ unit Point: DumpAble {
 上例等价于生成以下接口。字段之间没有分隔符，末尾也没有换行。需要调整输出时，在宏体中显式写入分隔符或改用 `println!`。
 
 ```text
-pub Point::func dump(self) {
+pub Point::func dump($self) {
     const name = "Point";
     std::print!("{}:{{", name);
     std::print!("{}:{}", "x", self->x);

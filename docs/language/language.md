@@ -63,7 +63,7 @@ val offset = -0X2A;
 
 保留关键字：doc、union、func、var、val、const、mut、res、unit、using、generic、enum、
 import、export、pub、global、api、in、true、false、if、else、while、for、break、
-continue、match、return、null、anonymous；`_` 是 match 默认分支标记。
+continue、match、return、null、anonymous；`_` 表示 match 默认分支或 using 省略的别名。
 `null` 可以声明引用句柄资源的空值，也可以初始化对应的 `res` 绑定。普通引用禁止在声明、赋值、传参、返回或聚合初始化时直接使用 `null`，即使在 `unsafe` 中也一样。
 
 嵌套泛型允许连续 `>>`、`>>>` 闭合，`<<`、`>>` 不再是移位运算符；
@@ -259,17 +259,17 @@ func main() -> i32 {
 
 ### 运算符重载与 ENV
 
-`#[operator(Add)]#` 将普通 interface 绑定到运算符。重载须和 Unit 位于同一模块，使用 `pub`，导出随 Unit。除 `IndexMut` 外均要求只读 `self`。每种算术或比较运算符只允许一个重载。算术和比较重载的左右操作数必须是同一个具体 Unit 类型。右参可以按值或以只读引用接收。算术重载返回该 Unit，比较重载返回 `bool`。
+`#[operator(Add)]#` 将普通 interface 绑定到运算符。重载须和 Unit 位于同一模块，使用 `pub`，导出随 Unit。除 `IndexMut` 外均要求只读 `$self`。每种算术或比较运算符只允许一个重载。算术和比较重载的左右操作数必须是同一个具体 Unit 类型。右参可以按值或以只读引用接收。算术重载返回该 Unit，比较重载返回 `bool`。
 
-支持 `Add`、`Sub`、`Mul`、`Div`、`Mod`、`Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`、`Index` 和 `IndexMut`。各运算独立绑定。复合赋值通过对应的算术运算求值再写回，左侧位置只求值一次。如果运算符通过 `self` 共享借用左侧对象，右侧不能同时通过 `@mut` 修改它。
+支持 `Add`、`Sub`、`Mul`、`Div`、`Mod`、`Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`、`Index` 和 `IndexMut`。各运算独立绑定。复合赋值通过对应的算术运算求值再写回，左侧位置只求值一次。如果运算符通过 `$self` 共享借用左侧对象，右侧不能同时通过 `@mut` 修改它。
 
-`Index` 接收 `self`，`IndexMut` 接收 `mut self`。两者都要求一个整数下标，之后可声明任意个 `env` 参数。可写接收者优先使用 `IndexMut`，缺少该重载时使用 `Index`。只读接收者只使用 `Index`。选中的标签有多个候选时必须显式调用方法。方法必须返回值，类型自定。下面的 `t[2]` 等价于 `t.at(2)`，结果遵循普通方法调用的赋值规则。`Vec<T>` 和 `String` 的下标返回引用，读写元素需要显式解引用，例如 `$v[0] = 42;`。两者支持 `==` 和 `+`，向量比较要求元素支持 `==`，拼接要求元素提供 `clone(self)`。
+`Index` 接收 `$self`，`IndexMut` 接收 `$mut self`。两者都要求一个整数下标，之后可声明任意个 `env` 参数。可写接收者优先使用 `IndexMut`，缺少该重载时使用 `Index`。只读接收者只使用 `Index`。选中的标签有多个候选时必须显式调用方法。方法必须返回值，类型自定。下面的 `t[2]` 等价于 `t.at(2)`，结果遵循普通方法调用的赋值规则。`Vec<T>` 和 `String` 的下标返回引用，读写元素需要显式解引用，例如 `$v[0] = 42;`。两者支持 `==` 和 `+`，向量比较要求元素支持 `==`，拼接要求元素提供 `clone(self)`。
 
 ```rust
 unit Table { pub x:i32; };
 
 #[operator(Index)]#
-pub Table::func at(self, i:i32) -> i32 {
+pub Table::func at($self, i:i32) -> i32 {
     return self->x + i;
 }
 
@@ -287,7 +287,7 @@ func main() -> i32 {
 unit Point { pub x:i32; }
 
 #[operator(Add)]#
-pub Point::func add(self, other:$Point, env offset:i32) -> Point {
+pub Point::func add($self, other:$Point, env offset:i32) -> Point {
     return Point{self->x + other->x + offset};
 }
 
@@ -384,10 +384,10 @@ Interface 是绑定在类型上的可调用接口，不是 Rust trait；目前 o
 ```rust
 unit Counter { value:i32; }
 
-pub Counter::func read(self) -> i32 {
+pub Counter::func read($self) -> i32 {
     return self->value;
 }
-pub Counter::func inspect_mut(mut self) -> i32 { return self->value; }
+pub Counter::func inspect_mut($mut self) -> i32 { return self->value; }
 pub Counter::func create(value:i32) -> Counter {
     return Counter{value};
 }
@@ -398,10 +398,16 @@ func main() -> i32 {
 }
 ```
 
-self / mut self 只能位于第一个参数位置。
-只读 self 不允许修改本体，mut self 要求调用对象允许可变访问。
-self 是 owner 的非拥有型引用；mut self 是可变引用。
-成员访问使用 self->field，基本类型本体使用 $self；可变接口允许写入两者。
+接收者只能出现在第一个参数位置。旧代码中的借用方法需要把 `self` 改成 `$self`，把 `mut self` 改成 `$mut self`。
+
+| 接收者 | 传递方式 | 字段访问 |
+| --- | --- | --- |
+| `self` | 按值传入，方法内只读 | `self.field` |
+| `mut self` | 按值传入，方法内可改本地值 | `self.field` |
+| `$self` | 共享借用 | `self->field` |
+| `$mut self` | 独占借用，需要可写对象 | `self->field` |
+
+按值方法通过 `a.method()` 调用，遵循普通参数的复制和移动规则。通过 `->` 只能调用借用方法。泛型约束要求接收者形式完全相同，虚表不接受按值接收者。
 Interface 可以带普通参数、泛型和返回类型；没有继承或虚方法分派。
 成员调用不允许作为管道目标，function_get 也不支持取得 Interface 的地址。
 
@@ -424,7 +430,7 @@ Interface 可以带普通参数、泛型和返回类型；没有继承或虚方�
 ```rust
 export unit Device { value:i32; }
 Device::func new(value:i32) -> Device { return Device{value}; }
-api Device::func read(self) -> i32 { return self->value; }
+api Device::func read($self) -> i32 { return self->value; }
 export func answer() -> i32 { return 42; }
 func main() -> i32 {
     var device = Device::new(answer());
@@ -474,7 +480,7 @@ func make() -> std::Option<std::Vec<i32>> {
 enum Mode { First, Second };
 unit Example {};
 
-pub Example::func<const mode: Mode> pick(self) -> i32 {
+pub Example::func<const mode: Mode> pick($self) -> i32 {
     if (mode.value() == Mode::First.value()) { return 7; }
     return 9;
 }
@@ -496,7 +502,7 @@ func<T, I: std::collection::iter::IterClone<T>> current(iter: I) -> T {
 }
 ```
 
-类型实参可以引用同一参数列表中的其他参数，也可以带自己的约束。例如 `generic Reader<T: Number> { func get_clone(self) -> T; };` 会先验证 `T` 满足 `Number`，再用同一个具体类型检查接口签名。
+类型实参可以引用同一参数列表中的其他参数，也可以带自己的约束。例如 `generic Reader<T: Number> { func get_clone($self) -> T; };` 会先验证 `T` 满足 `Number`，再用同一个具体类型检查接口签名。
 
 普通函数写 func<T,...> name，Unit / Union 支持 Name<T,...> 或 <T,...> Name 两种位置，
 但不能同时在前后各声明一份泛型参数。约束为 T:Requirement，没有约束则为 T。
@@ -569,18 +575,18 @@ func main()->i32 { return twice(21); }
 
 ```rust
 generic Readable {
-    pub func read(self) -> i32;
+    pub func read($self) -> i32;
 }
 unit Item { pub value:i32; }
-pub Item::func read(self) -> i32 { return self->value; }
+pub Item::func read($self) -> i32 { return self->value; }
 func<T:Readable> read_value(value:T) -> i32 { return value.read(); }
 func main() -> i32 { return read_value(Item{42}); }
 ```
 
 普通函数调用优先选择非泛型函数；找到泛型函数且省略实参时，从固定参数推断。
 支持泛型参数、引用、数组、泛型 Unit 应用及函数指针签名的递归推断。
-同一泛型参数的推断必须一致，不自动做数值合并；不从返回目标推断。
-信息不足时必须手动提供泛型实参；Unit / Union 构造仍显式给出实参。
+同一泛型参数的推断必须一致，不自动做数值合并。已知的返回目标可以补全实参没有确定的类型。
+Unit 和 Union 构造可以省略由上下文唯一确定的泛型实参。信息不足时必须显式给出。
 推断后仍检查约束；显式与推断调用复用同一具体实例。
 关联函数也支持参数推断，如 `Base::swap(@mut a,@mut b)`；这不增加函数重载。
 泛型参数名称用作运行期值表达式暂不支持，不能把 T 当值或函数使用。
@@ -613,28 +619,40 @@ func main() -> i32 {
 ## 15. Union / Variant
 
 ```rust
-unit<T> Success { pub value:T; }
-unit<E> Failed { pub error:E; }
+unit<T> Success { pub value:T; };
+unit<E> Failed { pub error:E; };
 union<T,E> Result[Success<T>,Failed<E>];
 
 func main() -> i32 {
-    var result = Result<i32,i32>{Success<i32>{42}};
+    var result = Result<i32,i32>{Success{42}};
     match (value = @mut result) {
-        Success<i32> => {
+        Success => {
             value->value = 43;
             return value->value;
         },
-        Failed<i32> => { return value->error; }
+        Failed => { return value->error; }
     }
 }
 ```
 
 构造必须恰好给出一个值，精确匹配候选类型，不隐式转换来选择 tag。
 候选类型不允许重复；泛型实例化后重新检查重复。
-match (name = reference) 的右侧必须是 Union 的单层、非拥有型 Ref；分支 Ref 继承右侧引用的可变性。
+按值匹配 `match (p = result)` 会对右侧求值一次，按普通赋值规则复制或移动。分支中的 `p` 是载荷本身，可以直接返回。未移出的资源随分支退出而释放，`_` 分支也会释放被忽略的载荷。
+
+```mml
+func take(result: std::Result<std::String, i32>) -> std::String {
+    match (p = result) {
+        std::Success => { return p.value; },
+        std::Failure => { return std::String::new(); }
+    }
+}
+```
+
+借用匹配要求单层、非拥有型引用，分支引用继承右侧的可变性。
+如果整个 Union 中只有一个候选来自某个泛型模板，分支可以省略该模板的泛型实参。例如上面的 `Success` 表示 `Success<i32>`。若候选同时包含 `Box<i32>` 和 `Box<bool>`，必须显式区分，分支顺序不会消除歧义。
 可以穷举所有候选类型，也可以用 `_` 处理其余候选。`_` 分支没有载荷绑定。禁止重复类型、非候选类型和按值绑定。
 可以直接传已有 Ref，例如 match (y = reference) 或接口中的 match (y = self)；也可用 @object / @mut object 借用已有对象。
-分支绑定仅在本分支可用，不获得资源所有权；不能移出资源、逃逸引用或在借用期间替换整个 Union。
+借用分支的绑定仅在本分支可用，不获得资源所有权；不能移出资源、逃逸引用或在借用期间替换整个 Union。
 Union 支持 Interface，但不支持 C ABI。
 任一候选含资源时，Union 成为 move-only，析构只处理活跃 tag。
 更详细的布局规则见 [Union 文档](../compiler/variant-design.md)。
@@ -693,15 +711,15 @@ func main() -> i32 {
 }
 ```
 
-`std::collection::iter::Iter` 只要求两个公开方法，分别是 `has_next(self) -> bool` 和 `to_next(mut self)`。每种 `for` 写法在此基础上只要求一个取值方法。
+`std::collection::iter::Iter` 只要求两个公开方法，分别是 `has_next($self) -> bool` 和 `to_next($mut self)`。每种 `for` 写法在此基础上只要求一个取值方法。
 
 | 写法 | 对应约束 | 取值方法 | 循环变量 |
 | --- | --- | --- | --- |
-| `for e in iter` | `IterClone<T>` | `get_clone(self) -> T` | 值 |
-| `for $e in iter` | `IterRef<T>` | `get_ref(self) -> $T` | 只读引用 |
-| `for $mut e in iter` | `IterMut<T>` | `get_mut(mut self) -> $mut T` | 可写引用 |
+| `for e in iter` | `IterClone<T>` | `get_clone($self) -> T` | 值 |
+| `for $e in iter` | `IterRef<T>` | `get_ref($self) -> $T` | 只读引用 |
+| `for $mut e in iter` | `IterMut<T>` | `get_mut($mut self) -> $mut T` | 可写引用 |
 
-`range` 返回的迭代器只提供按值取出的方式。`Vec.iter_mut()` 返回的迭代器支持三种写法。自定义迭代器要支持可写循环，必须单独实现 `get_mut(mut self)`。即使 `get_ref()` 返回可写引用，`for $e` 中的 `e` 也只能读取。
+`range` 返回的迭代器只提供按值取出的方式。`Vec.iter_mut()` 返回的迭代器支持三种写法。自定义迭代器要支持可写循环，必须单独实现 `get_mut($mut self)`。即使 `get_ref()` 返回可写引用，`for $e` 中的 `e` 也只能读取。
 
 导入 `std` 后，可以用 `std::range(start, end)` 或 `std::range_step(start, end, step)` 创建 `RangeIter`。参数都是 `u64`，区间左闭右开。步长为零时区间为空。迭代器表达式只求值一次。循环绑定只在循环体内可见，`continue` 会前进到下一项。
 边界需要相符整数类型；不支持步长参数、逆向循环、C 三段式 for。
@@ -1172,7 +1190,7 @@ func main() -> i32 {
 
 ### 任务解锁
 
-`#[async]#` 标记任务类型。用独立局部变量接收任务，在每条离开作用域的路径上对该任务调用一次带 `#[unlock]#` 的 `mut self` 方法。解锁前不能转移、覆盖或丢弃任务。两个任务分别解锁，完成其中一个不会释放另一个任务的借用。
+`#[async]#` 标记任务类型。用独立局部变量接收任务，在每条离开作用域的路径上对该任务调用一次带 `#[unlock]#` 的 `$mut self` 方法。解锁前不能转移、覆盖或丢弃任务。两个任务分别解锁，完成其中一个不会释放另一个任务的借用。
 
 任务会一直借用输入，直到解锁。共享借用允许继续读，独占借用期间原持有者不能读写。若解锁结果仍引用输入，借用会延续到结果的最后一次使用。
 
@@ -1223,7 +1241,7 @@ C ABI 函数不允许泛型，参数中不能出现非 C ABI Unit（包含经 Re
 
 `macro func name!(..., args: std::meta::Args<Constraint>)` 声明异构参数包宏。`macro func<T> name!(args: std::meta::Pack<T>)` 接收同构参数包，可写 `name!<i32>()`。两者都用 `static for` 展开。参数包宏的定义模块需显式导入 `std::meta`。示例、可见性和展开规则见 [宏函数](macros.md)。
 
-`macro<T> func dump!(self)` 声明类型绑定宏。使用 `pub Point::func dump(self) = dump!<Point>();` 生成普通接口方法。也可以用 `macro unit` 定义可复用的方法集合，在 `unit A: B && C {}` 中应用，集合里的 `dump!()` 自动使用 `A` 作为类型实参。类型绑定宏可在展开时查询 Unit 字段并检查字段类型的约束。见 [类型绑定宏](macros.md#类型绑定宏)。
+`macro<T> func dump!($self)` 声明类型绑定宏。使用 `pub Point::func dump($self) = dump!<Point>();` 生成普通接口方法。也可以用 `macro unit` 定义可复用的方法集合，在 `unit A: B && C {}` 中应用，集合里的 `dump!()` 自动使用 `A` 作为类型实参。类型绑定宏可在展开时查询 Unit 字段并检查字段类型的约束。见 [类型绑定宏](macros.md#类型绑定宏)。
 
 ### 编译期入口
 

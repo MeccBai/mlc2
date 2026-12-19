@@ -182,8 +182,7 @@ impl Expander<'_> {
             .receiver
             .as_ref()
             .ok_or_else(|| format!("Macro {name}! is not a type-bound macro"))?;
-        if !symbol.has_self
-            || symbol.mutable != receiver.mutable
+        if symbol.receiver != receiver.kind
             || !symbol.generics.iter().map(TempGenericParam::dump).eq(def
                 .value
                 .generics

@@ -5,7 +5,7 @@ use crate::diagnostic::error::IllegalUseError;
 const ADD: &str = r#"
 unit Point { pub x:i32; };
 #[operator(Add)]#
-pub Point::func add(self, other:$Point) -> Point {
+pub Point::func add($self, other:$Point) -> Point {
     return Point{self->x + other->x};
 }
 "#;
@@ -16,7 +16,7 @@ fn unit_operators_lower_to_interface_calls_and_keep_precedence() {
         r#"
 {ADD}
 #[operator(Mul)]#
-pub Point::func mul(self, other:$Point) -> Point {{
+pub Point::func mul($self, other:$Point) -> Point {{
     return Point{{self->x * other->x}};
 }}
 func main() -> i32 {{
@@ -59,7 +59,7 @@ fn missing_overload_environment_still_allows_explicit_method_call() {
     let declaration = r#"
 unit Point { pub x:i32; };
 #[operator(Add)]#
-pub Point::func add(self, other:$Point, env scale:i32) -> Point {
+pub Point::func add($self, other:$Point, env scale:i32) -> Point {
     return Point{self->x + other->x*scale};
 }
 "#;
@@ -89,10 +89,10 @@ func main() {{
 fn overload_declarations_and_operands_are_checked() {
     for source in [
         format!(
-            "{ADD} #[operator(Add)]# pub Point::func second(self, other:$Point)->Point {{return Point{{0}};}}"
+            "{ADD} #[operator(Add)]# pub Point::func second($self, other:$Point)->Point {{return Point{{0}};}}"
         ),
         format!("{ADD} func main(){{var a=Point{{1}};a+1;}}"),
-        ADD.replace("add(self", "add(mut self"),
+        ADD.replace("add($self", "add($mut self"),
         ADD.replace("pub Point::", "Point::"),
         ADD.replace("operator(Add)", "operator(Unknown)"),
         ADD.replace("-> Point", "-> i32"),
@@ -118,7 +118,7 @@ fn a_generic_unit_overload_instantiates_for_matching_operands() {
         r#"
 unit Box<T> { pub value:T; };
 #[operator(Add)]#
-pub Box<T>::func add(self, other:$Box<T>) -> Box<T> {return Box<T>{other->value};}
+pub Box<T>::func add($self, other:$Box<T>) -> Box<T> {return Box<T>{other->value};}
 func main() {var a=Box<i32>{1};var b=Box<i32>{2};a+b;}
 "#,
     );
@@ -129,9 +129,9 @@ fn index_prefers_mutable_receivers_and_preserves_explicit_dereference() {
     let methods = r#"
 unit Cell { pub x:i32; };
 #[operator(Index)]#
-pub Cell::func at(self, i:i32)->$i32 { return @self->x; }
+pub Cell::func at($self, i:i32)->$i32 { return @self->x; }
 #[operator(IndexMut)]#
-pub Cell::func at_mut(mut self, i:i32)->$mut i32 { return @mut self->x; }
+pub Cell::func at_mut($mut self, i:i32)->$mut i32 { return @mut self->x; }
 "#;
     valid(&format!(
         "{methods} func main()->i32 {{
@@ -145,7 +145,7 @@ pub Cell::func at_mut(mut self, i:i32)->$mut i32 { return @mut self->x; }
         "{methods} func main(){{val a=Cell{{0}}; $a[0]=7;}}"
     ));
     let conflict = format!(
-        "{methods} #[operator(IndexMut)]# pub Cell::func other(mut self, i:i32)->i32 {{return i;}}"
+        "{methods} #[operator(IndexMut)]# pub Cell::func other($mut self, i:i32)->i32 {{return i;}}"
     );
     invalid_semantics(&format!("{conflict} func main(){{var a=Cell{{0}}; a[0];}}"));
     valid(&format!(
@@ -158,7 +158,7 @@ fn index_overload_accepts_one_integer_and_optional_environment() {
     let declaration = r#"
 unit Table { pub x:i32; };
 #[operator(Index)]#
-pub Table::func at(self, i:i32, env offset:i32) -> i32 {
+pub Table::func at($self, i:i32, env offset:i32) -> i32 {
     return self->x + i + offset;
 }
 "#;
@@ -179,15 +179,15 @@ pub Table::func at(self, i:i32, env offset:i32) -> i32 {
     ));
     for params in ["", ", i:bool", ", i:i32, j:i32"] {
         invalid_semantics(&format!(
-            "unit A {{}}; #[operator(Index)]# pub A::func at(self{params})->i32 {{return 0;}}"
+            "unit A {{}}; #[operator(Index)]# pub A::func at($self{params})->i32 {{return 0;}}"
         ));
     }
-    invalid_semantics("unit A {}; #[operator(Index)]# pub A::func at(self, i:i32) {}");
+    invalid_semantics("unit A {}; #[operator(Index)]# pub A::func at($self, i:i32) {}");
     invalid_semantics(
-        "unit A {}; #[operator(IndexMut)]# pub A::func at(self, i:i32)->i32 {return i;}",
+        "unit A {}; #[operator(IndexMut)]# pub A::func at($self, i:i32)->i32 {return i;}",
     );
     invalid_semantics(
-        "unit A {}; #[operator(Index)]# pub A::func at(mut self, i:i32)->i32 {return i;}",
+        "unit A {}; #[operator(Index)]# pub A::func at($mut self, i:i32)->i32 {return i;}",
     );
 }
 

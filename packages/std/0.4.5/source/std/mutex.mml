@@ -53,7 +53,7 @@ export unit<T> NativeStorage {
 };
 
 #[unsafe]#
-pub NativeStorage<T>::func dispose(mut self) {
+pub NativeStorage<T>::func dispose($mut self) {
     destroy(@mut self->words[0]);
     std::mem::unsafe_delete(self);
 }
@@ -112,7 +112,7 @@ export Mutex<T>::func new(value:T) -> Mutex<T> {
 doc {
     summary: "Wait for exclusive access and hold it until the returned guard is dropped.",
 }
-api Mutex<T>::func get(self) -> MutexRef<T> {
+api Mutex<T>::func get($self) -> MutexRef<T> {
     return MutexRef::locked(@self->shared);
 }
 
@@ -127,10 +127,10 @@ MutexRef<T>::func from_block(owner:Arc<Storage<T>>, block:$mut NativeStorage<T>)
     return MutexRef{owner, data, guard};
 }
 
-api MutexRef<T>::func get_mut(mut self) -> $mut T {
+api MutexRef<T>::func get_mut($mut self) -> $mut T {
     return @mut self->data[0];
 }
 
-api MutexRef<T>::func get_ref(self) -> $T {
+api MutexRef<T>::func get_ref($self) -> $T {
     return @self->data[0];
 }

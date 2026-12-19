@@ -23,9 +23,9 @@ fn run(main: &str, others: &[(&str, &str)], mode: &str) -> Output {
 fn generic_implementation() {
     let result = run(
         r#"import std::meta;
-generic Get<T> {func get(self)->T;};
+generic Get<T> {func get($self)->T;};
 unit<T> Wrapper {pub data:T;};
-pub Wrapper<T>::func get(self)->T{return self->data;}
+pub Wrapper<T>::func get($self)->T{return self->data;}
 global const Table=std::meta::VTable(Get<i32>,Wrapper<i32>);
 func main()->i32 {
  var a=Wrapper<i32>{42};
@@ -40,15 +40,15 @@ func main()->i32 {
 
 const SAMPLE: &str = r#"import std::meta;
 generic Able<T> {
-    func get(self) -> T;
-    func set(mut self, n:T);
+    func get($self) -> T;
+    func set($mut self, n:T);
 };
 unit A { pub x:i32; };
-pub A::func get(self)->i32 {return self->x;}
-pub A::func set(mut self,n:i32){self->x=n;}
+pub A::func get($self)->i32 {return self->x;}
+pub A::func set($mut self,n:i32){self->x=n;}
 unit B { pub y:i32; };
-pub B::func get(self)->i32 {return self->y+1;}
-pub B::func set(mut self,n:i32){self->y=n;}
+pub B::func get($self)->i32 {return self->y+1;}
+pub B::func set($mut self,n:i32){self->y=n;}
 global const Ables = std::meta::VTable(Able<i32>, A, B);
 func read(p:std::meta::VPtr<Able<i32>>) -> i32 { return p->get(); }
 func main()->i32 {
@@ -62,15 +62,15 @@ func main()->i32 {
 const MEM: &str = r#"import std::meta;
 import std::mem;
 generic Able<T> {
-    func get(self) -> T;
-    func set(mut self, n:T);
+    func get($self) -> T;
+    func set($mut self, n:T);
 };
 unit A { pub x:i32; };
-pub A::func get(self)->i32 {return self->x;}
-pub A::func set(mut self,n:i32){self->x=n;}
+pub A::func get($self)->i32 {return self->x;}
+pub A::func set($mut self,n:i32){self->x=n;}
 unit B { pub y:i32; };
-pub B::func get(self)->i32 {return self->y+1;}
-pub B::func set(mut self,n:i32){self->y=n;}
+pub B::func get($self)->i32 {return self->y+1;}
+pub B::func set($mut self,n:i32){self->y=n;}
 global const T = std::meta::ResVTable(Mem, Able<i32>, A, B);
 func read(p:std::meta::VPtr<Able<i32>>)->i32 {return p->get();}
 #[unsafe]# func main()->i32 {
@@ -86,8 +86,8 @@ fn dynamic_calls_with_separate_tables_and_generic_arguments() {
     let result = run(
         r#"import std::meta; import contract; import one;
 unit B { pub x:i32; };
-pub B::func get(self)->i32{return self->x+1;}
-pub B::func set(mut self,n:i32){self->x=n;}
+pub B::func get($self)->i32{return self->x+1;}
+pub B::func set($mut self,n:i32){self->x=n;}
 global const Table=std::meta::VTable(contract::Able<i32>,B);
 func read(p:std::meta::VPtr<contract::Able<i32>>)->i32{return p->get();}
 func main()->i32{
@@ -100,14 +100,14 @@ func main()->i32{
         &[
             (
                 "contract.mml",
-                r#"export generic Able<T> { func get(self)->T; func set(mut self,n:T); };"#,
+                r#"export generic Able<T> { func get($self)->T; func set($mut self,n:T); };"#,
             ),
             (
                 "one.mml",
                 r#"import std::meta; import contract;
 export unit A {pub x:i32;};
-pub A::func get(self)->i32{return self->x;}
-pub A::func set(mut self,n:i32){self->x=n;}
+pub A::func get($self)->i32{return self->x;}
+pub A::func set($mut self,n:i32){self->x=n;}
 export global const Table=std::meta::VTable(contract::Able<i32>,A);"#,
             ),
         ],
@@ -124,9 +124,9 @@ import std::mem;
 import c_std::io;
 resource File:i32{null=-1;deconstruct=close(self);}
 #[unsafe]# func close(fd:i32){ c_std::io::putchar(48 + fd); }
-generic Able { func get(self)->i32; };
+generic Able { func get($self)->i32; };
 unit A {pub file:res<File>;};
-pub A::func get(self)->i32{return 42;}
+pub A::func get($self)->i32{return 42;}
 global const Owners=std::meta::ResVTable(Mem,Able,A);
 #[unsafe]# func exercise(){
     var a:res=std::mem::null_alloc<A>(3);
@@ -158,15 +158,15 @@ fn read_only_resource_policy() {
     let result = run(
         r#"import std::meta;
 generic Able<T> {
-    func get(self) -> T;
-    func set(mut self, n:T);
+    func get($self) -> T;
+    func set($mut self, n:T);
 };
 unit A { pub x:i32; };
-pub A::func get(self)->i32 {return self->x;}
-pub A::func set(mut self,n:i32){self->x=n;}
+pub A::func get($self)->i32 {return self->x;}
+pub A::func set($mut self,n:i32){self->x=n;}
 unit B { pub y:i32; };
-pub B::func get(self)->i32 {return self->y+1;}
-pub B::func set(mut self,n:i32){self->y=n;}
+pub B::func get($self)->i32 {return self->y+1;}
+pub B::func set($mut self,n:i32){self->y=n;}
 resource<T> Handle: $T { null=null; deconstruct=release<T>(self); }
 func<T> release(p:$T) {}
 global const T = std::meta::ResVTable(Handle, Able<i32>, A, B);
@@ -198,7 +198,7 @@ fn rejects_invalid_dispatch() {
             SAMPLE
                 .replace(
                     "generic Able<T>",
-                    "generic Other {func get(self)->i32;}; generic Able<T>",
+                    "generic Other {func get($self)->i32;}; generic Able<T>",
                 )
                 .replace("VPtr<Able<i32>>", "VPtr<Other>"),
             "Type mismatch",
@@ -217,7 +217,7 @@ fn rejects_invalid_dispatch() {
             "VMutPtr requires a writable reference",
         ),
         (
-            SAMPLE.replace("pub B::func set(mut self,n:i32){self->y=n;}", ""),
+            SAMPLE.replace("pub B::func set($mut self,n:i32){self->y=n;}", ""),
             "was not found",
         ),
         (

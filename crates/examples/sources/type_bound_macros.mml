@@ -23,7 +23,7 @@ Box<T>::func new(value:T) -> Box<T> {
     return Box{value};
 }
 
-macro<T> func dump!(self) {
+macro<T> func dump!($self) {
     const name = std::meta::type_name<T>();
     std::println!("{}", name);
     static for member in std::meta::members_of<T>() {
@@ -34,12 +34,12 @@ macro<T> func dump!(self) {
 }
 
 
-pub Box<i32>::func dump(self) = dump!<Box<i32>>();
+pub Box<i32>::func dump($self) = dump!<Box<i32>>();
 
 
 // Point applies this reusable group and supplies the receiver type.
 macro unit DumpMethods {
-    pub func dump(self) = dump!();
+    pub func dump($self) = dump!();
 };
 
 func main() -> i32 {

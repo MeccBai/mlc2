@@ -33,7 +33,7 @@ func<T> retain_rc(block:$mut RcBlock<T>) -> $mut RcBlock<T> {
 }
 
 #[unsafe]#
-pub RcBlock<T>::func release_owner(mut self) {
+pub RcBlock<T>::func release_owner($mut self) {
     self->count -= 1;
     if (self->count == 0) {
         std::mem::unsafe_delete(self);
@@ -62,7 +62,7 @@ export Rc<T>::func new(value:T) -> Rc<T> {
 doc {
     summary: "Create another owner of the same value without copying it.",
 }
-api Rc<T>::func clone(self) -> Rc<T> {
+api Rc<T>::func clone($self) -> Rc<T> {
     var block = self->block;
     var owner:res<RcOwner,$mut RcBlock<T>> = retain_rc(block);
     return Rc{block,owner};
@@ -71,14 +71,14 @@ api Rc<T>::func clone(self) -> Rc<T> {
 doc {
     summary: "Borrow the value through this owner.",
 }
-api Rc<T>::func get(self) -> $T {
+api Rc<T>::func get($self) -> $T {
     return @self->block->data;
 }
 
 doc {
     summary: "Read the current number of strong owners.",
 }
-api Rc<T>::func strong_count(self) -> u64 {
+api Rc<T>::func strong_count($self) -> u64 {
     return self->block->count;
 }
 
@@ -93,7 +93,7 @@ func<T> retain_arc(block:$mut ArcBlock<T>) -> $mut ArcBlock<T> {
 }
 
 #[unsafe]#
-pub ArcBlock<T>::func release_owner(mut self) {
+pub ArcBlock<T>::func release_owner($mut self) {
     if (self->count.fetch_sub<Order::AcqRel>(1) == 1) {
         std::mem::unsafe_delete(self);
     }
@@ -121,7 +121,7 @@ export Arc<T>::func new(value:T) -> Arc<T> {
 doc {
     summary: "Create another owner of the same value without copying it.",
 }
-api Arc<T>::func clone(self) -> Arc<T> {
+api Arc<T>::func clone($self) -> Arc<T> {
     var block = self->block;
     var owner:res<ArcOwner,$mut ArcBlock<T>> = retain_arc(block);
     return Arc{block,owner};
@@ -130,14 +130,14 @@ api Arc<T>::func clone(self) -> Arc<T> {
 doc {
     summary: "Borrow the value through this owner.",
 }
-api Arc<T>::func get(self) -> $T {
+api Arc<T>::func get($self) -> $T {
     return @self->block->data;
 }
 
 doc {
     summary: "Read the current number of strong owners.",
 }
-api Arc<T>::func strong_count(self) -> u64 {
+api Arc<T>::func strong_count($self) -> u64 {
     return self->block->count.load<Order::Acquire>();
 }
 

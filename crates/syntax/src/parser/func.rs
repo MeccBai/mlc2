@@ -11,9 +11,35 @@ use super::{
 
 #[derive(Clone)]
 enum ParsedParam {
-    Receiver { mutable: bool, span: Span },
+    Receiver {
+        kind: super::out::ReceiverKind,
+        span: Span,
+    },
     Typed(Param),
     Variadic(Span),
+}
+
+pub(super) fn receiver<'tokens, I>()
+-> impl Parser<'tokens, I, (super::out::ReceiverKind, Span), extra::Err<ParseError<'tokens>>> + Clone
+where
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+{
+    use super::out::ReceiverKind::*;
+    operator(Token::Dereference)
+        .or_not()
+        .then(keyword(Token::Mut).or_not())
+        .then(just(TokenPack::Ident("self".to_owned())).map_with(|_, e| e.span()))
+        .map(|((reference, mutable), span)| {
+            (
+                match (reference.is_some(), mutable.is_some()) {
+                    (true, false) => Shared,
+                    (true, true) => Exclusive,
+                    (false, false) => Value,
+                    (false, true) => MutableValue,
+                },
+                span,
+            )
+        })
 }
 
 fn parameter_parser<'tokens, I>()
@@ -21,19 +47,6 @@ fn parameter_parser<'tokens, I>()
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
-    let self_token = just(TokenPack::Ident("self".to_owned())).map_with(|_, extra| extra.span());
-    let immutable_self = self_token.clone().map(|span| ParsedParam::Receiver {
-        mutable: false,
-        span,
-    });
-    let mutable_self =
-        keyword(Token::Mut)
-            .ignore_then(self_token)
-            .map(|span| ParsedParam::Receiver {
-                mutable: true,
-                span,
-            });
-
     let typed_param = super::split::custom_attributes()
         .then(
             keyword(Token::Environment)
@@ -54,9 +67,13 @@ where
 
     let variadic = keyword(Token::VarList).map_with(|_, extra| ParsedParam::Variadic(extra.span()));
 
-    choice((mutable_self, immutable_self, typed_param, variadic))
-        .labelled("function parameter")
-        .boxed()
+    choice((
+        receiver().map(|(kind, span)| ParsedParam::Receiver { kind, span }),
+        typed_param,
+        variadic,
+    ))
+    .labelled("function parameter")
+    .boxed()
 }
 
 fn signature_parser<'tokens, I>() -> impl Parser<
@@ -215,11 +232,11 @@ where
         .try_map(
             |(owner, (generics, (name, name_span), mut params, return_type)), span| {
                 let receiver = match params.first() {
-                    Some(ParsedParam::Receiver { mutable, span }) => Some((*mutable, *span)),
+                    Some(ParsedParam::Receiver { kind, span }) => Some((*kind, *span)),
                     _ => None,
                 };
                 let has_self = receiver.is_some();
-                let mutable = receiver.is_some_and(|(mutable, _)| mutable);
+                let kind = receiver.map_or(super::out::ReceiverKind::None, |(kind, _)| kind);
                 let receiver_span = receiver.map(|(_, span)| span);
                 if has_self {
                     params.remove(0);
@@ -248,9 +265,8 @@ where
                     visibility: Default::default(),
                     owner_args,
                     owner,
-                    has_self,
+                    receiver: kind,
                     receiver_span,
-                    mutable,
                     name,
                     name_span,
                     generics,

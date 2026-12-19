@@ -22,23 +22,35 @@ doc {
     param @0: "A read-only reference to the counter.",
     returns: "The current counter value.",
 }
-pub Counter::func read(self) -> i32 {
+pub Counter::func read($self) -> i32 {
     return self -> value;
 }
 
 
-pub Counter::func set(mut self, value: i32) {
+pub Counter::func set($mut self, value: i32) {
     self -> value = value;
 }
 
 
+// A value receiver modifies its own copy of this counter.
+pub Counter::func doubled(mut self) -> Counter {
+    self.value *= 2;
+    return self;
+}
+
+pub Counter::func into_value(self) -> i32 {
+    return self.value;
+}
+
 func main() -> i32 {
     var counter = Counter::new(0);
     // Use a dot for an instance.
-    counter.set(21);
+    counter.set(10);
     val borrowed = @mut counter;
     // Use an arrow for a reference.
-    borrowed -> set(42);
-    println!("value={}", counter.read());
+    borrowed -> set(21);
+    val doubled = counter.doubled();
+    if (counter.read() != 21) { return 1; }
+    println!("value={}", doubled.into_value());
     return 0;
 }

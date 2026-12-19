@@ -533,7 +533,7 @@ fn semantic_tokens_distinguish_declarations_parameters_and_using_aliases() {
 fn implicit_self_receivers_are_parameters_at_declarations_and_references() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");
-    let text = "export unit Point{pub x:i32;};api Point::func sq(mut self)->i32{return self->x*self->x;}api Point::func get(self)->i32{return self->x;}api Point::func<T> templated(mut self,value:T)->i32{return self->x;}func main(){}";
+    let text = "export unit Point{pub x:i32;};api Point::func sq($mut self)->i32{return self->x*self->x;}api Point::func get($self)->i32{return self->x;}api Point::func<T> templated($mut self,value:T)->i32{return self->x;}func main(){}";
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
     let mut client = Client::new();
@@ -600,7 +600,7 @@ fn missing_import_diagnostics_hide_windows_extended_path_prefixes() {
 fn reflection_macro_binding_indexes_signature_without_expanding_body() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");
-    let text = "import std::fmt; import std::meta; unit Point{pub x:i32;}; macro<T> func impl_read!(self)->i32{static for member in std::meta::members_of<T>(){std::meta::assert(std::meta::require_check(member.type, std::fmt::Display));self->std::meta::replace(member.name);}return 0;} pub Point::func read(self)->i32=impl_read!<Point>(); func main()->i32{var p=Point{1};return p.read();}";
+    let text = "import std::fmt; import std::meta; unit Point{pub x:i32;}; macro<T> func impl_read!($self)->i32{static for member in std::meta::members_of<T>(){std::meta::assert(std::meta::require_check(member.type, std::fmt::Display));self->std::meta::replace(member.name);}return 0;} pub Point::func read($self)->i32=impl_read!<Point>(); func main()->i32{var p=Point{1};return p.read();}";
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
     let mut client = Client::new();

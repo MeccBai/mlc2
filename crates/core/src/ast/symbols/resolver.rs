@@ -28,7 +28,7 @@ pub(in crate::ast) fn interface_accessible_from(
 ) -> bool {
     let method = symbols.get_interface(index, generic);
     (index.file_id() == file || (method.exported && symbols.imports_file(index.file_id())))
-        && (!method.has_self || receiver || method.public)
+        && (!method.receiver.present() || receiver || method.public)
 }
 
 pub(in crate::ast) fn bound_method_accessible(

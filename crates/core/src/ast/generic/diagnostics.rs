@@ -108,13 +108,7 @@ impl GenericIndex {
                     let Some(reason) = failure else {
                         continue;
                     };
-                    let receiver = if !rule.has_self {
-                        ""
-                    } else if rule.mutable {
-                        "mut self"
-                    } else {
-                        "self"
-                    };
+                    let receiver = rule.receiver.spelling();
                     let mut params = vec![];
                     if !receiver.is_empty() {
                         params.push(receiver.to_owned());
@@ -177,10 +171,10 @@ impl InterfaceRequire {
                 format(interface.ret_type)
             ));
         }
-        if self.mutable != interface.mutable {
+        if self.receiver.mutable() != interface.receiver.mutable() {
             return Some("receiver mutability does not match the requirement".into());
         }
-        if self.has_self != interface.has_self {
+        if self.receiver != interface.receiver {
             return Some("self parameter does not match the requirement".into());
         }
         if self.params.len() != interface.params.len() {

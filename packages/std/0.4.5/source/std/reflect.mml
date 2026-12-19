@@ -6,7 +6,7 @@ doc {
     param @0: "Value to inspect.",
     generics @1: "Type receiving the generated interface.",
 }
-export macro<T> func dump!(self) {
+export macro<T> func dump!($self) {
     const name = std::meta::type_name<T>();
 
     std::fmt::print!("{}:{{ ",name);
@@ -31,7 +31,7 @@ doc {
     generics @1: "Type receiving the generated interface.",
     returns: "The resulting owned display string.",
 }
-export macro<T> func format!(self) -> std::String {
+export macro<T> func format!($self) -> std::String {
     var format_str = std::String::new();
     const name = std::meta::type_name<T>();
 

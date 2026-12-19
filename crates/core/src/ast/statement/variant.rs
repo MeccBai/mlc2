@@ -9,6 +9,64 @@ use crate::ast::{
 use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::parser::out::{Spanned, TempExpr, TempScope, TempType};
 
+fn resolve_branch(
+    config: &mut Config,
+    candidate: Spanned<TempType>,
+    owner: ast::TypeIndex,
+    candidates: &[ast::TypeIndex],
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Option<(usize, ast::TypeIndex)> {
+    use crate::infer::UnionTemplate;
+    let bindings = context.map(|ctx| ctx as &dyn types::TypeContext);
+    let span = candidate.1;
+    if let TempType::Path(path) = &candidate.0 {
+        let name = path.segments.join("::");
+        if !bindings.is_some_and(|ctx| ctx.resolve_generic(&name, symbols).is_some()) {
+            let template = symbols::resolver::generic_unit(config, &name, symbols);
+            match crate::infer::union_template(template, candidates, symbols) {
+                UnionTemplate::Unique(tag) => {
+                    let ty = candidates[tag];
+                    ast::semantic::type_occurrence(config, span, ty, symbols);
+                    return Some((tag, ty));
+                }
+                UnionTemplate::Ambiguous => {
+                    config.submit_error(CompileError::IllegalUse(IllegalUseError::InvalidUnion {
+                        reason: format!("Multiple union variants match `{name}`. Specify generic arguments explicitly"),
+                    }), span);
+                    return None;
+                }
+                UnionTemplate::Missing => {}
+            }
+        }
+    }
+    let ty = resolve_type(config, candidate, symbols, bindings)?;
+    let key = symbols
+        .get_type(ty)
+        .without_immutability(symbols)
+        .format(symbols);
+    if let Some(tag) = candidates.iter().position(|candidate| {
+        symbols
+            .get_type(*candidate)
+            .without_immutability(symbols)
+            .format(symbols)
+            == key
+    }) {
+        return Some((tag, ty));
+    }
+    config.submit_error(
+        CompileError::IllegalUse(IllegalUseError::InvalidUnion {
+            reason: format!(
+                "{} is not a candidate of {}",
+                ty.format(symbols),
+                owner.format(symbols)
+            ),
+        }),
+        span,
+    );
+    None
+}
+
 impl Statement {
     pub(super) fn create_variant_match(
         config: &mut Config,
@@ -31,34 +89,28 @@ impl Statement {
             );
             return Self::Poison;
         }
-        let CompileType::Ref(reference) = symbols.get_type(ty).unqualified(symbols) else {
-            config.submit_error(
-                CompileError::IllegalUse(IllegalUseError::InvalidUnion {
-                    reason: "Union match requires a reference to a union".into(),
-                }),
-                span,
-            );
-            return Self::Poison;
+        let (owner, mutable, owned) = match symbols.get_type(ty).unqualified(symbols) {
+            CompileType::Ref(r) if r.level == 1 && !r.ownership => (r.base, r.mut_base, false),
+            CompileType::Ref(_) => {
+                config.submit_error(
+                    CompileError::IllegalUse(IllegalUseError::InvalidUnion {
+                        reason:
+                            "Union match requires a value or a non-owning, single-level reference"
+                                .into(),
+                    }),
+                    span,
+                );
+                return Self::Poison;
+            }
+            _ => (ty, false, true),
         };
-        if reference.level != 1 || reference.ownership {
-            config.submit_error(
-                CompileError::IllegalUse(IllegalUseError::InvalidUnion {
-                    reason: "Union match requires a non-owning, single-level reference to a union"
-                        .into(),
-                }),
-                span,
-            );
-            return Self::Poison;
-        }
-        let owner = reference.base;
-        let mutable = reference.mut_base;
         let Some((unit, variant)) = (match symbols.get_type(owner).unqualified(symbols) {
             CompileType::Unit(unit) => unit.variant.as_ref().map(|variant| (unit, variant)),
             _ => None,
         }) else {
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::InvalidUnion {
-                    reason: "Borrowed type match requires a union".into(),
+                    reason: "Expected a union value or a reference to a union".into(),
                 }),
                 span,
             );
@@ -107,34 +159,14 @@ impl Statement {
                 continue;
             };
             let candidate_span = candidate.1;
-            let Some(candidate) = resolve_type(
+            let Some((tag, candidate)) = resolve_branch(
                 config,
                 candidate,
+                owner,
+                &variant.candidates,
                 symbols,
-                context.map(|ctx| ctx as &dyn types::TypeContext),
+                context,
             ) else {
-                return Self::Poison;
-            };
-            let Some(tag) = variant.candidates.iter().position(|ty| {
-                symbols
-                    .get_type(*ty)
-                    .without_immutability(symbols)
-                    .format(symbols)
-                    == symbols
-                        .get_type(candidate)
-                        .without_immutability(symbols)
-                        .format(symbols)
-            }) else {
-                config.submit_error(
-                    CompileError::IllegalUse(IllegalUseError::InvalidUnion {
-                        reason: format!(
-                            "{} is not a candidate of {}",
-                            candidate.format(symbols),
-                            owner.format(symbols)
-                        ),
-                    }),
-                    candidate_span,
-                );
                 return Self::Poison;
             };
             if !seen.insert(tag) {
@@ -146,7 +178,11 @@ impl Statement {
                 );
                 return Self::Poison;
             }
-            let var_type = candidate.make_ref(symbols, mutable);
+            let var_type = if owned {
+                candidate
+            } else {
+                candidate.make_ref(symbols, mutable)
+            };
             let variable = Arc::new(Binding {
                 constant: Default::default(),
                 read_count: Default::default(),
@@ -180,11 +216,17 @@ impl Statement {
             );
             return Self::Poison;
         }
-        let value = match value.into_input(span) {
+        let mut value = match value.into_input(span) {
             Ok(input) => input,
             Err(error) => return Self::LoweringError(error),
         };
+        if owned {
+            value.target = Some(owner);
+            value.transfer =
+                ast::linear::operands::transfer(&value.source, ty, value.target, symbols);
+        }
         Self::VariantMatch(VariantMatch {
+            owned,
             value,
             owner,
             branches: parsed,

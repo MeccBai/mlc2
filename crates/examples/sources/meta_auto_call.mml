@@ -9,7 +9,7 @@ unit Reading {
     pub value: $i32;
 };
 
-macro<T> func text!(self) -> std::String {
+macro<T> func text!($self) -> std::String {
     static for field in std::meta::members_of<T>() {
         // Check the value or its pointee before generating the call.
         static if std::meta::require_ref_check(field.type, std::fmt::Display) {
@@ -21,7 +21,7 @@ macro<T> func text!(self) -> std::String {
 }
 
 
-pub Reading::func text(self) -> std::String = text!<Reading>();
+pub Reading::func text($self) -> std::String = text!<Reading>();
 
 func main() -> i32 {
     var sample = 42;

@@ -13,7 +13,6 @@ impl FunctionGenerator<'_> {
             fail("Function ABI mapping does not match source parameters");
         }
         let mut parameter = 0;
-        let mut source_parameter = 0;
         if let Some(hidden) = self.abi.result().hidden.first() {
             self.return_slot = Some(LlvmValue {
                 code: vec![],
@@ -30,31 +29,20 @@ impl FunctionGenerator<'_> {
             };
             self.return_slot = Some(self.storage(ty));
         }
-        if let Some(receiver) = self.abi.receiver() {
-            let ty = receiver.source;
-            let value = LlvmValue {
-                code: vec![],
-                ty: receiver.lowered[0].ty.clone(),
-                reg: Some(parameter),
-                in_reg: true,
-            };
-            let storage = self.storage(value.ty.clone());
-            self.entry.push(Instruction::Store {
-                pointer: IrValue::Reg(storage.reg.unwrap()),
-                value: TypedValue {
-                    ty: value.ty,
-                    value: IrValue::Reg(parameter),
-                },
-                align: None,
-            });
-            self.debug_parameter("self", &storage, source_parameter);
-            self.bind("self".into(), ty, storage);
-            source_parameter += 1;
-            parameter += 1;
-        }
-        let mappings = self.abi.params().to_vec();
-        for (ordinal, ((ty, name), mapping)) in params
+        let receiver = self
+            .abi
+            .receiver()
+            .map(|r| (r.source, String::from("self")));
+        let mappings = self
+            .abi
+            .receiver()
+            .into_iter()
+            .chain(self.abi.params())
+            .cloned()
+            .collect::<Vec<_>>();
+        for (ordinal, ((ty, name), mapping)) in receiver
             .iter()
+            .chain(params)
             .filter(|(_, name)| name != "...")
             .zip(mappings)
             .enumerate()
@@ -78,7 +66,7 @@ impl FunctionGenerator<'_> {
                     LlvmFunc::merge_parameter(self.next_reg, *ty, &parts, self.package);
                 self.next_reg = next;
                 self.entry.append(&mut value.code);
-                self.debug_parameter(name, &value, source_parameter + ordinal);
+                self.debug_parameter(name, &value, ordinal);
                 self.bind(name.clone(), *ty, value);
                 parameter += parts.len();
                 continue;
@@ -106,7 +94,7 @@ impl FunctionGenerator<'_> {
                     in_reg: false,
                 }
             };
-            self.debug_parameter(name, &value, source_parameter + ordinal);
+            self.debug_parameter(name, &value, ordinal);
             self.bind(name.clone(), *ty, value);
             parameter += 1;
         }

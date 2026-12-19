@@ -221,7 +221,7 @@ fn prefix_operators_stay_attached_and_comments_are_standalone() {
 #[test]
 fn generic_macro_packs() {
     let text = stable(
-        "macro<T> func<U> first!(self,args:std::meta::Pack<U>)->U{static for arg in args{return arg;}}macro func<T> same!(v:T)->T{return v;}func main(){same!<i32>(1);}",
+        "macro<T> func<U> first!($self,args:std::meta::Pack<U>)->U{static for arg in args{return arg;}}macro func<T> same!(v:T)->T{return v;}func main(){same!<i32>(1);}",
     );
     assert!(
         text.contains("macro<T> func<U> first!")
@@ -238,11 +238,11 @@ fn documented_generic_method_owner_is_tight() {
     summary: "Get the current element count.",
     returns: "The number of elements.",
 }
-api Vec < T >::func len(self) -> u64 {
+api Vec < T >::func len($self) -> u64 {
     return self -> length;
 }"#,
     );
-    assert!(output.contains("api Vec<T>::func len(self)"), "{output}");
+    assert!(output.contains("api Vec<T>::func len($self)"), "{output}");
 }
 
 #[test]

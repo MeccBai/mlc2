@@ -264,7 +264,7 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
                     params.extend(f.symbol.params.iter().cloned().map(|p| (*span, p)));
                 }
                 TempGlobalStmt::Interface(f) => {
-                    if f.symbol.has_self {
+                    if f.symbol.receiver.present() {
                         receivers.push((*span, f.symbol.name_span));
                     }
                     generics.extend(f.symbol.generics.iter().cloned().map(|g| (*span, g)));
@@ -330,7 +330,7 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
                         b.symbol.name_span,
                         "method",
                     );
-                    if b.symbol.has_self {
+                    if b.symbol.receiver.present() {
                         receivers.push((*span, b.symbol.name_span));
                     }
                     params.extend(b.symbol.params.iter().cloned().map(|p| (*span, p)));
@@ -353,7 +353,7 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
         } else {
             lexer::tokenize(&text).map_err(|e| e.message())?
         };
-        // Receivers live in has_self/mutable rather than symbol.params.
+        // Receivers live in the receiver kind rather than symbol.params.
         // Keep their real declaration token, including for uninstantiated methods.
         for (scope, name) in receivers {
             if let Some((_, span)) = lexed

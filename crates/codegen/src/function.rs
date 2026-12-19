@@ -233,7 +233,10 @@ impl<'a> FunctionGenerator<'a> {
     }
 
     fn scope(&mut self, statements: &[Stmt], target: String) -> bool {
-        let mark = self.variables.position();
+        self.scope_from(statements, target, self.variables.position())
+    }
+
+    fn scope_from(&mut self, statements: &[Stmt], target: String, mark: StackPosition) -> bool {
         let debug_scope = self.begin_debug_scope(Self::scope_span(statements));
         self.statements(statements);
         let falls_through = !self.terminated;

@@ -75,6 +75,7 @@ impl LinearBody {
                     .collect::<Result<_, EirError>>()?,
             },
             Statement::VariantMatch(stmt) => Stmt::VariantMatch {
+                owned: stmt.owned,
                 value: self.append_operand(stmt.value),
                 owner: stmt.owner,
                 branches: stmt

@@ -15,7 +15,7 @@ unit Settings {
     pub mode: Mode;
 };
 
-macro<T> func last_mode!(self) -> Mode {
+macro<T> func last_mode!($self) -> Mode {
     const variants = std::meta::variants_of<Choice>();
     std::meta::assert(variants.count == 2);
     var last = self->mode;
@@ -30,7 +30,7 @@ macro<T> func last_mode!(self) -> Mode {
 }
 
 
-pub Settings::func last_mode(self) -> Mode = last_mode!<Settings>();
+pub Settings::func last_mode($self) -> Mode = last_mode!<Settings>();
 
 func main() -> i32 {
     val settings = Settings{Mode::Idle};

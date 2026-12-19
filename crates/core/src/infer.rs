@@ -38,6 +38,32 @@ pub(crate) fn application(
     }
 }
 
+pub(crate) enum UnionTemplate {
+    Missing,
+    Unique(usize),
+    Ambiguous,
+}
+
+/// Match against the entire union, independent of branch order.
+pub(crate) fn union_template(
+    template: Option<crate::ast::generic::UnitIndex>,
+    candidates: &[TypeIndex],
+    symbols: &dyn Resolution,
+) -> UnionTemplate {
+    let Some(template) = template else {
+        return UnionTemplate::Missing;
+    };
+    let mut matches = candidates
+        .iter()
+        .enumerate()
+        .filter(|&(_, &ty)| application(ty, symbols) == Some(template));
+    match (matches.next(), matches.next()) {
+        (None, _) => UnionTemplate::Missing,
+        (Some((tag, _)), None) => UnionTemplate::Unique(tag),
+        _ => UnionTemplate::Ambiguous,
+    }
+}
+
 pub(crate) fn operator_type(
     op: &Operator,
     operand: TypeIndex,

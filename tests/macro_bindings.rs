@@ -11,7 +11,7 @@ import std::meta;
 import std::reflect;
 unit Sample { value:$i32; };
 Sample::func new(value:$i32)->Sample { return Sample{value}; }
-macro<T> func verify!(self) -> std::String {
+macro<T> func verify!($self) -> std::String {
     static for member in std::meta::members_of<T>() {
         static if std::meta::require_check(member.type, std::fmt::Display) {
             std::meta::panic!("strict checking accepted a reference");
@@ -21,8 +21,8 @@ macro<T> func verify!(self) -> std::String {
         } else { std::meta::panic!("one-level reference rejected"); }
     }
 }
-pub Sample::func verify(self) -> std::String = verify!<Sample>();
-pub Sample::func format(self) -> std::String = std::reflect::format!<Sample>();
+pub Sample::func verify($self) -> std::String = verify!<Sample>();
+pub Sample::func format($self) -> std::String = std::reflect::format!<Sample>();
 func main() {
     var n = 42;
     var r = @n;
@@ -53,7 +53,7 @@ import std;
 import std::reflect;
 unit Point { x:i32; y:i32; }
 Point::func new(x:i32,y:i32)->Point { return Point{x,y}; }
-pub Point::func format(self) -> std::String = std::reflect::format!<Point>();
+pub Point::func format($self) -> std::String = std::reflect::format!<Point>();
 func main() -> i32 {
     var point = Point::new(1,2);
     std::println!("{}", point);
@@ -78,7 +78,7 @@ import std;
 import std::fmt;
 import std::meta;
 
-macro<T> func dump!(self) {
+macro<T> func dump!($self) {
     const name: str = std::meta::type_name<T>();
     std::print!("{}:{{", name);
     static for member in std::meta::members_of<T>() {
@@ -103,7 +103,7 @@ unit Sample { r:$i32; };
 enum Color { Red, Blue };
 union Choice [i32, bool];
 using Number = i32;
-macro<T> func verify!(self) {
+macro<T> func verify!($self) {
     static if std::meta::is_unit<T>() {
         static for member in std::meta::members_of<T>() {
             std::meta::assert(std::meta::is_ref(member.type));
@@ -116,7 +116,7 @@ macro<T> func verify!(self) {
     std::meta::assert(std::meta::is_func<func(i32) -> i32>());
     static if std::meta::is_unit<Choice>() { std::meta::panic!("unexpected unit"); }
 }
-pub Sample::func verify(self) = verify!<Sample>();
+pub Sample::func verify($self) = verify!<Sample>();
 func main() {}
 "#,
     );
@@ -154,7 +154,7 @@ fn binds_an_imported_macro_to_the_callers_type() {
         "import support_macros; import std; import std::fmt;
          unit Point { x:i32; };
          Point::func new(x:i32)->Point { return Point{x}; }
-         pub Point::func dump(self) = support_macros::dump!<Point>();
+         pub Point::func dump($self) = support_macros::dump!<Point>();
          func main() { var point = Point::new(42); point.dump(); }",
         &[("support_macros.mml", &exported)],
     );
@@ -168,8 +168,8 @@ fn binds_an_imported_macro_to_the_callers_type() {
 #[test]
 fn type_bound_macros_cannot_derive_for_imported_types() {
     for binding in [
-        "pub foreign::Point::func dump(self) = dump!<foreign::Point>();",
-        "using Alias=foreign::Point; pub Alias::func dump(self) = dump!<Alias>();",
+        "pub foreign::Point::func dump($self) = dump!<foreign::Point>();",
+        "using Alias=foreign::Point; pub Alias::func dump($self) = dump!<Alias>();",
     ] {
         let (_, output) = compile_files(
             &format!("import foreign;\n{DUMP}\n{binding}\nfunc main() {{}}"),
@@ -187,7 +187,7 @@ fn type_bound_macros_cannot_derive_for_imported_types() {
 
 #[test]
 fn exported_macro_unit_can_reuse_a_private_macro() {
-    let module = format!("{DUMP}\nexport macro unit Able {{ pub func dump(self) = dump!(); }};");
+    let module = format!("{DUMP}\nexport macro unit Able {{ pub func dump($self) = dump!(); }};");
     let (_, output) = compile_files(
         "import support_macros; import std; import std::fmt;
          unit Point: support_macros::Able { x:i32; };
@@ -206,8 +206,8 @@ fn exported_macro_unit_can_reuse_a_private_macro() {
 fn composed_macro_units_reject_duplicate_methods() {
     let (_, output) = compile(&format!(
         "{DUMP}
-macro unit First {{ pub func dump(self) = dump!(); }};
-macro unit Second {{ pub func dump(self) = dump!(); }};
+macro unit First {{ pub func dump($self) = dump!(); }};
+macro unit Second {{ pub func dump($self) = dump!(); }};
 unit Point: First && Second {{ x:i32; }};
 func main() {{}}"
     ));
@@ -225,15 +225,15 @@ Point::func new(x:i32,y:i32)->Point {{ return Point{{x,y}}; }}
 unit Empty: DumpAble && OtherAble {{}};
 unit Box<T> {{ value:T; }};
 Box<i32>::func new(value:i32)->Box<i32> {{ return Box<i32>{{value}}; }}
-pub Point::func dump(self) = dump!<Point>();
-pub Box<i32>::func dump(self) = dump!<Box<i32>>();
+pub Point::func dump($self) = dump!<Point>();
+pub Box<i32>::func dump($self) = dump!<Box<i32>>();
 macro unit DumpAble {{
-    func dump(self) = dump!();
+    func dump($self) = dump!();
 }};
 macro unit OtherAble {{
-    pub func other(self) = dump!();
+    pub func other($self) = dump!();
 }};
-pub Empty::func show(self) {{ self->dump(); }}
+pub Empty::func show($self) {{ self->dump(); }}
 func main() {{
     var point = Point::new(1,2);
     point.dump();
@@ -268,7 +268,7 @@ fn rejects_fields_that_do_not_satisfy_the_constraint() {
         r#"{DUMP}
 unit Hidden {{}};
 unit Point {{ field: Hidden; }};
-Point::func dump(self) = dump!<Point>();
+Point::func dump($self) = dump!<Point>();
 func main() {{}}
 "#
     ));
@@ -281,7 +281,7 @@ func main() {{}}
 fn type_bound_macro_requires_a_matching_interface_binding() {
     for (source, message) in [
         (
-            "unit Point {}; unit Other {}; Point::func dump(self) = dump!<Other>(); func main() {}",
+            "unit Point {}; unit Other {}; Point::func dump($self) = dump!<Other>(); func main() {}",
             "owner must match",
         ),
         (
@@ -300,7 +300,7 @@ fn type_bound_macro_requires_a_matching_interface_binding() {
 fn misspelled_reflection_path_reports_the_missing_function() {
     let dump = DUMP.replace("std::meta::members_of", "std::relfect::members_of");
     let (_, output) = compile(&format!(
-        "{dump} unit Point {{ x:i32; }}; pub Point::func dump(self) = dump!<Point>(); func main() {{}}"
+        "{dump} unit Point {{ x:i32; }}; pub Point::func dump($self) = dump!<Point>(); func main() {{}}"
     ));
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -314,7 +314,7 @@ fn misspelled_reflection_path_reports_the_missing_function() {
 fn assert_reports_the_argument_type_instead_of_requiring_a_spelling() {
     let dump = DUMP.replace("require_check(field_type,", "require_check(member,");
     let (_, output) = compile(&format!(
-        "{dump} unit Point {{ x:i32; }}; pub Point::func dump(self) = dump!<Point>(); func main() {{}}"
+        "{dump} unit Point {{ x:i32; }}; pub Point::func dump($self) = dump!<Point>(); func main() {{}}"
     ));
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -332,14 +332,14 @@ import std::meta;
 generic Number { std::generic::is_integer; };
 unit Point { x:i32; };
 Point::func new(x:i32)->Point { return Point{x}; }
-macro<T> func verify!(self) {
+macro<T> func verify!($self) {
     static for member in std::meta::members_of<T>() {
         const generic_value = Number;
         static if std::meta::require_check(member.type, generic_value) {} else { std::meta::panic!("unexpected {}", std::meta::str(member.name)); }
         static match (member.type) { Number => {} _ => { std::meta::panic!(); } }
     }
 }
-pub Point::func verify(self) = verify!<Point>();
+pub Point::func verify($self) = verify!<Point>();
 func main(){var value=Point::new(1);value.verify();}
 "#;
     let (_, result) = compile(source);
@@ -367,7 +367,7 @@ import std::meta;
 generic Number { std::generic::is_integer; };
 unit Point<T:Number> { x:T; };
 Point<i32>::func new(x:i32)->Point<i32> { return Point<i32>{x}; }
-macro<T> func verify!(self) {
+macro<T> func verify!($self) {
     static for member in std::meta::members_of<T>() {
         const requirement = member.require;
         std::meta::assert(std::meta::require_check(member.type, requirement));
@@ -376,7 +376,7 @@ macro<T> func verify!(self) {
         }
     }
 }
-pub Point<i32>::func verify(self) = verify!<Point<i32>>();
+pub Point<i32>::func verify($self) = verify!<Point<i32>>();
 func main() {var p=Point<i32>::new(1);p.verify();}
 "#,
     );
@@ -409,7 +409,7 @@ import std::meta;
 enum Color { Red, Blue };
 unit Item { color: Color; };
 union Choice<T> [T, Color];
-macro<T> func test!(self) -> Color {
+macro<T> func test!($self) -> Color {
     const variants = std::meta::variants_of<Choice<i32>>();
     std::meta::assert(variants.count == 2);
     static for variant in variants {
@@ -430,7 +430,7 @@ macro<T> func test!(self) -> Color {
     return result;
 }
 
-pub Item::func test(self) -> Color = test!<Item>();
+pub Item::func test($self) -> Color = test!<Item>();
 Item::func new(color:Color)->Item { return Item{color}; }
 func main() { var item = Item::new(Color::Blue); item.test(); }
 "#;
@@ -506,10 +506,10 @@ fn derived_generic_method_binds_its_own_pack() {
     let source = r#"
 import std::meta;
 unit Counter { pub n:i32; };
-macro<T> func<U> first!(self,args:std::meta::Pack<U>)->U {
+macro<T> func<U> first!($self,args:std::meta::Pack<U>)->U {
     static for arg in args {return arg;}
 }
-pub Counter::func<U> first(self,a:U,b:U)->U=first!<Counter>();
+pub Counter::func<U> first($self,a:U,b:U)->U=first!<Counter>();
 func main()->i32{var c=Counter{1};return c.first(1,2);}
 "#;
     let (_, out) = compile(source);
@@ -526,8 +526,8 @@ fn pack_declarations_and_bindings_reject_invalid_shapes() {
         "macro func<T> bad!(xs:std::meta::Pack<T>,x:T){}",
         "macro func<T> bad!(xs:std::meta::Pack<T,T>){}",
         "macro func bad!(xs:std::meta::Pack){}",
-        "macro<T> func<T> bad!(self){}",
-        "macro<T> func<U> bad!(self,args:std::meta::Pack<U>){} pub A::func<U> bad(self,x:U,y:bool)=bad!<A>();",
+        "macro<T> func<T> bad!($self){}",
+        "macro<T> func<U> bad!($self,args:std::meta::Pack<U>){} pub A::func<U> bad($self,x:U,y:bool)=bad!<A>();",
     ] {
         let (_, out) = compile(&format!(
             "import std::meta; unit A {{}}; {decl} func main(){{}}"

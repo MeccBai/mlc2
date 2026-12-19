@@ -1,17 +1,17 @@
 # 显式动态分发
 
-当调用方只关心一组方法时，可以用 `std::meta::VPtr<G>` 接收不同类型的借用。每个模块可以为自己的类型单独建表。调用方只需要知道约束 `G`。
+当调用方只关心一组方法时，可以用 `std::meta::VPtr<G>` 接收不同类型的借用。虚表方法只允许 `$self` 和 `$mut self`，不能通过虚指针按值取走对象。每个模块可以为自己的类型单独建表。调用方只需要知道约束 `G`。
 
 ```mml
 import std::meta;
 
 generic Able<T> {
-    func get(self) -> T;
-    func set(mut self, n: T);
+    func get($self) -> T;
+    func set($mut self, n: T);
 };
 unit A { pub x: i32; };
-pub A::func get(self) -> i32 { return self->x; }
-pub A::func set(mut self, n: i32) { self->x = n; }
+pub A::func get($self) -> i32 { return self->x; }
+pub A::func set($mut self, n: i32) { self->x = n; }
 
 global const Ables = std::meta::VTable(Able<i32>, A);
 

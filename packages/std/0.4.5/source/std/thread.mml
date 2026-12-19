@@ -137,7 +137,7 @@ doc {
     summary: "Wait for the worker and take its result.",
 }
 #[unsafe, unlock]#
-api AsyncResult<T, R>::func join(mut self) -> R {
+api AsyncResult<T, R>::func join($mut self) -> R {
     native_wait(self->handle);
     return self->state[0].result;
 }
@@ -146,7 +146,7 @@ doc {
     summary: "Request cancellation, wait for the worker to stop and discard its result.",
 }
 #[unsafe, unlock]#
-api AsyncResult<T, R>::func abort(mut self) {
+api AsyncResult<T, R>::func abort($mut self) {
     self->state[0].cancel.store<Order::Release>(1);
     native_wait(self->handle);
 }

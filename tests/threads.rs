@@ -35,7 +35,7 @@ fn atomic_method_names_do_not_override_user_implementations() {
         export enum Order { Relaxed };
         #[atomic]# export unit<T> AtomicNumeric { value:T; };
         api AtomicNumeric<T>::func new(v:T)->AtomicNumeric<T>{return AtomicNumeric<T>{v};}
-        api AtomicNumeric<T>::func load(self,order:Order)->T{return cast<T>(42);}
+        api AtomicNumeric<T>::func load($self,order:Order)->T{return cast<T>(42);}
     "#).unwrap();
     fs::write(dir.path().join("main.mml"), r#"
         import std::atomic;
@@ -58,7 +58,7 @@ fn user_methods_specialize_on_constant_arguments() {
     check(r#"
         enum Mode { First, Second };
         unit Example {};
-        pub Example::func<const mode:Mode> pick(self)->i32 {
+        pub Example::func<const mode:Mode> pick($self)->i32 {
             if (mode.value()==Mode::First.value()) {return 7;}
             return 9;
         }
@@ -189,7 +189,7 @@ fn contract_is_independent_of_thread_names() {
 #[async]#
 unit Job{pub id:i32;};
 #[unlock]#
-pub Job::func finish(mut self){}
+pub Job::func finish($mut self){}
 func begin(input:$mut i32)->Job{return Job{1};}
 func main()->i32{var a=0;var j=begin(@mut a);j.finish();a=2;return a-2;}
 "#;
@@ -228,8 +228,8 @@ fn atomic_members_follow_ordinary_visibility_and_access_rules() {
         #[atomic]# union Choice[i32, str];
         #[atomic]# unit<const N:u64> Buffer { pub data:[i32:N]; };
         #[atomic]# unit<T> Pair { pub label:T; value:i32; };
-        pub Pair<T>::func set(mut self, n:i32) { self->value=n; }
-        pub Pair<T>::func read(self)->i32 { return self->value; }
+        pub Pair<T>::func set($mut self, n:i32) { self->value=n; }
+        pub Pair<T>::func read($self)->i32 { return self->value; }
         pub Pair<T>::func new(label:T)->Pair<T> {return Pair<T>{label,0};}
         func main()->i32 {
             var pair=Pair<f64>::new(1.0);
@@ -450,7 +450,7 @@ func close(id:i32) {}
 #[async]#
 unit Job { pub id:i32; };
 #[unlock]#
-pub Job::func finish(mut self){}
+pub Job::func finish($mut self){}
 "#;
     for body in [
         "func begin(x:res<Local>)->Job{return Job{1};}
@@ -460,7 +460,7 @@ pub Job::func finish(mut self){}
         "pub Job::func begin(x:res<Local>)->Job{return Job{1};}
          func main(){var x:res<Local> =1;var j=Job::begin(x);j.finish();}",
         "#[async]# unit Task { pub x:res<Local>; };
-         #[unlock]# pub Task::func finish(mut self){}
+         #[unlock]# pub Task::func finish($mut self){}
          func begin()->Task{var x:res<Local> =1;return Task{x};}
          func main(){var j=begin();j.finish();}",
     ] {

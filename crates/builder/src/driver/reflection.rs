@@ -269,8 +269,9 @@ impl Writer<'_> {
         self.generics(&s.generics);
         self.params(&s.params);
         self.optional(&s.return_type);
-        self.flag(s.has_self);
-        self.flag(s.mutable);
+        self.flag(s.receiver.present());
+        self.flag(s.receiver.mutable());
+        self.flag(s.receiver.owned());
         self.attrs(&s.attributes);
         self.body(body)
     }

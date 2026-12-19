@@ -12,9 +12,9 @@ Cursor::func new(value: $u64) -> Cursor {
     return Cursor {value, true};
 }
 
-pub Cursor::func has_next(self) -> bool { return self->pending; }
-pub Cursor::func to_next(mut self) { self->pending = false; }
-pub Cursor::func get_clone(self) -> u64 { return $(self->value); }
+pub Cursor::func has_next($self) -> bool { return self->pending; }
+pub Cursor::func to_next($mut self) { self->pending = false; }
+pub Cursor::func get_clone($self) -> u64 { return $(self->value); }
 
 func<T, I: std::collection::iter::IterClone<T>> first(iter: I) -> T {
     return iter.get_clone();
