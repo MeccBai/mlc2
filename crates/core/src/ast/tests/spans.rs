@@ -21,6 +21,8 @@ fn operand_span(operand: &OperandSource) -> crate::lexer::Span {
         OperandSource::Result { span, .. }
         | OperandSource::Composite { span, .. }
         | OperandSource::Call { span, .. }
+        | OperandSource::Repack { span, .. }
+        | OperandSource::BoundCall { span, .. }
         | OperandSource::IndirectCall { span, .. }
         | OperandSource::Intrinsic { span, .. }
         | OperandSource::Member { span, .. }

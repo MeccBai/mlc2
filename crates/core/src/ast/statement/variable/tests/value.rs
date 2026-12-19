@@ -36,6 +36,7 @@ fn const_requires_constant_initializer() {
     );
     let span = (0..1).into();
     let declaration = |name: &str, initializer| TempVar {
+        attributes: Default::default(),
         exported: false,
         name: name.into(),
         name_span: span,

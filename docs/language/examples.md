@@ -51,6 +51,7 @@ mlc run swap.mml
 | 类型与资源 | [globals](../../crates/examples/sources/globals.mml) | 全局常量、只依赖常量的初始化函数与局部可变副本 |
 | 类型与资源 | [memory](../../crates/examples/sources/memory.mml) | 分配、初始化、显式释放 |
 | 类型与资源 | [resources](../../crates/examples/sources/resources.mml) | 借用作用域、move 与自动释放 |
+| 类型与资源 | [virtual-dispatch](../../crates/examples/sources/virtual_dispatch.mml) | [动态分发](virtual-dispatch.md)中的只读借用、可写借用与 `res` 所有权转移 |
 | 类型与资源 | [resource](../../crates/examples/sources/resource.mml) | 自定义句柄策略和移动后的清理 |
 | 类型与资源 | [unsafe-object](../../crates/examples/sources/unsafe_object.mml) | 创建单个对象、访问字段地址、删除时释放资源成员 |
 | 类型与资源 | [generic-resource](../../crates/examples/sources/generic_resource.mml) | 泛型资源策略 |

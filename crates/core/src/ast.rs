@@ -3,6 +3,7 @@ pub mod attribute;
 pub mod builtins;
 pub mod config;
 pub mod const_generic;
+pub mod dispatch;
 pub mod function;
 pub mod generic;
 pub mod linear;
@@ -57,8 +58,8 @@ impl Function {
     }
 }
 
-mod module;
 mod eligibility;
+mod module;
 pub use eligibility::ctfe_eligible;
 pub use module::AbstractSyntaxTree;
 pub use symbols::{ExportSymbol, ExportTable, ImportModule};

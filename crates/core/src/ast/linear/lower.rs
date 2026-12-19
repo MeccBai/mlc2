@@ -2,6 +2,26 @@ use super::*;
 use crate::ast::operand::InfixStep;
 
 impl LinearBody {
+    fn project(
+        &mut self,
+        base: ExprResult,
+        owner: TypeIndex,
+        ty: TypeIndex,
+        field: usize,
+        through_ref: bool,
+        span: Span,
+    ) -> ExprResult {
+        let dst = temporary(self.temp(), ty);
+        self.instructions.push(ExprInst::MemberAddress {
+            dst,
+            base,
+            owner,
+            through_ref,
+            field,
+            span,
+        });
+        ExprResult::TypedPlace(dst)
+    }
     fn aggregate(
         &mut self,
         owner: TypeIndex,
@@ -53,6 +73,82 @@ impl LinearBody {
 
     pub(super) fn lower_operand_source(&mut self, source: OperandSource) -> (ExprResult, Span) {
         match source {
+            OperandSource::Repack {
+                source,
+                owner,
+                target,
+                reborrow,
+                fields,
+                extra,
+                span,
+            } => {
+                let (base, _) = self.lower_input(*source);
+                let mut values = Vec::new();
+                for (field, ty) in fields {
+                    let place = self.project(base.clone(), owner, ty, field, false, span);
+                    if field == 0
+                        && let Some(mutable) = reborrow
+                    {
+                        values.push(self.lower_transfer(
+                            place,
+                            Transfer::RefCopy { ty, mutable },
+                            span,
+                        ));
+                    } else {
+                        values.push(self.read(place));
+                    }
+                }
+                if let Some(extra) = extra {
+                    values.insert(1, self.prepare_value(*extra));
+                }
+                let dst = self.temp();
+                self.instructions.push(ExprInst::Initialize {
+                    dst,
+                    init: Init::Aggregate {
+                        owner: target,
+                        structure: true,
+                    },
+                    values,
+                    span,
+                });
+                (ExprResult::TypedPlace(temporary(dst, target)), span)
+            }
+            OperandSource::BoundCall {
+                base,
+                owner,
+                data,
+                mutable,
+                table,
+                row,
+                slot,
+                method,
+                signature,
+                values,
+                result_type,
+                span,
+            } => {
+                let (base, _) = self.lower_operand_source(*base);
+                let slots = self.project(base.clone(), owner, table, 1, false, span);
+                let method = self.project(slots, row, method, slot, true, span);
+                let pointer = self.read(method);
+                let receiver = self.project(base, owner, data, 0, false, span);
+                let mut args = vec![self.lower_transfer(
+                    receiver,
+                    Transfer::RefCopy { ty: data, mutable },
+                    span,
+                )];
+                args.extend(self.prepare_values(values));
+                let dst = self.temp();
+                self.instructions.push(ExprInst::Call {
+                    dst,
+                    result_type,
+                    callee: Callee::Indirect { pointer, signature },
+                    args,
+                    pipeline: false,
+                    span,
+                });
+                (value_result(dst, result_type), span)
+            }
             OperandSource::Prepared(input, span) => (self.prepare_value(*input), span),
             OperandSource::Composite {
                 operands,

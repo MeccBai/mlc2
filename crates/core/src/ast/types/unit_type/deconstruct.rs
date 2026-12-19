@@ -7,6 +7,8 @@ use crate::ast::{
 /// 解析阶段生成的内部析构体；不允许用户提供实现。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Deconstruct {
+    /// (field containing a function record, index of the release callback).
+    pub indirect: Option<(usize, usize)>,
     pub name: String,
     pub members: Vec<DropMember>,
 }
@@ -40,6 +42,7 @@ impl UnitType {
             .collect::<Vec<_>>();
         if self.resource.is_some() || !members.is_empty() {
             self.deconstruct = Some(Deconstruct {
+                indirect: None,
                 name: crate::ast::symbol_name::SymbolName::deconstruct(&self.name),
                 members,
             });

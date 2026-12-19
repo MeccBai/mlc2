@@ -212,6 +212,13 @@ pub const EXAMPLES: &[Example] = &[
         "observed=21 result=42\n"
     ),
     example!(
+        "virtual-dispatch",
+        "Dispatch through borrowed views and a Mem-owned resource",
+        "virtual_dispatch",
+        "Types and resources",
+        "borrowed=11,12 owned=42\n"
+    ),
+    example!(
         "resource",
         "Define a handle policy and observe cleanup after a move",
         "resource",

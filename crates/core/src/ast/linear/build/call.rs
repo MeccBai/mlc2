@@ -157,7 +157,7 @@ pub(super) fn indirect(
     finish(
         config,
         index,
-        Some(pointer),
+        Some(IndirectTarget::Pointer(pointer)),
         args,
         pipeline,
         span,
@@ -176,9 +176,21 @@ pub(super) fn check_async_transfer(
     let Some(result) = result.filter(|ty| ty.is_async(symbols)) else {
         return Ok(());
     };
+    check_send(
+        config,
+        symbols,
+        std::iter::once((result, span))
+            .chain(args.iter().map(|(at, arg)| (arg.ty, *at)))
+            .collect(),
+    )
+}
+
+pub(in crate::ast) fn check_send(
+    config: &mut Config,
+    symbols: &dyn Resolution,
+    mut pending: Vec<(TypeIndex, Span)>,
+) -> Result<(), EirError> {
     let mut seen = std::collections::HashSet::new();
-    let mut pending = vec![(result, span)];
-    pending.extend(args.iter().map(|(at, arg)| (arg.ty, *at)));
     while let Some((ty, span)) = pending.pop() {
         if ty.is_empty() || !seen.insert(ty) {
             continue;
@@ -205,10 +217,23 @@ pub(super) fn check_async_transfer(
     Ok(())
 }
 
-fn finish(
+pub(super) enum IndirectTarget {
+    Pointer(Box<OperandSource>),
+    Bound {
+        owner: TypeIndex,
+        data: TypeIndex,
+        mutable: bool,
+        table: TypeIndex,
+        row: TypeIndex,
+        slot: usize,
+        method: TypeIndex,
+    },
+}
+
+pub(super) fn finish(
     config: &mut Config,
     index: FuncIndex,
-    pointer: Option<Box<OperandSource>>,
+    pointer: Option<IndirectTarget>,
     arguments: Vec<(Span, ResolvedOperand)>,
     pipeline: bool,
     span: Span,
@@ -316,7 +341,33 @@ fn finish(
         });
     }
     let source = match pointer {
-        Some(pointer) => OperandSource::IndirectCall {
+        Some(IndirectTarget::Bound {
+            owner,
+            data,
+            mutable,
+            table,
+            row,
+            slot,
+            method,
+        }) => {
+            let mut values = values;
+            let base = Box::new(values.remove(0).source);
+            OperandSource::BoundCall {
+                base,
+                owner,
+                data,
+                mutable,
+                table,
+                row,
+                slot,
+                method,
+                signature: index,
+                values,
+                result_type,
+                span,
+            }
+        }
+        Some(IndirectTarget::Pointer(pointer)) => OperandSource::IndirectCall {
             result_type,
             pointer,
             signature: index,

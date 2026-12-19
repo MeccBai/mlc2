@@ -32,6 +32,17 @@ impl InterfaceSummary {
         }
         let table = package.file(file).unwrap();
         let mut signatures = GlobalSignatures::new();
+        for (name, value) in &table.tables {
+            if value.exported {
+                let members: Vec<_> = value
+                    .rows
+                    .iter()
+                    .map(|row| row.concrete.format(package))
+                    .collect();
+                let hash = semantic_hash(&(&value.policy, members))?;
+                signatures.insert(name.clone(), (value.contract.name.clone(), Some(hash)));
+            }
+        }
         for name in &table.exported_globals {
             let binding = &table.globals[name].1;
             let value = binding

@@ -378,6 +378,11 @@ pub(super) fn parse(
         symbols.local_mut().declarations_mut().functions_declared = true;
         crate::ast::types::unit_type::resource::bind_declarations(config, symbols);
     }
+    let globals = if config.is_poisoned() {
+        globals
+    } else {
+        crate::ast::dispatch::tables(config, symbols, globals)
+    };
     PendingBodies {
         globals,
         functions: temp_funcs,

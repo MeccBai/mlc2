@@ -2,6 +2,41 @@ use super::{AtomicOp, Builtin, BuiltinDefinition};
 
 pub const FUNCTIONS: &[BuiltinDefinition] = &[
     BuiltinDefinition {
+        name: "std::meta::VTable",
+        kind: Builtin::VTable,
+        requires_unsafe: false,
+        type_arguments: 0,
+        arguments: 0,
+    },
+    BuiltinDefinition {
+        name: "std::meta::ResVTable",
+        kind: Builtin::ResVTable,
+        requires_unsafe: false,
+        type_arguments: 0,
+        arguments: 0,
+    },
+    BuiltinDefinition {
+        name: "std::meta::VPtr",
+        kind: Builtin::VPtr,
+        requires_unsafe: false,
+        type_arguments: 0,
+        arguments: 2,
+    },
+    BuiltinDefinition {
+        name: "std::meta::VMutPtr",
+        kind: Builtin::VMutPtr,
+        requires_unsafe: false,
+        type_arguments: 0,
+        arguments: 2,
+    },
+    BuiltinDefinition {
+        name: "std::meta::ResVPtr",
+        kind: Builtin::ResVPtr,
+        requires_unsafe: false,
+        type_arguments: 0,
+        arguments: 2,
+    },
+    BuiltinDefinition {
         name: "std::atomic::intrinsics::load",
         requires_unsafe: false,
         kind: Builtin::Atomic(AtomicOp::Load),

@@ -56,6 +56,11 @@ pub(crate) fn resolve_type(
         return None;
     }
     let (temp, span) = temp;
+    if let Some(result) =
+        crate::ast::dispatch::resolve_pointer(config, &temp, symbols, bindings, span)
+    {
+        return result;
+    }
     let (temp, policy) = match temp {
         TempType::Resource { inner } => match *inner {
             (TempType::Generic { base, mut args }, _) if base.segments == ["Mem"] => (

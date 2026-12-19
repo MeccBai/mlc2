@@ -193,6 +193,13 @@ pub(super) fn initialize_as(
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
     match symbols.get_type(owner).unqualified(symbols) {
+        CompileType::Unit(unit) if unit.dispatch.is_some() => {
+            return Err(illegal(
+                config,
+                IllegalUseError::MemberAccessViolation,
+                span,
+            ));
+        }
         CompileType::Unit(unit) if unit.variant.is_some() => {
             let candidates = unit.variant.as_ref().unwrap().candidates.clone();
             let values = children(config, values, symbols, context)?;
@@ -522,7 +529,44 @@ pub(in crate::ast) fn prepare(
 ) -> Result<(OperandInput, Option<ConstantValue>), EirError> {
     let actual = value.ty;
     let mut constant = value.constant.take();
+    let bound = value.is_binding_reference();
     let mut input = value.into_input(span)?;
+    if let Some(dst) = crate::ast::dispatch::pointer(target, symbols)
+        && let Some(src) = crate::ast::dispatch::pointer(actual, symbols)
+        && (actual.unqualified_index(symbols) != target.unqualified_index(symbols)
+            || (src.mutable && src.policy.is_none() && bound))
+        && dst.accepts(src)
+    {
+        let CompileType::Unit(unit) = symbols.get_type(target).unqualified(symbols) else {
+            unreachable!()
+        };
+        let fields = unit
+            .members
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (i, f.member_type))
+            .collect();
+        input.transfer =
+            super::super::operands::transfer(&input.source, actual, Some(target), symbols);
+        let reborrow = dst.policy.is_none().then_some(dst.mutable);
+        let source = OperandSource::Repack {
+            source: Box::new(input),
+            owner: actual,
+            target,
+            reborrow,
+            fields,
+            extra: None,
+            span,
+        };
+        return Ok((
+            OperandInput {
+                source,
+                target: Some(target),
+                transfer: None,
+            },
+            None,
+        ));
+    }
     if changes_number(actual, target, symbols)
         && !matches!(
             input.source,

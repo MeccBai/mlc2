@@ -119,6 +119,21 @@ pub(super) fn resolve_builtin(
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
     let kind = definition.kind;
+    if matches!(kind, Builtin::VPtr | Builtin::VMutPtr | Builtin::ResVPtr) && types.is_empty() {
+        return super::dispatch::construct(config, kind, args, span, symbols, context);
+    }
+    if matches!(
+        kind,
+        Builtin::VTable | Builtin::ResVTable | Builtin::VPtr | Builtin::VMutPtr | Builtin::ResVPtr
+    ) {
+        return Err(illegal(
+            config,
+            IllegalUseError::InvalidBuiltinArgument {
+                name: definition.name.into(),
+            },
+            span,
+        ));
+    }
     if definition.requires_unsafe {
         call::require_unsafe(config, symbols, context, definition.name, span)?;
     }

@@ -1,5 +1,7 @@
 # Built-in functions
 
+See [explicit dynamic dispatch](virtual-dispatch.md) for `std::meta::VTable`, `ResVTable`, `VPtr`, `VMutPtr` and `ResVPtr`.
+
 `cast`, `str::len`, `const_c_str`, `function_get` and `function_call` are compiler-owned names.
 Import `std::mem` directly or through a re-export. Mark the enclosing function or method
 with `#[unsafe]#`, or import `std::meta` and derive `std::meta::Unsafe` on the Unit.

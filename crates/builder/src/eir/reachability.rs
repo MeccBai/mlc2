@@ -67,6 +67,9 @@ pub fn reachable<'a>(
     // defining module's object has already been cached.
     let mut exported_templates: HashSet<_> = macro_providers.into_iter().collect();
     for (file_id, file) in package.arenas().iter() {
+        for row in file.tables.values().flat_map(|table| &table.rows) {
+            pending.extend(row.methods.iter().copied().map(Callable::Interface));
+        }
         // Uninstantiated exported templates can still refer to private helpers
         // when a consumer instantiates them in another compilation.
         if file

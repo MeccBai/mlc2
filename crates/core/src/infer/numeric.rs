@@ -174,6 +174,8 @@ pub(crate) fn accepts_argument(
 ) -> bool {
     !actual.is_empty()
         && (target.type_check(false, &actual, symbols)
+            || (crate::ast::dispatch::pointer(target, symbols).is_some()
+                && target.type_check(true, &actual, symbols))
             || (literal
                 && actual.is_integer(symbols)
                 && target.is_integer(symbols)

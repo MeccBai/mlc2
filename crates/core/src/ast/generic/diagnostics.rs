@@ -22,7 +22,17 @@ impl GenericIndex {
         config: &mut Config,
         span: Span,
     ) -> bool {
-        if let Some((requirement, reason)) = self.first_failure(param, symbols) {
+        self.check_resolved(param, symbols, config, span, |_| None)
+    }
+    pub(crate) fn check_resolved(
+        self,
+        param: TypeIndex,
+        symbols: &dyn Resolution,
+        config: &mut Config,
+        span: Span,
+        resolved: impl Fn(&str) -> Option<crate::ast::arena::InterfaceIndex>,
+    ) -> bool {
+        if let Some((requirement, reason)) = self.resolved_failure(param, symbols, resolved) {
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::RequirementUnmet {
                     ty: param.format(symbols),
@@ -40,6 +50,14 @@ impl GenericIndex {
         self,
         param: TypeIndex,
         symbols: &dyn Resolution,
+    ) -> Option<(String, String)> {
+        self.resolved_failure(param, symbols, |_| None)
+    }
+    fn resolved_failure(
+        self,
+        param: TypeIndex,
+        symbols: &dyn Resolution,
+        resolved: impl Fn(&str) -> Option<crate::ast::arena::InterfaceIndex>,
     ) -> Option<(String, String)> {
         let generic = symbols.get_generic(self);
         for constraint in &generic.requires {
@@ -83,7 +101,11 @@ impl GenericIndex {
                     (name, reason)
                 }
                 Constraints::Interface(rule) => {
-                    let Some(reason) = rule.failure(param, symbols) else {
+                    let failure = match resolved(&rule.name) {
+                        Some(index) => rule.signature_failure(index, &rule.name, symbols),
+                        None => rule.failure(param, symbols),
+                    };
+                    let Some(reason) = failure else {
                         continue;
                     };
                     let receiver = if !rule.has_self {

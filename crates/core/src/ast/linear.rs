@@ -14,6 +14,17 @@ use mlc_syntax::operators::Operator;
 
 use std::ops::Range;
 
+/// Constant record of callable addresses with an optional drop adapter.
+pub struct FunctionRecord<'a> {
+    pub name: &'a str,
+    pub methods: &'a [InterfaceIndex],
+    pub release: Option<ReleaseAdapter>,
+}
+pub struct ReleaseAdapter {
+    pub ty: TypeIndex,
+    pub count_field: Option<usize>,
+}
+
 /// How a returned loan reaches a caller's argument.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
@@ -89,6 +100,30 @@ pub struct OperandInput {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OperandSource {
+    /// Project or bind fields without duplicating a receiver expression.
+    Repack {
+        source: Box<OperandInput>,
+        owner: TypeIndex,
+        target: TypeIndex,
+        reborrow: Option<bool>,
+        fields: Vec<(usize, TypeIndex)>,
+        extra: Option<Box<OperandInput>>,
+        span: Span,
+    },
+    BoundCall {
+        base: Box<OperandSource>,
+        owner: TypeIndex,
+        data: TypeIndex,
+        mutable: bool,
+        table: TypeIndex,
+        row: TypeIndex,
+        slot: usize,
+        method: TypeIndex,
+        signature: FuncIndex,
+        values: Vec<OperandInput>,
+        result_type: Option<TypeIndex>,
+        span: Span,
+    },
     Result {
         value: ExprResult,
         span: Span,

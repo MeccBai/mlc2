@@ -213,6 +213,32 @@ where
             .collect::<Vec<_>>()
             .delimited_by(operator(Token::LAngle), operator(Token::RAngle))
             .boxed();
+        // A dispatch table's arguments are types, including nested applications.
+        let table_call = path()
+            .filter(|p| {
+                matches!(
+                    p.segments.last().map(String::as_str),
+                    Some("VTable" | "ResVTable")
+                )
+            })
+            .then(
+                type_parser()
+                    .separated_by(operator(Token::Comma))
+                    .at_least(1)
+                    .collect::<Vec<_>>()
+                    .delimited_by(keyword(Token::LParen), keyword(Token::RParen)),
+            )
+            // Simple paths use the ordinary call grammar, including user-defined names.
+            .filter(|(_, args)| {
+                args.iter()
+                    .any(|(ty, _)| !matches!(ty, crate::parser::out::TempType::Path(_)))
+            })
+            .map(|(path, args)| Expr::Call {
+                callee: TempCallee::GenericPath { path, args },
+                args: vec![],
+            })
+            .map_with(|expr, extra| (expr, extra.span()))
+            .boxed();
         let generic_call = path()
             .then(template_args.clone())
             .map_with(|(path, args), extra| (path, args, extra.span()))
@@ -253,6 +279,7 @@ where
             choice((
                 literal,
                 macro_call,
+                table_call.clone(),
                 generic_call,
                 typed_init,
                 path_expr,
@@ -262,7 +289,15 @@ where
             ))
             .boxed()
         } else {
-            choice((literal, macro_call, generic_call, path_expr, parenthesized)).boxed()
+            choice((
+                literal,
+                macro_call,
+                table_call,
+                generic_call,
+                path_expr,
+                parenthesized,
+            ))
+            .boxed()
         }
         .labelled("expression");
 

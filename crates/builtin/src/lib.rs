@@ -32,6 +32,11 @@ pub enum AtomicInstruction {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Builtin {
+    VTable,
+    ResVTable,
+    VPtr,
+    VMutPtr,
+    ResVPtr,
     Atomic(AtomicOp),
 
     CtfePrint,
@@ -286,7 +291,16 @@ impl BuiltinModule {
                 TempGlobalStmt::Func(TempFunc {
                     symbol: TempFuncSymbol {
                         constant: !matches!(self, Self::Mem | Self::Ctfe)
-                            && !matches!(definition.kind, Builtin::Abort | Builtin::Panic),
+                            && !matches!(
+                                definition.kind,
+                                Builtin::Abort
+                                    | Builtin::Panic
+                                    | Builtin::VPtr
+                                    | Builtin::VMutPtr
+                                    | Builtin::ResVPtr
+                                    | Builtin::VTable
+                                    | Builtin::ResVTable
+                            ),
                         visibility: TempVisibility::Export,
                         name: name.into(),
                         name_span: span,

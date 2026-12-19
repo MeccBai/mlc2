@@ -32,6 +32,7 @@ pub struct UnitMember {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitType {
+    pub dispatch: Option<crate::ast::dispatch::Pointer>,
     pub resource: Option<resource::Policy>,
     pub const_generics: Vec<crate::ast::const_generic::ConstParam>,
     const_members: Vec<crate::parser::out::TempUnitMember>,
@@ -62,6 +63,7 @@ impl UnitType {
     ) -> (Self, Span) {
         let name_span = prototype.name_span;
         let mut this = UnitType {
+            dispatch: None,
             resource: prototype.resource.map(Into::into),
             const_generics: vec![],
             const_members: vec![],
@@ -173,6 +175,7 @@ impl UnitType {
 
     pub fn empty() -> Self {
         Self {
+            dispatch: None,
             resource: None,
             const_generics: vec![],
             const_members: vec![],
@@ -474,6 +477,7 @@ impl UnitType {
         };
 
         let mut instance = UnitType {
+            dispatch: None,
             resource: self.resource.as_ref().map(|p| p.declaration.clone().into()),
             const_generics: vec![],
             const_members: vec![],

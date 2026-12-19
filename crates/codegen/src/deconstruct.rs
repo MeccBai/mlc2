@@ -122,6 +122,47 @@ impl IrGenerator {
             _ => {}
         }
     }
+    /// Emit an addressable release callback for a concrete owner.
+    pub(super) fn release_thunk(
+        &mut self,
+        adapter: mlc_core::ast::linear::ReleaseAdapter,
+        name: &IrValue,
+        package: &PackageSymbolTable,
+    ) {
+        let ty = adapter.ty;
+        use std::fmt::Write;
+        writeln!(
+            self.auxiliary_ir,
+            "define internal void {name}(ptr %r0) {{\nentry:"
+        )
+        .unwrap();
+        let mut next = 1;
+        let slot = if let Some(count_field) = adapter.count_field {
+            let bits = crate::ast::types::TypeLookup::target_layout(package).ptr_size * 8;
+            writeln!(
+                self.auxiliary_ir,
+                "  %r1 = alloca {{ ptr, i{bits} }}
+  %data = load ptr, ptr %r0
+  store ptr %data, ptr %r1
+  %length = getelementptr ptr, ptr %r0, i32 {count_field}
+  %n = load i{bits}, ptr %length
+  %count = getelementptr ptr, ptr %r1, i32 1
+  store i{bits} %n, ptr %count"
+            )
+            .unwrap();
+            next = 2;
+            1
+        } else {
+            0
+        };
+        let mut code = Vec::new();
+        Self::append_drop(ty, slot, &mut next, &mut code, package);
+        self.add_resources(&[], &["free".into()], package);
+        InstructionBuffer { instructions: code }
+            .write_to(&mut self.auxiliary_ir)
+            .expect("release body");
+        self.auxiliary_ir.push_str("  ret void\n}\n");
+    }
     /// 仅翻译解析阶段构建好的析构体，不重新决定成员清理顺序。
     pub(super) fn add_deconstruct(&mut self, unit: &UnitType, package: &PackageSymbolTable) {
         let Some(body) = &unit.deconstruct else {
@@ -176,6 +217,25 @@ impl IrGenerator {
         self.auxiliary_ir.push_str(&format!(
             "define linkonce_odr void {name}(ptr %r0){comdat} {{\nentry:\n"
         ));
+        if let Some((field, index)) = body.indirect {
+            use std::fmt::Write;
+            writeln!(
+                self.auxiliary_ir,
+                "  %field = getelementptr ptr, ptr %r0, i32 {field}
+  %record = load ptr, ptr %field
+  %present = icmp ne ptr %record, null
+  br i1 %present, label %drop, label %done
+drop:
+  %slot = getelementptr ptr, ptr %record, i32 {index}
+  %release = load ptr, ptr %slot
+  call void %release(ptr %r0)
+  store {} zeroinitializer, ptr %r0
+  br label %done
+done:",
+                Self::unit_lowering(unit, package)
+            )
+            .unwrap();
+        }
         InstructionBuffer { instructions: code }
             .write_to(&mut self.auxiliary_ir)
             .expect("String write");

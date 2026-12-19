@@ -73,7 +73,9 @@ impl OperandSource {
                 }
                 *source = span;
             }
-            Self::FunctionAddress { span: source, .. }
+            Self::Repack { span: source, .. }
+            | Self::BoundCall { span: source, .. }
+            | Self::FunctionAddress { span: source, .. }
             | Self::Composite { span: source, .. }
             | Self::Unary { span: source, .. }
             | Self::Prepared(_, source)

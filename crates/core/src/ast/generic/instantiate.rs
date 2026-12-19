@@ -43,7 +43,7 @@ impl GenericIndex {
             || self.check_and_submit(subject, symbols, config, span)
     }
 
-    fn instantiate_requirement(
+    pub(crate) fn instantiate_requirement(
         self,
         arguments: &[TypeIndex],
         config: &mut Config,

@@ -87,6 +87,46 @@ impl IrGenerator {
         });
     }
 
+    fn function_record(
+        &mut self,
+        record: mlc_core::ast::linear::FunctionRecord<'_>,
+        package: &PackageSymbolTable,
+    ) {
+        let mlc_core::ast::linear::FunctionRecord {
+            name,
+            methods,
+            release,
+        } = record;
+        let mut values = Vec::new();
+        let mut visited = HashSet::new();
+        for &method in methods {
+            let abi = self.add_interface_decl(package.get_interface(method, false), package);
+            for ty in abi
+                .params()
+                .iter()
+                .map(|m| m.source)
+                .chain(abi.result().source)
+            {
+                self.ensure_type(ty, package, &mut visited);
+            }
+            values.push(format!("ptr {}", IrValue::Global(abi.name().into())));
+        }
+        if let Some(adapter) = release {
+            self.ensure_type(adapter.ty, package, &mut visited);
+            let drop = IrValue::Global(format!("{name}.release"));
+            self.release_thunk(adapter, &drop, package);
+            values.push(format!("ptr {drop}"));
+        }
+        self.remember_symbol(format!("definition::global::{name}"));
+        writeln!(
+            self.header,
+            "{} = constant [{} x ptr] [{}]",
+            IrValue::Global(name.into()),
+            values.len(),
+            values.join(", ")
+        )
+        .unwrap();
+    }
     pub fn global_initializers(&self) -> &[String] {
         &self.initializers
     }
@@ -97,6 +137,9 @@ impl IrGenerator {
             let symbols = package
                 .file(file)
                 .unwrap_or_else(|| fail("Missing global variable arena"));
+            for record in symbols.function_records() {
+                generator.function_record(record, package);
+            }
             if symbols.globals.is_empty()
                 || !generator.remember_symbol(format!("definition::{name}"))
             {

@@ -1,0 +1,54 @@
+// virtual-dispatch: Use the same interface with borrowed and owned counters.
+// Run: mlc run virtual_dispatch.mml
+// Expected output: borrowed=11,12 owned=42
+import std;
+import std::meta;
+import std::mem;
+
+generic Counter {
+    func step(mut self);
+    func read(self) -> i32;
+};
+
+unit Single { pub value: i32; };
+pub Single::func step(mut self) { self->value += 1; }
+pub Single::func read(self) -> i32 { return self->value; }
+
+unit Double { pub value: i32; };
+pub Double::func step(mut self) { self->value += 2; }
+pub Double::func read(self) -> i32 { return self->value; }
+
+global const Views = std::meta::VTable(Counter, Single, Double);
+global const Owners = std::meta::ResVTable(Mem, Counter, Double);
+
+func observe(counter: std::meta::VPtr<Counter>) -> i32 {
+    return counter->read();
+}
+
+func advance(counter: std::meta::VMutPtr<Counter>) -> i32 {
+    counter->step();
+    // Temporarily borrow the writable view as read-only.
+    return observe(counter);
+}
+
+#[unsafe]#
+func owned_counter() -> i32 {
+    var storage: res = std::mem::alloc<Double>(1);
+    $storage = Double{40};
+    // Move storage into the owning pointer. Mem releases it on scope exit.
+    var owner: res = std::meta::ResVPtr(Owners, storage);
+    return advance(owner);
+}
+
+func main() -> i32 {
+    var a = Single{10};
+    var b = Double{10};
+    // The same call dispatches to two different implementations.
+    advance(std::meta::VMutPtr(Views, @mut a));
+    advance(std::meta::VMutPtr(Views, @mut b));
+    val first = observe(std::meta::VPtr(Views, @a));
+    val second = observe(std::meta::VPtr(Views, @b));
+    val third = owned_counter();
+    std::println!("borrowed={},{} owned={}", first, second, third);
+    return 0;
+}

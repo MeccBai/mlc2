@@ -513,6 +513,12 @@ impl TypeIndex {
             (Base(base), Base(other)) => base.type_check(tolerance, other),
             (Ref(ref_t), Ref(ref2)) => ref_t.type_check(ref2, arena),
             (List(list), List(list2)) => list.type_check(list2, arena),
+            (Unit(a), Unit(b)) if a.dispatch.is_some() || b.dispatch.is_some() => {
+                match (&a.dispatch, &b.dispatch) {
+                    (Some(a), Some(b)) => a.accepts(b) && (tolerance || b.accepts(a)),
+                    _ => false,
+                }
+            }
             (Unit(_), Unit(_)) | (Enum(_), Enum(_)) => target == other,
             (Generic(index), Generic(other)) => index == other,
             _ => false,

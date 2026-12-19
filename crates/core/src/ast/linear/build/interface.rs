@@ -84,6 +84,16 @@ pub(super) fn member(
 ) -> Result<ResolvedOperand, EirError> {
     let base_span = base.1;
     let mut base = resolve(config, base, symbols, context)?;
+    if crate::ast::dispatch::pointer(base.ty, symbols).is_some() {
+        if !indirect || !constants.is_empty() {
+            return Err(illegal(
+                config,
+                IllegalUseError::MemberAccessViolation,
+                callee_span,
+            ));
+        }
+        return super::dispatch::member(config, base, name, args, span, symbols, context);
+    }
     if indirect && (base.ty.is_empty() || !base.ty.is_ref(symbols)) {
         return Err(illegal(
             config,

@@ -3,7 +3,7 @@ mod workers;
 pub(crate) use workers::Request;
 pub use workers::Workers;
 pub(in crate::ast) mod resolver;
-mod type_resolution;
+pub(in crate::ast) mod type_resolution;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -49,6 +49,7 @@ pub struct SymbolTable {
 /// Declaration metadata is read-only to consumers, including instance resolution.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DeclarationTable {
+    pub tables: std::collections::BTreeMap<String, crate::ast::dispatch::Table>,
     pub names: HashSet<String>,
     pub(crate) declaration_spans: HashMap<String, crate::parser::out::Span>,
     pub usings: UsingTable,
@@ -60,6 +61,20 @@ pub struct DeclarationTable {
     pub(crate) function_templates: HashMap<FuncIndex, crate::parser::Scope>,
     pub(crate) interface_templates: HashMap<InterfaceIndex, crate::parser::Scope>,
     frozen: bool,
+}
+
+impl DeclarationTable {
+    pub fn function_records(&self) -> impl Iterator<Item = super::linear::FunctionRecord<'_>> {
+        use super::linear::{FunctionRecord, ReleaseAdapter};
+        self.tables.values().flat_map(|table| {
+            let count_field = (table.policy.as_deref() == Some("Mem")).then_some(2);
+            table.rows.iter().map(move |row| FunctionRecord {
+                name: &row.name,
+                methods: &row.methods,
+                release: row.resource.map(|ty| ReleaseAdapter { ty, count_field }),
+            })
+        })
+    }
 }
 
 impl std::ops::Deref for SymbolTable {
