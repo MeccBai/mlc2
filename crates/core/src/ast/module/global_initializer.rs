@@ -20,6 +20,18 @@ fn dependencies(
     use TempExpr::*;
     let mut visit = |e: &Spanned<TempExpr>| dependencies(e, names, out);
     match &expr.0 {
+        Control(stmt) => {
+            use mlc_syntax::parser::visit::{Visit, Visitor};
+            struct Paths<'a>(&'a HashMap<String, usize>, &'a mut Vec<(usize, Span)>, Span);
+            impl Visitor for Paths<'_> {
+                fn path(&mut self, path: &crate::parser::out::TempPath) {
+                    if let Some(&i) = self.0.get(&path.segments.join("::")) {
+                        self.1.push((i, self.2));
+                    }
+                }
+            }
+            stmt.visit(&mut Paths(names, out, expr.1));
+        }
         Path(path) => {
             if let Some(&i) = names.get(&path.segments.join("::")) {
                 out.push((i, expr.1));

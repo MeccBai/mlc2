@@ -20,7 +20,16 @@ impl<'a> FunctionGenerator<'a> {
         let mut generator =
             FunctionGenerator::new(LlvmFunc::initializer(name), package, &initializers.body);
         generator.strings = strings.clone();
-        for &(target, value) in &initializers.assignments {
+        for stmt in initializers.body.statements() {
+            let Stmt::Assign {
+                left: target,
+                right: value,
+                ..
+            } = *stmt
+            else {
+                generator.statements(std::slice::from_ref(stmt));
+                continue;
+            };
             let target = generator.expression(target);
             generator.store_range(value, &target, false);
         }

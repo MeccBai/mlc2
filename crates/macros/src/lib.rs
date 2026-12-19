@@ -299,7 +299,9 @@ impl Expander<'_> {
                     self.expression(target, owner, &constants, depth)?;
                     self.expression(value, owner, &constants, depth)?;
                 }
-                TempStmt::Expression(v) => self.expression(v, owner, &constants, depth)?,
+                TempStmt::Tail(v) | TempStmt::Expression(v) => {
+                    self.expression(v, owner, &constants, depth)?
+                }
                 TempStmt::Return(Some(v)) => self.expression(v, owner, &constants, depth)?,
                 TempStmt::If {
                     condition,
@@ -407,6 +409,13 @@ impl Expander<'_> {
         }
         self.reflect_expression(node, constants, owner)?;
         match &mut node.0 {
+            TempExpr::Control(stmt) => {
+                let mut block = TempScope {
+                    statements: vec![((**stmt).clone(), node.1)],
+                };
+                self.scope(&mut block, owner, constants, depth)?;
+                **stmt = block.statements.remove(0).0;
+            }
             TempExpr::Group(v) | TempExpr::Unary { value: v, .. } => {
                 self.expression(v, owner, constants, depth)?
             }

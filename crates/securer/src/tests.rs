@@ -164,7 +164,14 @@ fn global_initializers_cannot_move_from_global_storage() {
         };
         let target = operand(target, None);
         let source = operand("source", Some(Transfer::Move { ty }));
-        initializers.assignments.push((target, source));
+        initializers
+            .body
+            .statements_mut()
+            .push(mlc_core::ast::linear::Stmt::Assign {
+                left: target,
+                right: source,
+                target_type: ty,
+            });
     }
     assert_eq!(
         check_globals(&initializers, &mlc_core::ast::SymbolTable::new())

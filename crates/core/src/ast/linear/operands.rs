@@ -57,6 +57,33 @@ impl ExprInst {
 }
 
 impl OperandSource {
+    pub(super) fn has_control(&self) -> bool {
+        let has = |v: &super::OperandInput| v.source.has_control();
+        match self {
+            Self::Control { .. } => true,
+            Self::Repack { source, extra, .. } => has(source) || extra.as_deref().is_some_and(has),
+            Self::BoundCall { base, values, .. }
+            | Self::IndirectCall {
+                pointer: base,
+                values,
+                ..
+            } => base.has_control() || values.iter().any(has),
+            Self::Composite { operands, .. } => operands.iter().any(Self::has_control),
+            Self::Unary { input, .. }
+            | Self::Member { base: input, .. }
+            | Self::Deref { source: input, .. } => input.has_control(),
+            Self::Prepared(input, _) | Self::Union { payload: input, .. } => has(input),
+            Self::Call { values, .. }
+            | Self::Aggregate { values, .. }
+            | Self::Intrinsic { values, .. } => values.iter().any(has),
+            Self::Index { base, index, .. } => base.has_control() || has(index),
+            Self::Result { .. }
+            | Self::FunctionAddress { .. }
+            | Self::String { .. }
+            | Self::WideInt { .. }
+            | Self::Todo { .. } => false,
+        }
+    }
     pub(super) fn set_span(&mut self, span: Span) {
         match self {
             Self::Result {
@@ -88,6 +115,7 @@ impl OperandSource {
             | Self::Call { span: source, .. }
             | Self::IndirectCall { span: source, .. }
             | Self::Aggregate { span: source, .. }
+            | Self::Control { span: source, .. }
             | Self::Union { span: source, .. }
             | Self::String { span: source, .. } => *source = span,
         }
@@ -111,7 +139,8 @@ pub(in crate::ast) fn transfer(
         OperandSource::Result {
             value: ExprResult::Variable { .. } | ExprResult::Global { .. },
             ..
-        } | OperandSource::Member { .. }
+        } | OperandSource::Control { .. }
+            | OperandSource::Member { .. }
             | OperandSource::Index { .. }
             | OperandSource::Deref { .. }
     ) && target.has_res(symbols)

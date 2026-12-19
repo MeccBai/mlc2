@@ -184,7 +184,7 @@ pub fn releases(
     let mut types = body.parameters().iter().map(|p| p.ty).collect::<Vec<_>>();
     use crate::ast::linear::Stmt;
     crate::ast::linear::visitor::visit_statements(body.statements(), &mut |stmt| match stmt {
-        Stmt::Declare { binding, .. } => types.push(binding.ty),
+        Stmt::ValueBlock { binding, .. } | Stmt::Declare { binding, .. } => types.push(binding.ty),
         Stmt::Assign { target_type, .. } => types.push(*target_type),
         Stmt::VariantMatch { branches, .. } => {
             types.extend(branches.iter().map(|(_, binding, _)| binding.ty))

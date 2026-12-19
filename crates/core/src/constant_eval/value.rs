@@ -12,9 +12,11 @@ use mlc_syntax::operators::Operator;
 
 /// The materialization boundary for consumers requiring a constant value.
 /// Typed recipes can be replaced by a richer evaluator without changing callers.
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ConstantValue {
     Immediate(ConstantData),
+    If(Box<Self>, Box<[Option<Self>; 2]>),
+    Match(Box<Self>, Vec<(Option<ConstantData>, Option<Self>)>),
     // A local const initialized by the CTFE worker has no host value yet.
     Deferred,
     BuiltinUnary {
@@ -46,6 +48,15 @@ pub(crate) enum ConstantValue {
 impl ConstantValue {
     pub(crate) fn is_inline(&self) -> bool {
         match self {
+            Self::If(test, branches) => {
+                test.is_inline() && branches.iter().flatten().all(Self::is_inline)
+            }
+            Self::Match(test, arms) => {
+                test.is_inline()
+                    && arms
+                        .iter()
+                        .all(|(_, a)| a.as_ref().is_none_or(Self::is_inline))
+            }
             Self::Deferred | Self::Call { .. } => false,
             Self::Immediate(_) => true,
             Self::BuiltinUnary { value, .. }
@@ -77,6 +88,32 @@ impl ConstantValue {
     ) -> Option<ConstantData> {
         match self {
             Self::Immediate(value) => Some(value),
+            Self::If(test, branches) => {
+                let ConstantData::Scalar(value) = test.evaluate(config, symbols, required)? else {
+                    return None;
+                };
+                let [yes, no] = *branches;
+                let selected = if matches!(value.value.as_str(), "true" | "1") {
+                    yes
+                } else {
+                    no
+                };
+                selected?.evaluate(config, symbols, required)
+            }
+            Self::Match(test, arms) => {
+                let key = test.evaluate(config, symbols, required)?;
+                let mut fallback = None;
+                for (pattern, body) in arms {
+                    match pattern {
+                        Some(p) if p.matches_pattern(&key) => {
+                            return body?.evaluate(config, symbols, required);
+                        }
+                        None => fallback = body,
+                        _ => {}
+                    }
+                }
+                fallback?.evaluate(config, symbols, required)
+            }
             Self::Deferred => None,
             Self::BuiltinUnary { kind, value, ty } => {
                 use crate::ast::builtins::Builtin;

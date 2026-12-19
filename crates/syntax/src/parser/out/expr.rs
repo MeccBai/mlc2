@@ -49,6 +49,7 @@ impl TempCallee {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "data")]
 pub enum TempExpr {
+    Control(Box<super::TempStmt>),
     MacroLiteral {
         target: Box<Spanned<TempType>>,
         literal: Box<Spanned<TempExpr>>,
@@ -114,6 +115,7 @@ pub enum TempExpr {
 impl TempExpr {
     pub fn dump(&self) -> String {
         match self {
+            Self::Control(stmt) => format!("{stmt:?}"),
             Self::MacroLiteral {
                 target,
                 literal,
@@ -197,7 +199,10 @@ impl TempExpr {
                 let access = if *indirect { "->" } else { "." };
                 let mut text = format!("{}{access}{name}", base.0.dump());
                 if !generics.is_empty() {
-                    let args = generics.iter().map(|(arg, _)| arg.dump()).collect::<Vec<_>>();
+                    let args = generics
+                        .iter()
+                        .map(|(arg, _)| arg.dump())
+                        .collect::<Vec<_>>();
                     text.push_str(&format!("<{}>", args.join(", ")));
                 }
                 text

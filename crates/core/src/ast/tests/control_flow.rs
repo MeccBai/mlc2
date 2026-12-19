@@ -40,8 +40,11 @@ valid_case!(
 #[test]
 fn boolean_match_is_rejected_before_checking_exhaustiveness() {
     for cases in ["true => {}, false => {}", "true => {}, _ => {}"] {
-        assert_error(&format!("func main() {{ match (true) {{ {cases} }} }}"), "true",
-            CompileError::IllegalUse(crate::diagnostic::error::IllegalUseError::BooleanMatch));
+        assert_error(
+            &format!("func main() {{ match (true) {{ {cases} }} }}"),
+            "true",
+            CompileError::IllegalUse(crate::diagnostic::error::IllegalUseError::BooleanMatch),
+        );
     }
 }
 valid_case!(
@@ -90,17 +93,17 @@ semantic_case!(
     "func main(a:i32) { anonymous { var a = 1; } }"
 );
 
-syntax_case!(
-    if_requires_parenthesized_condition,
+valid_case!(
+    if_accepts_unparenthesized_condition,
     "func main() { if true {} }"
 );
 syntax_case!(
     for_rejects_old_array_syntax,
     "func main() { for i in [0] {} }"
 );
-syntax_case!(
-    match_requires_branch_scope,
-    "func main() { match (1) { 1 => 2 } }"
+valid_case!(
+    match_accepts_expression_arms,
+    "func main() { match 1 { 1 => 2, _ => 0 } }"
 );
 syntax_case!(bare_anonymous_block_is_forbidden, "func main() { {} }");
 

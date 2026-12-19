@@ -31,12 +31,7 @@ pub(super) fn check_globals(initializers: &GlobalInitializers) -> Result<(), Saf
         symbols: None,
         counter: None,
     };
-    let mut active = Some(Moved::default());
-    for &(left, right) in &initializers.assignments {
-        let Some(moved) = active else { break };
-        active = checker.assign(left, right, moved)?;
-    }
-    Ok(())
+    checker.run(Moved::default())
 }
 
 #[derive(Clone, PartialEq, Eq)]

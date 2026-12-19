@@ -330,6 +330,9 @@ impl LinearBody {
                 });
                 (ExprResult::TypedPlace(temporary(dst, owner)), span)
             }
+            OperandSource::Control { .. } => {
+                unreachable!("control is normalized before linearizing an operand")
+            }
             OperandSource::Result { value, span } => (value, span),
             OperandSource::FunctionAddress { function, ty, span } => {
                 let dst = self.temp();

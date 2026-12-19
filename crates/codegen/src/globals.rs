@@ -189,7 +189,7 @@ impl IrGenerator {
                 )
                 .expect("String write");
             }
-            if initializers.assignments.is_empty() {
+            if initializers.body.statements().is_empty() {
                 return;
             }
             generator.declare_globals(&initializers.body, package);

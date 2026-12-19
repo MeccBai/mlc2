@@ -1,4 +1,4 @@
-// control-flow: for includes its start and excludes its end; _ is the default match branch.
+// control-flow: block tails yield values. A return exits the function.
 // Run: mlc run control_flow.mml
 // Expected output (/ separates lines): sum=10 / matched ten
 import std;
@@ -6,23 +6,22 @@ import std;
 using _ = std::println;
 
 func main() -> i32 {
-    var sum = 0;
-    // Numeric loop: 0 inclusive, 5 exclusive.
-    for i in std::range(cast<u64>(0), cast<u64>(5)) {
-        sum = sum + cast<i32>(i);
-    }
-    if (sum == 10) {
-        println!("sum={}", sum);
-    } else {
-        return 1;
-    }
-    match (sum) {
-        10 => {
-            println!("matched ten");
-        },
-        _ => {
-            return 2;
+    val sum = anonymous {
+        var total = 0;
+        // The range includes 0 and excludes 5.
+        for i in std::range(cast<u64>(0), cast<u64>(5)) {
+            total += cast<i32>(i);
         }
-    }
+        total
+    };
+    val status = if sum == 10 { 0 } else { 1 };
+    if status != 0 { return status; }
+    println!("sum={}", sum);
+
+    val message = match sum {
+        10 => "matched ten",
+        _ => { return 2; }
+    };
+    println!("{}", message);
     return 0;
 }

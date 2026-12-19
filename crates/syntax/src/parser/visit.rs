@@ -189,6 +189,7 @@ impl Visit for TempExpr {
     fn visit(&self, v: &mut impl Visitor) {
         use TempExpr::*;
         match self {
+            Control(stmt) => stmt.visit(v),
             MacroLiteral {
                 target, literal, ..
             } => {
@@ -301,7 +302,7 @@ impl Visit for TempStmt {
                 binding.visit(v);
                 value.visit(v);
             }
-            MacroAssert(e) | Expression(e) => e.visit(v),
+            Yield(e) | Tail(e) | MacroAssert(e) | Expression(e) => e.visit(v),
             MacroFor {
                 sequence, scope, ..
             }

@@ -189,7 +189,17 @@ pub(super) fn check(config: &mut Config, symbols: &mut dyn Resolution, functions
         }
     }
     let mut pending: Vec<_> = functions.iter().map(Callable::of).collect();
-    for &(_, rhs) in &init.assignments {
+    let mut reads = Vec::new();
+    for stmt in init.body.statements() {
+        if let crate::ast::linear::Stmt::Assign { right, .. } = stmt {
+            reads.push(*right);
+        } else {
+            crate::ast::linear::visitor::visit_expressions(std::slice::from_ref(stmt), &mut |e| {
+                reads.push(e)
+            });
+        }
+    }
+    for rhs in reads {
         if let Some(span) = init.body.global_read(rhs) {
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::GlobalValDependency),

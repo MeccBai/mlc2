@@ -27,6 +27,26 @@ impl FunctionGenerator<'_> {
             } => {
                 self.variant_match(*value, *owner, *owned, branches, default.as_deref());
             }
+            Stmt::ValueBlock { binding, body } => {
+                let storage = self.storage_aligned(
+                    IrGenerator::type_lowering(binding.ty, self.package),
+                    Some(binding.ty.align(self.package)),
+                );
+                // Expose the destination to initializers, but register cleanup only at the join.
+                self.bindings.insert(binding.name.clone(), storage.clone());
+                self.statements(body);
+                self.bindings.remove(&binding.name);
+                if !self.terminated {
+                    self.bind(binding.name.clone(), binding.ty, storage);
+                }
+            }
+            Stmt::Initialize {
+                binding,
+                initializer,
+            } => {
+                let storage = self.bindings[&binding.name].clone();
+                self.store_range(*initializer, &storage, true);
+            }
             Stmt::Declare {
                 binding,
                 initializer,

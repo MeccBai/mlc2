@@ -10,13 +10,46 @@ use super::{
     split::{ident, keyword, operator, spanned_ident, type_parser},
 };
 
+// A semicolon after a standalone control expression discards its result.
+// Keep it outside the atom parser, where it belongs to the enclosing statement.
+fn in_scope<'tokens, I>(
+    statement: impl Parser<'tokens, I, Spanned<Statement>, extra::Err<ParseError<'tokens>>>
+    + Clone
+    + 'tokens,
+) -> impl Parser<'tokens, I, Spanned<Statement>, extra::Err<ParseError<'tokens>>> + Clone
+where
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+{
+    statement
+        .then(keyword(Token::Semicolon).or_not())
+        .try_map(|((stmt, at), end), span| {
+            if end.is_none() {
+                return Ok((stmt, at));
+            }
+            if !matches!(
+                stmt,
+                Statement::If { .. }
+                    | Statement::Match { .. }
+                    | Statement::VariantMatch { .. }
+                    | Statement::Anonymous(_)
+            ) {
+                return Err(Rich::custom(span, "Unexpected semicolon"));
+            }
+            Ok((
+                Statement::Expression((super::Expr::Control(Box::new(stmt)), at)),
+                span,
+            ))
+        })
+        .boxed()
+}
+
 pub fn statement_parser<'tokens, I>()
 -> impl Parser<'tokens, I, Spanned<Statement>, extra::Err<ParseError<'tokens>>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
     recursive(|statement| {
-        let statement = super::stack_check().ignore_then(statement);
+        let statement = in_scope(super::stack_check().ignore_then(statement));
         let expression = expression_parser();
         let semicolon = keyword(Token::Semicolon);
 
@@ -63,19 +96,37 @@ where
             .then_ignore(semicolon.clone())
             .to(Statement::Continue);
 
-        let condition = expression
+        // Preserve the inner expression span for parenthesized conditions.
+        let condition = iterator_expression_parser().map(|expr| match expr {
+            (super::Expr::Group(inner), _) => *inner,
+            other => other,
+        });
+        let tail = expression
             .clone()
-            .delimited_by(keyword(Token::LParen), keyword(Token::RParen));
+            .map_with(|value, e| (Statement::Tail(value), e.span()));
+        let value_scope = statement
+            .clone()
+            .repeated()
+            .collect::<Vec<_>>()
+            .then(tail.clone().or_not())
+            .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace))
+            .map(|(mut statements, last)| {
+                statements.extend(last);
+                Scope { statements }
+            });
+        let arm = value_scope.clone().or(tail.map(|v| Scope {
+            statements: vec![v],
+        }));
 
         let if_ = recursive(|if_statement| {
             let if_statement = super::stack_check().ignore_then(if_statement);
-            let else_scope = scope.clone().or(if_statement.map(|statement| Scope {
+            let else_scope = value_scope.clone().or(if_statement.map(|statement| Scope {
                 statements: vec![statement],
             }));
 
             keyword(Token::If)
                 .ignore_then(condition.clone())
-                .then(scope.clone())
+                .then(value_scope.clone())
                 .then(keyword(Token::Else).ignore_then(else_scope).or_not())
                 .map_with(|((condition, then_scope), else_scope), extra| {
                     (
@@ -100,7 +151,7 @@ where
             .or(expression.clone().map(MatchPattern::Expression));
         let match_branch = match_pattern
             .then_ignore(keyword(Token::FatArrow))
-            .then(scope.clone());
+            .then(arm.clone());
         let match_branches = match_branch
             .clone()
             .separated_by(operator(Token::Comma))
@@ -108,7 +159,7 @@ where
             .collect::<Vec<_>>()
             .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace));
         let match_ = keyword(Token::Match)
-            .ignore_then(condition)
+            .ignore_then(condition.clone())
             .then(match_branches.clone())
             .map(|(value, branches)| Statement::Match { value, branches });
 
@@ -117,14 +168,17 @@ where
                 spanned_ident()
                     .then_ignore(operator(Token::Assign))
                     .then(expression.clone())
-                    .delimited_by(keyword(Token::LParen), keyword(Token::RParen)),
+                    .delimited_by(keyword(Token::LParen), keyword(Token::RParen))
+                    .or(spanned_ident()
+                        .then_ignore(operator(Token::Assign))
+                        .then(condition)),
             )
             .then(
                 keyword(Token::Default)
                     .to(None)
                     .or(type_parser().map(Some))
                     .then_ignore(keyword(Token::FatArrow))
-                    .then(scope.clone())
+                    .then(arm)
                     .then_ignore(operator(Token::Comma).or_not())
                     .repeated()
                     .collect::<Vec<_>>()
@@ -240,7 +294,7 @@ where
         let expression_statement = expression.then_ignore(semicolon).map(Statement::Expression);
         let anonymous = keyword(Token::Anonymous)
             .ignore_then(keyword(Token::Environment).ignore_then(bindings).or_not())
-            .then(scope)
+            .then(value_scope)
             .map(|(bindings, scope)| match bindings {
                 Some(bindings) => Statement::Environment { bindings, scope },
                 None => Statement::Anonymous(scope),
@@ -259,9 +313,15 @@ where
             for_,
             variant_match,
             match_,
-            assignment,
-            expression_statement,
             anonymous,
+            choice((
+                keyword(Token::If),
+                keyword(Token::Match),
+                keyword(Token::Anonymous),
+            ))
+            .not()
+            .rewind()
+            .ignore_then(assignment.or(expression_statement)),
         ))
         .map_with(|statement, extra| (statement, extra.span()))
         .labelled("statement")
@@ -274,7 +334,7 @@ pub fn scope_parser<'tokens, I>()
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
-    statement_parser()
+    in_scope(statement_parser())
         .repeated()
         .collect::<Vec<_>>()
         .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace))

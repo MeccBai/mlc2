@@ -65,7 +65,6 @@ impl From<ReturnOrigin> for ReturnSource {
 pub struct GlobalInitializers {
     pub static_values: std::collections::HashMap<String, ConstantData>,
     pub body: LinearBody,
-    pub assignments: Vec<(Expr, Expr)>,
 }
 
 use crate::ast::{
@@ -101,6 +100,11 @@ pub struct OperandInput {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OperandSource {
+    Control {
+        binding: VariableId,
+        body: Box<crate::ast::statement::Statement>,
+        span: Span,
+    },
     /// Project or bind fields without duplicating a receiver expression.
     Repack {
         source: Box<OperandInput>,
@@ -469,6 +473,14 @@ pub enum ExprInst {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stmt {
+    ValueBlock {
+        binding: VariableId,
+        body: Vec<Stmt>,
+    },
+    Initialize {
+        binding: VariableId,
+        initializer: Expr,
+    },
     SourcePosition(Span),
     Declare {
         binding: VariableId,
@@ -525,6 +537,7 @@ struct ExpressionInfo {
 pub struct LinearBody {
     pub guard_divide: bool,
     pub source_file: Option<crate::ast::config::FileId>,
+    pending: Vec<Stmt>,
     instructions: Vec<ExprInst>,
     statements: Vec<Stmt>,
     temp_count: usize,
@@ -533,7 +546,8 @@ pub struct LinearBody {
 }
 
 impl LinearBody {
-    pub fn append_operand(&mut self, input: OperandInput) -> Expr {
+    pub fn append_operand(&mut self, mut input: OperandInput) -> Expr {
+        self.hoist(&mut input.source);
         let start = self.instructions.len();
         let temp_start = self.temp_count;
         let (result, span) = self.lower_input(input);

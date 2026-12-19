@@ -48,6 +48,9 @@ pub enum IllegalUseError {
     ConstantEvaluation {
         reason: String,
     },
+    ControlValue {
+        reason: String,
+    },
     BooleanMatch,
     NonConstantMatchCase,
     MissingDefaultBranch,

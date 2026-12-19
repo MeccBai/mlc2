@@ -377,7 +377,11 @@ impl<'i, 'm> Execution<'i, 'm> {
         self.step()?;
         match statement {
             Stmt::SourcePosition(_) => {}
-            Stmt::Declare {
+            Stmt::Initialize {
+                binding,
+                initializer,
+            }
+            | Stmt::Declare {
                 binding,
                 initializer,
             } => {
@@ -482,7 +486,10 @@ impl<'i, 'm> Execution<'i, 'm> {
                     None => Err(EvalError::Undefined("invalid union tag")),
                 };
             }
-            Stmt::Block(statements) => return self.statements(body, frame, statements),
+            Stmt::ValueBlock {
+                body: statements, ..
+            }
+            | Stmt::Block(statements) => return self.statements(body, frame, statements),
             Stmt::Break => return Ok(Flow::Break),
             Stmt::Continue => return Ok(Flow::Continue),
         }

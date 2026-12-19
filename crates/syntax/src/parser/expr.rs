@@ -275,8 +275,17 @@ where
             )
             .map_with(|expr, extra| (expr, extra.span()));
 
+        let control = choice((
+            keyword(Token::If),
+            keyword(Token::Match),
+            keyword(Token::Anonymous),
+        ))
+        .rewind()
+        .ignore_then(custom(|input| input.parse(super::stmt::statement_parser())))
+        .map(|(stmt, span)| (Expr::Control(Box::new(stmt)), span));
         let atom = if allow_initializers {
             choice((
+                control.clone(),
                 literal,
                 macro_call,
                 table_call.clone(),
@@ -290,6 +299,7 @@ where
             .boxed()
         } else {
             choice((
+                control.clone(),
                 literal,
                 macro_call,
                 table_call,

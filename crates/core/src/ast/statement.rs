@@ -6,6 +6,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 mod assignment;
 mod compound;
 mod control;
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ResultSlot {
+    pub expected: Option<TypeIndex>,
+    pub binding: std::sync::OnceLock<Arc<Binding>>,
+    pub span: out::Span,
+}
 pub mod creator;
 mod environment;
 mod exits;
@@ -75,7 +81,11 @@ pub struct Assignment {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchRecipe(pub(crate) Option<crate::constant_eval::ConstantValue>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IfStatement {
+    pub(crate) selector: BranchRecipe,
     pub condition: crate::ast::linear::OperandInput,
     pub then_branch: Vec<Statement>,
     pub else_branch: Option<Vec<Statement>>,
@@ -83,6 +93,7 @@ pub struct IfStatement {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WhileStatement {
+    pub boolean: TypeIndex,
     pub condition: crate::ast::linear::OperandInput,
     pub stmts: Vec<Statement>,
 }
@@ -97,6 +108,7 @@ pub struct ForStatement {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MatchStatement {
+    pub(crate) selector: BranchRecipe,
     pub value: crate::ast::linear::OperandInput,
     pub branches: Vec<(MatchPattern, Vec<Statement>)>,
 }
@@ -124,6 +136,7 @@ pub enum Statement {
     VariantMatch(VariantMatch),
     VariableDecl(Arc<Binding>, crate::ast::linear::OperandInput),
     /// The place and the assignment share a single source statement lifetime.
+    Initialize(Arc<Binding>, crate::ast::linear::OperandInput, BranchRecipe),
     CompoundPlace(Arc<Binding>, crate::ast::linear::OperandInput),
     Assignment(Assignment),
     IfBlock(IfStatement),

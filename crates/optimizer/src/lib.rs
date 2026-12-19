@@ -80,7 +80,7 @@ fn retain_scope(scope: &mut Vec<Stmt>, keep: &mut impl FnMut(&Stmt) -> bool) -> 
 fn statement_falls_through(statement: &mut Stmt, keep: &mut impl FnMut(&Stmt) -> bool) -> bool {
     match statement {
         Stmt::Return(_) | Stmt::Break | Stmt::Continue => false,
-        Stmt::Block(scope) => retain_scope(scope, keep),
+        Stmt::ValueBlock { body: scope, .. } | Stmt::Block(scope) => retain_scope(scope, keep),
         Stmt::If {
             then_branch,
             else_branch,

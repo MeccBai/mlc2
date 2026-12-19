@@ -18,6 +18,7 @@ pub(in crate::ast) use aggregate::{declared_array, prepare, prepare_binding};
 mod binary;
 mod builtin;
 pub(in crate::ast) mod call;
+pub(in crate::ast) mod control;
 mod dispatch;
 pub(in crate::ast) mod environment;
 mod interface;
@@ -31,7 +32,7 @@ pub(in crate::ast) fn evaluate(
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<OperandInput, EirError> {
-    build(config, expr, symbols, context, false)
+    build(config, expr, symbols, context, false).map(|(input, _)| input)
 }
 
 pub(in crate::ast) fn condition(
@@ -39,7 +40,7 @@ pub(in crate::ast) fn condition(
     expr: Spanned<TempExpr>,
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
-) -> Result<OperandInput, EirError> {
+) -> Result<(OperandInput, crate::ast::statement::BranchRecipe), EirError> {
     build(config, expr, symbols, context, true)
 }
 
@@ -48,7 +49,7 @@ pub(in crate::ast) struct ResolvedOperand {
     pub(in crate::ast) ty: TypeIndex,
     writable: bool,
     initializer: bool,
-    constant: Option<ConstantValue>,
+    pub(in crate::ast) constant: Option<ConstantValue>,
 }
 
 impl ResolvedOperand {
@@ -116,9 +117,9 @@ fn build(
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
     require_bool: bool,
-) -> Result<OperandInput, EirError> {
+) -> Result<(OperandInput, crate::ast::statement::BranchRecipe), EirError> {
     let span = expr.1;
-    let operand = resolve(config, expr, symbols, context)?;
+    let mut operand = resolve(config, expr, symbols, context)?;
     if require_bool && !matches!(operand.source, Some(OperandSource::Todo { .. })) {
         let boolean = symbols.get_base(crate::ast::types::base_type::DataType::Boolean, 1, false);
         if operand.ty.is_empty() || !operand.ty.type_check(false, &boolean, symbols) {
@@ -129,7 +130,8 @@ fn build(
             ));
         }
     }
-    operand.into_input(span)
+    let recipe = crate::ast::statement::BranchRecipe(operand.constant.take());
+    Ok((operand.into_input(span)?, recipe))
 }
 
 pub(in crate::ast) fn resolve(
@@ -142,6 +144,9 @@ pub(in crate::ast) fn resolve(
         return Err(EirError { span });
     }
     Ok(match expr {
+        TempExpr::Control(stmt) => {
+            return control::resolve_control(config, *stmt, span, None, symbols, context);
+        }
         TempExpr::Literal {
             kind: TempLiteralKind::String,
             text,
@@ -630,6 +635,9 @@ pub(in crate::ast) fn resolve_as(
         return resolve(config, (expr, span), symbols, context);
     }
     match expr {
+        TempExpr::Control(stmt) => {
+            control::resolve_control(config, *stmt, span, Some(target), symbols, context)
+        }
         TempExpr::Init {
             target: name,
             values,

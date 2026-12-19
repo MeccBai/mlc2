@@ -398,7 +398,7 @@ impl Forward for Analysis<'_> {
     }
     fn leave(&self, s: &mut State, stmts: &[Stmt]) -> Result<(), SafetyError> {
         for stmt in stmts {
-            if let Stmt::Declare { binding, .. } = stmt {
+            if let Stmt::ValueBlock { binding, .. } | Stmt::Declare { binding, .. } = stmt {
                 s.tasks.leave(binding)?;
             }
             if let Stmt::Declare { initializer, .. } = stmt
@@ -413,7 +413,7 @@ impl Forward for Analysis<'_> {
         let local = |p: &Place| {
             stmts
                 .iter()
-                .any(|stmt| matches!(stmt,Stmt::Declare{binding,..} if *binding==p.root))
+                .any(|stmt| matches!(stmt,Stmt::ValueBlock{binding,..} | Stmt::Declare{binding,..} if *binding==p.root))
         };
         self.leave_places(s, local);
         Ok(())

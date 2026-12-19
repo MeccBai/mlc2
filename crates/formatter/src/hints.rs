@@ -374,6 +374,9 @@ impl<'a> Hints<'a> {
         self.chain(expr, span, &mut chain);
         self.wrap(span, chain);
         match expr {
+            TempExpr::Control(stmt) => self.scope(&TempScope {
+                statements: vec![((**stmt).clone(), span)],
+            }),
             TempExpr::Init { target, values } => {
                 self.after(
                     target.as_ref().map_or(span.start, |(_, span)| span.end),
@@ -477,7 +480,10 @@ impl<'a> Hints<'a> {
                     self.expr(target);
                     self.expr(value);
                 }
-                TempStmt::Expression(expr) | TempStmt::Return(Some(expr)) => self.expr(expr),
+                TempStmt::Tail(expr)
+                | TempStmt::Yield(expr)
+                | TempStmt::Expression(expr)
+                | TempStmt::Return(Some(expr)) => self.expr(expr),
                 TempStmt::StaticIf {
                     condition,
                     then_scope,

@@ -32,6 +32,97 @@ fn compile_with_flags(source: &str, run: bool, flags: &[&str]) -> (tempfile::Tem
     (root, result)
 }
 #[test]
+fn control_values_evaluate_in_order() {
+    let (_, result) = compile(
+        r#"
+unit Good { pub value:i32; };
+unit Bad { pub error:i32; };
+union Answer[Good,Bad];
+func difference(a:i32,b:i32)->i32 { return a-b; }
+func choose(x:i32)->i64 {
+    return if x<0 { return 0; } else if x==0 { 1 } else { x };
+}
+func main()->i32 {
+    const label = match "a" { "a"=>1, _=>0 };
+    if label!=1 { return 7; }
+    const k = if 2>1 { match 2 { 1=>0, 2=>4, _=>1 } } else { 9 };
+    var i=1;
+    if difference(i, anonymous { i+=1; i }) != -1 { return 1; }
+    if false && anonymous { i+=1; true } { return 2; }
+    if i!=2 { return 3; }
+    while anonymous { i+=1; i<k } { continue; }
+    var answer=Answer{Good{i}};
+    val n=match p = answer { Good=>p.value, Bad=>{return 4;} };
+    return match n {4=>{val a=choose(n);if a==4 {0}else{5}},_=>6};
+}
+"#,
+        true,
+    );
+    success(&result);
+}
+
+#[test]
+fn control_values_transfer_ownership_once() {
+    let (_, result) = compile(
+        r#"
+import c_std::io;
+resource Token:i32 {null=-1; deconstruct=finish(self);}
+#[unsafe]# func finish(n:i32){ c_std::io::putchar(n); }
+unit Payload {pub token:res<Token>;};
+func make(x:bool)->Payload {
+    return if x { var t:res<Token> = 65; Payload{t} } else { var t:res<Token> = 66; Payload{t} };
+}
+#[unsafe]# func main()->i32 {
+    c_std::io::putchar(49);
+    anonymous { var owned=make(true); }
+    c_std::io::putchar(50);
+    return 0;
+}
+"#,
+        true,
+    );
+    success(&result);
+    assert!(
+        String::from_utf8_lossy(&result.stdout).contains("1A2"),
+        "{:?}",
+        result
+    );
+}
+
+#[test]
+fn control_values_reject_invalid_paths() {
+    for (source, expected) in [
+        (
+            "func main()->i32{return if true {1};}",
+            "must produce a value",
+        ),
+        (
+            "func main()->i32{return if true {return 1;}else{return 2;};}",
+            "No branch produces",
+        ),
+        (
+            "func main()->i32{const x=if true {2}else{false};return x;}",
+            "Type mismatch",
+        ),
+        (
+            "func main()->i32{val r=anonymous{var x=2; @x};return $r;}",
+            "out of scope",
+        ),
+    ] {
+        let (_, output) = compile(source, false);
+        let message = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            !output.status.success() && message.contains(expected),
+            "{message}"
+        );
+    }
+}
+
+#[test]
 fn inferred_using_reexports_every_path() {
     let (_, output) = compile(
         r#"import std;

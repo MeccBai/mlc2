@@ -150,6 +150,7 @@ pub(super) fn resolve_native(
         operands.first().ok_or(EirError { span })?.0.ty,
         symbols,
     );
+    let types = operands.iter().map(|(v, at)| (v.ty, *at)).collect();
     let mut sources = Vec::with_capacity(operands.len());
     let mut recipes = Vec::with_capacity(operands.len());
     for (mut operand, at) in operands {
@@ -161,11 +162,7 @@ pub(super) fn resolve_native(
         .collect::<Option<Vec<_>>>()
         .map(|recipes| ConstantValue::Infix(recipes, operators.clone()));
     let mut result = ResolvedOperand::value(
-        OperandSource::Composite {
-            operands: sources,
-            operators,
-            span,
-        },
+        control::ordered_binary(config, sources, types, operators, ty, span),
         ty,
     );
     result.constant = constant;

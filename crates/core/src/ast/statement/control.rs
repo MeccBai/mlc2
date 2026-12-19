@@ -10,12 +10,12 @@ use crate::ast::{
 use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::parser::out::{Span, Spanned, TempExpr, TempMatchPattern, TempScope};
 
-fn matches_enum_value(pattern: &ConstantData, value: &ConstantData) -> bool {
-    match (pattern, value) {
-        (ConstantData::Scalar(pattern), ConstantData::Scalar(value)) => {
-            pattern.value == value.value
+impl ConstantData {
+    pub(crate) fn matches_pattern(&self, value: &Self) -> bool {
+        match (self, value) {
+            (Self::Scalar(pattern), Self::Scalar(value)) => pattern.value == value.value,
+            _ => self == value,
         }
-        _ => pattern == value,
     }
 }
 
@@ -73,7 +73,7 @@ impl Statement {
         symbols: &mut dyn Resolution,
         context: Option<&StatementContext>,
     ) -> Self {
-        let condition =
+        let (condition, selector) =
             match crate::ast::linear::build::condition(config, prototype, symbols, context) {
                 Ok(input) => input,
                 Err(error) => return Self::LoweringError(error),
@@ -97,6 +97,7 @@ impl Statement {
         });
         Self::IfBlock(IfStatement {
             condition,
+            selector,
             then_branch,
             else_branch,
         })
@@ -109,18 +110,23 @@ impl Statement {
         symbols: &mut dyn Resolution,
         context: Option<&StatementContext>,
     ) -> Self {
-        let condition =
+        let (condition, selector) =
             match crate::ast::linear::build::condition(config, prototype, symbols, context) {
                 Ok(input) => input,
                 Err(error) => return Self::LoweringError(error),
             };
+        drop(selector);
         let stmts = Self::parse_scope(
             config,
             scope,
             symbols,
             &mut child_context(context, crate::ast::symbols::SupperScopeType::While),
         );
-        Self::WhileBlock(WhileStatement { condition, stmts })
+        Self::WhileBlock(WhileStatement {
+            boolean: symbols.get_base(crate::ast::types::base_type::DataType::Boolean, 1, false),
+            condition,
+            stmts,
+        })
     }
 
     pub(super) fn create_match(
@@ -224,7 +230,7 @@ impl Statement {
                             !parsed.iter().any(|(pattern, _)| {
                                 pattern
                                     .as_ref()
-                                    .is_some_and(|(pattern, _)| matches_enum_value(pattern, value))
+                                    .is_some_and(|(pattern, _)| pattern.matches_pattern(value))
                             })
                         })
                         .map(|(name, _)| name.as_str())
@@ -240,6 +246,7 @@ impl Statement {
                 return Self::Poison;
             }
         }
+        let selector = super::BranchRecipe(value.constant.clone());
         let value = match value.into_input(span) {
             Ok(input) => input,
             Err(error) => return Self::LoweringError(error),
@@ -265,7 +272,11 @@ impl Statement {
             };
             branches.push((pattern, body));
         }
-        Self::MatchBlock(MatchStatement { value, branches })
+        Self::MatchBlock(MatchStatement {
+            selector,
+            value,
+            branches,
+        })
     }
 }
 

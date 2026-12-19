@@ -78,6 +78,7 @@ impl fmt::Display for IllegalUseError {
             FunctionPointerRequiresInitializer => "Every function pointer array element must be initialized; null function pointers are not supported",
             ReservedDeconstruct => "Unit deconstruct is generated automatically and cannot be defined by the user",
             RecursiveUnitLayout => "Recursive by-value Unit layout has no finite size; use a reference to break the cycle",
+            ControlValue {reason}=>return f.write_str(reason),
             ConstantEvaluation { reason } if reason.starts_with("[Safe]") => return f.write_str(reason),
             ConstantEvaluation { reason } => return write!(f, "Compile-time evaluation: {reason}"),
             NonConstantMatchCase => "Match case values must be compile-time constants",

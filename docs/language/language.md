@@ -688,7 +688,28 @@ func(T)->T 中的泛型随外层声明实例化，也参与泛型函数调用推
 
 ## 17. 控制流与作用域
 
-if / while 的条件必须为 bool，不采用 C 的整数真值转换。
+`if` 和 `while` 的条件必须是 `bool`。`if`、`while`、`match` 都可省略外层括号。
+条件中直接构造聚合值时，使用括号分组，例如 `if (Point{1, 2}.valid()) { ... }`。
+
+`if`、`match` 和 `anonymous` 可以作为表达式使用。块末尾不带分号的表达式就是该块的值。
+`match` 的分支也可以直接写表达式。按值和借用匹配都可使用这种写法。
+
+```mml
+func classify(x:i32) -> i32 {
+    val sign = if x < 0 { -1 } else if x == 0 { 0 } else { 1 };
+    return match sign {
+        0 => 0,
+        1 => anonymous { val n = x + 1; n },
+        _ => { return -1; }
+    };
+}
+```
+
+需要结果时，`if` 必须有 `else`，`match` 必须覆盖所有可能。每条能走到块末尾的路径都要给出值。
+`return`、`break` 和 `continue` 离开的路径不提供结果。若所有路径都离开，则不能用作值。
+有预期类型时，各分支按该类型检查。否则首个产生值的分支确定类型，之后按普通赋值规则转换。
+常量表达式会检查所有分支，只求值命中的分支。引用不能比它指向的分支局部变量活得更久。
+
 else if 自动等价于 else { if (...) {...} }。
 作用域内变量不向外泄露；独立作用域使用 anonymous {...}，不能裸写 {...} 当语句。
 
@@ -698,11 +719,11 @@ import std;
 func main() -> i32 {
     var total = 0;
     for i in std::range(cast<u64>(0), cast<u64>(5)) {
-        if (i == 1) { continue; }
-        else if (i == 4) { break; }
+        if i == 1 { continue; }
+        else if i == 4 { break; }
         else { total = total + cast<i32>(i); }
     }
-    while (total < 10) { total = total + 1; }
+    while total < 10 { total = total + 1; }
     anonymous {
         val extra = 2;
         total = total + extra;

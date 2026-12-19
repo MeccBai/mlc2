@@ -15,6 +15,11 @@ impl GlobalInitializers {
             transfer: None,
         });
         let value = self.body.append_operand(initializer);
-        self.assignments.push((target, value));
+        self.body.statements.append(&mut self.body.pending);
+        self.body.statements.push(Stmt::Assign {
+            left: target,
+            right: value,
+            target_type: variable.var_type,
+        });
     }
 }

@@ -65,6 +65,7 @@ impl Statement {
                 span,
             });
             return Some(Self::IfBlock(super::IfStatement {
+                selector: super::BranchRecipe(None),
                 condition: expression.into_input(span).ok()?,
                 then_branch: vec![],
                 else_branch: Some(vec![Self::Evaluate(failure)]),
@@ -373,7 +374,10 @@ impl Statement {
                 span,
                 None,
             ),
-            TempStmt::Expression(expr) => {
+            TempStmt::Yield(expr) => {
+                build::control::initialize(config, expr, symbols, context.as_deref().unwrap())
+            }
+            TempStmt::Tail(expr) | TempStmt::Expression(expr) => {
                 let immut = context.map(|m| &*m);
                 match crate::ast::linear::build::evaluate(config, expr, symbols, immut) {
                     Ok(input) => Self::Evaluate(input),

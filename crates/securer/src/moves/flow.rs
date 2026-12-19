@@ -95,7 +95,11 @@ pub(super) trait Forward: Copy {
     ) -> Result<Flow<Self::State>, SafetyError> {
         let flow = match statement {
             Stmt::SourcePosition(_) => Flow::next(Some(moved)),
-            Stmt::Declare {
+            Stmt::Initialize {
+                binding,
+                initializer,
+            }
+            | Stmt::Declare {
                 binding,
                 initializer,
             } => Flow::next(self.declare(binding, *initializer, moved)?),
@@ -189,7 +193,10 @@ pub(super) trait Forward: Copy {
                 }
                 flow
             }
-            Stmt::Block(statements) => self.block(statements, moved)?,
+            Stmt::ValueBlock {
+                body: statements, ..
+            }
+            | Stmt::Block(statements) => self.block(statements, moved)?,
             Stmt::Break => Flow {
                 breaks: Some(moved),
                 ..Flow::default()

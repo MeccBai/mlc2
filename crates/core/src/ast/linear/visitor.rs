@@ -23,7 +23,9 @@ fn walk(scope: &[Stmt], statement_hook: &mut impl FnMut(&Stmt), visit: &mut impl
     for statement in scope {
         statement_hook(statement);
         match statement {
-            Stmt::Declare { initializer, .. } => visit(*initializer),
+            Stmt::Initialize { initializer, .. } | Stmt::Declare { initializer, .. } => {
+                visit(*initializer)
+            }
             Stmt::Assign { left, right, .. } => {
                 visit(*left);
                 visit(*right);
@@ -79,7 +81,7 @@ fn walk(scope: &[Stmt], statement_hook: &mut impl FnMut(&Stmt), visit: &mut impl
                     walk(body, statement_hook, visit);
                 }
             }
-            Stmt::Block(body) => walk(body, statement_hook, visit),
+            Stmt::ValueBlock { body, .. } | Stmt::Block(body) => walk(body, statement_hook, visit),
             Stmt::Return(None) | Stmt::Break | Stmt::Continue | Stmt::SourcePosition(_) => {}
         }
     }

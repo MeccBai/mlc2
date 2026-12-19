@@ -7,6 +7,13 @@ pub(super) fn substitute_expr(node: &mut Spanned<TempExpr>, names: &HashMap<Stri
                 p.segments[0] = name.clone();
             }
         }
+        TempExpr::Control(stmt) => {
+            let mut block = TempScope {
+                statements: vec![((**stmt).clone(), node.1)],
+            };
+            substitute_scope(&mut block, names);
+            **stmt = block.statements.remove(0).0;
+        }
         TempExpr::Group(v)
         | TempExpr::Unary { value: v, .. }
         | TempExpr::Member { base: v, .. } => substitute_expr(v, names),
@@ -43,7 +50,9 @@ pub(super) fn substitute_scope(scope: &mut TempScope, names: &HashMap<String, St
     for (statement, _) in &mut scope.statements {
         match statement {
             TempStmt::Variable(v) => substitute_expr(&mut v.initializer, names),
-            TempStmt::Expression(v) | TempStmt::Return(Some(v)) => substitute_expr(v, names),
+            TempStmt::Tail(v) | TempStmt::Expression(v) | TempStmt::Return(Some(v)) => {
+                substitute_expr(v, names)
+            }
             TempStmt::Precheck { binding, value, .. } => {
                 substitute_expr(&mut binding.initializer, names);
                 substitute_expr(value, names);
