@@ -1,8 +1,10 @@
 import std::base;
 import std::collection::vec;
 
-using String = std::base::String;
-using Vec = std::collection::vec::Vec;
+using _ = {
+    std::base::String,
+    std::collection::vec::Vec,
+};
 
 // T selects the parser for source. Module permits a sequence of declarations.
 export unit<T> Code {

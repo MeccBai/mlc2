@@ -3,7 +3,7 @@
 // Expected output (/ separates lines): sum=10 / matched ten
 import std;
 
-using println = std::println;
+using _ = std::println;
 
 func main() -> i32 {
     var sum = 0;

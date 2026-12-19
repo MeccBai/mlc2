@@ -76,7 +76,7 @@ export unit<K:Hashable,V> HashMap : std::meta::Unsafe {
 };
 
 export HashMap<K,V>::func new() -> HashMap<K,V> {
-    return HashMap<K,V>::new_with_cap(4);
+    return HashMap::new_with_cap(4);
 }
 
 export HashMap<K,V>::func new_with_cap(capacity:u64) -> HashMap<K,V> {
@@ -87,7 +87,7 @@ export HashMap<K,V>::func new_with_cap(capacity:u64) -> HashMap<K,V> {
     }
     var entries:res = std::mem::null_alloc<Pair<K,V>>(count / 2);
     var slots:res = std::mem::null_alloc<u64>(count);
-    return HashMap<K,V>{entries, slots, 0, count};
+    return HashMap{entries, slots, 0, count};
 }
 
 api HashMap<K,V>::func len(self) -> u64 {
@@ -103,9 +103,9 @@ func<K:Hashable> same_key(left:$K, right:$K) -> bool {
 }
 
 HashMap<K,V>::func slot(self, key:$K) -> u64 {
-    var i = bucket<K>(key, self->capacity);
+    var i = bucket(key, self->capacity);
     while (self->slots[i] != 0) {
-        if (same_key<K>(@self->entries[self->slots[i] - 1].key, key)) { return i; }
+        if (same_key(@self->entries[self->slots[i] - 1].key, key)) { return i; }
         i = (i + 1) % self->capacity;
     }
     return i;
@@ -132,7 +132,7 @@ api HashMap<K,V>::func insert(mut self, key:K, value:V) {
         }
         i = 0;
         while (i < self->length) {
-            var dest = bucket<K>(@entries[i].key, count);
+            var dest = bucket(@entries[i].key, count);
             while (slots[dest] != 0) {
                 dest = (dest + 1) % count;
             }
@@ -144,7 +144,7 @@ api HashMap<K,V>::func insert(mut self, key:K, value:V) {
         self->capacity = count;
         index = self->slot(@key);
     }
-    self->entries[self->length] = Pair<K,V>{key,value};
+    self->entries[self->length] = Pair{key,value};
     self->length += 1;
     self->slots[index] = self->length;
 }
@@ -156,17 +156,17 @@ api HashMap<K,V>::func contains_key(self, key:K) -> bool {
 api HashMap<K,V>::func get(self, key:K) -> std::utils::Option<$V> {
     val i = self->slot(@key);
     if (self->slots[i] != 0) {
-        return std::utils::Option<$V>{@self->entries[self->slots[i] - 1].value};
+        return std::utils::Option{@self->entries[self->slots[i] - 1].value};
     }
-    return std::utils::Option<$V>{std::utils::None{}};
+    return std::utils::Option{std::utils::None{}};
 }
 
 api HashMap<K,V>::func get_mut(mut self, key:K) -> std::utils::Option<$mut V> {
     val i = self->slot(@key);
     if (self->slots[i] != 0) {
-        return std::utils::Option<$mut V>{@mut self->entries[self->slots[i] - 1].value};
+        return std::utils::Option{@mut self->entries[self->slots[i] - 1].value};
     }
-    return std::utils::Option<$mut V>{std::utils::None{}};
+    return std::utils::Option{std::utils::None{}};
 }
 
 doc {

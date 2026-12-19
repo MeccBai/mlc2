@@ -3,7 +3,7 @@
 // Expected output (/ separates lines): point=(30,20)
 import std;
 
-using println = std::println;
+using _ = std::println;
 
 unit Point {
     pub x: i32;

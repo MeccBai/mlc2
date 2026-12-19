@@ -1,6 +1,54 @@
 use super::*;
 
 #[test]
+fn expected_types_flow_through_named_fields_and_calls() {
+    valid(
+        "unit Box<T> { pub value:T; };
+         func<T> make() -> T { return 42; }
+         func<T> identity(value:T) -> T { return value; }
+         func build() -> Box<Box<i32>> { return Box { Box { make() } }; }
+         func main() {
+             var x:Box<i32> = Box { make() };
+             x = Box { make() };
+             var y:[i32:2] = [make(),make()];
+             var z:i32 = identity(make());
+         }",
+    );
+}
+
+#[test]
+fn inferred_results_are_local_and_do_not_override_explicit_types() {
+    for body in [
+        "var x = make(); var y:i32 = x;",
+        "var x:Box<i32> = Box<bool> { true };",
+        "var x:Box<i32> = Box { true };",
+    ] {
+        invalid_semantics(&format!(
+            "unit Box<T> {{ pub value:T; }}; func<T> make() -> T {{ return 42; }} func main() {{ {body} }}"
+        ));
+    }
+}
+
+#[test]
+fn union_context_requires_a_named_constructor_and_unique_template() {
+    let declarations = "unit Box<T> { pub value:T; };
+        pub Box<T>::func new() -> Box<T> { return Box<T>{42}; }
+        union One[Box<i32>,bool];
+        union Either[Box<i32>,Box<i64>];";
+    valid(&format!(
+        "{declarations} func build() -> One {{ return One {{ Box::new() }}; }} func main() {{}}"
+    ));
+    for (ty, expr) in [
+        ("One", "{ Box::new() }"),
+        ("Either", "Either { Box::new() }"),
+    ] {
+        invalid_semantics(&format!(
+            "{declarations} func build() -> {ty} {{ return {expr}; }} func main() {{}}"
+        ));
+    }
+}
+
+#[test]
 fn infers_associated_swap_and_reuses_explicit_instances() {
     let ast = valid(
         "unit Base {}; pub Base::func<T> swap(a:$mut T,b:$mut T) { val temp=$a; $a=$b; $b=temp; } func main() { var a=10; var b=100; var fa=20.0; var fb=80.0; Base::swap(@mut a,@mut b); Base::swap(@mut fa,@mut fb); Base::swap<i32>(@mut a,@mut b); Base::swap<f64>(@mut fa,@mut fb); }",

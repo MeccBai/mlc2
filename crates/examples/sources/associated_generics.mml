@@ -3,7 +3,7 @@
 // Expected output: a=100 b=10 fa=80 fb=20
 import std;
 
-using println = std::println;
+using _ = std::println;
 
 unit Base {
 };
@@ -22,9 +22,8 @@ func main() -> i32 {
     var fb = 80.0;
     // Infer T=i32 from the reference arguments.
     Base::swap(@mut a, @mut b);
-    // Explicit type arguments follow the function name.
-    Base::swap<f64>(@mut fa, @mut fb);
-    // Base::swap(@mut fa,@mut fb) also works, inferring f64.
+    // The same method infers T=f64 from the second pair.
+    Base::swap(@mut fa, @mut fb);
     println!(
         "a={} b={} fa={} fb={}",
         a,

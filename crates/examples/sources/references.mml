@@ -3,7 +3,7 @@
 // Expected output (/ separates lines): value=42
 import std;
 
-using println = std::println;
+using _ = std::println;
 
 func increment(value: $mut i32) {
     $value = $value + 1;

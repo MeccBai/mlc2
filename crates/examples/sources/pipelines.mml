@@ -3,7 +3,7 @@
 // Expected output: result=14
 import std;
 
-using println = std::println;
+using _ = std::println;
 
 func add(a: i32, b: i32) -> i32 {
     return a + b;

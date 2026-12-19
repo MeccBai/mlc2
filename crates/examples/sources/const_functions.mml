@@ -3,7 +3,7 @@
 // Expected output (/ separates lines): sum_squares(5)=30 factorial(5)=120 / runtime value=7
 import std;
 
-using println = std::println;
+using _ = std::println;
 
 // Const functions can read global const bindings, but cannot access global val.
 // An ordinary helper can run during CTFE when its call chain is allowed.

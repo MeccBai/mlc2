@@ -28,8 +28,19 @@ pub(super) fn associated(
         context.map(|cx| cx as &dyn TypeContext),
     )
     .ok_or(EirError { span })?;
+    associated_owner(config, owner, name, args, span, symbols, context)
+}
+
+pub(super) fn associated_owner(
+    config: &mut Config,
+    owner: TypeIndex,
+    name: &str,
+    args: Vec<Spanned<TempExpr>>,
+    span: Span,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
     let owner = owner.with_immutability(false, symbols);
-    let mut args = resolve_arguments(config, args, symbols, context)?;
     let Some((index, generic)) = associated_candidate(owner, name, symbols) else {
         config.submit_error(CompileError::Resolve(ResolveError::UnknownInterface), span);
         return Err(EirError { span });
@@ -42,6 +53,8 @@ pub(super) fn associated(
             span,
         ));
     }
+    let mut args = resolve_arguments(config, args, symbols, context, index, generic, Some(owner))?;
+    let symbol = symbols.get_interface(index, generic);
     super::environment::complete(
         config,
         &mut args,
@@ -346,7 +359,12 @@ fn method(
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
-    let args = resolve_arguments(config, args, symbols, context)?;
+    let owner = if indirect {
+        base.ty.deref(symbols).ok_or(EirError { span })?
+    } else {
+        base.ty
+    };
+    let args = resolve_arguments(config, args, symbols, context, index, generic, Some(owner))?;
     method_values(
         config, base, base_span, index, generic, indirect, constants, args, pipeline, span,
         symbols, context,
@@ -462,7 +480,7 @@ pub(super) fn path_call(
             bindings.insert(symbol.generic_map[name], ty);
         }
         let index = instantiate(config, index, &bindings, constants, span, symbols, context)?;
-        let mut values = resolve_arguments(config, args, symbols, context)?;
+        let mut values = resolve_arguments(config, args, symbols, context, index, false, None)?;
         let symbol = symbols.get_interface_regular(index);
         super::environment::complete(
             config,
@@ -477,7 +495,7 @@ pub(super) fn path_call(
         return finish(config, index, values, pipeline, span, symbols);
     }
     let constants = vec![];
-    let mut values = resolve_arguments(config, args, symbols, context)?;
+    let mut values = resolve_arguments(config, args, symbols, context, index, generic, None)?;
     let symbol = symbols.get_interface(index, generic);
     super::environment::complete(
         config,
@@ -522,6 +540,7 @@ pub(in crate::ast) fn infer_instance(
         &symbol.generics,
         &symbol.generic_map,
         HashMap::new(),
+        Default::default(),
         values,
         span,
         symbols,
@@ -575,13 +594,28 @@ fn resolve_arguments(
     args: Vec<Spanned<TempExpr>>,
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
+    index: InterfaceIndex,
+    generic: bool,
+    owner: Option<TypeIndex>,
 ) -> Result<Vec<(Span, ResolvedOperand)>, EirError> {
-    args.into_iter()
-        .map(|arg| {
-            let span = arg.1;
-            resolve(config, arg, symbols, context).map(|value| (span, value))
-        })
-        .collect()
+    let symbol = symbols.get_interface(index, generic);
+    let mut params = symbol
+        .receiver_type
+        .filter(|_| owner.is_none())
+        .into_iter()
+        .chain(symbol.params.iter().map(|p| p.0))
+        .collect::<Vec<_>>();
+    if generic
+        && !args.is_empty()
+        && let Some(owner) = owner
+    {
+        let names = symbol.generic_map.clone();
+        let bindings = crate::infer::result_bindings(symbol.owner, owner, &names, symbols);
+        if !bindings.is_empty() && bindings.len() == names.len() {
+            call::specialize_params(config, &mut params, &args, &bindings, symbols, context)?;
+        }
+    }
+    call::arguments(config, args, &params, symbols, context)
 }
 
 fn finish(

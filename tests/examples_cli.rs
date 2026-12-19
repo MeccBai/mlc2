@@ -46,6 +46,36 @@ mod support;
 
 #[cfg(windows)]
 #[test]
+fn multi_module_project_generates_and_runs() {
+    let root = tempfile::tempdir().unwrap();
+    let mlc = env!("CARGO_BIN_EXE_mlc");
+    let generated = Command::new(mlc)
+        .current_dir(root.path())
+        .args(["example", "multi-module", "-o", "weather"])
+        .output()
+        .unwrap();
+    assert!(generated.status.success(), "{generated:?}");
+    let project = root.path().join("weather");
+    for (file, source) in mlc_examples::project("multi-module").unwrap().files {
+        assert_eq!(std::fs::read_to_string(project.join(file)).unwrap(), source);
+    }
+    std::fs::write(project.join("config.toml"), "").unwrap();
+    let result = Command::new(mlc)
+        .env("MLC", support::library())
+        .current_dir(project)
+        .args(["run", "--config", "config.toml"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    assert!(
+        stdout.lines().any(|line| line == "Harbor: 24 C"),
+        "{stdout}"
+    );
+}
+
+#[cfg(windows)]
+#[test]
 fn bundled_driver_derives_names_again_after_an_enum_edit() {
     let root = tempfile::tempdir().unwrap();
     let project = root.path();

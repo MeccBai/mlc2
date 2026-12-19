@@ -1,0 +1,12 @@
+// The file path gives this module its name, weather::reading.
+export unit<T> Reading {
+    pub station: str;
+    pub value: T;
+};
+
+export func warmer(left: Reading<i32>, right: Reading<i32>) -> Reading<i32> {
+    if (left.value > right.value) {
+        return left;
+    }
+    return right;
+}

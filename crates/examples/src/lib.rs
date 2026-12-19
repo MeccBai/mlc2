@@ -446,6 +446,29 @@ struct Bundle {
 
 const BUNDLES: &[Bundle] = &[
     Bundle {
+        name: "multi-module",
+        description: "Compare weather readings using imports, re-exports and inferred generic types",
+        command: "mlc run",
+        files: &[
+            (
+                "Project.toml",
+                include_str!("../sources/multi-module/Project.toml"),
+            ),
+            (
+                "src/weather/reading.mml",
+                include_str!("../sources/multi-module/src/weather/reading.mml"),
+            ),
+            (
+                "src/weather.mml",
+                include_str!("../sources/multi-module/src/weather.mml"),
+            ),
+            (
+                "src/main.mml",
+                include_str!("../sources/multi-module/src/main.mml"),
+            ),
+        ],
+    },
+    Bundle {
         name: "embedded",
         description: "STM32F103C8T6 firmware with Cortex-M3 startup and interrupt vectors",
         command: "mlc build",

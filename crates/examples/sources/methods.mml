@@ -3,7 +3,7 @@
 // Expected output: value=42
 import std;
 
-using println = std::println;
+using _ = std::println;
 
 doc {
     summary: "A counter accessed through its methods.",

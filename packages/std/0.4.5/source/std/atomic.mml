@@ -1,11 +1,13 @@
 export import std::atomic::intrinsics;
-export using Order = std::atomic::intrinsics::Order;
-export using load = std::atomic::intrinsics::load;
-export using store = std::atomic::intrinsics::store;
-export using swap = std::atomic::intrinsics::swap;
-export using fetch_add = std::atomic::intrinsics::fetch_add;
-export using fetch_sub = std::atomic::intrinsics::fetch_sub;
-export using compare_exchange = std::atomic::intrinsics::compare_exchange;
+export using _ = {
+    std::atomic::intrinsics::Order,
+    std::atomic::intrinsics::load,
+    std::atomic::intrinsics::store,
+    std::atomic::intrinsics::swap,
+    std::atomic::intrinsics::fetch_add,
+    std::atomic::intrinsics::fetch_sub,
+    std::atomic::intrinsics::compare_exchange,
+};
 
 doc {
     summary: "An atomic integer with explicit compile-time memory ordering.",
@@ -19,7 +21,7 @@ doc {
     summary: "Initialize an atomic integer.",
 }
 api AtomicNumeric<T>::func new(value: T) -> AtomicNumeric<T> {
-    return AtomicNumeric<T>{value};
+    return AtomicNumeric{value};
 }
 
 doc {

@@ -6,7 +6,7 @@ import system::windows;
 #[os(linux,macos)]#
 import system::pthread;
 
-using Arc = std::rc::Arc;
+using _ = std::rc::Arc;
 
 #[os(windows)]#
 #[unsafe]# func init(lock:$mut u64) {
@@ -103,28 +103,28 @@ func<T> initialize(block:$mut NativeStorage<T>) -> $mut NativeStorage<T> {
 export Mutex<T>::func new(value:T) -> Mutex<T> {
     // Eight aligned words cover pthread_mutex_t on the supported 64-bit targets.
     var words:[u64:8] = [0];
-    var block = std::mem::unsafe_create(NativeStorage<T>{words,value});
-    var lock:res<NativeLock,$mut NativeStorage<T>> = initialize<T>(block);
-    var storage = Storage<T>{block, lock};
-    return Mutex<T>{Arc<Storage<T>>::new(storage)};
+    var block = std::mem::unsafe_create(NativeStorage{words,value});
+    var lock:res<NativeLock,$mut NativeStorage<T>> = initialize(block);
+    var storage = Storage{block, lock};
+    return Mutex{Arc::new(storage)};
 }
 
 doc {
     summary: "Wait for exclusive access and hold it until the returned guard is dropped.",
 }
 api Mutex<T>::func get(self) -> MutexRef<T> {
-    return MutexRef<T>::locked(@self->shared);
+    return MutexRef::locked(@self->shared);
 }
 
 pub MutexRef<T>::func locked(shared:$Arc<Storage<T>>) -> MutexRef<T> {
-    return MutexRef<T>::from_block(shared->clone(), shared->get()->block);
+    return MutexRef::from_block(shared->clone(), shared->get()->block);
 }
 
 MutexRef<T>::func from_block(owner:Arc<Storage<T>>, block:$mut NativeStorage<T>) -> MutexRef<T> {
     acquire(@mut block->words[0]);
     var guard:res<LockGuard> = @mut block->words[0];
     var data = @mut block->data;
-    return MutexRef<T>{owner, data, guard};
+    return MutexRef{owner, data, guard};
 }
 
 api MutexRef<T>::func get_mut(mut self) -> $mut T {

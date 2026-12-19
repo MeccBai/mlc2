@@ -421,7 +421,7 @@ pub(in crate::ast) fn resolve(
         }
         TempExpr::Array(values) => aggregate::array(config, values, span, symbols, context)?,
         TempExpr::Call { callee, args } => {
-            return resolve_call_expression(config, callee, args, span, symbols, context);
+            return resolve_call_expression(config, callee, args, None, span, symbols, context);
         }
         TempExpr::MacroRequire {
             value,
@@ -624,11 +624,27 @@ pub(in crate::ast) fn resolve_as(
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
+    // An open parameter such as Pair<K, V> still identifies the aggregate
+    // template. Its fields can supply the missing arguments immediately.
+    if target.is_empty() || (!matches!(expr, TempExpr::Init { .. }) && target.is_generic(symbols)) {
+        return resolve(config, (expr, span), symbols, context);
+    }
     match expr {
         TempExpr::Init {
-            target: None,
+            target: name,
             values,
-        } => aggregate::initialize_as(config, target, values, span, symbols, context),
+        } => aggregate::initializer(config, name, Some(target), values, span, symbols, context),
+        TempExpr::Array(values)
+            if matches!(
+                symbols.get_type(target).unqualified(symbols),
+                crate::ast::types::CompileType::List(_)
+            ) =>
+        {
+            aggregate::declared_array(config, target, values, span, symbols, context)
+        }
+        TempExpr::Call { callee, args } => {
+            resolve_call_expression(config, callee, args, Some(target), span, symbols, context)
+        }
         TempExpr::Group(value) => {
             let mut operand = resolve_as(config, *value, target, symbols, context)?;
             if let Some(source) = &mut operand.source {
@@ -761,6 +777,7 @@ fn resolve_call_expression(
     config: &mut Config,
     callee: crate::parser::out::TempCallee,
     args: Vec<Spanned<TempExpr>>,
+    expected: Option<TypeIndex>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
@@ -845,6 +862,21 @@ fn resolve_call_expression(
             );
         }
     }
+    if let Some((path, None, _)) = path
+        && let Some(expected) = expected
+        && let Some(application) = crate::infer::application(expected, symbols)
+        && let Some((name, owner)) = path.segments.split_last()
+        && !owner.is_empty()
+        && let Some(template) =
+            crate::ast::symbols::resolver::generic_unit(config, &owner.join("::"), symbols)
+        && application == template
+        && matches!(
+            symbols.resolve_path(config, path, context),
+            None | Some(crate::ast::symbols::PathSymbol::Interface { generic: true, .. })
+        )
+    {
+        return interface::associated_owner(config, expected, name, args, span, symbols, context);
+    }
     if let Some((path, explicit, pipeline)) = path
         && let Some(crate::ast::symbols::PathSymbol::Interface { index, generic }) =
             symbols.resolve_path(config, path, context)
@@ -863,7 +895,9 @@ fn resolve_call_expression(
         );
     }
     if let Some(target) = call::target(config, &callee, symbols, context) {
-        return call::resolve_call(config, target, args, callee, span, symbols, context);
+        return call::resolve_call(
+            config, target, args, callee, expected, span, symbols, context,
+        );
     }
     if path.is_none() {
         return Err(illegal(

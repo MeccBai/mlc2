@@ -1,6 +1,43 @@
 use super::*;
 
 #[test]
+fn inferred_using_expands_to_individual_path_aliases() {
+    let source = "using _ = std::Vec; export using _ = {std::Option, std::collection::HashMap,};";
+    let module = parse_ok(source);
+    assert_eq!(module.len(), 3);
+    for (i, (item, _)) in module.iter().enumerate() {
+        let TempGlobalStmt::Using(alias) = item else {
+            panic!()
+        };
+        assert_eq!(alias.name, ["Vec", "Option", "HashMap"][i]);
+        assert_eq!(
+            &source[alias.name_span.start..alias.name_span.end],
+            alias.name
+        );
+        assert_eq!(alias.visibility == out::TempVisibility::Export, i > 0);
+        assert_eq!(
+            &source[alias.target.1.start..alias.target.1.end],
+            ["std::Vec", "std::Option", "std::collection::HashMap"][i]
+        );
+    }
+}
+
+#[test]
+fn inferred_using_rejects_empty_groups_and_non_paths() {
+    for source in [
+        "using _ = {};",
+        "using _ = std::Vec<i32>;",
+        "using _ = {a::B, c::D<i32>};",
+        "using _ = $a::B;",
+        "using Name = {a::B};",
+    ] {
+        let lexed = tokenize(source).unwrap();
+        let (_, errors) = parse(&lexed.tokens, source.len());
+        assert!(!errors.is_empty(), "{source}");
+    }
+}
+
+#[test]
 fn parses_import() {
     assert_eq!(parse_ok("import std::io;").len(), 1);
 }

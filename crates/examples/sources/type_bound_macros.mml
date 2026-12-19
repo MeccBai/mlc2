@@ -20,7 +20,7 @@ Point::func new(x:i32, y:i32) -> Point {
 }
 
 Box<T>::func new(value:T) -> Box<T> {
-    return Box<T>{value};
+    return Box{value};
 }
 
 macro<T> func dump!(self) {
@@ -44,7 +44,7 @@ macro unit DumpMethods {
 
 func main() -> i32 {
     val point = Point::new(3, 4);
-    val box = Box<i32>::new(42);
+    val box = Box::new(42);
     point.dump();
     box.dump();
     return 0;

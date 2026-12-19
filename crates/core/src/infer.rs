@@ -8,7 +8,9 @@ use crate::ast::{
     symbols::Resolution,
     types::{CompileType, base_type::DataType},
 };
-pub(crate) use calls::{aggregate_bindings, associated_bindings, call_bindings};
+pub(crate) use calls::{
+    Bindings, aggregate_bindings, associated_bindings, call_bindings, result_bindings,
+};
 use mlc_syntax::operators::Operator;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +23,19 @@ pub enum ValueCategory {
 pub struct Inferred {
     pub ty: TypeIndex,
     pub category: ValueCategory,
+}
+
+pub(crate) fn application(
+    ty: TypeIndex,
+    symbols: &dyn Resolution,
+) -> Option<crate::ast::generic::UnitIndex> {
+    if ty.is_empty() {
+        return None;
+    }
+    match symbols.get_type(ty).unqualified(symbols) {
+        CompileType::Unit(unit) => unit.application.as_ref().map(|app| app.template),
+        _ => None,
+    }
 }
 
 pub(crate) fn operator_type(

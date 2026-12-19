@@ -1,0 +1,9 @@
+[Project]
+Name = "weather"
+Version = "0.1.0"
+OutputDir = "build"
+
+[[Project.Targets]]
+Name = "weather"
+Type = "bin"
+Entry = "src/main.mml"

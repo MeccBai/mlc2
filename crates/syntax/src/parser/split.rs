@@ -38,17 +38,23 @@ where
     ident().map_with(|name, extra| (name, extra.span()))
 }
 
+pub(super) fn path_segment<'tokens, I>()
+-> impl Parser<'tokens, I, String, extra::Err<ParseError<'tokens>>> + Clone
+where
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+{
+    choice((
+        ident(),
+        keyword(Token::Generic).to("generic".to_owned()),
+        keyword(Token::Macro).to("macro".to_owned()),
+    ))
+}
+
 pub fn path<'tokens, I>() -> impl Parser<'tokens, I, Path, extra::Err<ParseError<'tokens>>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
-    let segment = choice((
-        ident(),
-        keyword(Token::Generic).to("generic".to_owned()),
-        keyword(Token::Macro).to("macro".to_owned()),
-    ));
-
-    segment
+    path_segment()
         .separated_by(operator(Token::ColonColon))
         .at_least(1)
         .collect::<Vec<_>>()

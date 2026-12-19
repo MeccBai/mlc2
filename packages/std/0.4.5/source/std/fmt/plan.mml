@@ -18,18 +18,18 @@ export const func<const Positions: u64, const Escapes: u64> scan_format(pattern:
         if (byte == cast<i8>("{".first_byte()) || byte == cast<i8>("}".first_byte())) {
             index += 1;
             if (index >= length) {
-                return FormatPlan<Positions, Escapes>{holes, escaped, escape_count, false};
+                return FormatPlan{holes, escaped, escape_count, false};
             }
             val next = data[index];
             if (byte == cast<i8>("{".first_byte()) && next == cast<i8>("}".first_byte())) {
                 if (count >= Positions) {
-                    return FormatPlan<Positions, Escapes>{holes, escaped, escape_count, false};
+                    return FormatPlan{holes, escaped, escape_count, false};
                 }
                 holes[count] = index - 1;
                 count += 1;
             } else {
                 if (byte != next) {
-                    return FormatPlan<Positions, Escapes>{holes, escaped, escape_count, false};
+                    return FormatPlan{holes, escaped, escape_count, false};
                 }
                 escaped[escape_count] = index - 1;
                 escape_count += 1;
@@ -37,5 +37,5 @@ export const func<const Positions: u64, const Escapes: u64> scan_format(pattern:
         }
         index += 1;
     }
-    return FormatPlan<Positions, Escapes>{holes, escaped, escape_count, count == Positions};
+    return FormatPlan{holes, escaped, escape_count, count == Positions};
 }

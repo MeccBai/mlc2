@@ -3,7 +3,7 @@
 // Expected output: sum=9
 import std;
 
-using println = std::println;
+using _ = std::println;
 
 func main() -> i32 {
     var i = 0;

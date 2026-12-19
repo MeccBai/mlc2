@@ -198,6 +198,7 @@ pub(super) fn member(
     };
     let signature = f.signature;
     let data = f.params[0];
+    let params = f.params[1..].to_vec();
     let mutable = matches!(s.get_type(data),CompileType::Ref(r) if r.mut_base);
     if mutable && !p.mutable {
         return Err(illegal(config, IllegalUseError::InvalidAssignment, span));
@@ -207,9 +208,7 @@ pub(super) fn member(
         span,
         ResolvedOperand::value(base.into_input(span)?.source, data),
     )];
-    for arg in args {
-        arguments.push((arg.1, resolve(config, arg, s, cx)?));
-    }
+    arguments.extend(call::arguments(config, args, &params, s, cx)?);
     let target = call::IndirectTarget::Bound {
         owner,
         data,

@@ -3,7 +3,7 @@
 // Expected output (/ separates lines): Hello World!
 import std;
 
-using println = std::println;
+using _ = std::println;
 
 func main() -> i32 {
     // str bindings are read-only by default.

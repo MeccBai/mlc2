@@ -77,7 +77,7 @@ pub(in crate::ast) fn declared_array(
     let mut resolved = Vec::with_capacity(values.len());
     for value in values {
         let child_span = value.1;
-        let child = contextual_child(config, value, element, symbols, context)?;
+        let child = resolve_as(config, value, element, symbols, context)?;
         resolved.push((child_span, child));
     }
     let fields = vec![element; resolved.len()];
@@ -93,10 +93,7 @@ pub(super) fn initializer(
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
-    let application = expected.and_then(|ty| match symbols.get_type(ty).unqualified(symbols) {
-        CompileType::Unit(unit) => unit.application.as_ref().map(|app| app.template),
-        _ => None,
-    });
+    let application = expected.and_then(|ty| crate::infer::application(ty, symbols));
     let template = match &target {
         Some((TempType::Path(path), _)) => crate::ast::symbols::resolver::generic_unit(
             config,
@@ -110,7 +107,15 @@ pub(super) fn initializer(
         && (target.is_none() || (template.is_some() && template == application))
         && !symbols.get_type(owner).is_generic(symbols)
     {
-        return initialize_as(config, owner, values, span, symbols, context);
+        return initialize_as(
+            config,
+            owner,
+            target.is_some(),
+            values,
+            span,
+            symbols,
+            context,
+        );
     }
     if let Some(index) = template {
         let unit = symbols.get_generic_unit(index).clone();
@@ -150,7 +155,7 @@ pub(super) fn initializer(
         context.map(|ctx| ctx as &dyn TypeContext),
     )
     .ok_or(EirError { span })?;
-    initialize_as(config, owner, values, span, symbols, context)
+    initialize_as(config, owner, true, values, span, symbols, context)
 }
 
 fn unit_fields(
@@ -184,9 +189,10 @@ fn unit_fields(
     Ok(fields)
 }
 
-pub(super) fn initialize_as(
+fn initialize_as(
     config: &mut Config,
     owner: TypeIndex,
+    named: bool,
     values: Vec<Spanned<TempExpr>>,
     span: Span,
     symbols: &mut dyn Resolution,
@@ -202,8 +208,16 @@ pub(super) fn initialize_as(
         }
         CompileType::Unit(unit) if unit.variant.is_some() => {
             let candidates = unit.variant.as_ref().unwrap().candidates.clone();
-            let values = children(config, values, symbols, context)?;
-            union(config, owner, &candidates, values, span, symbols)
+            let children = if named
+                && let [child] = values.as_slice()
+                && let Some(ty) = union_target(config, &child.0, &candidates, symbols)
+            {
+                let child = values.into_iter().next().unwrap();
+                vec![(child.1, resolve_as(config, child, ty, symbols, context)?)]
+            } else {
+                children(config, values, symbols, context)?
+            };
+            union(config, owner, &candidates, children, span, symbols)
         }
         CompileType::Unit(_) => {
             let fields = unit_fields(config, owner, span, symbols, context)?;
@@ -215,8 +229,7 @@ pub(super) fn initialize_as(
                 .zip(&fields)
                 .map(|(value, ty)| {
                     let at = value.1;
-                    contextual_child(config, value, *ty, symbols, context)
-                        .map(|operand| (at, operand))
+                    resolve_as(config, value, *ty, symbols, context).map(|operand| (at, operand))
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             aggregate(config, owner, true, fields, values, span, symbols)
@@ -242,7 +255,7 @@ pub(super) fn initialize_as(
             let target = enumeration.underlying;
             let value = values.into_iter().next().unwrap();
             let child_span = value.1;
-            let value = contextual_child(config, value, target, symbols, context)?;
+            let value = resolve_as(config, value, target, symbols, context)?;
             let (payload, constant) = prepare(config, value, target, child_span, symbols)?;
             let mut operand =
                 ResolvedOperand::value(OperandSource::Prepared(Box::new(payload), span), owner);
@@ -250,27 +263,6 @@ pub(super) fn initialize_as(
             Ok(operand)
         }
         _ => Err(illegal(config, IllegalUseError::InvalidAssignment, span)),
-    }
-}
-
-fn contextual_child(
-    config: &mut Config,
-    child: Spanned<TempExpr>,
-    target: TypeIndex,
-    symbols: &mut dyn Resolution,
-    context: Option<&StatementContext>,
-) -> Result<ResolvedOperand, EirError> {
-    let (expr, span) = child;
-    match expr {
-        TempExpr::Array(values)
-            if matches!(
-                symbols.get_type(target).unqualified(symbols),
-                CompileType::List(_)
-            ) =>
-        {
-            declared_array(config, target, values, span, symbols, context)
-        }
-        expr => resolve_as(config, (expr, span), target, symbols, context),
     }
 }
 
@@ -337,6 +329,44 @@ fn aggregate(
         .collect::<Option<Vec<_>>>()
         .map(|values| ConstantValue::Aggregate(owner, structure, values));
     Ok(operand)
+}
+
+// Narrow only by the written constructor, never by instantiating alternatives.
+fn union_target(
+    config: &Config,
+    expr: &TempExpr,
+    candidates: &[TypeIndex],
+    symbols: &dyn Resolution,
+) -> Option<TypeIndex> {
+    use crate::parser::out::TempCallee;
+    let segments = match expr {
+        TempExpr::Group(inner) => return union_target(config, &inner.0, candidates, symbols),
+        TempExpr::Init {
+            target: Some((TempType::Path(path), _)),
+            ..
+        } => path.segments.as_slice(),
+        TempExpr::Call {
+            callee: TempCallee::Expr(callee),
+            ..
+        } => {
+            let TempExpr::Path(path) = &callee.0 else {
+                return None;
+            };
+            path.segments.split_last()?.1
+        }
+        _ => return None,
+    };
+    if segments.is_empty() {
+        return None;
+    }
+    let template =
+        crate::ast::symbols::resolver::generic_unit(config, &segments.join("::"), symbols)?;
+    let mut matches = candidates
+        .iter()
+        .copied()
+        .filter(|&ty| crate::infer::application(ty, symbols) == Some(template));
+    let only = matches.next()?;
+    matches.next().is_none().then_some(only)
 }
 
 fn union(

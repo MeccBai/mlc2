@@ -12,6 +12,12 @@ fn declarations_have_exact_blank_line_counts_without_eof_padding() {
 }
 
 #[test]
+fn inferred_using_group_keeps_the_import_gap() {
+    let output = stable("import std;using _={std::Vec,std::Option};func f(){}");
+    assert!(output.starts_with("import std;\n\nusing _ = "), "{output}");
+}
+
+#[test]
 fn imports_and_using_have_separate_group_gaps() {
     let output = stable("export import a;import b;export using C=D;func f(){}");
     assert!(

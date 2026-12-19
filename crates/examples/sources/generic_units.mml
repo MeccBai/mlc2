@@ -1,9 +1,9 @@
-// generic-units: Construct Box with explicit type arguments; read infers T from Box<i32>.
+// generic-units: Infer Box from its field, then infer T in read.
 // Run: mlc run generic_units.mml
 // Expected output: value=42
 import std;
 
-using println = std::println;
+using _ = std::println;
 
 unit<T> Box {
     pub value: T;
@@ -15,7 +15,7 @@ func<T> read(boxed: Box<T>) -> T {
 
 
 func main() -> i32 {
-    val boxed = Box<i32> {42};
+    val boxed = Box {42};
     println!("value={}", read(boxed));
     return 0;
 }

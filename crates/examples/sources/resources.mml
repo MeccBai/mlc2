@@ -5,7 +5,7 @@ import std;
 import std::mem;
 
 
-using println = std::println;
+using _ = std::println;
 
 func consume(memory: res $mut i32) -> i32 {
     $memory = $memory * 2;

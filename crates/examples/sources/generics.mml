@@ -3,7 +3,7 @@
 // Expected output (/ separates lines): a=20 b=10
 import std;
 
-using println = std::println;
+using _ = std::println;
 
 func<T> swap(a: $mut T, b: $mut T) {
     var temporary = $a;

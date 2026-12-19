@@ -3,7 +3,7 @@
 // Expected output: running
 import std;
 
-using println = std::println;
+using _ = std::println;
 
 enum State(i32) {
     Waiting(0),

@@ -5,7 +5,7 @@ import std;
 import std::mem;
 
 
-using println = std::println;
+using _ = std::println;
 
 #[unsafe]#
 func main() -> i32 {

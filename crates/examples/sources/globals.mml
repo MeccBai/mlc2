@@ -3,7 +3,7 @@
 // Expected output: counter=42
 import std;
 
-using println = std::println;
+using _ = std::println;
 
 // A global initializer can read a global const declared later in the file.
 global val step: i32 = base / 20;

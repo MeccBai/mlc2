@@ -3,7 +3,7 @@
 // Expected output: answer=42
 import std;
 
-using println = std::println;
+using _ = std::println;
 using Number = i32;
 
 

@@ -1,0 +1,18 @@
+// Run: mlc run
+// Expected output: Harbor: 24 C
+import std;
+import weather;
+
+using _ = {
+    std::println,
+    weather::Reading,
+    weather::warmer,
+};
+
+func main() -> i32 {
+    val hill = Reading{"Hill", 19};
+    val harbor = Reading{"Harbor", 24};
+    val warmest = warmer(hill, harbor);
+    println!("{}: {} C", warmest.station, warmest.value);
+    return 0;
+}

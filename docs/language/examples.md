@@ -2,7 +2,7 @@
 
 在终端运行 `mlc example` 打开浏览器。左侧按主题选择示例，右侧预览项目文件。按 `↑`、`↓` 切换示例，`Tab`、`Shift+Tab` 切换文件，`PgUp`、`PgDn` 翻页，`←`、`→` 横向滚动。也可以点击示例名称，用滚轮浏览。按 `Q` 或 `Esc` 退出。
 
-按 `G` 或点击底部的 **Generate project**，在当前目录生成与示例同名的项目。指定其他输出路径时使用 `-o`。目标目录必须是新目录。普通示例生成 `Project.toml` 和 `src/main.mml`，Driver 和嵌入式示例保留各自的完整项目结构。
+按 `G` 或点击底部的 **Generate project**，在当前目录生成与示例同名的项目。指定其他输出路径时使用 `-o`。目标目录必须是新目录。普通示例生成 `Project.toml` 和 `src/main.mml`，多模块、Driver 和嵌入式示例保留各自的完整项目结构。
 
 ```powershell
 mlc example unions -o unions
@@ -37,7 +37,7 @@ mlc run swap.mml
 | 函数与泛型 | [pipelines](../../crates/examples/sources/pipelines.mml) | 单值传入、参数拆分与连续调用 |
 | 函数与泛型 | [function-pointers](../../crates/examples/sources/function_pointers.mml) | function_get 与回调 |
 | 函数与泛型 | [generics](../../crates/examples/sources/generics.mml) | 普通泛型函数的推断与显式参数 |
-| 函数与泛型 | [associated-generics](../../crates/examples/sources/associated_generics.mml) | Base::swap(...) 与 Base::swap<f64>(...) |
+| 函数与泛型 | [associated-generics](../../crates/examples/sources/associated_generics.mml) | 从两组引用参数推断 Base::swap 的类型 |
 | 函数与泛型 | [constraints](../../crates/examples/sources/constraints.mml) | && 合并类型、符号与位宽约束 |
 | 函数与泛型 | [environment](../../crates/examples/sources/environment.mml) | 按名提供 env 参数，显式覆盖时传入全部参数 |
 | 函数与泛型 | [operator-env](../../crates/examples/sources/operator_env.mml) | 带环境参数的 Add 重载 |
@@ -81,8 +81,19 @@ mlc run swap.mml
 | 标准库 | [standard-packs](../../crates/examples/sources/standard_packs.mml) | 同构参数包构造向量及求和 |
 | 互操作 | [ffi-resource](../../crates/examples/sources/ffi_resource.mml) | 用 `ffi = only` 接管 C 分配的指针，移动后只释放一次 |
 | 互操作 | [c-interop](../../crates/examples/sources/c_interop.mml) | 在 `#[unsafe]#` 函数中调用 C 的 `printf`，传递 NUL 终止字符串 |
+| 项目 | [multi-module](../../crates/examples/sources/multi-module/src/main.mml) | 通过三个模块比较气象站读数，演示导入、批量转导出与泛型推断 |
 | 项目 | [embedded](embedded.md) | STM32F103C8T6 固件。运行 `mlc example embedded -o firmware`，进入目录后执行 `mlc build --release` |
 | 项目 | [driver](../../crates/examples/sources/driver) | 反射枚举并为每个成员生成名称匹配分支 |
+
+## 多模块项目
+
+```powershell
+mlc example multi-module -o weather
+cd weather
+mlc run
+```
+
+`src/weather/reading.mml` 定义泛型类型 `Reading<T>` 和函数 `warmer`。`src/weather.mml` 显式导入 `weather::reading`，用 `export using _` 批量转导出这两个名称。入口文件通过 `weather` 使用它们，输出 `Harbor: 24 C`。
 
 ## Driver 项目
 

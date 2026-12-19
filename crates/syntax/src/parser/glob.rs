@@ -37,10 +37,7 @@ enum RawItem {
         macro_units: Vec<Spanned<TempPath>>,
         is_union: bool,
     },
-    Using {
-        name: Spanned<String>,
-        ty: Spanned<TempType>,
-    },
+    Using(Vec<(Spanned<String>, Spanned<TempType>)>),
     Generic {
         name: Spanned<String>,
         parameters: Vec<TempGenericParam>,
@@ -58,8 +55,14 @@ enum RawItem {
 
 type ConditionalItem = (Vec<String>, Spanned<TempGlobalStmt>);
 
+// Only grouped aliases need a list. Ordinary declarations go straight into the module.
+enum ParsedItem {
+    Single(ConditionalItem),
+    Aliases(Vec<ConditionalItem>),
+}
+
 fn item_parser<'tokens, I>()
--> impl Parser<'tokens, I, ConditionalItem, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, ParsedItem, extra::Err<ParseError<'tokens>>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -159,12 +162,38 @@ where
                 .collect(),
         });
 
-    let using = keyword(Token::Using)
-        .ignore_then(spanned_ident())
+    // Keep the final identifier's span for diagnostics and editor navigation.
+    let inferred_alias = super::split::path_segment()
+        .then_ignore(operator(Token::ColonColon))
+        .repeated()
+        .collect::<Vec<_>>()
+        .then(spanned_ident())
+        .map_with(|(mut segments, name), extra| {
+            segments.push(name.0.clone());
+            (name, (TempType::Path(TempPath { segments }), extra.span()))
+        })
+        .boxed();
+    let inferred = keyword(Token::Default)
+        .then_ignore(operator(Token::Assign))
+        .ignore_then(
+            inferred_alias
+                .clone()
+                .separated_by(operator(Token::Comma))
+                .at_least(1)
+                .allow_trailing()
+                .collect::<Vec<_>>()
+                .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace))
+                .or(inferred_alias.map(|alias| vec![alias])),
+        );
+    let named = spanned_ident()
         .then_ignore(operator(Token::Assign))
         .then(type_parser())
+        .map(|alias| vec![alias]);
+    let using = keyword(Token::Using)
+        .ignore_then(inferred.or(named))
         .then_ignore(keyword(Token::Semicolon))
-        .map(|(name, ty)| RawItem::Using { name, ty });
+        .map(RawItem::Using)
+        .boxed();
 
     let generic = generic_parser().map(|((name, parameters), requirements)| RawItem::Generic {
         name,
@@ -255,7 +284,7 @@ where
                     "Only target attributes apply to globals",
                 ));
             }
-            Ok((attrs, (item, span)))
+            Ok(ParsedItem::Single((attrs, (item, span))))
         });
 
     use super::out::{TempInject, TempInjectArg};
@@ -414,17 +443,24 @@ where
                     members,
                     attributes,
                 }),
-                RawItem::Using {
-                    name: (name, name_span),
-                    ty,
-                } => TempGlobalStmt::Using(TempUsing {
-                    attributes,
-                    macro_target: false,
-                    visibility,
-                    name,
-                    name_span,
-                    target: ty,
-                }),
+                RawItem::Using(aliases) => {
+                    return Ok(ParsedItem::Aliases(
+                        aliases
+                            .into_iter()
+                            .map(|((name, name_span), target)| {
+                                let item = TempGlobalStmt::Using(TempUsing {
+                                    attributes: attributes.clone(),
+                                    macro_target: false,
+                                    visibility,
+                                    name,
+                                    name_span,
+                                    target,
+                                });
+                                (conditions.clone(), (item, span))
+                            })
+                            .collect(),
+                    ));
+                }
                 RawItem::Generic {
                     name: (name, name_span),
                     parameters,
@@ -455,7 +491,7 @@ where
                     attributes,
                 }),
             };
-            Ok((conditions, (item, span)))
+            Ok(ParsedItem::Single((conditions, (item, span))))
         })
         .labelled("module declaration");
 
@@ -485,11 +521,21 @@ pub(super) fn documented_module_parser<'tokens, I>() -> impl Parser<
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
-    super::documentation::parser()
+    let declarations = super::documentation::parser()
         .or_not()
         .then(item_parser())
-        .repeated()
-        .collect::<Vec<_>>()
+        .repeated();
+    empty()
+        .to(Vec::new())
+        .foldl(declarations, |mut module, (doc, item)| {
+            match item {
+                ParsedItem::Single(item) => module.push((doc, item)),
+                ParsedItem::Aliases(aliases) => {
+                    module.extend(aliases.into_iter().map(|item| (doc.clone(), item)))
+                }
+            }
+            module
+        })
         .then_ignore(end())
         .boxed()
 }

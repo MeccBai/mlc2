@@ -454,6 +454,18 @@ func main() -> i32 {
 
 ## 13. 泛型与约束
 
+有明确的期望类型时，可以保留类型名，省略能唯一确定的泛型实参。函数返回类型、变量声明、赋值目标和已知形参都能提供期望类型。它会继续传给嵌套的字段和数组元素。
+
+```mml
+import std;
+
+func make() -> std::Option<std::Vec<i32>> {
+    return std::Option { std::Vec::new() };
+}
+```
+
+这里的 `std::Option` 从返回类型得到 `std::Vec<i32>`，再由这个候选类型确定 `std::Vec::new()` 的元素类型。若多个候选使用同一个泛型模板，需显式写出足以区分它们的参数。推断不会回看后续语句，因此单独写 `var v = std::Vec::new();` 时，之后的 `v.push(1)` 无法补全元素类型。
+
 泛型函数体的语法错误在定义时报告。函数体中的名称与类型在实例化时检查。即使某个函数名与类型参数无关，未使用的模板里写错这个名字也要到首次实例化时才会报错。
 
 方法可以声明常量泛型参数。调用时把编译期常量放在方法名后的尖括号中，普通参数仍放在圆括号中。`.` 和 `->` 都支持这种写法。
@@ -1034,6 +1046,20 @@ func main() -> i32 {
     return function_call(callback,42);
 }
 ```
+
+用 `_` 省略别名时，取路径最后一个标识符作为名称。花括号内可以列出一条或多条路径，末尾可以保留逗号。
+
+```mml
+import std;
+using _ = std::String;
+using _ = {std::Vec, std::Option,};
+
+func make() -> Option<Vec<i32>> {
+    return Option { Vec::new() };
+}
+```
+
+这三条别名分别等价于 `using String = std::String;`、`using Vec = std::Vec;` 和 `using Option = std::Option;`。在 `using` 前加 `export` 会导出整组别名。两条路径末段同名时，需给其中一条显式起名。目标只能是路径，泛型实参写在使用处。
 
 ## 21. Attribute 与 C ABI
 

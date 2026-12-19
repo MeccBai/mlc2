@@ -2,7 +2,7 @@ import std::mem;
 import std::builtin;
 import std::atomic;
 
-using Order = std::atomic::Order;
+using _ = std::atomic::Order;
 using Atomic = std::atomic::AtomicNumeric;
 
 // Each handle owns one release operation. Moving it clears the old token.
@@ -54,9 +54,9 @@ doc {
 }
 #[unsafe]#
 export Rc<T>::func new(value:T) -> Rc<T> {
-    var block = std::mem::unsafe_create(RcBlock<T>{0,value});
-    var owner:res<RcOwner,$mut RcBlock<T>> = retain_rc<T>(block);
-    return Rc<T>{block,owner};
+    var block = std::mem::unsafe_create(RcBlock{0,value});
+    var owner:res<RcOwner,$mut RcBlock<T>> = retain_rc(block);
+    return Rc{block,owner};
 }
 
 doc {
@@ -64,8 +64,8 @@ doc {
 }
 api Rc<T>::func clone(self) -> Rc<T> {
     var block = self->block;
-    var owner:res<RcOwner,$mut RcBlock<T>> = retain_rc<T>(block);
-    return Rc<T>{block,owner};
+    var owner:res<RcOwner,$mut RcBlock<T>> = retain_rc(block);
+    return Rc{block,owner};
 }
 
 doc {
@@ -113,9 +113,9 @@ doc {
 }
 #[unsafe]#
 export Arc<T>::func new(value:T) -> Arc<T> {
-    var block = std::mem::unsafe_create(ArcBlock<T>{Atomic<u64>::new(0),value});
-    var owner:res<ArcOwner,$mut ArcBlock<T>> = retain_arc<T>(block);
-    return Arc<T>{block,owner};
+    var block = std::mem::unsafe_create(ArcBlock{Atomic<u64>::new(0),value});
+    var owner:res<ArcOwner,$mut ArcBlock<T>> = retain_arc(block);
+    return Arc{block,owner};
 }
 
 doc {
@@ -123,8 +123,8 @@ doc {
 }
 api Arc<T>::func clone(self) -> Arc<T> {
     var block = self->block;
-    var owner:res<ArcOwner,$mut ArcBlock<T>> = retain_arc<T>(block);
-    return Arc<T>{block,owner};
+    var owner:res<ArcOwner,$mut ArcBlock<T>> = retain_arc(block);
+    return Arc{block,owner};
 }
 
 doc {

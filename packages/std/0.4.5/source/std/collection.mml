@@ -1,7 +1,9 @@
 export import std::collection::iter;
 export import std::collection::vec;
-export using Vec = std::collection::vec::Vec;
+export using _ = std::collection::vec::Vec;
 export import std::collection::hash_map;
-export using HashMap = std::collection::hash_map::HashMap;
-export using Pair = std::collection::hash_map::Pair;
-export using Hashable = std::collection::hash_map::Hashable;
+export using _ = {
+    std::collection::hash_map::HashMap,
+    std::collection::hash_map::Pair,
+    std::collection::hash_map::Hashable,
+};

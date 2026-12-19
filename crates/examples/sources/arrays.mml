@@ -3,7 +3,7 @@
 // Expected output (/ separates lines): Hello World! / numbers[1]=25
 import std;
 
-using println = std::println;
+using _ = std::println;
 
 func main() -> i32 {
     // Arrays use [], not {}. Partial initialization warns and zero-fills.

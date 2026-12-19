@@ -19,7 +19,7 @@ doc {
     returns: "A fresh vector.",
 }
 export Vec<T>::func new() -> Vec<T> {
-    return Vec<T>::new_with_cap(cast<u64>(1));
+    return Vec::new_with_cap(cast<u64>(1));
 }
 
 
@@ -34,7 +34,7 @@ export Vec<T>::func new_with_cap(capacity: u64) -> Vec<T> {
         initial_capacity = 1;
     }
     var data: res = std::mem::null_alloc<T>(initial_capacity);
-    return Vec<T> {data, 0, initial_capacity};
+    return Vec {data, 0, initial_capacity};
 }
 
 
@@ -156,12 +156,12 @@ doc {
 }
 api Vec<T>::func get(self, index: u64) -> std::utils::Option<$T> {
     if (index < self->length) {
-        return std::utils::Option<$T>{
+        return std::utils::Option{
             @self->data[index]
         };
     }
     else {
-        return std::utils::Option<$T>{std::utils::None{}};
+        return std::utils::Option{std::utils::None{}};
     }
 }
 
@@ -173,12 +173,12 @@ doc {
 }
 api Vec<T>::func get_mut(mut self, index: u64) ->  std::utils::Option<$mut T> {
     if (index < self->length) {
-        return std::utils::Option<$mut T>{
+        return std::utils::Option{
             @mut self -> data[index]
         };
     }
     else {
-        return std::utils::Option<$mut T>{std::utils::None{}};
+        return std::utils::Option{std::utils::None{}};
     }
 }
 
@@ -217,11 +217,11 @@ export unit<T> VecIterMut {
 };
 
 VecIter<T>::func new(data: $T, length: u64) -> VecIter<T> {
-    return VecIter<T> {data, 0, length};
+    return VecIter {data, 0, length};
 }
 
 VecIterMut<T>::func new(data: $mut T, length: u64) -> VecIterMut<T> {
-    return VecIterMut<T> {data, 0, length};
+    return VecIterMut {data, 0, length};
 }
 
 doc {
@@ -229,7 +229,7 @@ doc {
     returns: "An iterator positioned at the first element.",
 }
 api Vec<T>::func iter(self) -> VecIter<T> {
-    return VecIter<T>::new(@self -> data[0], self -> length);
+    return VecIter::new(@self -> data[0], self -> length);
 }
 
 doc {
@@ -237,7 +237,7 @@ doc {
     returns: "An iterator positioned at the first element.",
 }
 api Vec<T>::func iter_mut(mut self) -> VecIterMut<T> {
-    return VecIterMut<T>::new(@mut self -> data[0], self -> length);
+    return VecIterMut::new(@mut self -> data[0], self -> length);
 }
 
 doc {

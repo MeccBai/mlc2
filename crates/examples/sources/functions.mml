@@ -3,7 +3,7 @@
 // Expected output (/ separates lines): fibonacci(10)=55
 import std;
 
-using println = std::println;
+using _ = std::println;
 
 func fibonacci(n: i32) -> i32 {
     if (n == 0 || n == 1) {

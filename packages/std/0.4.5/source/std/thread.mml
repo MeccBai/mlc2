@@ -35,7 +35,7 @@ import system::pthread;
 }
 
 using Atomic = std::atomic::AtomicNumeric;
-using Order = std::atomic::Order;
+using _ = std::atomic::Order;
 
 #[os(windows)]#
 #[unsafe]# func create_key() -> u32 {
@@ -103,24 +103,24 @@ func<T, R> execute(state: $mut State<T, R>) {
 
 #[os(windows)]#
 func<T, R> run_worker(state: $mut State<T, R>) -> u32 {
-    execute<T, R>(state);
+    execute(state);
     return 0;
 }
 
 #[os(linux,macos)]#
 func<T, R> run_worker(state: $mut State<T, R>) -> u64 {
-    execute<T, R>(state);
+    execute(state);
     return 0;
 }
 
 #[unsafe]#
 pub AsyncResult<T, R>::func start(worker: func(T) -> R, input: T) -> AsyncResult<T, R> {
     var state: res = std::mem::null_alloc<State<T, R>>(1);
-    state[0].cancel = Atomic<u32>::new(0);
+    state[0].cancel = Atomic::new(0);
     state[0].worker = worker;
     state[0].input = input;
     val handle = native_start(std::mem::get_addr(function_get<T, R>(run_worker)), std::mem::get_addr(@mut state[0]));
-    return AsyncResult<T, R>{handle, state};
+    return AsyncResult{handle, state};
 }
 
 doc {
@@ -130,7 +130,7 @@ doc {
     returns: "A locked task that keeps input borrows live.",
 }
 export func<T, R> spawn(worker: func(T) -> R, input: T) -> AsyncResult<T, R> {
-    return AsyncResult<T, R>::start(worker, input);
+    return AsyncResult::start(worker, input);
 }
 
 doc {

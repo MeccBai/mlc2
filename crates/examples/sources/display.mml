@@ -3,8 +3,10 @@
 // Expected output: point=Point(3,4)
 import std;
 
-using format = std::format;
-using println = std::println;
+using _ = {
+    std::format,
+    std::println,
+};
 
 
 export unit Point {

@@ -7,7 +7,7 @@ use crate::diagnostic::error::{CompileError, IllegalUseError, ResolveError};
 use crate::parser::out::Span;
 use std::collections::HashMap;
 
-type Bindings = HashMap<GenericIndex, TypeIndex>;
+pub(crate) type Bindings = HashMap<GenericIndex, TypeIndex>;
 type Parameters = HashMap<String, GenericIndex>;
 
 fn report(config: &mut Config, error: IllegalUseError, span: Span) -> EirError {
@@ -50,6 +50,23 @@ fn complete(
     Ok(bindings)
 }
 
+// Only fill missing parameters from a matching result shape. Concrete arguments
+// still determine their own type, so ordinary return conversions remain valid.
+pub(crate) fn result_bindings(
+    ret: TypeIndex,
+    expected: TypeIndex,
+    names: &Parameters,
+    symbols: &mut dyn Resolution,
+) -> Bindings {
+    let mut hints = Bindings::new();
+    if ret.is_generic(symbols)
+        && super::generics::infer(ret, expected, &mut hints, names, symbols).is_err()
+    {
+        hints.clear();
+    }
+    hints
+}
+
 pub(crate) fn call_bindings(
     config: &mut Config,
     params: &[(TypeIndex, String)],
@@ -57,6 +74,7 @@ pub(crate) fn call_bindings(
     names: &[String],
     parameters: &Parameters,
     mut bindings: Bindings,
+    hints: Bindings,
     values: impl ExactSizeIterator<Item = TypeIndex>,
     span: Span,
     symbols: &mut dyn Resolution,
@@ -90,6 +108,9 @@ pub(crate) fn call_bindings(
             span,
             symbols,
         )?;
+    }
+    for (key, ty) in hints {
+        bindings.entry(key).or_insert(ty);
     }
     complete(config, names, parameters, bindings, span)
 }

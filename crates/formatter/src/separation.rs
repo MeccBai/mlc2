@@ -7,12 +7,17 @@ use mlc_syntax::{
 pub(super) fn gaps(lexed: &Lexed, module: &TempModule) -> Vec<usize> {
     let mut gaps = vec![0; lexed.tokens.len() + 1];
     let mut group_count = 0;
-    for (position, pair) in module.windows(2).enumerate() {
-        let (previous, _) = &pair[0];
+    let mut previous_category = None;
+    for pair in module.windows(2) {
+        let (previous, previous_span) = &pair[0];
         let (next, span) = &pair[1];
+        // A grouped using produces several aliases at one source location.
+        if previous_span == span {
+            continue;
+        }
         let category = directive(previous);
         if category.is_some() {
-            group_count = if position > 0 && directive(&module[position - 1].0) == category {
+            group_count = if previous_category == category {
                 group_count + 1
             } else {
                 1
@@ -20,6 +25,7 @@ pub(super) fn gaps(lexed: &Lexed, module: &TempModule) -> Vec<usize> {
         } else {
             group_count = 0;
         }
+        previous_category = category;
         let blank_lines = match previous {
             TempGlobalStmt::Func(_)
             | TempGlobalStmt::Interface(_)

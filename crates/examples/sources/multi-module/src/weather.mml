@@ -1,0 +1,7 @@
+// Re-export just the names that callers need.
+import weather::reading;
+
+export using _ = {
+    weather::reading::Reading,
+    weather::reading::warmer,
+};

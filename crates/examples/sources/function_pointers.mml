@@ -3,7 +3,7 @@
 // Expected output: answer=42
 import std;
 
-using println = std::println;
+using _ = std::println;
 
 func twice(value: i32) -> i32 {
     return value * 2;

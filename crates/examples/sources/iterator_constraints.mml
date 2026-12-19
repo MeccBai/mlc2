@@ -23,6 +23,7 @@ func<T, I: std::collection::iter::IterClone<T>> first(iter: I) -> T {
 func main() -> i32 {
     val value: u64 = 7;
     val iter = Cursor::new(@value);
-    std::println!("first={}", first<u64, Cursor>(iter));
+    val value_read: u64 = first(iter);
+    std::println!("first={}", value_read);
     return 0;
 }

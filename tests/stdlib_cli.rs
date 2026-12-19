@@ -31,6 +31,65 @@ fn compile_with_flags(source: &str, run: bool, flags: &[&str]) -> (tempfile::Tem
         .unwrap();
     (root, result)
 }
+#[test]
+fn inferred_using_reexports_every_path() {
+    let (_, output) = compile(
+        r#"import std;
+export using _ = {std::Vec, std::Option};
+export func create() -> Option<Vec<i32>> { return Option { Vec::new() }; }
+// main.mml
+import provider;
+using _ = {provider::Vec, provider::Option};
+func make() -> Option<Vec<i32>> { return provider::create(); }
+func main() -> i32 {
+    var items = make();
+    return 0;
+}"#,
+        true,
+    );
+    success(&output);
+}
+
+#[test]
+fn inferred_using_paths_work_with_std() {
+    let (_, output) = compile(
+        r#"import std;
+using _ = std::String;
+using _ = {std::Vec, std::Option,};
+func make() -> Option<Vec<i32>> { return Option { Vec::new() }; }
+func main() -> i32 {
+    var text = String::new();
+    var items = make();
+    return 0;
+}"#,
+        true,
+    );
+    success(&output);
+}
+
+#[test]
+fn expected_type_reaches_nested_constructors_and_method_arguments() {
+    let (_, output) = compile(
+        r#"import std;
+using Option = std::Option;
+using Vec = std::Vec;
+func make() -> std::Option<std::Vec<i32>> {
+    return std::Option { std::Vec::new() };
+}
+func accept(value: Vec<i32>) {}
+func main() -> i32 {
+    var a = make();
+    var b: Option<Vec<i32>> = Option { Vec::new() };
+    var lists = Vec<Vec<i32>>::new();
+    lists.push(Vec::new());
+    accept(Vec::new());
+    return 0;
+}"#,
+        true,
+    );
+    success(&output);
+}
+
 fn success(result: &Output) {
     assert!(
         result.status.success(),

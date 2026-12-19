@@ -5,9 +5,9 @@ import std;
 
 func divide(n: i32, d: i32) -> std::Result<i32, i32> {
     if (d == 0) {
-        return std::Result<i32, i32>{std::Failure<i32>{1}};
+        return std::Result{std::Failure{1}};
     }
-    return std::Result<i32, i32>{std::Success<i32>{n / d}};
+    return std::Result{std::Success{n / d}};
 }
 
 

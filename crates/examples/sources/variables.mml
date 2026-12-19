@@ -4,7 +4,7 @@
 // var: mutable; val: immutable; const: compile-time constant.
 import std;
 
-using println = std::println;
+using _ = std::println;
 
 func main() -> i32 {
     const base: i32 = 6 * 7;

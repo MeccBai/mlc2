@@ -5,7 +5,7 @@ import std;
 import std::atomic;
 import std::thread;
 
-using Order = std::atomic::Order;
+using _ = std::atomic::Order;
 using Counter = std::atomic::AtomicNumeric;
 
 func count(counter: $Counter<i32>) -> i32 {

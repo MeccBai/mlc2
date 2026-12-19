@@ -40,6 +40,7 @@ fn duplicate_names_across_symbol_categories_are_rejected() {
         "enum A { X, }; unit A {};",
         "global val a = 1; func a() {}",
         "using a = b; using a = c;",
+        "using _ = {a::Item, b::Item};",
         "using a = b; func a() {}",
         "func<T> a(x:T) {} func a() {}",
         "unit A { x:i32; x:i32; };",

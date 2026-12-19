@@ -52,11 +52,65 @@ pub(super) fn target(
     }
 }
 
+pub(super) fn specialize_params(
+    config: &mut Config,
+    params: &mut [TypeIndex],
+    args: &[Spanned<TempExpr>],
+    bindings: &crate::infer::Bindings,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<(), EirError> {
+    for (ty, (expr, span)) in params.iter_mut().zip(args) {
+        if !ty.is_empty()
+            && ty.is_generic(symbols)
+            && matches!(
+                expr,
+                TempExpr::Call { .. }
+                    | TempExpr::Group(_)
+                    | TempExpr::Init { .. }
+                    | TempExpr::Array(_)
+            )
+        {
+            *ty = ty
+                .instantiation(
+                    config,
+                    bindings,
+                    symbols,
+                    context.and_then(|ctx| ctx.instantiation_actives()),
+                    *span,
+                )
+                .ok_or(EirError { span: *span })?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn arguments(
+    config: &mut Config,
+    args: impl IntoIterator<Item = Spanned<TempExpr>>,
+    params: &[TypeIndex],
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<Vec<(Span, ResolvedOperand)>, EirError> {
+    args.into_iter()
+        .enumerate()
+        .map(|(i, arg)| {
+            let span = arg.1;
+            let value = match params.get(i) {
+                Some(&ty) => resolve_as(config, arg, ty, symbols, context),
+                None => resolve(config, arg, symbols, context),
+            }?;
+            Ok((span, value))
+        })
+        .collect()
+}
+
 pub(super) fn resolve_call(
     config: &mut Config,
     target: Target,
     args: Vec<Spanned<TempExpr>>,
     callee: TempCallee,
+    expected: Option<TypeIndex>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
@@ -74,30 +128,25 @@ pub(super) fn resolve_call(
         }
         _ => unreachable!("resolved callee"),
     };
-    let mut arguments = args
-        .into_iter()
-        .enumerate()
-        .map(|(position, arg)| {
-            let span = arg.1;
-            let value = if let TempExpr::Init {
-                target: name,
-                values,
-            } = arg.0
-            {
-                let expected = symbols
-                    .get_function(index, matches!(target, Target::Inferred(_)))
-                    .params
-                    .get(position)
-                    .map(|p| p.0)
-                    .filter(|ty| !ty.is_empty());
-                aggregate::initializer(config, name, expected, values, span, symbols, context)
-            } else {
-                resolve(config, arg, symbols, context)
-            };
-            value.map(|arg| (span, arg))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-
+    let inferred = matches!(target, Target::Inferred(_));
+    let symbol = symbols.get_function(index, inferred);
+    let mut params = symbol.params.iter().map(|p| p.0).collect::<Vec<_>>();
+    let mut hints = Default::default();
+    if inferred
+        && let Some(expected) = expected
+        && let Some(ret) = symbol.ret_type
+    {
+        let names = symbol.generic_map.clone();
+        hints = crate::infer::result_bindings(ret, expected, &names, symbols);
+        let template = symbols.get_function(index, true);
+        for name in template.generics.iter().take(prefix.len()) {
+            hints.remove(&names[name]);
+        }
+        if hints.len() == names.len() && !hints.is_empty() {
+            specialize_params(config, &mut params, &args, &hints, symbols, context)?;
+        }
+    }
+    let mut arguments = arguments(config, args, &params, symbols, context)?;
     let symbol = symbols.get_function(index, matches!(target, Target::Inferred(_)));
     if symbol.const_signature.is_none() {
         super::environment::complete(
@@ -112,7 +161,9 @@ pub(super) fn resolve_call(
         )?;
     }
     let index = if matches!(target, Target::Inferred(_)) {
-        instantiate_inferred(config, index, prefix, &arguments, span, symbols, context)?
+        instantiate_inferred(
+            config, index, prefix, hints, &arguments, span, symbols, context,
+        )?
     } else {
         index
     };
@@ -148,12 +199,13 @@ pub(super) fn indirect(
         ));
     };
     let pointer = Box::new(pointer.into_input(pointer_span)?.source);
-    let args = args
-        .map(|arg| {
-            let at = arg.1;
-            resolve(config, arg, symbols, context).map(|arg| (at, arg))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let params = symbols
+        .get_function_regular(index)
+        .params
+        .iter()
+        .map(|p| p.0)
+        .collect::<Vec<_>>();
+    let args = arguments(config, args, &params, symbols, context)?;
     finish(
         config,
         index,
@@ -494,6 +546,7 @@ fn instantiate_inferred(
     config: &mut Config,
     index: FuncIndex,
     prefix: Vec<Spanned<crate::parser::out::TempType>>,
+    hints: crate::infer::Bindings,
     arguments: &[(Span, ResolvedOperand)],
     span: Span,
     symbols: &mut dyn Resolution,
@@ -522,6 +575,7 @@ fn instantiate_inferred(
         &symbol.generics,
         &symbol.generic_map,
         bindings,
+        hints,
         arguments.iter().map(|(_, arg)| arg.ty),
         span,
         symbols,
