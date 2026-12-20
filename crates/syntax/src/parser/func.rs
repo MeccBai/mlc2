@@ -51,19 +51,27 @@ where
         .then(
             keyword(Token::Environment)
                 .or_not()
+                .then(keyword(Token::Variable).or_not())
                 .then(spanned_ident())
                 .then_ignore(operator(Token::Colon))
                 .then(type_parser()),
         )
-        .map(|(attributes, ((environment, (name, name_span)), ty))| {
-            ParsedParam::Typed(Param {
-                attributes,
-                name,
-                name_span,
-                ty: Some(ty),
-                environment: environment.is_some(),
-            })
-        });
+        .map(
+            |(attributes, (((environment, mutable), (name, name_span)), ty))| {
+                ParsedParam::Typed(Param {
+                    attributes,
+                    name,
+                    name_span,
+                    ty: Some(ty),
+                    environment: environment.is_some(),
+                    binding: if mutable.is_some() {
+                        super::out::ParamBinding::Var
+                    } else {
+                        super::out::ParamBinding::Val
+                    },
+                })
+            },
+        );
 
     let variadic = keyword(Token::VarList).map_with(|_, extra| ParsedParam::Variadic(extra.span()));
 
@@ -185,6 +193,7 @@ where
                             name_span,
                             ty: None,
                             environment: false,
+                            binding: crate::parser::out::ParamBinding::Val,
                         }),
                         ParsedParam::Receiver { .. } => {
                             Err(Rich::custom(span, "self is only valid in an interface"))
@@ -254,6 +263,7 @@ where
                             name_span,
                             ty: None,
                             environment: false,
+                            binding: crate::parser::out::ParamBinding::Val,
                         }),
                         ParsedParam::Receiver { .. } => Err(Rich::custom(
                             span,

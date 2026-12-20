@@ -33,7 +33,7 @@ fn generate_outputs(source: &str, safe: SafeConfig, optimized: bool) -> Result<G
 }
 
 #[test]
-fn exclusive_parameters_are_independent_of_runtime_guards() {
+fn borrow_attributes_are_independent_of_runtime_guards() {
     let source = r#"
         unit Boxed { pub n:i32; };
         #[atomic]# unit Counter { n:i32; };
@@ -41,12 +41,18 @@ fn exclusive_parameters_are_independent_of_runtime_guards() {
         Counter::func touch($mut self) {}
         #[unsafe]# func write(x:$mut i32, y:$i32) { $x = $y; }
         func ignore(x:$mut Counter) {}
+        unit Wrapped { pub counters:[Counter:2]; };
+        func nested(x:$Wrapped, y:$mut Wrapped) {}
+        pub Boxed::func read($self, x:$i32) { }
+        func share(x:$i32, y:$i32) { }
         func main() {
             var x = 1;
             var y = 2;
             var b = Boxed{0};
             b.update(@mut x);
             write(@mut x, @y);
+            b.read(@y);
+            share(@y, @y);
         }
     "#;
     for guards in [false, true] {
@@ -55,7 +61,15 @@ fn exclusive_parameters_are_independent_of_runtime_guards() {
             array_bounds: guards,
         };
         let ir = generate_eir(source, safe, false).unwrap();
-        for (name, count) in [("update", 2), ("write", 1), ("touch", 0), ("ignore", 0)] {
+        for (name, count, shared) in [
+            ("update", 2, 0),
+            ("write", 2, 1),
+            ("read", 2, 2),
+            ("share", 2, 2),
+            ("touch", 0, 0),
+            ("ignore", 0, 0),
+            ("nested", 0, 0),
+        ] {
             let lines: Vec<_> = ir
                 .lines()
                 .filter(|line| {
@@ -65,7 +79,9 @@ fn exclusive_parameters_are_independent_of_runtime_guards() {
                 .collect();
             assert_eq!(lines.len(), if count > 0 { 2 } else { 1 }, "{ir}");
             for line in lines {
-                assert_eq!(line.matches("ptr noalias").count(), count, "{line}");
+                assert_eq!(line.matches("ptr noalias nonnull").count(), count, "{line}");
+                assert_eq!(line.matches("readonly").count(), shared, "{line}");
+                assert_eq!(line.matches("nonnull").count(), count, "{line}");
             }
         }
     }

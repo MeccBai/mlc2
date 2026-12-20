@@ -11,7 +11,8 @@ pub use crate::lexer::Span;
 
 pub use expr::{TempCallee, TempExpr, TempLiteralKind};
 pub use func::{
-    ReceiverKind, TempFunc, TempFuncSymbol, TempInterface, TempInterfaceSymbol, TempParam,
+    ParamBinding, ReceiverKind, TempFunc, TempFuncSymbol, TempInterface, TempInterfaceSymbol,
+    TempParam,
 };
 pub use stmt::{TempCheck, TempEnvBinding, TempForBinding, TempMatchPattern, TempScope, TempStmt};
 pub use types::{TempArrayLength, TempPath, TempType};

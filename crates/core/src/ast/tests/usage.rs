@@ -169,3 +169,39 @@ fn nested_scope_usage_is_counted_before_warning() {
         .collect();
     assert_eq!(unused, ["unused"]);
 }
+
+#[test]
+fn parameter_binding_and_referent_have_independent_mutability() {
+    super::invalid_syntax("func f(val n:i32) {}");
+    for source in [
+        "func f(n:i32) { n = 1; }",
+        "func f(n:i32) { n += 1; }",
+        "func f(p:$mut i32, q:$mut i32) { p = q; }",
+        "func f(var p:$i32) { $p = 1; }",
+        "func f(n:i32) { val p = @mut n; }",
+        "func<T> f(n:T) { n = n; } func main(){ f(1); }",
+    ] {
+        super::invalid_semantics(source);
+    }
+    super::valid("func f(var n:i32, p:$mut i32) { n += 1; $p = n; }");
+    super::valid("func f(var p:$mut i32, q:$mut i32) { p = q; $p = 1; }");
+    super::valid("func<T> f(var n:T, m:T)->T { n = m; return n; } func main(){ val x = f(1,2); }");
+    super::valid("export const func f(var x:i32)->i32 { x += 1; return x; }");
+    super::valid("func f(env var n:i32) { n += 1; }");
+}
+
+#[test]
+fn parameter_var_warning_only_for_redundant_binding_mutability() {
+    let ast = super::valid("func f(var x:i32, var y:i32, var p:$mut i32) { x += y; $p = x; }");
+    let names: Vec<_> = ast
+        .config
+        .warning_handle()
+        .warnings
+        .iter()
+        .filter_map(|w| match &w.warning {
+            Warning::UnnecessaryVarParameter { name } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(names, ["y", "p"]);
+}

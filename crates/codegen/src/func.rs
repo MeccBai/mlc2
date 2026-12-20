@@ -4,7 +4,7 @@ use super::{
 };
 use crate::ast::{
     arena::TypeIndex,
-    attribute::{FuncAttribute, UnitAttribute},
+    attribute::FuncAttribute,
     function::{FuncSymbol, InterfaceSymbol},
     symbols::PackageSymbolTable,
     types::CompileType,
@@ -21,8 +21,14 @@ pub enum ParameterMode {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+enum BorrowContract {
+    Shared,
+    Exclusive,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AbiParameter {
-    pub noalias: bool,
+    borrow: Option<BorrowContract>,
     /// Original value type; pointer modes retain it for call-site storage/copying.
     pub ty: LlvmType,
     pub mode: ParameterMode,
@@ -69,19 +75,18 @@ impl LlvmFunc {
             else {
                 continue;
             };
-            if !reference.mut_base || reference.ownership {
-                continue;
-            }
-            if matches!(symbols.get_type(reference.base).unqualified(symbols),
-                CompileType::Unit(unit) if unit.attributes.contains(&UnitAttribute::Atomic))
-            {
+            if reference.ownership || crate::ast::types::contains_atomic(reference.base, symbols) {
                 continue;
             }
             if let [parameter] = mapping.lowered.as_mut_slice()
                 && parameter.mode == ParameterMode::Direct
                 && parameter.ty == LlvmType::Ptr
             {
-                parameter.noalias = true;
+                parameter.borrow = Some(if reference.mut_base {
+                    BorrowContract::Exclusive
+                } else {
+                    BorrowContract::Shared
+                });
             }
         }
     }
@@ -166,7 +171,7 @@ impl LlvmFunc {
             let layout = ty.layout(symbols.arenas());
             if !c_abi && layout.size > ABI_DIRECT_SIZE_LIMIT {
                 result.result.hidden.push(AbiParameter {
-                    noalias: false,
+                    borrow: None,
                     ty: lowered,
                     mode: ParameterMode::ReturnPointer,
                     align: layout.align,
@@ -189,7 +194,7 @@ impl LlvmFunc {
             Ok(ParamMapping {
                 source: ty,
                 lowered: vec![AbiParameter {
-                    noalias: false,
+                    borrow: None,
                     ty: IrGenerator::type_lowering(ty, symbols),
                     mode,
                     align: layout.align,
@@ -230,7 +235,13 @@ fn check_c_type(
 impl fmt::Display for AbiParameter {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.mode {
-            ParameterMode::Direct if self.noalias => write!(f, "{} noalias", self.ty),
+            ParameterMode::Direct if self.borrow.is_some() => {
+                write!(f, "{} noalias nonnull", self.ty)?;
+                if self.borrow == Some(BorrowContract::Shared) {
+                    f.write_str(" readonly")?;
+                }
+                Ok(())
+            }
             ParameterMode::Direct => write!(f, "{}", self.ty),
             ParameterMode::ReadOnlyPointer => write!(f, "ptr readonly align {}", self.align),
             ParameterMode::CopyPointer => write!(f, "ptr byval({}) align {}", self.ty, self.align),
@@ -326,7 +337,7 @@ impl LlvmFunc {
             result.params.push(ParamMapping {
                 source: TypeIndex::empty(),
                 lowered: vec![AbiParameter {
-                    noalias: false,
+                    borrow: None,
                     ty: arg.ty.clone(),
                     mode: ParameterMode::Direct,
                     align: 1,

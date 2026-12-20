@@ -38,7 +38,7 @@
 
 ## LLVM 内存访问约定
 
-- [参数映射](../../crates/codegen/src/func.rs)给直接传递的非拥有型可变引用加 [`noalias`](https://llvm.org/docs/LangRef.html#parameter-attributes)。`$mut self` 使用同一映射。共享引用、资源所有者以及直接指向 `#[atomic]#` 类型的引用不加该标记。外部 FFI 和间接调用点不推断此约定。`unsafe` 代码仍须保证独占访问。
+- [参数映射](../../crates/codegen/src/func.rs)在 MLC 函数定义和直接调用点为普通引用添加 [`noalias nonnull`](https://llvm.org/docs/LangRef.html#parameter-attributes)。共享引用另加 `readonly`，引用接收者遵循相同规则。多个共享引用可以指向同一块只读存储。资源所有者、直接或按值嵌套包含 `#[atomic]#` 的存储均排除。外部 FFI 和间接调用点不推断这些属性。
 - [地址计算](../../crates/codegen/src/expr/linear/projection.rs)对已验证的常量数组下标和插入边界检查的动态下标使用 `inbounds`。未经检查的动态下标和裸指针偏移保留普通 GEP。
 - [全局存储](../../crates/codegen/src/globals.rs)将 `global const` 定义为 LLVM `constant`。`global val` 仍使用 `global`。短期共享借用不足以证明内存在整个有效期内不变，因此普通读取不统一添加 `!invariant.load`。
 

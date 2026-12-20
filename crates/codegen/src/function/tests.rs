@@ -249,7 +249,7 @@ fn strings_copy_decoded_bytes_and_deduplicate_module_constants() {
 #[test]
 fn split_parameter_definition_and_return_roundtrip_validate_in_llvm() {
     let (ast, package) = parse(
-        "unit Pair { pub a:i64; pub b:i64; }; func identity(pair:Pair) -> Pair { pair.a = pair.b; return pair; }",
+        "unit Pair { pub a:i64; pub b:i64; }; func identity(var pair:Pair) -> Pair { pair.a = pair.b; return pair; }",
     );
     let function = &ast.body[0];
     let abi = match function {

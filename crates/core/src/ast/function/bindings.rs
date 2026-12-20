@@ -19,7 +19,7 @@ use crate::ast::{
     types::{CompileType, resolve_type_with_bindings},
 };
 use crate::diagnostic::error::{CompileError, IllegalUseError, ResolveError};
-use crate::parser::out::{Span, Spanned, TempGenericParam, TempParam, TempType};
+use crate::parser::out::{ParamBinding, Span, Spanned, TempGenericParam, TempParam, TempType};
 
 pub(crate) fn generics(
     config: &mut Config,
@@ -154,8 +154,9 @@ pub(super) fn signature(
 
 pub(super) fn source_parameters(
     parameters: &[(TypeIndex, String)],
-    spans: &[Span],
+    bindings: &[(Span, ParamBinding)],
     receiver: Option<(TypeIndex, Span)>,
+    symbols: &mut dyn Resolution,
 ) -> Vec<VariableId> {
     receiver
         .into_iter()
@@ -173,10 +174,18 @@ pub(super) fn source_parameters(
                     if name == "..." {
                         return None;
                     }
+                    let (declaration, binding) = bindings
+                        .get(index)
+                        .copied()
+                        .unwrap_or_else(|| ((0..0).into(), ParamBinding::Macro));
                     Some(VariableId {
                         name: name.clone(),
-                        ty: *ty,
-                        declaration: spans.get(index).copied().unwrap_or_else(|| (0..0).into()),
+                        ty: if binding == ParamBinding::Val {
+                            ty.with_immutability(true, symbols)
+                        } else {
+                            *ty
+                        },
+                        declaration,
                         constant: false,
                     })
                 }),
@@ -193,11 +202,30 @@ pub(super) fn warn_mut_parameters(
     if config.is_poisoned() {
         return;
     }
+    let bindings = match *context.belong() {
+        symbols::EnumBool::False(index) => &symbols.get_function_regular(index).parameter_bindings,
+        symbols::EnumBool::True(index) => &symbols.get_interface_regular(index).parameter_bindings,
+    };
+    let mut declared = bindings.iter();
     for parameter in parameters {
+        let explicit_var =
+            parameter.name != "self" && matches!(declared.next(), Some((_, ParamBinding::Var)));
         if parameter.declaration.start == parameter.declaration.end
             || parameter.name.starts_with('$')
         {
             continue;
+        }
+        if explicit_var
+            && context
+                .lookup(&parameter.name)
+                .is_some_and(|b| b.usage.can_be_val())
+        {
+            config.submit_warning(
+                crate::diagnostic::warning::Warning::UnnecessaryVarParameter {
+                    name: parameter.name.clone(),
+                },
+                parameter.declaration,
+            );
         }
         if let types::CompileType::Ref(reference) =
             symbols.get_type(parameter.ty).unqualified(symbols)
@@ -235,7 +263,7 @@ pub(super) fn context(
     for parameter in parameters {
         let binding = Arc::new(Binding {
             constant: Default::default(),
-            usage: Default::default(),
+            usage: crate::ast::statement::BindingUsage::local(true),
             declaration_span: parameter.declaration,
             name: parameter.name.clone(),
             var_type: parameter.ty,

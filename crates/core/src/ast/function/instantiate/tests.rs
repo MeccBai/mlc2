@@ -211,7 +211,9 @@ fn interface_body_uses_new_symbol_and_concrete_parameter_variables() {
         panic!("parameter expected");
     };
     assert_eq!(parameter.name, "value");
-    assert_eq!(parameter.ty, symbol.params[0].0);
+    assert!(
+        matches!(ast.symbols.types.get(parameter.ty), CompileType::Qualified { base, immut:true } if *base == symbol.params[0].0)
+    );
     let Statement::ReturnBlock(ret) = &body.body[1] else {
         panic!("return expected");
     };
@@ -318,8 +320,10 @@ fn function_body_parameters_belong_to_the_new_symbol_not_the_template() {
         else {
             panic!("parameter expected");
         };
-        assert_eq!(parameter.ty, symbol.params[0].0);
-        assert_eq!(symbol.ret_type, Some(parameter.ty));
+        assert!(
+            matches!(ast.symbols.types.get(parameter.ty), CompileType::Qualified { base, immut:true } if *base == symbol.params[0].0)
+        );
+        assert_eq!(symbol.ret_type, Some(symbol.params[0].0));
         variables.push(parameter.clone());
     }
     assert_eq!(variables.len(), 2);

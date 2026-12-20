@@ -81,9 +81,13 @@ impl FuncBody {
         actives: &InstantiationActives,
         span: Span,
     ) -> Self {
-        let concrete = symbols.get_function_regular(symbol);
-        let parameters =
-            bindings::source_parameters(&concrete.params, &concrete.parameter_spans, None);
+        let concrete = symbols.get_function_regular(symbol).clone();
+        let parameters = bindings::source_parameters(
+            &concrete.params,
+            &concrete.parameter_bindings,
+            None,
+            symbols,
+        );
         let generic_map = symbols.get_function(template, true).generic_map.clone();
         let scope = symbols.function_template(template);
         let (body, tail) = build_body(
@@ -117,8 +121,12 @@ impl Interface {
         let receiver = concrete
             .receiver_type
             .map(|ty| (ty, concrete.receiver_span.unwrap_or(concrete.span)));
-        let parameters =
-            bindings::source_parameters(&concrete.params, &concrete.parameter_spans, receiver);
+        let parameters = bindings::source_parameters(
+            &concrete.params,
+            &concrete.parameter_bindings,
+            receiver,
+            symbols,
+        );
         let (body, tail) = build_body(
             config,
             scope,

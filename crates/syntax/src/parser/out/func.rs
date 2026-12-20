@@ -1,7 +1,17 @@
 use super::{Span, Spanned, TempGenericParam, TempPath, TempScope, TempType, TempVisibility};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum ParamBinding {
+    #[default]
+    Val,
+    Var,
+    Macro,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TempParam {
+    #[serde(default)]
+    pub binding: ParamBinding,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attributes: Vec<String>,
     pub name: String,
@@ -16,7 +26,12 @@ impl TempParam {
         match &self.ty {
             Some((ty, _)) => {
                 let prefix = if self.environment { "env " } else { "" };
-                format!("{prefix}{}: {}", self.name, ty.dump())
+                let binding = if self.binding == ParamBinding::Var {
+                    "var "
+                } else {
+                    ""
+                };
+                format!("{prefix}{binding}{}: {}", self.name, ty.dump())
             }
             None => self.name.clone(),
         }

@@ -30,7 +30,7 @@ pub struct BindingUsage {
 }
 
 impl BindingUsage {
-    fn local(candidate: bool) -> Self {
+    pub(crate) fn local(candidate: bool) -> Self {
         Self {
             reads: AtomicUsize::new(0),
             val_candidate: AtomicBool::new(candidate),
@@ -57,7 +57,7 @@ impl BindingUsage {
         self.val_candidate.store(false, Ordering::Relaxed);
     }
 
-    fn can_be_val(&self) -> bool {
+    pub(crate) fn can_be_val(&self) -> bool {
         self.val_candidate.load(Ordering::Relaxed)
     }
 

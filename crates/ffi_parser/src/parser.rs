@@ -126,6 +126,7 @@ impl Parser {
                     params.push(TempParam {
                         attributes: Vec::new(),
                         environment: false,
+                        binding: mlc_syntax::parser::out::ParamBinding::Val,
                         name: "...".into(),
                         name_span,
                         ty: None,
@@ -148,6 +149,7 @@ impl Parser {
                 params.push(TempParam {
                     attributes: Vec::new(),
                     environment: false,
+                    binding: mlc_syntax::parser::out::ParamBinding::Val,
                     name,
                     name_span,
                     ty: Some(ty),

@@ -78,6 +78,7 @@ impl Expander<'_> {
             params.push(TempParam {
                 attributes: vec![],
                 environment: false,
+                binding: mlc_syntax::parser::out::ParamBinding::Macro,
                 name: binding.name.clone(),
                 name_span: span,
                 ty: Some(ty(t, span)),
@@ -296,6 +297,7 @@ impl Expander<'_> {
             parameters.push(TempParam {
                 attributes: Vec::new(),
                 environment: false,
+                binding: mlc_syntax::parser::out::ParamBinding::Macro,
                 name: ident,
                 name_span: span,
                 ty: parameter.ty.clone(),
@@ -308,6 +310,7 @@ impl Expander<'_> {
             parameters.push(TempParam {
                 attributes: Vec::new(),
                 environment: false,
+                binding: mlc_syntax::parser::out::ParamBinding::Macro,
                 name: ident,
                 name_span: span,
                 ty: Some(element),
