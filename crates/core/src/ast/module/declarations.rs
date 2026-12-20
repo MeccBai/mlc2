@@ -285,6 +285,10 @@ pub(super) fn parse(
         })
         .collect::<Vec<_>>();
 
+    if !config.is_poisoned() {
+        crate::ast::attribute::validate::deref_pairs(config, symbols);
+    }
+
     for prototype in enums {
         use crate::ast::operand::ConstValue;
         use crate::ast::types::{base_type::DataType, resolve_type};

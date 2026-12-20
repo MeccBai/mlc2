@@ -216,3 +216,64 @@ fn generic_operator_requirements() {
     }
     invalid_semantics("generic Invalid {generic_operator<Unknown>;}");
 }
+
+const DEREF: &str = r#"
+unit Holder<T> { pub item:T; };
+#[operator(DerefMut)]#
+pub Holder<U>::func write($mut self)->$mut U { return @mut self->item; }
+#[operator(Deref)]#
+pub Holder<T>::func read($self)->$T { return @self->item; }
+unit Point { pub x:i32; };
+pub Point::func inc($mut self) { self->x+=1; }
+pub Point::func value($self)->i32 { return self->x; }
+"#;
+
+#[test]
+fn deref_projection_chooses_receiver_and_stops_after_one_layer() {
+    valid(&format!(
+        "{DEREF} func main()->i32 {{
+        var nested=Holder{{Holder{{Point{{4}}}}}};
+        nested->item.inc();
+        var a=Holder{{1}}; $a+=2;
+        var b=Holder{{Point{{2}}}}; b->x=3; b->inc();
+        val p=@mut b->x; $p+=1;
+        val c=Holder{{Holder{{Point{{7}}}}}};
+        return $a+b->value()+($c)->x;
+    }}"
+    ));
+    for body in [
+        "val a=Holder{1}; $a=2;",
+        "val a=Holder{Point{1}}; a->inc();",
+        "val a=Holder{Holder{Point{1}}}; val x=a->x;",
+        "val a=Holder{Holder{Point{1}}}; val x=a->value();",
+    ] {
+        invalid_semantics(&format!("{DEREF} func main(){{ {body} }}"));
+    }
+}
+
+#[test]
+fn deref_checks_signature_and_pairing() {
+    for methods in [
+        "#[operator(DerefMut)]# pub A::func m($mut self)->$mut i32;",
+        "#[operator(Deref)]# pub A::func r($self)->i32;",
+        "#[operator(Deref)]# pub A::func r($self)->$mut i32;",
+        "#[operator(Deref)]# pub A::func r($self,x:i32)->$i32;",
+        "#[operator(Deref)]# pub A::func r($self)->$i32; #[operator(DerefMut)]# pub A::func m($mut self)->$mut u32;",
+    ] {
+        invalid_semantics(&format!("unit A {{}}; {methods}"));
+    }
+}
+
+#[test]
+fn deref_accepts_environment_and_operator_constraints() {
+    valid(
+        r#"
+unit Cell { pub x:i32; };
+#[operator(Deref)]#
+pub Cell::func read($self, env scale:i32)->$i32 { return @self->x; }
+generic Read {generic_operator<Deref>;}
+func<T:Read> value(c:T)->i32 { anonymous env(scale=2) {return $c;} }
+func main()->i32 {return value(Cell{1});}
+"#,
+    );
+}

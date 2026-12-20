@@ -151,3 +151,130 @@ fn reject<T>(config: &mut Config, span: Span, reason: impl Into<String>) -> Resu
     invalid_operator(config, span, reason);
     Err(EirError { span })
 }
+
+/// Convert one overloaded access to an ordinary reference-returning method call.
+/// The caller performs the native projection, never another overload lookup.
+pub(super) fn deref_ref(
+    config: &mut Config,
+    base: ResolvedOperand,
+    span: Span,
+    access: Access<'_>,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
+    let Some((file, owner)) = unit_origin(base.ty, symbols) else {
+        return Ok(base);
+    };
+    let owner = owner.to_owned();
+    let lookup = |symbols: &dyn Resolution, op| {
+        symbols
+            .table(file)
+            .operator_interfaces
+            .get(&(owner.clone(), op))
+            .and_then(|v| v.first())
+            .copied()
+    };
+    let Some(shared) = lookup(symbols, Operator::Dereference) else {
+        return Ok(base);
+    };
+    let write = match access {
+        Access::Read => false,
+        Access::Write => true,
+        _ => {
+            // Choose the receiver before emitting either call. In particular,
+            // a shared method must not borrow a writable wrapper exclusively.
+            let method = symbols.get_interface(shared.0, shared.1);
+            let mut result = method.ret_type.unwrap();
+            if shared.1 && result.is_generic(symbols) {
+                let (template, names) = (method.owner, method.generic_map.clone());
+                let bindings = crate::infer::result_bindings(template, base.ty, &names, symbols);
+                result = result
+                    .instantiation(
+                        config,
+                        &bindings,
+                        symbols,
+                        context.and_then(|c| c.instantiation_actives()),
+                        span,
+                    )
+                    .ok_or(EirError { span })?;
+            }
+            let target = result.deref(symbols).expect("validated Deref return");
+            method_writes(target, access, symbols)
+        }
+    };
+    let (op, (index, generic)) = if write {
+        let Some(method) = lookup(symbols, Operator::DerefMut) else {
+            return reject(
+                config,
+                span,
+                format!("{owner} requires DerefMut for writable access"),
+            );
+        };
+        (Operator::DerefMut, method)
+    } else {
+        (Operator::Dereference, shared)
+    };
+    if !interface_accessible(config, symbols, index, generic, false)
+        && !bound_accessible(
+            context,
+            symbols,
+            base.ty,
+            index,
+            generic,
+            |requirement| matches!(requirement, Constraints::Type(GenericTypeRequire::Operator(tag)) if *tag == op),
+        )
+    {
+        return Err(illegal(
+            config,
+            IllegalUseError::MemberAccessViolation,
+            span,
+        ));
+    }
+    interface::method_values(
+        config,
+        base,
+        span,
+        index,
+        generic,
+        false,
+        vec![],
+        vec![],
+        false,
+        span,
+        symbols,
+        context,
+    )
+}
+
+// Follow the explicit projections between the overloaded access and the
+// method. No user code runs here, and no extra dereference is inserted.
+fn method_writes(mut ty: TypeIndex, mut access: Access<'_>, symbols: &mut dyn Resolution) -> bool {
+    loop {
+        match access {
+            Access::Method(name) => {
+                let owner = ty.with_immutability(false, symbols);
+                return crate::ast::symbols::resolver::associated_candidate(owner, name, symbols)
+                    .is_some_and(|(i, g)| symbols.get_interface(i, g).receiver.mutable());
+            }
+            Access::Field(field, next) => {
+                let CompileType::Unit(unit) = symbols.get_type(ty).unqualified(symbols) else {
+                    return false;
+                };
+                let Some(member) = unit.get_member(field) else {
+                    return false;
+                };
+                ty = member.member_type;
+                access = *next;
+            }
+            Access::Element(next) => {
+                let CompileType::List(list) = symbols.get_type(ty).unqualified(symbols) else {
+                    return false;
+                };
+                ty = list.element_type;
+                access = *next;
+            }
+            Access::Read => return false,
+            Access::Write => return true,
+        }
+    }
+}

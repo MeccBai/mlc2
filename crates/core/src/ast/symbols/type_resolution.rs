@@ -11,7 +11,7 @@ use std::collections::HashMap;
 pub(crate) fn generic_unit(
     config: &crate::ast::Config,
     path: &String,
-    symbols: &dyn Resolution,
+    symbols: &(impl Resolution + ?Sized),
 ) -> Option<crate::ast::generic::UnitIndex> {
     let name = config.symbol_name(path);
     symbols

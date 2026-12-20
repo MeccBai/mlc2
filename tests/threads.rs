@@ -31,31 +31,41 @@ fn check(source: &str, error: Option<&str>) {
 fn atomic_method_names_do_not_override_user_implementations() {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir(dir.path().join("std")).unwrap();
-    fs::write(dir.path().join("std/atomic.mml"), r#"
+    fs::write(
+        dir.path().join("std/atomic.mml"),
+        r#"
         export enum Order { Relaxed };
         #[atomic]# export unit<T> AtomicNumeric { value:T; };
         api AtomicNumeric<T>::func new(v:T)->AtomicNumeric<T>{return AtomicNumeric<T>{v};}
         api AtomicNumeric<T>::func load($self,order:Order)->T{return cast<T>(42);}
-    "#).unwrap();
-    fs::write(dir.path().join("main.mml"), r#"
+    "#,
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("main.mml"),
+        r#"
         import std::atomic;
         func main()->i32 {
             val x=std::atomic::AtomicNumeric<i32>::new(2);
             return x.load(std::atomic::Order::Relaxed)-42;
         }
-    "#).unwrap();
+    "#,
+    )
+    .unwrap();
     fs::write(dir.path().join("config.toml"), "").unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(dir.path())
         .env("MLC", support::library())
         .args(["run", "main.mml", "--config", "config.toml"])
-        .output().unwrap();
+        .output()
+        .unwrap();
     assert!(out.status.success(), "{out:?}");
 }
 
 #[test]
 fn user_methods_specialize_on_constant_arguments() {
-    check(r#"
+    check(
+        r#"
         enum Mode { First, Second };
         unit Example {};
         pub Example::func<const mode:Mode> pick($self)->i32 {
@@ -67,12 +77,15 @@ fn user_methods_specialize_on_constant_arguments() {
             val p=@x;
             return x.pick<Mode::First>()+p->pick<Mode::Second>()-16;
         }
-    "#, None);
+    "#,
+        None,
+    );
 }
 
 #[test]
 fn atomic_intrinsics_work_without_the_wrapper() {
-    check(r#"
+    check(
+        r#"
         import std::atomic::intrinsics;
         using Order = std::atomic::intrinsics::Order;
         #[atomic]# unit Counter { value: i32; };
@@ -82,7 +95,9 @@ fn atomic_intrinsics_work_without_the_wrapper() {
             std::atomic::intrinsics::store(@x, 5, Order::Release);
             return std::atomic::intrinsics::load(@x, Order::Acquire) - 5;
         }
-    "#, None);
+    "#,
+        None,
+    );
 }
 
 #[test]
@@ -587,6 +602,50 @@ import std;
 func bad(m:$std::Mutex<i32>)->$mut i32{
     var g=m->get();
     return g.get_mut();
+}
+func main()->i32{
+    val m=std::Mutex<i32>::new(0);
+    return $bad(@m);
+}
+"#,
+        Some("outlives this function"),
+    );
+}
+
+#[test]
+fn deref_and_arrow_follow_guard_access() {
+    check(
+        r#"
+import std;
+unit Point { pub x:i32; };
+pub Point::func bump($mut self) { self->x += 1; }
+pub Point::func read($self)->i32 { return self->x; }
+func main()->i32 {
+    val rc=std::Rc::new(Point{10});
+    val arc=std::Arc::new(20);
+    val lock=std::Mutex::new(Point{0});
+    var g=lock.get();
+    g->x=rc->read();
+    g->bump();
+    g->x+=$arc;
+    val n=std::Mutex::new(4);
+    var held=n.get();
+    $held+=1;
+    return g->read()+$held-36;
+}
+"#,
+        None,
+    );
+}
+
+#[test]
+fn deref_cannot_escape_guard() {
+    check(
+        r#"
+import std;
+func bad(m:$std::Mutex<i32>)->$mut i32{
+    var g=m->get();
+    return @mut $g;
 }
 func main()->i32{
     val m=std::Mutex<i32>::new(0);

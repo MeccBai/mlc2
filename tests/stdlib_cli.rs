@@ -1720,3 +1720,30 @@ fn meta_using_aliases() {
     let (_, out) = compile("using _ = std::meta::Args; func main(){}", false);
     assert!(!out.status.success());
 }
+
+#[test]
+fn infer_associated_owner_through_using() {
+    let (_, output) = compile(
+        r#"import std;
+export using Handle = std::Rc;
+export unit<T> Boxed { pub item:T; };
+export Boxed<T>::func make(x:T)->Boxed<T> { return Boxed{x}; }
+export using Container = Boxed;
+// main.mml
+import provider;
+import std;
+using _ = std::Rc;
+using Local = provider::Container;
+using Again = Local;
+func main()->i32 {
+    val a = std::Rc::new(10);
+    val b = Rc::new(11);
+    val c = provider::Handle::new(12);
+    val d = Again::make(13);
+    val e = provider::Container::make(14);
+    return d.item + e.item - 27;
+}"#,
+        true,
+    );
+    success(&output);
+}

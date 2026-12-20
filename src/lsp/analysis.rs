@@ -574,11 +574,6 @@ impl Snapshot {
                 .is_some_and(|m| m.modified().ok() == Some(*time) && m.len() == *len)
         })
     }
-    pub fn affected(&self, dirty: &std::collections::HashSet<String>) -> bool {
-        self.files
-            .values()
-            .any(|file| dirty.contains(&positions::uri(&file.path)))
-    }
 
     fn occurrence(&self, start: usize, end: usize) -> Option<&Occurrence> {
         self.occurrences

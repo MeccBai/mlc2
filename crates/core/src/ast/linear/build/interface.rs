@@ -96,7 +96,17 @@ pub(super) fn member(
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
     let base_span = base.1;
-    let mut base = resolve(config, base, symbols, context)?;
+    let mut base = resolve_access(
+        config,
+        base,
+        if indirect {
+            Access::Read
+        } else {
+            Access::Method(name)
+        },
+        symbols,
+        context,
+    )?;
     if crate::ast::dispatch::pointer(base.ty, symbols).is_some() {
         if !indirect || !constants.is_empty() {
             return Err(illegal(
@@ -106,6 +116,16 @@ pub(super) fn member(
             ));
         }
         return super::dispatch::member(config, base, name, args, span, symbols, context);
+    }
+    if indirect && overload::unit(base.ty, symbols) {
+        base = overload::deref_ref(
+            config,
+            base,
+            base_span,
+            Access::Method(name),
+            symbols,
+            context,
+        )?;
     }
     if indirect && (base.ty.is_empty() || !base.ty.is_ref(symbols)) {
         return Err(illegal(

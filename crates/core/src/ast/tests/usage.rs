@@ -193,7 +193,7 @@ fn parameter_binding_and_referent_have_independent_mutability() {
 #[test]
 fn parameter_var_warning_only_for_redundant_binding_mutability() {
     let ast = super::valid("func f(var x:i32, var y:i32, var p:$mut i32) { x += y; $p = x; }");
-    let names: Vec<_> = ast
+    let mut names: Vec<_> = ast
         .config
         .warning_handle()
         .warnings
@@ -203,5 +203,6 @@ fn parameter_var_warning_only_for_redundant_binding_mutability() {
             _ => None,
         })
         .collect();
-    assert_eq!(names, ["y", "p"]);
+    names.sort_unstable();
+    assert_eq!(names, ["p", "y"]);
 }

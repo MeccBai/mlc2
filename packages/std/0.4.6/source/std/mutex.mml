@@ -128,10 +128,12 @@ MutexRef<T>::func from_block(owner:Arc<Storage<T>>, block:$mut NativeStorage<T>)
     return MutexRef{owner, data, guard};
 }
 
+#[operator(DerefMut)]#
 api MutexRef<T>::func get_mut($mut self) -> $mut T {
     return @mut self->data[0];
 }
 
+#[operator(Deref)]#
 api MutexRef<T>::func get_ref($self) -> $T {
     return @self->data[0];
 }

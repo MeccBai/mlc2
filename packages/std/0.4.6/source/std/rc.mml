@@ -71,6 +71,7 @@ api Rc<T>::func clone($self) -> Rc<T> {
 doc {
     summary: "Borrow the value through this owner.",
 }
+#[operator(Deref)]#
 api Rc<T>::func get($self) -> $T {
     return @self->block->data;
 }
@@ -130,6 +131,7 @@ api Arc<T>::func clone($self) -> Arc<T> {
 doc {
     summary: "Borrow the value through this owner.",
 }
+#[operator(Deref)]#
 api Arc<T>::func get($self) -> $T {
     return @self->block->data;
 }

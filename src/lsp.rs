@@ -5,6 +5,20 @@ use std::{
     collections::{HashMap, HashSet},
     io::{self, BufRead, Write},
 };
+// Editor URIs may use a percent-encoded drive separator or a different drive case.
+fn dirty_destination(target: &str, dirty: &HashSet<String>) -> bool {
+    if dirty.is_empty() || dirty.contains(target) {
+        return !dirty.is_empty();
+    }
+    let Some(path) = positions::path(target).and_then(|p| p.canonicalize().ok()) else {
+        return false;
+    };
+    dirty
+        .iter()
+        .filter_map(|uri| positions::path(uri))
+        .any(|p| p.canonicalize().is_ok_and(|p| p == path))
+}
+
 pub const LEGEND: &[&str] = &[
     "namespace",
     "type",
@@ -208,7 +222,22 @@ pub fn run() -> Result<(), String> {
             continue;
         }
         if matches!(method, "textDocument/didSave" | "textDocument/didClose") {
-            snapshots.clear();
+            if let Some(uri) = params["textDocument"]["uri"].as_str() {
+                buffers.remove(uri);
+                dirty.remove(uri);
+                watched.remove(uri);
+                snapshots.remove(uri);
+                if method == "textDocument/didSave" {
+                    // Imports are read from disk. Invalidate only consumers of this file.
+                    if let Some(path) = positions::path(uri) {
+                        snapshots.retain(|key, _| {
+                            !watched
+                                .get(key)
+                                .is_some_and(|files| files.contains_key(&path))
+                        });
+                    }
+                }
+            }
             refresh(
                 &mut writer,
                 &mut refresh_id,
@@ -216,11 +245,6 @@ pub fn run() -> Result<(), String> {
                 refresh_hints,
                 refresh_diagnostics,
             )?;
-            if let Some(uri) = params["textDocument"]["uri"].as_str() {
-                buffers.remove(uri);
-                dirty.remove(uri);
-                watched.remove(uri);
-            }
             continue;
         }
         if method == "textDocument/didOpen" {
@@ -314,11 +338,21 @@ pub fn run() -> Result<(), String> {
                 }
             }
         }
-        let snapshot = snapshots
-            .get(uri)
-            .filter(|s| !dirty.contains(uri) && !s.affected(&dirty));
+        // Unsaved buffers affect only positions in the edited document.
+        let snapshot = snapshots.get(uri).filter(|_| !dirty.contains(uri));
         let result = match snapshot {
-            Some(snapshot) => snapshot.query(method, params),
+            Some(snapshot) => {
+                let result = snapshot.query(method, params);
+                if method == "textDocument/definition"
+                    && result["uri"]
+                        .as_str()
+                        .is_some_and(|target| dirty_destination(target, &dirty))
+                {
+                    Value::Null
+                } else {
+                    result
+                }
+            }
             None => match method {
                 "textDocument/diagnostic" => analysis_error
                     .as_ref()

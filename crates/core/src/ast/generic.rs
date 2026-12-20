@@ -120,9 +120,9 @@ fn supports_operator(
     }
     match symbols.get_type(ty).unqualified(symbols) {
         CompileType::List(_) => matches!(op, Index | IndexMut),
-        CompileType::Ref(r) => matches!(op, Index) || (*op == IndexMut && r.mut_base),
+        CompileType::Ref(r) => matches!(op, Index | Dereference) || (matches!(op, IndexMut | DerefMut) && r.mut_base),
         Base(_) if ty.is_integer(symbols) || ty.is_float(symbols) => {
-            !matches!(op, Index | IndexMut)
+            !matches!(op, Index | IndexMut | Dereference | DerefMut)
         }
         Base(_) | Enum(_) => matches!(op, Equal | NotEqual),
         _ => false,

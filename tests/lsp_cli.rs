@@ -1013,3 +1013,50 @@ fn formatting_uses_unsaved_text_and_utf16_ranges() {
         json!([])
     );
 }
+
+#[test]
+fn unsaved_import_preserves_saved_consumer_analysis() {
+    let root = tempfile::tempdir().unwrap();
+    let provider = root.path().join("provider.mml");
+    let main = root.path().join("main.mml");
+    fs::write(&provider, "export func number()->i32{return 1;}").unwrap();
+    let text = "import provider;func main(){val answer=provider::number();}";
+    fs::write(&main, text).unwrap();
+    let mut client = Client::new();
+    let hover = json!({"textDocument":{"uri":uri(&main)},"position":position(text,"answer=")});
+    let doc = json!({"uri":uri(&provider).replace("provider.mml","%70rovider.mml")});
+    let jump = json!({"textDocument":{"uri":uri(&main)},"position":position(text,"number()")});
+    assert!(
+        client
+            .request("textDocument/definition", jump.clone())
+            .is_object()
+    );
+    let before = client.request("textDocument/hover", hover.clone());
+    assert!(
+        before["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("i32")
+    );
+    client.notify(
+        "textDocument/didChange",
+        json!({"textDocument":doc,"contentChanges":[{"text":"broken"}]}),
+    );
+    assert_eq!(client.request("textDocument/hover", hover.clone()), before);
+    assert!(
+        client
+            .request("textDocument/definition", jump.clone())
+            .is_null()
+    );
+    fs::write(&provider, "export func number()->bool{return true;}").unwrap();
+    client.notify("textDocument/didSave", json!({"textDocument":doc}));
+    assert!(client.request("textDocument/definition", jump).is_object());
+    let after = client.request("textDocument/hover", hover);
+    assert!(
+        after["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("bool"),
+        "{after}"
+    );
+}

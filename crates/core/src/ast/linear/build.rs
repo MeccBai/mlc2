@@ -214,9 +214,44 @@ fn build(
     Ok((operand.into_input(span)?, recipe))
 }
 
+#[derive(Clone, Copy)]
+enum Access<'a> {
+    Read,
+    Write,
+    Method(&'a str),
+    Field(&'a str, &'a Access<'a>),
+    Element(&'a Access<'a>),
+}
+
+impl Access<'_> {
+    fn through_field<'a>(&'a self, field: &'a str) -> Access<'a> {
+        match self {
+            Self::Read | Self::Write => *self,
+            _ => Access::Field(field, self),
+        }
+    }
+
+    fn through_element(&self) -> Access<'_> {
+        match self {
+            Self::Read | Self::Write => *self,
+            _ => Access::Element(self),
+        }
+    }
+}
+
 pub(in crate::ast) fn resolve(
     config: &mut Config,
+    expr: Spanned<TempExpr>,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
+    resolve_access(config, expr, Access::Read, symbols, context)
+}
+
+fn resolve_access(
+    config: &mut Config,
     (expr, span): Spanned<TempExpr>,
+    access: Access<'_>,
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
@@ -368,7 +403,7 @@ pub(in crate::ast) fn resolve(
             }
         }
         TempExpr::Group(inner) => {
-            let mut operand = resolve(config, *inner, symbols, context)?;
+            let mut operand = resolve_access(config, *inner, access, symbols, context)?;
             if let Some(source) = &mut operand.source {
                 source.set_span(span);
             }
@@ -376,7 +411,15 @@ pub(in crate::ast) fn resolve(
         }
         TempExpr::Unary { op, value } => {
             let input_span = value.1;
-            let mut input = resolve(config, *value, symbols, context)?;
+            let inner_access = if op == Operator::MutOf {
+                Access::Write
+            } else {
+                Access::Read
+            };
+            let mut input = resolve_access(config, *value, inner_access, symbols, context)?;
+            if op == Operator::Dereference && overload::unit(input.ty, symbols) {
+                input = overload::deref_ref(config, input, input_span, access, symbols, context)?;
+            }
             validate_unary(
                 &op,
                 input.ty,
@@ -437,7 +480,8 @@ pub(in crate::ast) fn resolve(
             let mut index = resolve(config, index, symbols, context)?;
             let base = operands.pop().expect("indexed expression");
             let base_span = base.1;
-            let mut base = resolve(config, base, symbols, context)?;
+            let mut base =
+                resolve_access(config, base, access.through_element(), symbols, context)?;
             if overload::unit(base.ty, symbols) {
                 return overload::resolve(
                     config,
@@ -502,7 +546,17 @@ pub(in crate::ast) fn resolve(
             ..
         } => {
             let base_span = base.1;
-            let base = resolve(config, *base, symbols, context)?;
+            let access = access.through_field(&name);
+            let mut base = resolve_access(
+                config,
+                *base,
+                if indirect { Access::Read } else { access },
+                symbols,
+                context,
+            )?;
+            if indirect && overload::unit(base.ty, symbols) {
+                base = overload::deref_ref(config, base, base_span, access, symbols, context)?;
+            }
             project_member(
                 config, base, base_span, &name, name_span, indirect, span, symbols, context,
             )?
@@ -808,7 +862,7 @@ pub(in crate::ast) fn place(
     assignment_span: Span,
 ) -> Result<(OperandInput, TypeIndex), EirError> {
     let span = target.1;
-    let operand = resolve(config, target, symbols, context)?;
+    let operand = resolve_access(config, target, Access::Write, symbols, context)?;
     if operand.ty.is_empty() || !operand.is_writable(symbols) {
         return Err(illegal(
             config,

@@ -117,6 +117,15 @@ pub trait Resolution: TypeStorage {
         self.local().using_target(config, name)
     }
 
+    fn generic_associated(&self, template: UnitIndex, method: &str) -> Option<InterfaceIndex> {
+        let owner = &self.get_generic_unit(template).name;
+        let name = crate::ast::symbol_name::SymbolName::callable(Some(owner), method);
+        self.table(template.file_id())
+            .generics
+            .interfaces
+            .get_by_name(&name)
+    }
+
     fn resolve_path(
         &self,
         config: &Config,
@@ -136,6 +145,18 @@ pub trait Resolution: TypeStorage {
                 }
                 if path.segments.len() > 1 {
                     let owner_name = path.segments[..path.segments.len() - 1].join("::");
+                    // Resolve the owner through the same local and re-exported
+                    // using tables as an explicit Type<T>::method call.
+                    if let Some(template) =
+                        super::type_resolution::generic_unit(config, &owner_name, self)
+                        && let Some(index) =
+                            self.generic_associated(template, path.segments.last().unwrap())
+                    {
+                        return Some(PathSymbol::Interface {
+                            index,
+                            generic: true,
+                        });
+                    }
                     let owner_name = self.using_target(config, &owner_name).unwrap_or(owner_name);
                     if let Some(ExportSymbol::Type(owner)) = self.named_export(config, &owner_name)
                     {

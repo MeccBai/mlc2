@@ -3,6 +3,7 @@ use crate::ast::symbols::Resolution;
 use crate::ast::{Config, TypeIndex, symbols::SymbolTable, types::CompileType};
 use crate::diagnostic::error::{CAbiError, CompileError, IllegalUseError};
 use crate::lexer::Span;
+use mlc_syntax::operators::Operator;
 use std::collections::{HashMap, HashSet};
 
 pub(crate) fn reject(config: &mut Config, error: CAbiError, span: Span) {
@@ -69,7 +70,9 @@ pub(crate) fn operator(
         Some("the method must be public and borrow self")
     } else if !mutable && matches!(operator, mlc_syntax::operators::Operator::IndexMut) {
         Some("IndexMut requires $mut self")
-    } else if mutable && !matches!(operator, mlc_syntax::operators::Operator::IndexMut) {
+    } else if !mutable && matches!(operator, Operator::DerefMut) {
+        Some("DerefMut requires $mut self")
+    } else if mutable && !matches!(operator, Operator::IndexMut | Operator::DerefMut) {
         Some("the method must take $self")
     } else if unit
         .application
@@ -77,10 +80,25 @@ pub(crate) fn operator(
         .is_some_and(|application| application.concrete)
     {
         Some("overloads apply to the whole generic Unit")
-    } else if matches!(
-        operator,
-        mlc_syntax::operators::Operator::Index | mlc_syntax::operators::Operator::IndexMut
-    ) {
+    } else if matches!(operator, Operator::Dereference | Operator::DerefMut) {
+        if !params.is_empty() {
+            Some("Deref and DerefMut take only a receiver and optional env parameters")
+        } else if !returns.is_some_and(|ty| {
+            !ty.is_empty()
+                && matches!(
+                    symbols.get_type(ty).unqualified(symbols),
+                    CompileType::Ref(r) if !r.ownership && r.mut_base == mutable
+                )
+        }) {
+            Some(if mutable {
+                "DerefMut must return $mut T"
+            } else {
+                "Deref must return $T"
+            })
+        } else {
+            None
+        }
+    } else if matches!(operator, Operator::Index | Operator::IndexMut) {
         if !matches!(params, [(ty, _)] if !ty.is_empty() && ty.is_integer(symbols)) {
             Some("Index requires one integer index followed by optional env parameters")
         } else if returns.is_none() {
@@ -160,5 +178,60 @@ fn contains_non_c_unit(
         CompileType::Ref(reference) => contains_non_c_unit(reference.base, symbols, visited),
         CompileType::List(list) => contains_non_c_unit(list.element_type, symbols, visited),
         _ => false,
+    }
+}
+
+/// Both overloads expose the same pointee, even when their owner type
+/// parameters have different names. Check after collecting all declarations.
+pub(crate) fn deref_pairs(config: &mut Config, symbols: &mut dyn Resolution) {
+    let pairs: Vec<_> = symbols
+        .local()
+        .operator_interfaces
+        .iter()
+        .filter(|((_, op), _)| *op == Operator::DerefMut)
+        .map(|((owner, _), methods)| {
+            (
+                methods[0],
+                symbols
+                    .local()
+                    .operator_interfaces
+                    .get(&(owner.clone(), Operator::Dereference))
+                    .map(|v| v[0]),
+            )
+        })
+        .collect();
+    for ((index, generic), shared) in pairs {
+        let write = symbols.get_interface(index, generic);
+        let (span, owner, write_ty) = (write.span, write.owner, write.ret_type.unwrap());
+        let Some((index, generic)) = shared else {
+            super::invalid_operator(config, span, "DerefMut requires a Deref overload");
+            continue;
+        };
+        let read = symbols.get_interface(index, generic);
+        let (read_owner, names, read_ty) =
+            (read.owner, read.generic_map.clone(), read.ret_type.unwrap());
+        let (CompileType::Ref(r), CompileType::Ref(w)) = (
+            symbols.get_type(read_ty).unqualified(symbols),
+            symbols.get_type(write_ty).unqualified(symbols),
+        ) else {
+            unreachable!()
+        };
+        let (same_level, base, target) = (r.level == w.level, r.base, w.base);
+        let matches = if base == target {
+            true
+        } else if base.is_generic(symbols) {
+            let bindings = crate::infer::result_bindings(read_owner, owner, &names, symbols);
+            bindings.len() == names.len()
+                && base.instantiation(config, &bindings, symbols, None, span) == Some(target)
+        } else {
+            false
+        };
+        if !same_level || !matches {
+            super::invalid_operator(
+                config,
+                span,
+                "Deref and DerefMut must have the same target type",
+            );
+        }
     }
 }

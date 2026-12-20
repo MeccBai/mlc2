@@ -284,9 +284,27 @@ func main() -> i32 {
 
 ### 运算符重载与 ENV
 
-`#[operator(Add)]#` 将普通 interface 绑定到运算符。重载须和 Unit 位于同一模块，使用 `pub`，导出随 Unit。除 `IndexMut` 外均要求只读 `$self`。每种算术或比较运算符只允许一个重载。算术和比较重载的左右操作数必须是同一个具体 Unit 类型。右参可以按值或以只读引用接收。算术重载返回该 Unit，比较重载返回 `bool`。
+`#[operator(Add)]#` 将普通 interface 绑定到运算符。重载须和 Unit 位于同一模块，使用 `pub`，导出随 Unit。除 `IndexMut` 和 `DerefMut` 外均要求只读 `$self`。每种算术或比较运算符只允许一个重载。算术和比较重载的左右操作数必须是同一个具体 Unit 类型。右参可以按值或以只读引用接收。算术重载返回该 Unit，比较重载返回 `bool`。
 
-支持 `Add`、`Sub`、`Mul`、`Div`、`Mod`、`Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`、`Index` 和 `IndexMut`。各运算独立绑定。复合赋值通过对应的算术运算求值再写回，左侧位置只求值一次。如果运算符通过 `$self` 共享借用左侧对象，右侧不能同时通过 `@mut` 修改它。
+支持 `Add`、`Sub`、`Mul`、`Div`、`Mod`、`Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`、`Index`、`IndexMut`、`Deref` 和 `DerefMut`。各运算独立绑定。复合赋值通过对应的算术运算求值再写回，左侧位置只求值一次。如果运算符通过 `$self` 共享借用左侧对象，右侧不能同时通过 `@mut` 修改它。
+
+### 解引用与箭头访问
+
+`#[operator(Deref)]#` 绑定接收 `$self`、返回 `$T` 的方法。`#[operator(DerefMut)]#` 绑定接收 `$mut self`、返回 `$mut T` 的方法。两者都允许尾部 `env` 参数，不接受其他参数。`DerefMut` 要求同一个 Unit 同时定义目标类型一致的 `Deref`，声明顺序不限。
+
+```mml
+unit Holder<T> { pub item:T; };
+
+#[operator(Deref)]#
+pub Holder<T>::func read($self) -> $T { return @self->item; }
+
+#[operator(DerefMut)]#
+pub Holder<T>::func write($mut self) -> $mut T { return @mut self->item; }
+```
+
+`$h` 和 `h->field` 读取时使用 `Deref`。赋值、复合赋值和 `@mut` 使用 `DerefMut`。`h->method()` 依据目标方法的接收者选择读写接口。每个运算符只解一层，例如对 `Holder<Holder<Point>>` 写 `($h)->x`。`Rc` 和 `Arc` 只提供共享解引用，`MutexRef` 支持两种解引用。引用不能比守卫活得更久。
+
+### 下标
 
 `Index` 接收 `$self`，`IndexMut` 接收 `$mut self`。两者都要求一个整数下标，之后可声明任意个 `env` 参数。可写接收者优先使用 `IndexMut`，缺少该重载时使用 `Index`。只读接收者只使用 `Index`。选中的标签有多个候选时必须显式调用方法。方法必须返回值，类型自定。下面的 `t[2]` 等价于 `t.at(2)`，结果遵循普通方法调用的赋值规则。`Vec<T>` 和 `String` 的下标返回引用，读写元素需要显式解引用，例如 `$v[0] = 42;`。两者支持 `==` 和 `+`，向量比较要求元素支持 `==`，拼接要求元素提供 `clone(self)`。
 
@@ -562,7 +580,7 @@ func main() -> i32 {
 | generic_max_bits<N>; | 最大位宽       |
 | generic_operator<Tag>; | 类型支持指定的运算符 |
 
-运算符标签与 `#[operator(Tag)]#` 共用，支持 `Add`、`Sub`、`Mul`、`Div`、`Mod`、`Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`、`Index` 和 `IndexMut`。算术和比较约束针对同类型操作数。整数和浮点数支持算术和比较，布尔和枚举支持相等、不等。数组支持两种下标操作，引用只有在指向可写数据时才满足 `IndexMut`。Unit 必须有唯一对应的重载，调用处仍检查可见性和 `env`。多个约束可以组合。
+运算符标签与 `#[operator(Tag)]#` 共用，支持 `Add`、`Sub`、`Mul`、`Div`、`Mod`、`Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`、`Index`、`IndexMut`、`Deref` 和 `DerefMut`。算术和比较约束针对同类型操作数。整数和浮点数支持算术和比较，布尔和枚举支持相等、不等。数组支持两种下标操作，引用只有在指向可写数据时才满足 `IndexMut`。Unit 必须有唯一对应的重载，调用处仍检查可见性和 `env`。多个约束可以组合。
 
 ```rust
 generic Addable {
@@ -613,7 +631,7 @@ func main() -> i32 { return read_value(Item{42}); }
 同一泛型参数的推断必须一致，不自动做数值合并。已知的返回目标可以补全实参没有确定的类型。
 Unit 和 Union 构造可以省略由上下文唯一确定的泛型实参。信息不足时必须显式给出。
 推断后仍检查约束；显式与推断调用复用同一具体实例。
-关联函数也支持参数推断，如 `Base::swap(@mut a,@mut b)`；这不增加函数重载。
+关联函数也支持参数推断，如 `Base::swap(@mut a,@mut b)`。类型通过 `using` 引入或转导出后，仍可从实参推断泛型参数。例如 `import std;` 后写 `val s = std::Rc::new(10);`，得到 `std::Rc<i32>`。这不增加函数重载。
 泛型参数名称用作运行期值表达式暂不支持，不能把 T 当值或函数使用。
 
 ## 14. Enum
@@ -1154,7 +1172,7 @@ func destroy(lock: $mut u64) {}
 | `#[unlock]#` | 任务的 `$mut self` 方法 | 完成当前任务的解锁，详见[任务解锁](#任务解锁) |
 | `#[no_warning]#` | 函数、方法、`const func`、宏函数 | 关闭本定义的全部警告，在 [Strict](cli.md) 升级前生效。不能单独标注参数，也不会隐藏错误 |
 
-`operator` 支持 13 个标签。算术用 `Add`、`Sub`、`Mul`、`Div`、`Mod`，比较用 `Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`，下标用 `Index`、`IndexMut`。
+`operator` 支持 15 个标签。算术用 `Add`、`Sub`、`Mul`、`Div`、`Mod`，比较用 `Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`，下标用 `Index`、`IndexMut`，解引用用 `Deref`、`DerefMut`。
 
 另有两类属性不计入上表。`#[ffi]#` 由 `mlc symbols` 为外部函数生成，源码不能手写。[Driver 自定义属性](macros.md) 由提供方用 `export attribute` 声明，导入后使用带命名空间的名称，例如 `#[logos::regex("[0-9]+")]#`。
 

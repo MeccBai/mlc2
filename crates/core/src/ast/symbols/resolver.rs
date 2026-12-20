@@ -85,12 +85,8 @@ pub(in crate::ast) fn associated_candidate(
                 return None;
             };
             let app = unit.application.as_ref()?;
-            let name = SymbolName::callable(Some(&app.template_name), name);
             symbols
-                .table(app.template.file_id())
-                .generics
-                .interfaces
-                .get_by_name(&name)
+                .generic_associated(app.template, name)
                 .map(|index| (index, true))
         })
         .or_else(|| {

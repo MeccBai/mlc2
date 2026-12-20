@@ -37,6 +37,8 @@ pub enum Operator {
     LogicalNot,
     /// Mutable Unit subscript overload, selected during resolution.
     IndexMut,
+    /// Mutable counterpart of the unary dereference overload.
+    DerefMut,
 }
 
 impl Operator {
