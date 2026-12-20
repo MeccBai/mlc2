@@ -71,6 +71,7 @@ where
             name_span,
             ty: Some(ty),
             environment: false,
+            binding: crate::parser::out::ParamBinding::Macro,
         });
     let typed = operator(Token::LAngle)
         .ignore_then(spanned_ident().map(|(name, _)| name))

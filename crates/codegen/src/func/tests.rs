@@ -201,7 +201,7 @@ fn setup() -> (PackageSymbolTable, TypeIndex, TypeIndex, TypeIndex) {
 fn symbol(params: Vec<TypeIndex>, ret: Option<TypeIndex>) -> FuncSymbol {
     FuncSymbol {
         environment: 0,
-        parameter_spans: Vec::new(),
+        parameter_bindings: Vec::new(),
         const_generics: vec![],
         macro_reads: Default::default(),
         const_instance: None,
@@ -312,7 +312,7 @@ fn large_return_then_receiver_then_explicit_parameters() {
         const_generics: vec![],
         macro_generated: false,
         environment: 0,
-        parameter_spans: Vec::new(),
+        parameter_bindings: Vec::new(),
         receiver_span: None,
         span: (0..0).into(),
         name: "Owner::method".into(),

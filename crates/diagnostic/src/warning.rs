@@ -5,6 +5,7 @@ use mlc_syntax::lexer::Span;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Warning {
     UnusedVariable { name: String },
+    UnnecessaryVarParameter { name: String },
     UnnecessaryVar { name: String },
     UnnecessaryMutBorrow { name: String },
     PossiblyUnnecessaryMutParameter { name: String },
@@ -16,6 +17,10 @@ impl std::fmt::Display for Warning {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnusedVariable { name } => write!(f, "Variable `{name}` is never used"),
+            Self::UnnecessaryVarParameter { name } => write!(
+                f,
+                "Parameter `{name}` does not need to be mutable. Remove `var`"
+            ),
             Self::UnnecessaryVar { name } => write!(
                 f,
                 "Variable `{name}` does not need to be mutable. Use `val` instead of `var`"

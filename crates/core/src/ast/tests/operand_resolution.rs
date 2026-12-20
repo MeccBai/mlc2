@@ -228,7 +228,7 @@ fn ordinary_call_never_falls_back_to_the_same_named_generic() {
         let ty = symbols.get_base(DataType::Integer, 32, true);
         let symbol = FuncSymbol {
             environment: 0,
-            parameter_spans: Vec::new(),
+            parameter_bindings: Vec::new(),
             const_generics: vec![],
             macro_reads: Default::default(),
             const_instance: None,

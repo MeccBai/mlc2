@@ -47,10 +47,43 @@ pub fn parse() -> crate::cli::Cli {
         }
     }
 }
+// CTFE workers and the build scheduler share the terminal cursor even
+// though messages go to stdout and the transient line goes to stderr.
+static PROGRESS_WIDTH: Mutex<usize> = Mutex::new(0);
+
+pub fn draw_progress(message: &str) {
+    use std::io::Write;
+    let mut width = PROGRESS_WIDTH.lock().unwrap_or_else(|e| e.into_inner());
+    let mut stderr = std::io::stderr().lock();
+    let previous = *width;
+    let _ = write!(stderr, "\r{message:<previous$}");
+    let _ = stderr.flush();
+    *width = message.chars().count();
+}
+
+// Hold this guard through the stdout write, then let the next progress
+// update redraw the line. A failed build may have no further updates.
+fn message_line() -> std::sync::MutexGuard<'static, usize> {
+    use std::io::Write;
+    let mut width = PROGRESS_WIDTH.lock().unwrap_or_else(|e| e.into_inner());
+    if *width != 0 {
+        let mut stderr = std::io::stderr().lock();
+        let _ = write!(stderr, "\r{:width$}\r", "", width = *width);
+        let _ = stderr.flush();
+        *width = 0;
+    }
+    width
+}
+
+pub fn clear_progress() {
+    drop(message_line());
+}
+
 pub fn info(message: String) {
     if enabled() {
         STATE.lock().unwrap().messages.push(message);
     } else {
+        let _line = message_line();
         if let Some((label, detail)) = message.split_once(' ') {
             if matches!(
                 label,
@@ -75,6 +108,7 @@ pub fn ctfe_output(bytes: &[u8]) {
             .push(String::from_utf8_lossy(bytes).into_owned());
     } else {
         use std::io::Write;
+        let _line = message_line();
         let mut stdout = std::io::stdout().lock();
         stdout.write_all(bytes).expect("write CTFE output");
         if !bytes.ends_with(b"\n") {

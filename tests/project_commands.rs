@@ -381,9 +381,10 @@ import std::base;
 import std::ctfe;
 export unit Options { pub number: i32; };
 export enum Choice(i32) { First(8), Second(20) };
-export driver func generate(token:std::reflection::Unit, data: Options, nums:[i32:2], mode:Choice, msg:str)->std::reflection::Code<std::reflection::Module>{
+export driver func generate(token:std::reflection::Unit, var data: Options, nums:[i32:2], mode:Choice, msg:str)->std::reflection::Code<std::reflection::Module>{
     std::ctfe::println!(msg);
-    if(data.number != nums[0] + nums[1]) { return std::reflection::Code<std::reflection::Module>{std::base::String::from("invalid")}; }
+    data.number -= nums[0];
+    if(data.number != nums[1]) { return std::reflection::Code<std::reflection::Module>{std::base::String::from("invalid")}; }
     if(mode == Choice::First){return std::reflection::Code<std::reflection::Module>{std::base::String::from("unit Created {}; func left()->i32 {return 10;}")};}
     return std::reflection::Code<std::reflection::Module>{std::base::String::from("func right()->i32 {return 10;}")};
 }

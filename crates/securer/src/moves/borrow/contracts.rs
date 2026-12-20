@@ -99,32 +99,5 @@ pub(super) fn copies_atomic(value: &ExprResult, symbols: &dyn TypeLookup) -> boo
         ExprResult::TypedPlace(t) | ExprResult::TypedValue(t) => t.ty,
         _ => return false,
     };
-    contains_atomic(ty, symbols)
-}
-
-fn contains_atomic(ty: TypeIndex, symbols: &dyn TypeLookup) -> bool {
-    use mlc_core::ast::attribute::UnitAttribute;
-    if ty.is_empty() {
-        return false;
-    }
-    match symbols.get_type(ty).unqualified(symbols) {
-        CompileType::Unit(u) => {
-            u.attributes.contains(&UnitAttribute::Atomic)
-                || u.variant.as_ref().map_or_else(
-                    || {
-                        u.members
-                            .iter()
-                            .any(|m| contains_atomic(m.member_type, symbols))
-                    },
-                    |union| {
-                        union
-                            .candidates
-                            .iter()
-                            .any(|ty| contains_atomic(*ty, symbols))
-                    },
-                )
-        }
-        CompileType::List(l) => contains_atomic(l.element_type, symbols),
-        _ => false,
-    }
+    mlc_core::ast::types::contains_atomic(ty, symbols)
 }

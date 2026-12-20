@@ -372,6 +372,7 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
                     TempParam {
                         attributes: Vec::new(),
                         environment: false,
+                        binding: mlc_syntax::parser::out::ParamBinding::Val,
                         name: "self".into(),
                         name_span: *span,
                         ty: None,

@@ -320,6 +320,7 @@ impl BuiltinModule {
                             .map(|(name, ty)| TempParam {
                                 attributes: Vec::new(),
                                 environment: false,
+                                binding: mlc_syntax::parser::out::ParamBinding::Val,
                                 name: name.into(),
                                 name_span: span,
                                 ty: Some(ty),

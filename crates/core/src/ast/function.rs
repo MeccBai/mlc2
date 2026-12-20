@@ -57,7 +57,7 @@ pub struct FuncSymbol {
     pub span: Span,
     pub name: String,
     pub params: Vec<(TypeIndex, String)>,
-    pub parameter_spans: Vec<Span>,
+    pub parameter_bindings: Vec<(Span, crate::parser::out::ParamBinding)>,
     pub environment: usize,
     pub ret_type: Option<TypeIndex>,
     pub generics: Vec<String>,
@@ -92,7 +92,7 @@ pub struct InterfaceSymbol {
     pub generic_map: HashMap<String, GenericIndex>,
     pub name: String,
     pub params: Vec<(TypeIndex, String)>,
-    pub parameter_spans: Vec<Span>,
+    pub parameter_bindings: Vec<(Span, crate::parser::out::ParamBinding)>,
     pub environment: usize,
     pub ret_type: Option<TypeIndex>,
 }
@@ -174,10 +174,10 @@ impl FuncSymbol {
             .iter()
             .filter(|param| param.environment)
             .count();
-        let parameter_spans = prototype
+        let parameter_bindings = prototype
             .params
             .iter()
-            .map(|param| param.name_span)
+            .map(|param| (param.name_span, param.binding))
             .collect();
         let mut const_signature = None;
         let (params, ret_type) = if const_generics.is_empty() {
@@ -210,7 +210,7 @@ impl FuncSymbol {
                 span: name_span,
                 name,
                 params,
-                parameter_spans,
+                parameter_bindings,
                 environment,
                 ret_type,
                 generics,
@@ -232,7 +232,8 @@ impl FuncBody {
         symbols: &mut dyn Resolution,
     ) -> Self {
         let symbol = symbols.get_function_regular(index).clone();
-        let parameters = bindings::source_parameters(&symbol.params, &symbol.parameter_spans, None);
+        let parameters =
+            bindings::source_parameters(&symbol.params, &symbol.parameter_bindings, None, symbols);
         let (body, tail) = if let Some(prototype) = prototype {
             let mut context = bindings::context(
                 config,
@@ -355,10 +356,10 @@ impl InterfaceSymbol {
             .iter()
             .filter(|param| param.environment)
             .count();
-        let parameter_spans = prototype
+        let parameter_bindings = prototype
             .params
             .iter()
-            .map(|param| param.name_span)
+            .map(|param| (param.name_span, param.binding))
             .collect();
         let (params, ret_type) = bindings::signature(
             config,
@@ -485,7 +486,7 @@ impl InterfaceSymbol {
                 span: name_span,
                 name,
                 params,
-                parameter_spans,
+                parameter_bindings,
                 environment,
                 ret_type,
                 const_generics,
@@ -516,8 +517,12 @@ impl Interface {
         let receiver = symbol
             .receiver_type
             .map(|ty| (ty, symbol.receiver_span.unwrap_or(symbol.span)));
-        let parameters =
-            bindings::source_parameters(&symbol.params, &symbol.parameter_spans, receiver);
+        let parameters = bindings::source_parameters(
+            &symbol.params,
+            &symbol.parameter_bindings,
+            receiver,
+            symbols,
+        );
         let (body, tail) = if let Some(prototype) = prototype {
             let mut context = bindings::context(
                 config,

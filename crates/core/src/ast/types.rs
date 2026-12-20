@@ -531,3 +531,31 @@ mod tests;
 
 #[cfg(test)]
 mod layout_tests;
+
+/// Atomic storage embedded by value. References point to separate storage.
+pub fn contains_atomic(ty: TypeIndex, symbols: &dyn TypeLookup) -> bool {
+    use crate::ast::attribute::UnitAttribute;
+    if ty.is_empty() {
+        return false;
+    }
+    match symbols.get_type(ty).unqualified(symbols) {
+        CompileType::Unit(u) => {
+            u.attributes.contains(&UnitAttribute::Atomic)
+                || u.variant.as_ref().map_or_else(
+                    || {
+                        u.members
+                            .iter()
+                            .any(|m| contains_atomic(m.member_type, symbols))
+                    },
+                    |union| {
+                        union
+                            .candidates
+                            .iter()
+                            .any(|ty| contains_atomic(*ty, symbols))
+                    },
+                )
+        }
+        CompileType::List(l) => contains_atomic(l.element_type, symbols),
+        _ => false,
+    }
+}

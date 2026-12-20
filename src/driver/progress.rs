@@ -80,7 +80,6 @@ impl Progress {
     pub fn target_finished(&self, artifact: Option<&std::path::Path>) {
         let mut state = self.state();
         if let Some(artifact) = artifact {
-            self.erase_line();
             crate::output::info(format!(
                 "{} {}",
                 "Built".bright_green(),
@@ -163,21 +162,13 @@ impl Progress {
                 state.stage
             )
         };
-        let _ = write!(io::stderr().lock(), "\r{message:<72}");
-        let _ = io::stderr().flush();
+        crate::output::draw_progress(&message);
     }
 
     pub fn clear(&self) {
         let guard = self.state();
-        if !guard.stage.is_empty() {
-            self.erase_line();
-        }
-    }
-
-    fn erase_line(&self) {
-        if self.terminal {
-            let _ = write!(io::stderr().lock(), "\r{:72}\r", "");
-            let _ = io::stderr().flush();
+        if self.terminal && !guard.stage.is_empty() {
+            crate::output::clear_progress();
         }
     }
 
