@@ -38,6 +38,7 @@ impl Client {
             json!({"capabilities":{"workspace":{"diagnostics":{"refreshSupport":refresh}}}}),
         );
         assert_eq!(result["capabilities"]["hoverProvider"], true);
+        assert_eq!(result["capabilities"]["documentFormattingProvider"], true);
         client
     }
     fn send(&mut self, value: Value) {
@@ -985,4 +986,30 @@ export driver func generate()->std::reflection::Code<std::reflection::Function>{
     ));
     build();
     assert!(hover_value(&mut client, &sub_uri, &body, "value=").contains("i32"));
+}
+
+#[test]
+fn formatting_uses_unsaved_text_and_utf16_ranges() {
+    let mut client = Client::new();
+    let doc = json!({"uri":"untitled:format.mml"});
+    let request = json!({"textDocument":doc,"options":{"insertSpaces":true,"tabSize":4}});
+    let source = "func f(){val s=\"😀\";}";
+    client.notify(
+        "textDocument/didChange",
+        json!({"textDocument":doc,"contentChanges":[{"text":source}]}),
+    );
+    let edits = client.request("textDocument/formatting", request.clone());
+    assert_eq!(
+        edits[0]["range"]["end"],
+        json!({"line":0,"character":source.encode_utf16().count()})
+    );
+    assert_eq!(edits[0]["newText"], mlc_formatter::format(source).unwrap());
+    client.notify(
+        "textDocument/didChange",
+        json!({"textDocument":doc,"contentChanges":[{"text":edits[0]["newText"]}]}),
+    );
+    assert_eq!(
+        client.request("textDocument/formatting", request),
+        json!([])
+    );
 }

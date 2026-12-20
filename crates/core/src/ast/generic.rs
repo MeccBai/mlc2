@@ -94,7 +94,7 @@ pub enum GenericTypeRequire {
 static TYPE_REQUIRE_MAP: LazyLock<HashMap<&'static str, GenericTypeRequire>> =
     LazyLock::new(|| {
         let mut m = HashMap::new();
-        m.insert("is_integer", GenericTypeRequire::Integer);
+        m.insert("is_int", GenericTypeRequire::Integer);
         m.insert("is_float", GenericTypeRequire::Float);
         m.insert("is_signed", GenericTypeRequire::Signed);
         m.insert("max_bits", GenericTypeRequire::MaxBits(0));
@@ -130,6 +130,11 @@ fn supports_operator(
 }
 
 impl GenericTypeRequire {
+    fn builtin(path: &TempPath) -> Option<&str> {
+        let [name] = path.segments.as_slice() else { return None };
+        name.strip_prefix("generic_")
+    }
+
     pub fn convert(ident: &str) -> Option<Self> {
         TYPE_REQUIRE_MAP.get(ident).cloned()
     }
@@ -140,8 +145,7 @@ impl GenericTypeRequire {
         span: Span,
     ) -> Option<Self> {
         let (name, arg) = prototype;
-        let seg = name.segments;
-        if seg.len() != 3 || seg[0] != "std" || seg[1] != "generic" {
+        let Some(ident) = Self::builtin(&name) else {
             config.submit_error(
                 CompileError::Resolve(ResolveError::Constraint(
                     ConstraintError::InvalidRequirement,
@@ -149,9 +153,9 @@ impl GenericTypeRequire {
                 span,
             );
             return None;
-        }
+        };
 
-        if seg[2] == "operator" {
+        if ident == "operator" {
             let tag = arg
                 .as_deref()
                 .ok_or(ConstraintError::NoArgument)
@@ -168,7 +172,7 @@ impl GenericTypeRequire {
                 }
             };
         }
-        let Some(require) = Self::convert(&seg[2]) else {
+        let Some(require) = Self::convert(ident) else {
             config.submit_error(
                 CompileError::Resolve(ResolveError::Constraint(ConstraintError::NoRequirements)),
                 span,
@@ -295,7 +299,7 @@ impl GenericRequire {
             }
             let additions = match temp {
                 TempConstraints::Type { path, argument }
-                    if path.segments.starts_with(&["std".into(), "generic".into()]) =>
+                    if GenericTypeRequire::builtin(&path).is_some() =>
                 {
                     GenericTypeRequire::new(config, (path, argument), span)
                         .map(|rule| vec![Constraints::Type(rule)])

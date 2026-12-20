@@ -329,11 +329,12 @@ fn static_constraint_branches_only_report_the_selected_panic() {
     let source = r#"
 import std;
 import std::meta;
-generic Number { std::generic::is_integer; };
+generic Number { generic_is_int; };
 unit Point { x:i32; };
 Point::func new(x:i32)->Point { return Point{x}; }
+using fields = std::meta::members_of;
 macro<T> func verify!($self) {
-    static for member in std::meta::members_of<T>() {
+    static for member in fields<T>() {
         const generic_value = Number;
         static if std::meta::require_check(member.type, generic_value) {} else { std::meta::panic!("unexpected {}", std::meta::str(member.name)); }
         static match (member.type) { Number => {} _ => { std::meta::panic!(); } }
@@ -344,7 +345,7 @@ func main(){var value=Point::new(1);value.verify();}
 "#;
     let (_, result) = compile(source);
     assert!(result.status.success(), "{result:?}");
-    let (_, result) = compile(&source.replace("is_integer", "is_float"));
+    let (_, result) = compile(&source.replace("generic_is_int", "generic_is_float"));
     assert!(!result.status.success());
     assert!(
         String::from_utf8_lossy(&result.stderr).contains("unexpected x"),
@@ -364,11 +365,12 @@ fn reflected_argument_carries_its_declared_constraint() {
         r#"
 import std;
 import std::meta;
-generic Number { std::generic::is_integer; };
+generic Number { generic_is_int; };
 unit Point<T:Number> { x:T; };
 Point<i32>::func new(x:i32)->Point<i32> { return Point<i32>{x}; }
+using fields = std::meta::members_of;
 macro<T> func verify!($self) {
-    static for member in std::meta::members_of<T>() {
+    static for member in fields<T>() {
         const requirement = member.require;
         std::meta::assert(std::meta::require_check(member.type, requirement));
         static if std::meta::require_check(member.type, requirement) {} else {
@@ -388,8 +390,8 @@ fn constraint_containment_is_directional_and_understands_stronger_bounds() {
     let (_, result) = compile(
         r#"
 import std::meta;
-generic Weak { std::generic::is_integer; std::generic::min_bits<16>; };
-generic Strong { std::generic::is_integer; std::generic::min_bits<32>; };
+generic Weak { generic_is_int; generic_min_bits<16>; };
+generic Strong { generic_is_int; generic_min_bits<32>; };
 macro func test!(args:std::meta::Args) {
     const g = Strong;
     const implication: bool = std::meta::contain(g, Weak);
@@ -469,7 +471,7 @@ func main() {{ verify!(1); }}
 fn homogeneous_pack_inference_and_explicit_specialization() {
     let source = r#"
 import std::meta;
-generic Number {std::generic::is_integer;};
+generic Number {generic_is_int;};
 macro func<T:Number> sum!(args:std::meta::Pack<T>)->T {
     var result:T=0;
     static for arg in args {result+=arg;}

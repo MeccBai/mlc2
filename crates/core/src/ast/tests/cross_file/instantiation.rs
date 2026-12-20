@@ -274,7 +274,7 @@ fn imported_constraints_are_checked_using_cross_arena_types() {
         let mut b = ast(
             1,
             "b",
-            "export generic Number { std::generic::is_integer; };",
+            "export generic Number { generic_is_int; };",
         );
         publish(&mut package, &mut b);
         package.set_imports(FileId::new(2), [FileId::new(1)]);

@@ -6,7 +6,7 @@ use crate::{
 use mlc_syntax::lexer::Lexed;
 use std::ops::Range;
 
-pub(super) const WIDTH: usize = 32;
+pub(super) const WIDTH: usize = 48;
 
 pub(super) fn simple_width(source: &str, lexed: &Lexed, range: Range<usize>) -> usize {
     let mut previous = None;

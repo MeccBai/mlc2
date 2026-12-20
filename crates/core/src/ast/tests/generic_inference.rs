@@ -80,9 +80,9 @@ fn associated_inference_preserves_diagnostics() {
             "Type mismatch",
         ),
         (
-            "generic Integer { std::generic::is_integer; }; pub Base::func<T:Integer> f(a:T) {}",
+            "generic Integer { generic_is_int; }; pub Base::func<T:Integer> f(a:T) {}",
             "Base::f(1.0);",
-            "std::generic::is_integer",
+            "generic_is_int",
         ),
     ] {
         let source = format!("unit Base {{}}; {declaration} func main() {{ {call} }}");
@@ -95,7 +95,7 @@ fn associated_inference_preserves_diagnostics() {
 #[test]
 fn infers_swap_references_and_reuses_the_explicit_instance() {
     let ast = valid(
-        "generic Base { std::generic::is_integer; }; func<T:Base> swap(a:$mut T,b:$mut T) { var temporary = $a; $a = $b; $b = temporary; } func main() { var a = 1; var b = 2; swap(@mut a,@mut b); swap<i32>(@mut a,@mut b); }",
+        "generic Base { generic_is_int; }; func<T:Base> swap(a:$mut T,b:$mut T) { var temporary = $a; $a = $b; $b = temporary; } func main() { var a = 1; var b = 2; swap(@mut a,@mut b); swap<i32>(@mut a,@mut b); }",
     );
     assert_eq!(ast.symbols.instances.functions.len(), 1);
 }
@@ -126,8 +126,8 @@ fn inference_rejects_conflicts_missing_parameters_and_constraints() {
             "Cannot infer generic parameter `T`",
         ),
         (
-            "generic Integer { std::generic::is_integer; }; func<T:Integer> f(x:T) {} func main() { f(1.0); }",
-            "std::generic::is_integer",
+            "generic Integer { generic_is_int; }; func<T:Integer> f(x:T) {} func main() { f(1.0); }",
+            "generic_is_int",
         ),
         (
             "func<T> f(a:T,b:T) {} func main() { f(1); }",

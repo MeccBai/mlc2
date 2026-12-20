@@ -377,3 +377,46 @@ mod tests {
         );
     }
 }
+
+pub fn is_type_predicate(name: &str) -> bool {
+    matches!(
+        name,
+        "is_enum" | "is_unit" | "is_union" | "is_base" | "is_ref" | "is_func"
+    )
+}
+pub fn is_meta_intrinsic(name: &str) -> bool {
+    is_type_predicate(name)
+        || matches!(
+            name,
+            "str"
+                | "name"
+                | "type_name"
+                | "members_of"
+                | "options_of"
+                | "variants_of"
+                | "insert"
+                | "value_check"
+                | "replace"
+                | "assert"
+                | "require_check"
+                | "require_ref_check"
+                | "auto_call"
+                | "contain"
+        )
+}
+pub fn is_macro_symbol(name: &str) -> bool {
+    is_meta_intrinsic(name)
+        || matches!(
+            name,
+            "Args"
+                | "Pack"
+                | "Unsafe"
+                | "panic"
+                | "Type"
+                | "Arg"
+                | "Name"
+                | "Generic"
+                | "Types"
+                | "Values"
+        )
+}

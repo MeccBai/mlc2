@@ -6,15 +6,15 @@ import std;
 using _ = std::println;
 
 generic Integer {
-    std::generic::is_integer;
+    generic_is_int;
 };
 
 generic Signed {
-    std::generic::is_signed;
+    generic_is_signed;
 };
 
 generic Wide {
-    std::generic::min_bits < 32 >;
+    generic_min_bits < 32 >;
 };
 
 generic SignedInteger = Wide && Integer && Signed;

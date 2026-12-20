@@ -5,7 +5,7 @@ use mlc_syntax::{
     parser::out::TempModule,
 };
 
-const WIDTH: usize = 30;
+use crate::wrap::WIDTH;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Style {
@@ -150,8 +150,7 @@ pub(super) fn plan(source: &str, lexed: &Lexed, module: &TempModule) -> Vec<Acti
             Style::Arm => {
                 comment_break
                     || child_multiline
-                    || crate::wrap::simple_width(source, lexed, open..close + 1)
-                        > crate::wrap::WIDTH
+                    || crate::wrap::simple_width(source, lexed, open..close + 1) > WIDTH
             }
             _ => comment_break || (!nested_single && widths[close] - widths[open + 1] > WIDTH),
         };

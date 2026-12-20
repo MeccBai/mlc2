@@ -19,7 +19,7 @@ macro func show_each!(label:str, values:std::meta::Args<std::fmt::Display>) {
 }
 
 
-generic Integer { std::generic::is_integer; };
+generic Integer { generic_is_int; };
 
 macro func<T:Integer> sum!(values:std::meta::Pack<T>) -> T {
     var total:T = 0;

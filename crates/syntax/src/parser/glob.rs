@@ -163,7 +163,7 @@ where
         });
 
     // Keep the final identifier's span for diagnostics and editor navigation.
-    let inferred_alias = super::split::path_segment()
+    let inferred_alias = super::split::ident()
         .then_ignore(operator(Token::ColonColon))
         .repeated()
         .collect::<Vec<_>>()

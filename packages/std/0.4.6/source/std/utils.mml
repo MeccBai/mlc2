@@ -8,21 +8,21 @@ doc {
     summary: "An integer of any width or signedness.",
 }
 export generic Integer {
-    std::generic::is_integer;
+    generic_is_int;
 };
 
 doc {
     summary: "A floating-point number.",
 }
 export generic Float {
-    std::generic::is_float;
+    generic_is_float;
 };
 
 doc {
     summary: "A type supporting addition with another value of the same type.",
 }
 export generic Addable {
-    std::generic::operator<Add>;
+    generic_operator<Add>;
 };
 
 doc {
@@ -30,16 +30,16 @@ doc {
 }
 export generic Arithmetic {
     Addable;
-    std::generic::operator<Sub>;
-    std::generic::operator<Mul>;
-    std::generic::operator<Div>;
+    generic_operator<Sub>;
+    generic_operator<Mul>;
+    generic_operator<Div>;
 };
 
 doc {
     summary: "A type supporting equality comparison.",
 }
 export generic Equatable {
-    std::generic::operator<Eq>;
+    generic_operator<Eq>;
 };
 
 doc {
@@ -47,10 +47,10 @@ doc {
 }
 export generic Comparable {
     Equatable;
-    std::generic::operator<Less>;
-    std::generic::operator<LessEq>;
-    std::generic::operator<Great>;
-    std::generic::operator<GreatEq>;
+    generic_operator<Less>;
+    generic_operator<LessEq>;
+    generic_operator<Great>;
+    generic_operator<GreatEq>;
 };
 
 doc {

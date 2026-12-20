@@ -127,7 +127,7 @@ fn composed_constraints_keep_export_visibility_and_cross_file_signature_identity
     let mut owner = ast(
         1,
         "owner",
-        "generic Hidden{std::generic::is_integer;}export generic Integer=Hidden;export generic Reader{pub func read($self)->i32;}",
+        "generic Hidden{generic_is_int;}export generic Integer=Hidden;export generic Reader{pub func read($self)->i32;}",
     );
     publish(&mut package, &mut owner);
     package.set_imports(FileId::new(2), [FileId::new(1)]);

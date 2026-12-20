@@ -109,7 +109,7 @@ func main() -> i32 {
 ```text
 import std::meta;
 
-generic Integer { std::generic::is_integer; };
+generic Integer { generic_is_int; };
 
 macro func<T:Integer> sum!(values:std::meta::Pack<T>) -> T {
     var total:T = 0;
@@ -326,3 +326,13 @@ func main()->i32 { return generated(); }
 - `Code<Module>` 可返回多条声明。指定单一类型时必须返回一条匹配的声明。禁止生成 import、inject、Driver 入口和属性声明。
 - 同一文件的调用互相独立，结果按源码顺序追加。Driver 不能通过可达调用执行 IO、FFI 或函数指针调用。
 - `std::ctfe::error!()` 或 `std::ctfe::error!(text)` 终止当前求值并报告错误。成功时使用 `--ctfe-out` 查看打印内容。
+
+## 元编程符号的别名
+
+宏在定义处解析别名。可以使用批量 `using`，也可以通过 `export using` 转导出单个符号。
+
+```mml
+import std::meta;
+using _ = {std::meta::Args, std::meta::Pack, std::meta::members_of};
+export using Arguments = std::meta::Args;
+```

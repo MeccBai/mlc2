@@ -30,13 +30,13 @@ fn generic_requirement_errors_keep_their_original_span() {
             ConstraintError::InvalidRequirement,
         ),
         (
-            "std::generic::unknown",
+            "generic_unknown",
             None,
             ConstraintError::NoRequirements,
         ),
-        ("std::generic::max_bits", None, ConstraintError::NoArgument),
+        ("generic_max_bits", None, ConstraintError::NoArgument),
         (
-            "std::generic::is_integer",
+            "generic_is_int",
             Some("1"),
             ConstraintError::InvalidArgument,
         ),
@@ -63,7 +63,7 @@ fn valid_generic_requirement_does_not_submit_an_error() {
     assert_eq!(
         GenericTypeRequire::new(
             &mut config,
-            (path("std::generic::max_bits"), Some("16".into())),
+            (path("generic_max_bits"), Some("16".into())),
             span,
         ),
         Some(GenericTypeRequire::MaxBits(16))
@@ -83,7 +83,7 @@ fn generic_conversion_uses_requirement_span() {
         name_span: span,
         requirements: vec![(
             TempConstraints::Type {
-                path: path("std::generic::unknown"),
+                path: path("generic_unknown"),
                 argument: None,
             },
             span,

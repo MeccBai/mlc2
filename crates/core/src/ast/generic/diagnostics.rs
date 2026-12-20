@@ -66,32 +66,32 @@ impl GenericIndex {
                     let (name, reason) = match rule {
                         GenericTypeRequire::Operator(op) => (
                             format!(
-                                "std::generic::operator<{}>",
+                                "generic_operator<{}>",
                                 crate::ast::attribute::operator_name(op)
                             ),
                             "the type must support this operator unambiguously".into(),
                         ),
                         GenericTypeRequire::Integer => (
-                            "std::generic::is_integer".into(),
+                            "generic_is_int".into(),
                             "an integer type is required".into(),
                         ),
                         GenericTypeRequire::Float => (
-                            "std::generic::is_float".into(),
+                            "generic_is_float".into(),
                             "a floating-point type is required".into(),
                         ),
                         GenericTypeRequire::Signed => (
-                            "std::generic::is_signed".into(),
+                            "generic_is_signed".into(),
                             "a signed numeric type is required".into(),
                         ),
                         GenericTypeRequire::MinBits(bits) => (
-                            format!("std::generic::min_bits({bits})"),
+                            format!("generic_min_bits<{bits}>"),
                             format!(
                                 "requires at least {bits} bits, but the type has {} bits",
                                 param.size(symbols) * 8
                             ),
                         ),
                         GenericTypeRequire::MaxBits(bits) => (
-                            format!("std::generic::max_bits({bits})"),
+                            format!("generic_max_bits<{bits}>"),
                             format!(
                                 "requires at most {bits} bits, but the type has {} bits",
                                 param.size(symbols) * 8

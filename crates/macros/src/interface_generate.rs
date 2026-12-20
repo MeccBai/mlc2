@@ -4,12 +4,13 @@ use super::*;
 
 impl Expander<'_> {
     pub(super) fn imports_meta(&self, owner: usize) -> bool {
-        self.plan.targets[owner].requires.iter().any(|id| {
-            matches!(
-                self.plan.targets[*id].input,
-                TargetInput::Builtin(mlc_core::ast::builtins::BuiltinModule::Meta)
-            )
-        })
+        self.meta_owners.contains(&owner)
+            || self.plan.targets[owner].visible_imports.iter().any(|id| {
+                matches!(
+                    self.plan.targets[*id].input,
+                    TargetInput::Builtin(mlc_core::ast::builtins::BuiltinModule::Meta)
+                )
+            })
     }
 
     pub(super) fn macro_interface_generate(

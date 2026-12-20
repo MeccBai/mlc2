@@ -71,14 +71,14 @@ fn independent_parameters_are_not_confused() {
 #[test]
 fn constrained_unit_defers_check_until_arguments_are_concrete() {
     concrete_signature(
-        "generic Number { std::generic::is_integer; }; unit Box<T:Number> { pub value:T; }; func<T> same(a:Box<T>) -> Box<T> { return a; } func main() { var result = same<i32>(Box<i32>{1}); }",
+        "generic Number { generic_is_int; }; unit Box<T:Number> { pub value:T; }; func<T> same(a:Box<T>) -> Box<T> { return a; } func main() { var result = same<i32>(Box<i32>{1}); }",
         "Box<i32>",
     );
 }
 
 semantic_case!(
     concrete_application_still_checks_constraint,
-    "generic Number { std::generic::is_integer; }; unit Box<T:Number> { value:T; }; func<T> make() { var box = Box<T>{true}; } func main() { make<bool>(); }"
+    "generic Number { generic_is_int; }; unit Box<T:Number> { value:T; }; func<T> make() { var box = Box<T>{true}; } func main() { make<bool>(); }"
 );
 
 #[test]

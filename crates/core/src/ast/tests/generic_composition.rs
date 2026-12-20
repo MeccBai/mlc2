@@ -14,7 +14,7 @@ fn composition_flattens_deduplicates_and_accepts_all_operand_orders() {
         "(Integer && Wide) && (Signed && Integer)",
     ] {
         let source = format!(
-            "generic Combined = {terms};generic Again = Combined && Integer && Combined;generic Wide {{std::generic::min_bits<32>;}};generic Signed {{std::generic::is_signed;}};generic Integer {{std::generic::is_integer;}};func<T:Again> identity(value:T)->T{{return value;}}func main(){{var value=identity(42);}}"
+            "generic Combined = {terms};generic Again = Combined && Integer && Combined;generic Wide {{generic_min_bits<32>;}};generic Signed {{generic_is_signed;}};generic Integer {{generic_is_int;}};func<T:Again> identity(value:T)->T{{return value;}}func main(){{var value=identity(42);}}"
         );
         let ast = valid(&source);
         let index = ast
@@ -43,7 +43,7 @@ fn every_merged_requirement_is_enforced_on_instantiation() {
         "identity(1.5)",
     ] {
         let source = format!(
-            "generic SignedInteger=Integer && Signed && Wide;generic Integer{{std::generic::is_integer;}};generic Signed{{std::generic::is_signed;}};generic Wide{{std::generic::min_bits<32>;}};func<T:SignedInteger> identity(value:T)->T{{return value;}}func main(){{var value={call};}}"
+            "generic SignedInteger=Integer && Signed && Wide;generic Integer{{generic_is_int;}};generic Signed{{generic_is_signed;}};generic Wide{{generic_min_bits<32>;}};func<T:SignedInteger> identity(value:T)->T{{return value;}}func main(){{var value={call};}}"
         );
         let ast = invalid_semantics(&source);
         assert!(matches!(
@@ -58,17 +58,17 @@ fn every_merged_requirement_is_enforced_on_instantiation() {
 #[test]
 fn conflicting_compositions_fail_without_instantiation() {
     for declarations in [
-        "generic Integer{std::generic::is_integer;}generic Float{std::generic::is_float;}generic Impossible=Integer && Float;",
-        "generic Integer{std::generic::is_integer;}generic Float{std::generic::is_float;}generic Impossible=Float && Integer;",
-        "generic Low{std::generic::min_bits<32>;}generic High{std::generic::max_bits<16>;}generic Impossible=High && Low;",
-        "generic Number{std::generic::is_float;}generic Small{std::generic::max_bits<16>;}generic Impossible=Small && Number;",
-        "generic Number{std::generic::is_integer;}generic Range{std::generic::min_bits<9>;std::generic::max_bits<15>;}generic Impossible=Number && Range;",
+        "generic Integer{generic_is_int;}generic Float{generic_is_float;}generic Impossible=Integer && Float;",
+        "generic Integer{generic_is_int;}generic Float{generic_is_float;}generic Impossible=Float && Integer;",
+        "generic Low{generic_min_bits<32>;}generic High{generic_max_bits<16>;}generic Impossible=High && Low;",
+        "generic Number{generic_is_float;}generic Small{generic_max_bits<16>;}generic Impossible=Small && Number;",
+        "generic Number{generic_is_int;}generic Range{generic_min_bits<9>;generic_max_bits<15>;}generic Impossible=Number && Range;",
         "generic First{pub func get($self)->i32;}generic Second{pub func get($self)->f64;}generic Impossible=First && Second;",
         "generic First{pub func get($self,x:i32);}generic Second{pub func get($self,x:f64);}generic Impossible=First && Second;",
         "generic First{pub func get($self);}generic Second{pub func get($mut self);}generic Impossible=First && Second;",
         "unit A{};unit B{};generic First{pub func get($self,x:A);}generic Second{pub func get($self,x:B);}generic Impossible=First && Second;",
-        "generic Impossible{std::generic::is_integer;std::generic::is_float;}",
-        "generic Low{std::generic::min_bits<9>;}generic High{std::generic::max_bits<15>;}generic Impossible=Low && High;",
+        "generic Impossible{generic_is_int;generic_is_float;}",
+        "generic Low{generic_min_bits<9>;}generic High{generic_max_bits<15>;}generic Impossible=Low && High;",
     ] {
         let ast = invalid_semantics(declarations);
         assert!(
@@ -119,6 +119,6 @@ fn compatible_interface_requirements_merge_and_ignore_parameter_names() {
 #[test]
 fn aliases_and_qualified_local_names_resolve_during_lowering() {
     valid(
-        "using Alias=Base;generic Derived=Alias && Base;generic Base{std::generic::is_integer;}func<T:Derived> accept(value:T){}func main(){accept(42);}",
+        "using Alias=Base;generic Derived=Alias && Base;generic Base{generic_is_int;}func<T:Derived> accept(value:T){}func main(){accept(42);}",
     );
 }

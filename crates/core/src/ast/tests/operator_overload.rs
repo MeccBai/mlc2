@@ -195,24 +195,24 @@ pub Table::func at($self, i:i32, env offset:i32) -> i32 {
 fn generic_operator_requirements() {
     valid(&format!(
         r#"{ADD}
-        generic Addable {{ std::generic::operator<Add>; }};
-        generic Numeric {{ std::generic::is_integer; }};
+        generic Addable {{ generic_operator<Add>; }};
+        generic Numeric {{ generic_is_int; }};
         generic Both = Addable && Numeric;
         func<T:Addable> sum(a:T,b:T)->T{{return a+b;}}
         func<T:Both> twice(a:T)->T{{return a+a;}}
         func main(){{val p=sum(Point{{1}},Point{{2}});val f=sum(1.0,2.0);val n=twice(3);}}"#
     ));
-    valid("generic Read {std::generic::operator<Index>;} generic Write {std::generic::operator<IndexMut>;}
+    valid("generic Read {generic_operator<Index>;} generic Write {generic_operator<IndexMut>;}
         func<T:Read> read(x:T){} func<T:Write> write(x:T){} func main(){var a:[i32:2]=[1,2];read(a);write(a);}");
     for tag in ["Add", "Eq", "Index", "IndexMut"] {
         let ast = invalid_semantics(&format!(
-            "unit Empty {{}}; generic Bound {{std::generic::operator<{tag}>;}} func<T:Bound> test(x:T){{}} func main(){{test(Empty{{}});}}"
+            "unit Empty {{}}; generic Bound {{generic_operator<{tag}>;}} func<T:Bound> test(x:T){{}} func main(){{test(Empty{{}});}}"
         ));
         assert!(
-            matches!(ast.config.error_handle().first_error(),Some(CompileError::IllegalUse(IllegalUseError::RequirementUnmet{requirement,..})) if requirement==format!("std::generic::operator<{tag}>")),
+            matches!(ast.config.error_handle().first_error(),Some(CompileError::IllegalUse(IllegalUseError::RequirementUnmet{requirement,..})) if requirement==format!("generic_operator<{tag}>")),
             "{:?}",
             ast.config.error_handle()
         );
     }
-    invalid_semantics("generic Invalid {std::generic::operator<Unknown>;}");
+    invalid_semantics("generic Invalid {generic_operator<Unknown>;}");
 }

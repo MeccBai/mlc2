@@ -26,6 +26,8 @@ fn inferred_using_expands_to_individual_path_aliases() {
 fn inferred_using_rejects_empty_groups_and_non_paths() {
     for source in [
         "using _ = {};",
+        "using _ = std::macro::Args;",
+        "using _ = std::generic::is_integer;",
         "using _ = std::Vec<i32>;",
         "using _ = {a::B, c::D<i32>};",
         "using _ = $a::B;",
@@ -235,7 +237,7 @@ fn rejects_exported_global_variables() {
 #[test]
 fn parses_explicit_generics_method_mutability_enum_and_c_abi() {
     let module = parse_ok(
-        "generic number { std::generic::is_integer; }; \
+        "generic number { generic_is_int; }; \
          #[c_abi]# func<T:number> identity(value:T) -> T { return value; } \
          unit Point { x:i32; }; Point::func set($mut self, value:i32) {} \
          enum State { Waiting, Running };",
@@ -303,14 +305,14 @@ fn generic_interface_requirement_has_only_a_symbol() {
 
 #[test]
 fn preserves_generic_requirement_and_constraint_spans() {
-    let source = "generic G { std::generic::max_bits<16>; func verify($self); }; unit U<T:G> {};";
+    let source = "generic G { generic_max_bits<16>; func verify($self); }; unit U<T:G> {};";
     let module = parse_ok(source);
     let TempGlobalStmt::Generic(generic) = &module[0].0 else {
         panic!("expected a generic declaration");
     };
     assert_eq!(
         &source[generic.requirements[0].1.into_range()],
-        "std::generic::max_bits<16>;"
+        "generic_max_bits<16>;"
     );
     assert_eq!(
         &source[generic.requirements[1].1.into_range()],
@@ -442,7 +444,7 @@ fn temp_dump_covers_every_global_item() {
     let module = parse_ok(
         "import std::io; unit Point { x:i32; }; func run() {} \
          Point::func get($self) {} using Number = i32; \
-         generic Numeric { std::generic::is_integer; }; \
+         generic Numeric { generic_is_int; }; \
          enum State { Ready }; global var count:i32 = 0;",
     );
     let labels = [

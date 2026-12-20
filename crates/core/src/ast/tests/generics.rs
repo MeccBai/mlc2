@@ -10,11 +10,11 @@ valid_case!(
 );
 valid_case!(
     integer_constraint_accepts_integer,
-    "generic Number { std::generic::is_integer; }; func<T:Number> identity(a:T) -> T { return a; } func main() { var a = identity<i32>(1); }"
+    "generic Number { generic_is_int; }; func<T:Number> identity(a:T) -> T { return a; } func main() { var a = identity<i32>(1); }"
 );
 valid_case!(
     combined_numeric_constraints,
-    "generic Small { std::generic::is_integer; std::generic::max_bits<16>; }; func<T:Small> identity(a:T) -> T { return a; } func main() { var x:i8 = 1; var result = identity<i8>(x); }"
+    "generic Small { generic_is_int; generic_max_bits<16>; }; func<T:Small> identity(a:T) -> T { return a; } func main() { var x:i8 = 1; var result = identity<i8>(x); }"
 );
 valid_case!(
     generic_reference_function,
@@ -69,7 +69,7 @@ semantic_case!(
 );
 semantic_case!(
     generic_constraint_rejects_boolean,
-    "generic Number { std::generic::is_integer; }; func<T:Number> value(a:T) -> T { return a; } func main() { value<bool>(true); }"
+    "generic Number { generic_is_int; }; func<T:Number> value(a:T) -> T { return a; } func main() { value<bool>(true); }"
 );
 semantic_case!(
     generic_unit_argument_count,

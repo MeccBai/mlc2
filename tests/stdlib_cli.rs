@@ -421,7 +421,7 @@ func main() -> i32 {{ if (ready<Cursor>(Cursor{{0}})) {{ return 0; }} return 1; 
 fn parameterized_requirements_instantiate_iterator_and_nested_bounds() {
     let source = r#"
 import std::collection;
-generic Integer { std::generic::is_integer; };
+generic Integer { generic_is_int; };
 generic Item<T: Integer> { func get($self) -> T; };
 generic Wrapped<I: Item<T>, T> { func inner($self) -> I; };
 unit Counter { pub current:i32; };
@@ -769,8 +769,8 @@ fn composed_numeric_and_display_constraints_run() {
 import std;
 import std::fmt;
 generic PrintableInteger = std::fmt::Display && (Wide && Integer);
-generic Integer {std::generic::is_integer;}
-generic Wide {std::generic::min_bits<32>;}
+generic Integer {generic_is_int;}
+generic Wide {generic_min_bits<32>;}
 func<T:PrintableInteger> twice(value:T)->T{return value+value;}
 func main()->i32 {
     std::println!("answer={}",twice(21));
@@ -965,13 +965,22 @@ fn runtime_safety_reports_reason_without_location() {
         ("var a=[1,2]; var i=2; a[i]=1;", "array index out of bounds"),
         ("var y=0; var x=1/y;", "division by zero"),
         ("var x:u32=1; var y:u32=0; x %= y;", "division by zero"),
-        ("var x=(-2147483647-1); var y=-1; x /= y;", "signed division overflow (MIN / -1)"),
-        ("var x=(-2147483647-1); var y=-1; var r=x%y;", "signed remainder overflow (MIN % -1)"),
+        (
+            "var x=(-2147483647-1); var y=-1; x /= y;",
+            "signed division overflow (MIN / -1)",
+        ),
+        (
+            "var x=(-2147483647-1); var y=-1; var r=x%y;",
+            "signed remainder overflow (MIN % -1)",
+        ),
     ] {
         let (_, result) = compile(&format!("func main()->i32 {{\n{body}\nreturn 0;}}"), true);
         let stderr = String::from_utf8_lossy(&result.stderr);
         assert!(
-            !result.status.success() && stderr.lines().any(|line| line == format!("[Safe] {reason}")),
+            !result.status.success()
+                && stderr
+                    .lines()
+                    .any(|line| line == format!("[Safe] {reason}")),
             "{body}: {stderr}"
         );
     }
@@ -979,15 +988,18 @@ fn runtime_safety_reports_reason_without_location() {
 
 #[test]
 fn owned_receivers_and_result_payloads() {
-    for source in [r#"unit Point { pub x:i32; };
+    for source in [
+        r#"unit Point { pub x:i32; };
 pub Point::func read($self)->i32 {return self->x;}
 pub Point::func inc($mut self){self->x+=1;}
 pub Point::func get(self)->i32{return self.x;}
 pub Point::func bumped(mut self)->Point{self.x+=10;return self;}
-func main()->i32{var a=Point{1};a.inc();val b=a.bumped(); return b.get()+a.read()-14;}"#,r#"import std;
+func main()->i32{var a=Point{1};a.inc();val b=a.bumped(); return b.get()+a.read()-14;}"#,
+        r#"import std;
 func make()->std::Result<std::String,i32>{return std::Result{std::Success{std::String::from("moved")}};}
-func main()->i32{var r=make();var a=r.unwrap();std::println!("{}",a);return 0;}"#] {
-        let (_, result) = compile(source,true);
+func main()->i32{var r=make();var a=r.unwrap();std::println!("{}",a);return 0;}"#,
+    ] {
+        let (_, result) = compile(source, true);
         success(&result);
     }
 }
@@ -1288,7 +1300,7 @@ fn homogeneous_pack_runs_in_order_and_accepts_typed_empty_pack() {
     let (_, output) = compile(
         r#"
 import std::meta;
-generic Integer { std::generic::is_integer; };
+generic Integer { generic_is_int; };
 macro func<T:Integer> digits!(args:std::meta::Pack<T>)->T {
     var n:T=0;
     static for d in args { n=n*10+d; }
@@ -1373,7 +1385,7 @@ fn operator_constraint_dispatches_in_homogeneous_pack() {
     let (_, output) = compile(
         r#"
 import std::meta;
-generic Addable { std::generic::operator<Add>; };
+generic Addable { generic_operator<Add>; };
 unit Amount { pub n:i32; };
 #[operator(Add)]#
 pub Amount::func plus($self, other:$Amount)->Amount {return Amount{self->n+other->n};}
@@ -1523,7 +1535,10 @@ func main()->i32 {
 fn hash_map_rejects_keys_missing_equality_or_hash() {
     for (method, missing) in [
         ("api Key::func hash($self)->u64{return 1;}", "operator<Eq>"),
-        ("#[operator(Eq)]# api Key::func equals($self, other:$Key)->bool{return true;}", "hash"),
+        (
+            "#[operator(Eq)]# api Key::func equals($self, other:$Key)->bool{return true;}",
+            "hash",
+        ),
     ] {
         let source = format!(
             "import std; export unit Key {{pub n:i32;}}; {method}
@@ -1531,7 +1546,10 @@ fn hash_map_rejects_keys_missing_equality_or_hash() {
         );
         let (_, output) = compile(&source, false);
         let error = String::from_utf8_lossy(&output.stderr);
-        assert!(!output.status.success() && error.contains(missing), "{error}");
+        assert!(
+            !output.status.success() && error.contains(missing),
+            "{error}"
+        );
     }
 }
 
@@ -1641,9 +1659,13 @@ fn shared_owners_reject_rc_thread_transfer() {
         ("std::Rc<i32>", "a.clone()"),
         ("$std::Rc<i32>", "@a"),
         ("Nested", "Nested{a.clone()}"),
-        ("std::Arc<std::Rc<i32>>", "std::Arc<std::Rc<i32>>::new(a.clone())"),
+        (
+            "std::Arc<std::Rc<i32>>",
+            "std::Arc<std::Rc<i32>>::new(a.clone())",
+        ),
     ] {
-        let source = format!(r#"
+        let source = format!(
+            r#"
 import std;
 import std::thread;
 unit Nested {{ pub inner: std::Rc<i32>; }};
@@ -1653,10 +1675,14 @@ func main()->i32 {{
     var t=std::thread::spawn(function_get(read),{arg});
     return t.join();
 }}
-"#);
+"#
+        );
         let (_, out) = compile(&source, false);
         let err = String::from_utf8_lossy(&out.stderr);
-        assert!(!out.status.success() && err.contains("thread-local type"),"{ty}: {err}");
+        assert!(
+            !out.status.success() && err.contains("thread-local type"),
+            "{ty}: {err}"
+        );
     }
 }
 
@@ -1677,4 +1703,20 @@ func main()->i32{
 }
 "#;
     success(&compile(source, true).1);
+}
+
+#[test]
+fn meta_using_aliases() {
+    let (_, out) = compile(
+        "import std::meta; export using A = std::meta::Args;\n// main.mml\nimport provider; using X = provider::A; macro func f!(args:X){} func main(){f!(1,true);}",
+        false,
+    );
+    success(&out);
+    let (_, out) = compile(
+        "import std::meta; using _ = {std::meta::Args,std::meta::Pack,std::meta::members_of}; macro func f!(args:Pack<i32>){} func main(){f!(1,2);}",
+        false,
+    );
+    success(&out);
+    let (_, out) = compile("using _ = std::meta::Args; func main(){}", false);
+    assert!(!out.status.success());
 }

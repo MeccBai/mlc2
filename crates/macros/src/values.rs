@@ -3,13 +3,6 @@ use super::*;
 use mlc_core::ast::types::MacroType;
 use std::rc::Rc;
 
-pub(super) fn is_type_predicate(name: &str) -> bool {
-    matches!(
-        name,
-        "is_enum" | "is_unit" | "is_union" | "is_base" | "is_ref" | "is_func"
-    )
-}
-
 #[derive(Clone)]
 pub(crate) enum MacroValue {
     Args(MacroArgs),

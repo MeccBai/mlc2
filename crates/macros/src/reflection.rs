@@ -2,7 +2,7 @@ use super::*;
 
 #[path = "values.rs"]
 mod values;
-use values::is_type_predicate;
+use mlc_core::ast::builtins::{is_meta_intrinsic, is_type_predicate};
 pub(super) use values::{Evaluator, MacroArgs, MacroValue};
 
 pub(super) struct Reflection {
@@ -574,28 +574,7 @@ pub(super) fn intrinsic(callee: &TempCallee) -> Option<&str> {
         _ => return None,
     };
     match path.segments.as_slice() {
-        [std, module, name]
-            if std == "std"
-                && module == "meta"
-                && (is_type_predicate(name)
-                    || matches!(
-                        name.as_str(),
-                        "str"
-                            | "name"
-                            | "type_name"
-                            | "members_of"
-                            | "options_of"
-                            | "variants_of"
-                            | "insert"
-                            | "value_check"
-                            | "replace"
-                            | "assert"
-                            | "require_check"
-                            | "require_ref_check"
-                            | "auto_call"
-                            | "contain"
-                    )) =>
-        {
+        [std, module, name] if std == "std" && module == "meta" && is_meta_intrinsic(name) => {
             Some(name)
         }
         _ => None,

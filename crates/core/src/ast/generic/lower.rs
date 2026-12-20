@@ -90,7 +90,7 @@ impl GenericRequire {
                 else {
                     continue;
                 };
-                if path.segments.starts_with(&["std".into(), "generic".into()]) {
+                if GenericTypeRequire::builtin(path).is_some() {
                     continue;
                 }
                 let name = Self::reference_name(config, path, symbols);

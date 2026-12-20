@@ -2,13 +2,13 @@
 
 Import the standard library and optionally introduce local macro aliases:
 
-```text
+```mml
 import std;
 using _ = {std::format, std::print, std::println};
 
 func main() {
-    var message = format!("value = {}", 42);
-    print!("value = {}", 42);
+    val message = format!("value = {}", 42);
+    print!("{}", message.view());
     println!("; ready = {}", true);
     println!("");
 }

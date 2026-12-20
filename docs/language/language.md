@@ -521,7 +521,7 @@ func<T, I: std::collection::iter::IterClone<T>> current(iter: I) -> T {
 
 ```rust
 generic Integer {
-    std::generic::is_integer;
+    generic_is_int;
 }
 func<T:Integer> swap(a:$mut T,b:$mut T) {
     var temporary = $a;
@@ -542,18 +542,18 @@ func main() -> i32 {
 
 | 内置约束                   | 含义           |
 |----------------------------|----------------|
-| std::generic::is_integer;  | 整数类型       |
-| std::generic::is_float;    | 浮点类型       |
-| std::generic::is_signed;   | 有符号数值类型 |
-| std::generic::min_bits<N>; | 最小位宽       |
-| std::generic::max_bits<N>; | 最大位宽       |
-| std::generic::operator<Tag>; | 类型支持指定的运算符 |
+| generic_is_int;  | 整数类型       |
+| generic_is_float;    | 浮点类型       |
+| generic_is_signed;   | 有符号数值类型 |
+| generic_min_bits<N>; | 最小位宽       |
+| generic_max_bits<N>; | 最大位宽       |
+| generic_operator<Tag>; | 类型支持指定的运算符 |
 
 运算符标签与 `#[operator(Tag)]#` 共用，支持 `Add`、`Sub`、`Mul`、`Div`、`Mod`、`Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`、`Index` 和 `IndexMut`。算术和比较约束针对同类型操作数。整数和浮点数支持算术和比较，布尔和枚举支持相等、不等。数组支持两种下标操作，引用只有在指向可写数据时才满足 `IndexMut`。Unit 必须有唯一对应的重载，调用处仍检查可见性和 `env`。多个约束可以组合。
 
 ```rust
 generic Addable {
-    std::generic::operator<Add>;
+    generic_operator<Add>;
 }
 
 func<T:Addable> add(left:T, right:T) -> T {
@@ -565,16 +565,16 @@ func main() -> i32 {
 }
 ```
 
-这些约束名称由编译器识别，无需 import std::generic。
+这些约束名称由编译器识别，无需导入模块。
 一个 generic 内各要求同时满足；也可要求具体 Interface 签名。
 
 命名约束可使用 `&&` 合并，任意排列并支持括号分组：
 
 ```rust
 generic SignedInteger = Integer && Signed && Wide;
-generic Integer { std::generic::is_integer; }
-generic Signed { std::generic::is_signed; }
-generic Wide { std::generic::min_bits<32>; }
+generic Integer { generic_is_int; }
+generic Signed { generic_is_signed; }
+generic Wide { generic_min_bits<32>; }
 func<T:SignedInteger> twice(value:T)->T { return value+value; }
 func main()->i32 { return twice(21); }
 ```
@@ -1114,8 +1114,36 @@ func make() -> Option<Vec<i32>> {
 
 ## 21. Attribute 与 C ABI
 
-Attribute 必须写成 #[name,...]#，位于声明和可见性之前；支持多个 attribute 组。
-属性包括 `c_abi`、`unsafe`、`operator(...)`、`atomic`、`async` 和 `unlock`。未知名称产生 warning，重复名称按集合收束。
+属性写在声明和可见性修饰符之前。同组属性用逗号分隔，也可以连续写多组。例如下面的 Windows 实现保留了与其他平台相同的函数签名。
+
+```mml
+#[os(windows)]#
+#[no_warning]#
+func destroy(lock: $mut u64) {}
+```
+
+### 内建属性速查
+
+源码可写的内建属性共有 12 个。按名称计数，`c_abi` 在函数和类型上共用，`operator` 的各个标签算同一个属性。
+
+| 属性 | 适用位置 | 用途 |
+|---|---|---|
+| `#[os(windows)]#` | 顶层声明 | 按操作系统选择声明 |
+| `#[arch(aarch64)]#` | 顶层声明 | 按处理器架构选择声明 |
+| `#[abi(msvc)]#` | 顶层声明 | 按目标 ABI 选择声明 |
+| `#[c_abi]#` | 函数、方法、Unit | 使用 C 调用约定或 C 兼容布局。导出仍需显式写 `export` |
+| `#[unsafe]#` | 函数、方法 | 允许在函数体中调用 FFI 和要求 unsafe 的操作 |
+| `#[abort]#` | 函数、方法 | 声明调用不会正常返回。实现必须保证这一点，属性本身不会终止程序 |
+| `#[interrupt(WWDG_IRQHandler)]#` | [中断处理函数](embedded.md) | 绑定向量表中的处理符号，不能导出或直接调用 |
+| `#[operator(Add)]#` | Unit 方法 | 指定算术、比较或下标运算的实现 |
+| `#[atomic]#` | Unit、union | 标记原子访问语义。实现者负责并发安全，直接字段读写不会自动成为原子操作 |
+| `#[async]#` | 任务类型 | 要求任务在每条离开作用域的路径上完成解锁 |
+| `#[unlock]#` | 任务的 `$mut self` 方法 | 完成当前任务的解锁，详见[任务解锁](#任务解锁) |
+| `#[no_warning]#` | 函数、方法、`const func`、宏函数 | 关闭本定义的全部警告，在 [Strict](cli.md) 升级前生效。不能单独标注参数，也不会隐藏错误 |
+
+`operator` 支持 13 个标签。算术用 `Add`、`Sub`、`Mul`、`Div`、`Mod`，比较用 `Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`，下标用 `Index`、`IndexMut`。
+
+另有两类属性不计入上表。`#[ffi]#` 由 `mlc symbols` 为外部函数生成，源码不能手写。[Driver 自定义属性](macros.md) 由提供方用 `export attribute` 声明，导入后使用带命名空间的名称，例如 `#[logos::regex("[0-9]+")]#`。
 
 ### 按编译目标选择声明
 
@@ -1134,7 +1162,13 @@ func platform_code() -> i32 { return 2; }
 
 属性作用于完整的顶层声明，包括导入、别名、函数、接口方法、类型和全局变量。不能用于局部语句、字段或参数。未启用的声明仍需符合语法，但可以引用当前目标没有的模块和类型。同时生效的同名定义仍会报错。
 
-桌面系统可用 `windows`、`linux`、`macos`，架构可用 `x86_64`、`i686`（或 `x86`）、`aarch64`。ABI 可用 `msvc`、`gnu`、`musl`、`darwin`。例如裸机目标 `thumbv7em-none-eabihf` 可以用 `#[os(none), arch(thumbv7em), abi(eabihf)]#` 匹配。
+| 条件 | 可选值 |
+|---|---|
+| `os` | `windows`、`linux`、`macos`、`none` |
+| `arch` | `x86_64`、`i686`（别名 `x86`）、`aarch64`、`arm`、`armv7`、`armv7r`、`armv8`、`thumbv6m`、`thumbv7a`、`thumbv7em`、`thumbv7m`、`thumbv8m` |
+| `abi` | `msvc`、`gnu`、`musl`、`darwin`、`eabi`、`eabihf` |
+
+例如裸机目标 `thumbv7em-none-eabihf` 可以用 `#[os(none), arch(thumbv7em), abi(eabihf)]#` 匹配。
 
 ### 互斥锁
 

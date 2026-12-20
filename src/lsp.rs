@@ -112,6 +112,7 @@ pub fn run() -> Result<(), String> {
     let stdout = io::stdout();
     let mut writer = stdout.lock();
     let mut snapshots = HashMap::<String, analysis::Snapshot>::new();
+    let mut buffers = HashMap::<String, String>::new();
     let mut dirty = HashSet::<String>::new();
     let mut shutdown = false;
     let mut initialized = false;
@@ -181,7 +182,7 @@ pub fn run() -> Result<(), String> {
             if let Some(id) = id {
                 send(
                     &mut writer,
-                    json!({"jsonrpc":"2.0","id":id,"result":{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":1,"save":true},"hoverProvider":true,"diagnosticProvider":{"identifier":"mlc","interFileDependencies":true,"workspaceDiagnostics":false},"definitionProvider":true,"inlayHintProvider":true,"semanticTokensProvider":{"legend":{"tokenTypes":LEGEND,"tokenModifiers":[]},"full":true}},"serverInfo":{"name":"mlc-lsp","version":env!("CARGO_PKG_VERSION")}}}),
+                    json!({"jsonrpc":"2.0","id":id,"result":{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":1,"save":true},"hoverProvider":true,"diagnosticProvider":{"identifier":"mlc","interFileDependencies":true,"workspaceDiagnostics":false},"definitionProvider":true,"documentFormattingProvider":true,"inlayHintProvider":true,"semanticTokensProvider":{"legend":{"tokenTypes":LEGEND,"tokenModifiers":[]},"full":true}},"serverInfo":{"name":"mlc-lsp","version":env!("CARGO_PKG_VERSION")}}}),
                 )?;
             }
             continue;
@@ -195,6 +196,13 @@ pub fn run() -> Result<(), String> {
         }
         if method == "textDocument/didChange" {
             if let Some(uri) = params["textDocument"]["uri"].as_str() {
+                if let Some(text) = params["contentChanges"]
+                    .as_array()
+                    .and_then(|a| a.last())
+                    .and_then(|c| c["text"].as_str())
+                {
+                    buffers.insert(uri.into(), text.into());
+                }
                 dirty.insert(uri.into());
             }
             continue;
@@ -209,6 +217,7 @@ pub fn run() -> Result<(), String> {
                 refresh_diagnostics,
             )?;
             if let Some(uri) = params["textDocument"]["uri"].as_str() {
+                buffers.remove(uri);
                 dirty.remove(uri);
                 watched.remove(uri);
             }
@@ -220,6 +229,9 @@ pub fn run() -> Result<(), String> {
                     let saved = std::fs::read_to_string(path).ok();
                     let without_bom = mlc_syntax::lexer::without_utf8_bom;
                     let provided = params["textDocument"]["text"].as_str();
+                    if let Some(text) = provided {
+                        buffers.insert(uri.into(), text.into());
+                    }
                     if saved.as_deref().map(without_bom) != provided.map(without_bom) {
                         dirty.insert(uri.into());
                     }
@@ -242,6 +254,7 @@ pub fn run() -> Result<(), String> {
             "textDocument/diagnostic"
                 | "textDocument/hover"
                 | "textDocument/definition"
+                | "textDocument/formatting"
                 | "textDocument/inlayHint"
                 | "textDocument/semanticTokens/full"
         ) {
@@ -252,6 +265,31 @@ pub fn run() -> Result<(), String> {
             continue;
         }
         let uri = params["textDocument"]["uri"].as_str().unwrap_or("");
+        if method == "textDocument/formatting" {
+            let disk;
+            let source = match buffers.get(uri) {
+                Some(buffer) => Some(buffer.as_str()),
+                None => {
+                    disk = positions::path(uri).and_then(|path| std::fs::read_to_string(path).ok());
+                    disk.as_deref().map(mlc_syntax::lexer::without_utf8_bom)
+                }
+            };
+            let result = match source {
+                Some(text) => match mlc_formatter::format(text) {
+                    Ok(output) if output != text => {
+                        json!([{"range":positions::range(text,0,text.len()),"newText":output}])
+                    }
+                    Ok(_) => json!([]),
+                    Err(_) => Value::Null,
+                },
+                None => Value::Null,
+            };
+            send(
+                &mut writer,
+                json!({"jsonrpc":"2.0","id":id,"result":result}),
+            )?;
+            continue;
+        }
         let mut analysis_error = None;
         if !dirty.contains(uri) && !snapshots.get(uri).is_some_and(|s| s.fresh()) {
             snapshots.remove(uri);

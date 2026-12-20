@@ -38,19 +38,19 @@ fn failure(source: &str, ty: &str, rule: &str, reason: &str, call: &str) {
 
 #[test]
 fn function_reports_the_first_failed_numeric_rule_at_the_call() {
-    let source = "generic Number { std::generic::is_integer; std::generic::max_bits<16>; }; func<T:Number> f(x:T) {} func main() { f<f64>(1.0); }";
+    let source = "generic Number { generic_is_int; generic_max_bits<16>; }; func<T:Number> f(x:T) {} func main() { f<f64>(1.0); }";
     failure(
         source,
         "f64",
-        "std::generic::is_integer",
+        "generic_is_int",
         "an integer type is required",
         "f<f64>(1.0)",
     );
-    let source = "generic Small { std::generic::max_bits<16>; }; func<T:Small> f(x:T) {} func main() { f<i32>(1); }";
+    let source = "generic Small { generic_max_bits<16>; }; func<T:Small> f(x:T) {} func main() { f<i32>(1); }";
     failure(
         source,
         "i32",
-        "std::generic::max_bits(16)",
+        "generic_max_bits<16>",
         "requires at most 16 bits, but the type has 32 bits",
         "f<i32>(1)",
     );
@@ -58,20 +58,20 @@ fn function_reports_the_first_failed_numeric_rule_at_the_call() {
 
 #[test]
 fn unit_and_interface_instantiation_also_report_the_specific_rule() {
-    let source = "generic Integer { std::generic::is_integer; }; unit Box<T:Integer> { value:T; }; func main() { var x = Box<f64>{1.0}; }";
+    let source = "generic Integer { generic_is_int; }; unit Box<T:Integer> { value:T; }; func main() { var x = Box<f64>{1.0}; }";
     let ast = invalid_semantics(source);
     assert!(
         ast.config
             .error_handle()
             .errors
             .iter()
-            .any(|error| format!("{error:?}").contains("std::generic::is_integer"))
+            .any(|error| format!("{error:?}").contains("generic_is_int"))
     );
-    let source = "generic Integer { std::generic::is_integer; }; export unit P {}; api P::func<T:Integer> f(x:T) {} func main() { P::f<f64>(1.0); }";
+    let source = "generic Integer { generic_is_int; }; export unit P {}; api P::func<T:Integer> f(x:T) {} func main() { P::f<f64>(1.0); }";
     failure(
         source,
         "f64",
-        "std::generic::is_integer",
+        "generic_is_int",
         "an integer type is required",
         "P::f<f64>(1.0)",
     );

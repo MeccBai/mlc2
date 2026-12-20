@@ -8,6 +8,7 @@ use std::path::Path;
 mod resolution;
 use resolution::{Aliases, immediate};
 mod editor;
+mod meta;
 mod pack;
 mod substitute;
 pub use editor::{reflection_bindings, reflection_signature};
@@ -49,6 +50,7 @@ struct Definition {
 struct Expander<'a> {
     plan: &'a MacroContext<'a>,
     definitions: HashMap<String, Definition>,
+    meta_owners: HashSet<usize>,
     generic_names: HashSet<String>,
     meta_units: HashMap<String, TempUnit>,
     meta_enums: HashMap<String, TempEnum>,
@@ -97,6 +99,7 @@ pub fn expand_indexed(
 ) -> Result<Vec<MacroCallInfo>, String> {
     let mut ex = Expander {
         plan,
+        meta_owners: meta::normalize(plan, modules),
         definitions: HashMap::new(),
         generic_names: HashSet::new(),
         meta_units: HashMap::new(),
