@@ -1747,3 +1747,138 @@ func main()->i32 {
     );
     success(&output);
 }
+
+#[test]
+fn shared_owners_dynamic_borrows() {
+    for kind in ["Rc", "Arc"] {
+        let source = r#"
+import std;
+func main()->i32 {
+    val a=std::Rc::new(12);
+    a.get_mut();
+    a.try_get();
+    if a.strong_count()!=1 {return 7;}
+    val b=a.clone();
+    anonymous {
+        val first=a.get();
+        val second=b.try_get().unwrap();
+        match x=b.try_get_mut() {
+            std::None => {},
+            _ => {return 1;}
+        }
+        if $first + $second != 24 {return 2;}
+    }
+    anonymous {
+        var write=b.get_mut();
+        match y=a.try_get() {
+            std::None => {},
+            _ => {return 3;}
+        }
+        match z=b.try_get_mut() {
+            std::None => {},
+            _ => {return 4;}
+        }
+        $write+=30;
+    }
+    anonymous {
+        val again=a.try_get_mut().unwrap();
+        if $again != 42 {return 5;}
+    }
+    if a.strong_count()!=2 {return 6;}
+    return $b.get()-42;
+}
+"#
+        .replace("std::Rc", &format!("std::{kind}"));
+        success(&compile(&source, true).1);
+        success(&compile_with_flags(&source, true, &["--release"]).1);
+    }
+}
+
+#[test]
+fn shared_owners_arc_exclusion_across_workers() {
+    let source = r#"
+import std;
+import std::thread;
+func probe(x:std::Arc<i32>)->i32 {
+    match a=x.try_get() {
+        std::None => {},
+        _ => {return 1;}
+    }
+    match b=x.try_get_mut() {
+        std::None => {return 0;},
+        _ => {return 2;}
+    }
+}
+func main()->i32 {
+    val x=std::Arc::new(0);
+    anonymous {
+        var writer=x.get_mut();
+        var t=std::thread::spawn(function_get(probe),x.clone());
+        if t.join()!=0 {return 1;}
+        $writer=42;
+    }
+    if $x.get()!=42 || $x.get()!=42 {return 2;}
+    return $x.get_mut()-42;
+}
+"#;
+    success(&compile(source, true).1);
+}
+
+#[test]
+fn shared_owners_conflicts_abort() {
+    for (kind, method) in [("Rc", "get_mut"), ("Arc", "get")] {
+        let source = format!(
+            r#"
+import std;
+func main()->i32 {{
+    val x=std::{kind}::new(42);
+    val held=x.get_mut();
+    val conflict=x.{method}();
+    return $held-$conflict;
+}}
+"#
+        );
+        let (root, out) = compile(&source, true);
+        assert!(
+            root.path().join("build/default/main.exe").is_file() && !out.status.success(),
+            "{out:?}"
+        );
+    }
+}
+
+#[test]
+fn shared_owners_example() {
+    let source = include_str!("../crates/examples/sources/shared_owners.mml");
+    let (_, output) = compile(source, true);
+    success(&output);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("local owners=2") && stdout.contains("sum=42 owners=1"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn shared_owners_guard_references_cannot_escape() {
+    for kind in ["Rc", "Arc"] {
+        let source = format!(
+            r#"
+import std;
+func bad(x:$std::{kind}<i32>)->$mut i32 {{
+    var held=x->get_mut();
+    return @mut $held;
+}}
+func main()->i32 {{
+    val x=std::{kind}::new(0);
+    return $bad(@x);
+}}
+"#
+        );
+        let (_, output) = compile(&source, false);
+        assert!(
+            !output.status.success()
+                && String::from_utf8_lossy(&output.stderr).contains("outlives this function"),
+            "{output:?}"
+        );
+    }
+}

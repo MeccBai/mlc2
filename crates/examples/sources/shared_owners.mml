@@ -9,14 +9,21 @@ func read(value: std::Arc<i32>) -> i32 {
 }
 
 func main() -> i32 {
-    val local = std::Rc<i32>::new(21);
+    val local = std::Rc::new(20);
     anonymous {
         val copy = local.clone();
         std::println!("local owners={}", copy.strong_count());
+        var writer = copy.get_mut();
+        $writer += 1;
+        // All clones see the active writer until this scope ends.
+        match result = local.try_get() {
+            std::None => {},
+            _ => { return 1; }
+        }
     }
 
     // Rc stays on this thread. Copy the integer into a new Arc.
-    val shared = std::Arc<i32>::new($local.get());
+    val shared = std::Arc::new($local.get());
     var worker = std::thread::spawn(function_get(read), shared.clone());
     val sum = worker.join() + $shared.get();
     std::println!("sum={} owners={}", sum, shared.strong_count());

@@ -36,6 +36,7 @@ struct Expander<'a> {
     strings: &'a super::memory::StringPool,
     current_span: mlc_core::parser::out::Span,
     next: usize,
+    borrowed_temporaries: Vec<(TypeIndex, usize)>,
     symbols: &'a PackageSymbolTable,
     bindings: &'a ExpressionBindings,
 }
@@ -67,18 +68,24 @@ impl IrGenerator {
         bindings: &ExpressionBindings,
         strings: &super::memory::StringPool,
         destination: Option<Destination<'_>>,
-    ) -> (usize, LlvmValue, bool) {
+    ) -> (usize, LlvmValue, bool, Vec<(TypeIndex, usize)>) {
         let mut expander = Expander {
             guard_divide: body.guard_divide,
             source: body.source_file.and_then(|file| symbols.config(file)),
             current_span: body.span(range),
             next: start,
+            borrowed_temporaries: Vec::new(),
             symbols,
             bindings,
             strings,
         };
         let value = expander.emit_linear_range(body, range, destination);
-        (expander.next, value.value, value.signed)
+        (
+            expander.next,
+            value.value,
+            value.signed,
+            expander.borrowed_temporaries,
+        )
     }
 }
 

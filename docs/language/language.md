@@ -302,7 +302,7 @@ pub Holder<T>::func read($self) -> $T { return @self->item; }
 pub Holder<T>::func write($mut self) -> $mut T { return @mut self->item; }
 ```
 
-`$h` 和 `h->field` 读取时使用 `Deref`。赋值、复合赋值和 `@mut` 使用 `DerefMut`。`h->method()` 依据目标方法的接收者选择读写接口。每个运算符只解一层，例如对 `Holder<Holder<Point>>` 写 `($h)->x`。`Rc` 和 `Arc` 只提供共享解引用，`MutexRef` 支持两种解引用。引用不能比守卫活得更久。
+`$h` 和 `h->field` 读取时使用 `Deref`。赋值、复合赋值和 `@mut` 使用 `DerefMut`。`h->method()` 依据目标方法的接收者选择读写接口。每个运算符只解一层，例如对 `Holder<Holder<Point>>` 写 `($h)->x`。`Rc` 和 `Arc` 需要先获取守卫。读守卫支持 `Deref`，写守卫和 `MutexRef` 同时支持 `Deref`、`DerefMut`。引用不能比守卫活得更久。
 
 ### 下标
 
@@ -978,7 +978,27 @@ func main() -> i32 {
 
 运行 `mlc example shared-owners` 可查看如何在本线程克隆 `Rc`，再把一个 `Arc` 副本交给工作线程。
 
-`get()` 返回只读借用 `$T`，借用不能超过当前持有者的生命周期。将 `a.clone()` 传给线程可以保留主线程的持有者，此时 `a` 必须是 `Arc`。`Arc` 只保证引用计数的原子性。并发修改内部数据仍需同步，`strong_count()` 只是读取瞬间的快照。当前没有弱引用，强引用环不会自动释放。
+所有副本共享借用状态。同一时间可以有多个读守卫，或一个独占的写守卫。持有多个副本仍可申请写入。四个方法都不会等待其他守卫释放。
+
+| 方法 | Rc 成功时的守卫 | Arc 成功时的守卫 | 借用冲突 |
+| --- | --- | --- | --- |
+| `get()` | `RcRef<T>` | `ArcRef<T>` | 终止程序 |
+| `try_get()` | `Option<RcRef<T>>` | `Option<ArcRef<T>>` | `None` |
+| `get_mut()` | `RcRefMut<T>` | `ArcRefMut<T>` | 终止程序 |
+| `try_get_mut()` | `Option<RcRefMut<T>>` | `Option<ArcRefMut<T>>` | `None` |
+
+```mml
+val a = std::Rc::new(40);
+val b = a.clone();
+anonymous {
+    var writer = b.get_mut();
+    $writer += 2;
+    // 这里 a.try_get() 返回 None。
+}
+std::println!("{}", $a.get()); // 42
+```
+
+守卫持有一份强引用，析构时归还借用并释放该强引用。从守卫取出的引用不能比守卫活得更久。读写借用与持有者数量分开计数，`strong_count()` 包含存活的守卫。跨线程传递使用 `Arc`，其引用计数与读写借用状态通过原子操作维护。`strong_count()` 只反映读取瞬间的状态。当前没有弱引用，强引用环不会自动释放。
 
 在 `resource` 中设置 `no_send = true;` 可将资源限定在当前线程。省略时默认为 `false`。调用返回 `#[async]#` 类型的函数或方法时，所有实参（包括接收者）和返回值都不能包含这类资源或其引用。检查会递归进入数组、结构体和 `Arc` 等包装类型。`std::thread::spawn` 也遵循这条规则。`Rc` 的资源策略启用了此限制，`Arc` 自身没有启用。
 

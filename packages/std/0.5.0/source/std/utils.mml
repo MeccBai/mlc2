@@ -1,6 +1,8 @@
 import std::builtin;
 import std::mem;
-import std::fmt;
+// Keep Option usable without importing the formatter and its platform dependencies.
+#[os(windows), arch(x86_64)]#
+import c_std::runtime;
 import std::meta;
 
 
@@ -112,6 +114,22 @@ doc {
 }
 export union Option<T> [T, None];
 
+#[os(windows), arch(x86_64)]#
+#[unsafe]#
+func report_unwrap_failure(location:str) {
+    val stream = c_std::runtime::__acrt_iob_func(2);
+    val prefix = "Unwrap failed in ";
+    c_std::runtime::fwrite(str::as_ptr(prefix), 1, str::len(prefix), stream);
+    c_std::runtime::fwrite(str::as_ptr(location), 1, str::len(location), stream);
+    c_std::runtime::fwrite(str::as_ptr("\n"), 1, 1, stream);
+}
+
+#[os(linux,macos,none)]#
+func report_unwrap_failure(location:str) {}
+
+#[os(windows), arch(i686,aarch64,arm,armv7,armv7r,armv8)]#
+func report_unwrap_failure(location:str) {}
+
 doc {
     summary: "Read the successful value. Terminates execution on failure.",
     returns: "Successful payload.",
@@ -122,8 +140,7 @@ api Result<T,U>::func unwrap(self) -> T {
             return value.value;
         },
         _ => {
-            val localtin = std::builtin::source_location();
-            std::fmt::eprintln!("Unwrap failed in {}",localtin);
+            report_unwrap_failure(std::builtin::source_location());
             std::builtin::abort();
         }
     }
@@ -139,8 +156,7 @@ api Option<T>::func unwrap(self) -> T {
             return value;
         },
         _ => {
-            val localtin = std::builtin::source_location();
-            std::fmt::eprintln!("Unwrap failed in {}",localtin);
+            report_unwrap_failure(std::builtin::source_location());
             std::builtin::abort();
         }
     }

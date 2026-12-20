@@ -37,6 +37,7 @@ impl Client {
             "initialize",
             json!({"capabilities":{"workspace":{"diagnostics":{"refreshSupport":refresh}}}}),
         );
+        assert_eq!(result["capabilities"]["textDocumentSync"]["change"], 2);
         assert_eq!(result["capabilities"]["hoverProvider"], true);
         assert_eq!(result["capabilities"]["documentFormattingProvider"], true);
         client
@@ -1031,6 +1032,11 @@ fn unsaved_import_preserves_saved_consumer_analysis() {
             .request("textDocument/definition", jump.clone())
             .is_object()
     );
+    client.notify("textDocument/didChange",json!({"textDocument":doc,"contentChanges":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"text":"\n\n"}]}));
+    assert_eq!(
+        client.request("textDocument/definition", jump.clone())["range"]["start"]["line"],
+        2
+    );
     let before = client.request("textDocument/hover", hover.clone());
     assert!(
         before["contents"]["value"]
@@ -1058,5 +1064,81 @@ fn unsaved_import_preserves_saved_consumer_analysis() {
             .unwrap()
             .contains("bool"),
         "{after}"
+    );
+}
+
+#[test]
+fn edits_track_saved_results_without_parsing_partial_code() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let text = "func id(value:i32)->i32{return value;}\nfunc main()->i32{var answer=id(42);return answer;}";
+    fs::write(&path, text).unwrap();
+    let doc = json!({"uri":uri(&path)});
+    let mut client = Client::new();
+    client.notify(
+        "textDocument/didOpen",
+        json!({"textDocument":{"uri":uri(&path),"text":text}}),
+    );
+    let start = position(text, "func id");
+    let second = position(&format!("\n{text}"), "var");
+    client.notify(
+        "textDocument/didChange",
+        json!({"textDocument":doc,"contentChanges":[
+            {"range":{"start":start,"end":start},"text":"\n"},
+            {"range":{"start":second,"end":second},"text":"😀("}
+        ]}),
+    );
+    let live = format!("\n{}", text.replace("var", "😀(var"));
+    let at = position(&live, "answer=");
+    let jump = json!({"textDocument":doc,"position":position(&live,"answer;")});
+    assert_eq!(
+        client.request("textDocument/definition", jump.clone())["range"]["start"],
+        at
+    );
+    assert_eq!(
+        client.request(
+            "textDocument/hover",
+            json!({"textDocument":doc,"position":at})
+        )["range"]["start"],
+        at
+    );
+    let hints = client.request(
+        "textDocument/inlayHint",
+        json!({"textDocument":doc,"range":{"start":start,"end":{"line":4,"character":0}}}),
+    );
+    assert!(
+        hints
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|h| h["position"] == position(&live, "42")),
+        "{hints}"
+    );
+    let params = json!({"textDocument":doc});
+    assert_eq!(
+        client.request("textDocument/semanticTokens/full", params.clone())["data"][0],
+        1
+    );
+    let report = client.request("textDocument/diagnostic", params);
+    assert_eq!(report["items"][0]["range"]["start"]["line"], 2, "{report}");
+    client.notify(
+        "textDocument/didChange",
+        json!({"textDocument":doc,"contentChanges":[{"text":live.replace("answer=","edited=")}]}),
+    );
+    assert!(
+        client
+            .request("textDocument/definition", jump.clone())
+            .is_null()
+    );
+    client.notify(
+        "textDocument/didChange",
+        json!({"textDocument":doc,"contentChanges":[{"text":text}]}),
+    );
+    assert_eq!(
+        client.request(
+            "textDocument/definition",
+            json!({"textDocument":doc,"position":position(text,"answer;")})
+        )["range"]["start"],
+        position(text, "answer=")
     );
 }

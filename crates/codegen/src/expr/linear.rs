@@ -60,8 +60,10 @@ impl Expander<'_> {
         let label = format!("expr.linear.r{}", self.next);
         let range = body.range(expr);
         let end = range.end;
+        let mut conditional = Vec::new();
         for (index, inst) in range.zip(instructions) {
             if targets.contains(&index) {
+                self.finish_conditional(&mut conditional, index, &mut code);
                 let label = format!("{label}.{index}");
                 code.push(Instruction::Branch {
                     label: label.clone(),
@@ -108,6 +110,7 @@ impl Expander<'_> {
                     }
                     let condition = self.load(&mut value);
                     code.append(&mut value.code);
+                    conditional.push((*target, self.borrowed_temporaries.len()));
                     let skip = format!("{label}.{target}");
                     let rhs = format!("{label}.rhs.{index}");
                     let (then_label, else_label) = if *when {
@@ -136,6 +139,7 @@ impl Expander<'_> {
             temps[dst.0] = Some(value);
         }
         if targets.contains(&end) {
+            self.finish_conditional(&mut conditional, end, &mut code);
             let label = format!("{label}.{end}");
             code.push(Instruction::Branch {
                 label: label.clone(),
@@ -154,6 +158,24 @@ impl Expander<'_> {
         code.append(&mut result.value.code);
         result.value.code = code;
         result
+    }
+
+    // A skipped RHS never acquired its temporaries. Release them on the
+    // fall-through edge, after copying its boolean result to the join slot.
+    fn finish_conditional(
+        &mut self,
+        stack: &mut Vec<(usize, usize)>,
+        target: usize,
+        code: &mut Vec<Instruction>,
+    ) {
+        while let Some(&(end, base)) = stack.last()
+            && end == target
+        {
+            stack.pop();
+            for (ty, slot) in self.borrowed_temporaries.drain(base..).rev() {
+                IrGenerator::append_drop(ty, slot, &mut self.next, code, self.symbols);
+            }
+        }
     }
 
     fn emit_linear_value(
@@ -340,6 +362,10 @@ impl Expander<'_> {
             | ExprInst::MutRefOf { dst, place, .. }
             | ExprInst::SubRef { dst, place, .. } => {
                 use mlc_syntax::operators::Operator;
+                let temporary = match place {
+                    ExprResult::TypedValue(id) if id.ty.has_res(self.symbols) => Some(id.ty),
+                    _ => None,
+                };
                 let place = self.linear_operand(place, temps);
                 let op = if matches!(
                     inst,
@@ -349,7 +375,12 @@ impl Expander<'_> {
                 } else {
                     Operator::AddressOf
                 };
-                (dst.id, self.emit_unary(&op, place))
+                let address = self.emit_unary(&op, place);
+                if let Some(ty) = temporary {
+                    self.borrowed_temporaries
+                        .push((ty, address.value.reg.unwrap()));
+                }
+                (dst.id, address)
             }
             ExprInst::EnumPayload { dst, source } => (dst.id, self.linear_operand(source, temps)),
             ExprInst::Unary { dst, op, input, .. } => {

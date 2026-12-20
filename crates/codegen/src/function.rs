@@ -50,6 +50,7 @@ pub struct FunctionGenerator<'a> {
     strings: super::memory::StringPool,
     abi: LlvmFunc,
     next_reg: usize,
+    temporaries: Vec<(TypeIndex, usize)>,
     next_label: usize,
     entry: Vec<Instruction>,
     code: Vec<Instruction>,
@@ -160,6 +161,7 @@ impl<'a> FunctionGenerator<'a> {
     ) -> Self {
         Self {
             next_reg: abi.parameters().count(),
+            temporaries: Vec::new(),
             abi,
             package,
             expressions,
@@ -342,7 +344,7 @@ impl<'a> FunctionGenerator<'a> {
             span: self.expressions.span(expr),
             step_into: true,
         });
-        let (next, value, signed) = IrGenerator::emit_expression_range(
+        let (next, value, signed, temps) = IrGenerator::emit_expression_range(
             self.next_reg,
             &self.expressions,
             expr,
@@ -351,7 +353,14 @@ impl<'a> FunctionGenerator<'a> {
             &self.strings,
             destination,
         );
+        self.temporaries.extend(temps);
         (self.accept_expression(next, value), signed)
+    }
+
+    fn finish_temporaries(&mut self) {
+        for (ty, slot) in self.temporaries.drain(..).rev() {
+            IrGenerator::append_drop(ty, slot, &mut self.next_reg, &mut self.code, self.package);
+        }
     }
 
     fn accept_expression(&mut self, next: usize, mut value: LlvmValue) -> LlvmValue {

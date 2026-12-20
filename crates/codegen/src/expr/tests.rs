@@ -63,7 +63,7 @@ fn emit(
 ) -> (usize, LlvmValue) {
     let mut body = LinearBody::default();
     let range = body.append_operand(input(source, None));
-    let (next, value, _) = IrGenerator::emit_expression_range(
+    let (next, value, _, _) = IrGenerator::emit_expression_range(
         start,
         &body,
         range,

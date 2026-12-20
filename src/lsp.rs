@@ -1,24 +1,12 @@
 mod analysis;
+mod edits;
 mod positions;
+use edits::Buffer;
 use serde_json::{Value, json};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     io::{self, BufRead, Write},
 };
-// Editor URIs may use a percent-encoded drive separator or a different drive case.
-fn dirty_destination(target: &str, dirty: &HashSet<String>) -> bool {
-    if dirty.is_empty() || dirty.contains(target) {
-        return !dirty.is_empty();
-    }
-    let Some(path) = positions::path(target).and_then(|p| p.canonicalize().ok()) else {
-        return false;
-    };
-    dirty
-        .iter()
-        .filter_map(|uri| positions::path(uri))
-        .any(|p| p.canonicalize().is_ok_and(|p| p == path))
-}
-
 pub const LEGEND: &[&str] = &[
     "namespace",
     "type",
@@ -100,6 +88,29 @@ fn stamp(path: &std::path::Path) -> Stamp {
     Some((m.modified().ok()?, m.len()))
 }
 
+type Saved = Result<analysis::Snapshot, Value>;
+type Watches = HashMap<String, HashMap<std::path::PathBuf, Stamp>>;
+
+fn analyze_saved(uri: &str, watched: &mut Watches) -> Option<Saved> {
+    let path = positions::path(uri)?;
+    let mut files = HashMap::new();
+    files.insert(path.clone(), stamp(&path));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        analysis::analyze(&path, |file| {
+            files.insert(file.to_owned(), stamp(file));
+        })
+    }))
+    .unwrap_or_else(|_| Err("Semantic analysis failed".into()));
+    watched.insert(uri.to_owned(), files);
+    Some(result.map_err(|report| {
+        analysis::diagnostic_report(
+            &report,
+            &path,
+            &std::fs::read_to_string(&path).unwrap_or_default(),
+        )
+    }))
+}
+
 pub fn run() -> Result<(), String> {
     // Keep all snapshots and outbound JSON-RPC on this thread. Only input
     // framing blocks, so a completed external build can trigger a refresh.
@@ -125,9 +136,8 @@ pub fn run() -> Result<(), String> {
     let mut watched = HashMap::<String, HashMap<std::path::PathBuf, Stamp>>::new();
     let stdout = io::stdout();
     let mut writer = stdout.lock();
-    let mut snapshots = HashMap::<String, analysis::Snapshot>::new();
-    let mut buffers = HashMap::<String, String>::new();
-    let mut dirty = HashSet::<String>::new();
+    let mut snapshots = HashMap::<String, Saved>::new();
+    let mut buffers = HashMap::<String, Buffer>::new();
     let mut shutdown = false;
     let mut initialized = false;
     let mut refresh_tokens = false;
@@ -143,6 +153,9 @@ pub fn run() -> Result<(), String> {
         if !shutdown && !watched.is_empty() {
             let mut changed = false;
             for (uri, files) in &mut watched {
+                if buffers.get(uri).is_some_and(Buffer::dirty) {
+                    continue;
+                }
                 for (path, previous) in files {
                     let current = stamp(path);
                     if current != *previous {
@@ -196,7 +209,7 @@ pub fn run() -> Result<(), String> {
             if let Some(id) = id {
                 send(
                     &mut writer,
-                    json!({"jsonrpc":"2.0","id":id,"result":{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":1,"save":true},"hoverProvider":true,"diagnosticProvider":{"identifier":"mlc","interFileDependencies":true,"workspaceDiagnostics":false},"definitionProvider":true,"documentFormattingProvider":true,"inlayHintProvider":true,"semanticTokensProvider":{"legend":{"tokenTypes":LEGEND,"tokenModifiers":[]},"full":true}},"serverInfo":{"name":"mlc-lsp","version":env!("CARGO_PKG_VERSION")}}}),
+                    json!({"jsonrpc":"2.0","id":id,"result":{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":2,"save":true},"hoverProvider":true,"diagnosticProvider":{"identifier":"mlc","interFileDependencies":true,"workspaceDiagnostics":false},"definitionProvider":true,"documentFormattingProvider":true,"inlayHintProvider":true,"semanticTokensProvider":{"legend":{"tokenTypes":LEGEND,"tokenModifiers":[]},"full":true}},"serverInfo":{"name":"mlc-lsp","version":env!("CARGO_PKG_VERSION")}}}),
                 )?;
             }
             continue;
@@ -210,31 +223,37 @@ pub fn run() -> Result<(), String> {
         }
         if method == "textDocument/didChange" {
             if let Some(uri) = params["textDocument"]["uri"].as_str() {
-                if let Some(text) = params["contentChanges"]
-                    .as_array()
-                    .and_then(|a| a.last())
-                    .and_then(|c| c["text"].as_str())
-                {
-                    buffers.insert(uri.into(), text.into());
+                let buffer = buffers
+                    .entry(uri.into())
+                    .or_insert_with(|| Buffer::open(uri));
+                for change in params["contentChanges"].as_array().into_iter().flatten() {
+                    if buffer.change(change).is_none() {
+                        break;
+                    }
                 }
-                dirty.insert(uri.into());
             }
             continue;
         }
         if matches!(method, "textDocument/didSave" | "textDocument/didClose") {
             if let Some(uri) = params["textDocument"]["uri"].as_str() {
                 buffers.remove(uri);
-                dirty.remove(uri);
                 watched.remove(uri);
                 snapshots.remove(uri);
                 if method == "textDocument/didSave" {
                     // Imports are read from disk. Invalidate only consumers of this file.
                     if let Some(path) = positions::path(uri) {
                         snapshots.retain(|key, _| {
-                            !watched
-                                .get(key)
-                                .is_some_and(|files| files.contains_key(&path))
+                            buffers.get(key).is_some_and(Buffer::dirty)
+                                || !watched
+                                    .get(key)
+                                    .is_some_and(|files| files.contains_key(&path))
                         });
+                        if path.is_file()
+                            && let Some(saved) = analyze_saved(uri, &mut watched)
+                        {
+                            buffers.insert(uri.into(), Buffer::open(uri));
+                            snapshots.insert(uri.into(), saved);
+                        }
                     }
                 }
             }
@@ -250,14 +269,15 @@ pub fn run() -> Result<(), String> {
         if method == "textDocument/didOpen" {
             if let Some(uri) = params["textDocument"]["uri"].as_str() {
                 if let Some(path) = positions::path(uri) {
-                    let saved = std::fs::read_to_string(path).ok();
-                    let without_bom = mlc_syntax::lexer::without_utf8_bom;
-                    let provided = params["textDocument"]["text"].as_str();
-                    if let Some(text) = provided {
-                        buffers.insert(uri.into(), text.into());
+                    let mut buffer = Buffer::open(uri);
+                    if let Some(text) = params["textDocument"]["text"].as_str() {
+                        buffer.full(mlc_syntax::lexer::without_utf8_bom(text));
                     }
-                    if saved.as_deref().map(without_bom) != provided.map(without_bom) {
-                        dirty.insert(uri.into());
+                    buffers.insert(uri.into(), buffer);
+                    if path.is_file()
+                        && let Some(saved) = analyze_saved(uri, &mut watched)
+                    {
+                        snapshots.insert(uri.into(), saved);
                     }
                 }
             }
@@ -292,7 +312,7 @@ pub fn run() -> Result<(), String> {
         if method == "textDocument/formatting" {
             let disk;
             let source = match buffers.get(uri) {
-                Some(buffer) => Some(buffer.as_str()),
+                Some(buffer) => Some(buffer.text.as_str()),
                 None => {
                     disk = positions::path(uri).and_then(|path| std::fs::read_to_string(path).ok());
                     disk.as_deref().map(mlc_syntax::lexer::without_utf8_bom)
@@ -314,63 +334,47 @@ pub fn run() -> Result<(), String> {
             )?;
             continue;
         }
-        let mut analysis_error = None;
-        if !dirty.contains(uri) && !snapshots.get(uri).is_some_and(|s| s.fresh()) {
-            snapshots.remove(uri);
-            if let Some(path) = positions::path(uri) {
-                let mut files = HashMap::new();
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    analysis::analyze(&path, |file| {
-                        files.insert(file.to_owned(), stamp(file));
-                    })
-                }))
-                .unwrap_or_else(|_| Err("Semantic analysis failed".into()));
-                if files.is_empty() {
-                    watched.remove(uri);
-                } else {
-                    watched.insert(uri.to_owned(), files);
-                }
-                match result {
-                    Ok(snapshot) => {
-                        snapshots.insert(uri.into(), snapshot);
-                    }
-                    Err(report) => analysis_error = Some(report),
-                }
-            }
+        let buffer = buffers.get(uri);
+        if !buffer.is_some_and(Buffer::dirty)
+            && !snapshots
+                .get(uri)
+                .is_some_and(|saved| saved.as_ref().map_or(true, |s| s.fresh()))
+            && let Some(saved) = analyze_saved(uri, &mut watched)
+        {
+            snapshots.insert(uri.into(), saved);
         }
-        // Unsaved buffers affect only positions in the edited document.
-        let snapshot = snapshots.get(uri).filter(|_| !dirty.contains(uri));
-        let result = match snapshot {
-            Some(snapshot) => {
-                let result = snapshot.query(method, params);
-                if method == "textDocument/definition"
-                    && result["uri"]
-                        .as_str()
-                        .is_some_and(|target| dirty_destination(target, &dirty))
-                {
-                    Value::Null
-                } else {
-                    result
-                }
-            }
-            None => match method {
-                "textDocument/diagnostic" => analysis_error
-                    .as_ref()
-                    .and_then(|r| {
-                        positions::path(uri).map(|p| {
-                            analysis::diagnostic_report(
-                                r,
-                                &p,
-                                &std::fs::read_to_string(&p).unwrap_or_default(),
-                            )
-                        })
-                    })
-                    .unwrap_or_else(|| json!({"kind":"full","items":[]})),
+        let mut result = match snapshots.get(uri) {
+            Some(Ok(snapshot)) => snapshot.query(method, params, buffer),
+            Some(Err(report)) if method == "textDocument/diagnostic" => report.clone(),
+            _ => match method {
+                "textDocument/diagnostic" => json!({"kind":"full","items":[]}),
                 "textDocument/semanticTokens/full" => json!({"data":[]}),
                 "textDocument/inlayHint" => json!([]),
                 _ => Value::Null,
             },
         };
+        if method == "textDocument/definition" && !edits::location(&buffers, &mut result) {
+            result = Value::Null;
+        }
+        if method == "textDocument/diagnostic"
+            && let Some(items) = result["items"].as_array_mut()
+        {
+            items.retain_mut(|item| {
+                if let Some(buffer) = buffer.filter(|b| b.dirty()) {
+                    let Some(range) = buffer.map_range(&item["range"]) else {
+                        return false;
+                    };
+                    item["range"] = range;
+                }
+                if let Some(related) = item["relatedInformation"].as_array_mut() {
+                    related.retain_mut(|r| edits::location(&buffers, &mut r["location"]));
+                    if related.is_empty() {
+                        return false;
+                    }
+                }
+                true
+            });
+        }
         send(
             &mut writer,
             json!({"jsonrpc":"2.0","id":id,"result":result}),

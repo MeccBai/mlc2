@@ -625,9 +625,9 @@ func main()->i32 {
     val arc=std::Arc::new(20);
     val lock=std::Mutex::new(Point{0});
     var g=lock.get();
-    g->x=rc->read();
+    g->x=rc.get()->read();
     g->bump();
-    g->x+=$arc;
+    g->x+=$arc.get();
     val n=std::Mutex::new(4);
     var held=n.get();
     $held+=1;

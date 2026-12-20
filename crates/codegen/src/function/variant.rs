@@ -2,6 +2,21 @@ use super::*;
 use mlc_core::ast::linear::VariableId;
 
 impl FunctionGenerator<'_> {
+    fn bind_match_guards(&mut self, guards: &[(TypeIndex, usize)]) {
+        for &(ty, slot) in guards {
+            self.variables.push(
+                "$match_owner".into(),
+                ty,
+                LlvmValue {
+                    code: vec![],
+                    ty: IrGenerator::type_lowering(ty, self.package),
+                    reg: Some(slot),
+                    in_reg: false,
+                },
+            );
+        }
+    }
+
     pub(super) fn variant_match(
         &mut self,
         value: Expr,
@@ -14,10 +29,14 @@ impl FunctionGenerator<'_> {
         let storage = if owned {
             let slot = self.storage_aligned(llvm_type.clone(), Some(owner.align(self.package)));
             self.store_range(value, &slot, true);
+            self.finish_temporaries();
             slot
         } else {
             self.expression(value)
         };
+        // A borrowed payload must keep its temporary owner alive through the
+        // selected arm, including early exits through return or break.
+        let guards = std::mem::take(&mut self.temporaries);
         let pointer = if owned {
             IrValue::Reg(storage.reg.unwrap())
         } else {
@@ -90,6 +109,7 @@ impl FunctionGenerator<'_> {
         for ((_, variable, body), label) in branches.iter().zip(labels) {
             self.block(label);
             let mark = self.variables.position();
+            self.bind_match_guards(&guards);
             let debug_scope = self.begin_debug_scope(Some(variable.declaration));
             // The active payload is the branch local. Only that local owns it.
             let storage = if owned {
@@ -119,6 +139,7 @@ impl FunctionGenerator<'_> {
         self.block(invalid);
         if let Some(body) = default {
             let mark = self.variables.position();
+            self.bind_match_guards(&guards);
             if owned && owner.has_res(self.package) {
                 self.variables.push("$unmatched".into(), owner, storage);
             }

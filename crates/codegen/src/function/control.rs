@@ -103,6 +103,7 @@ impl FunctionGenerator<'_> {
         // the unmatched path; default is the fallback regardless of source position.
         let matched = self.expression(value);
         let operand = self.load(&matched);
+        self.finish_temporaries();
         let end = self.label("match.end");
         let mut falls = false;
         let mut default = None;
@@ -122,6 +123,7 @@ impl FunctionGenerator<'_> {
             );
             let pattern = self.expression(*pattern);
             let rhs = self.load(&pattern);
+            self.finish_temporaries();
             let target = self.allocate();
             let lhs = operand.clone();
             let ty = matched.ty.clone();

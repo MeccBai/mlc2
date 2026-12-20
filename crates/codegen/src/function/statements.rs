@@ -9,6 +9,7 @@ impl FunctionGenerator<'_> {
                 break;
             }
             self.statement(statement);
+            self.finish_temporaries();
         }
     }
 
@@ -74,7 +75,21 @@ impl FunctionGenerator<'_> {
                 }
             }
             Stmt::Evaluate(expression) => {
-                self.expression(*expression);
+                // A discarded call still owns its result, even without a binding.
+                use mlc_core::ast::linear::ExprResult;
+                if let ExprResult::TypedValue(result) = self.expressions.result(*expression)
+                    && result.ty.has_res(self.package)
+                {
+                    let ty = result.ty;
+                    let slot = self.storage_aligned(
+                        IrGenerator::type_lowering(ty, self.package),
+                        Some(ty.align(self.package)),
+                    );
+                    self.store_range(*expression, &slot, true);
+                    self.drop_owned(ty, &slot);
+                } else {
+                    self.expression(*expression);
+                }
             }
             Stmt::Return(value) => {
                 if let Some(expression) = value {
@@ -84,6 +99,7 @@ impl FunctionGenerator<'_> {
                         .expect("checked return value has storage");
                     self.store_range(*expression, &storage, false);
                 }
+                self.finish_temporaries();
                 self.exit(
                     ExitKind::Return,
                     StackPosition::default(),
@@ -188,6 +204,7 @@ impl FunctionGenerator<'_> {
     pub(super) fn condition(&mut self, expression: Expr, then_label: String, else_label: String) {
         let value = self.expression(expression);
         let condition = self.load(&value);
+        self.finish_temporaries();
         self.code.push(Instruction::ConditionalBranch {
             condition,
             then_label,

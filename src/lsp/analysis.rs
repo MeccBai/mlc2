@@ -1,4 +1,7 @@
-use super::positions;
+use super::{
+    edits::{Buffer, View},
+    positions,
+};
 use mlc_builder::{
     config::GlobalConfig,
     paths::PathResolver,
@@ -697,8 +700,9 @@ impl Snapshot {
             json!({"uri":positions::uri(&target.path),"range":positions::range(&target.text,span.start,span.end)}),
         )
     }
-    pub fn query(&self, method: &str, params: &Value) -> Value {
+    pub fn query(&self, method: &str, params: &Value, buffer: Option<&Buffer>) -> Value {
         let file = &self.files[&self.file];
+        let view = View::new(&file.text, buffer);
         if method == "textDocument/diagnostic" {
             return diagnostic_report(
                 &Report::new(self.diagnostics.clone()),
@@ -708,9 +712,9 @@ impl Snapshot {
         }
         if method == "textDocument/inlayHint" {
             let mut hints = vec![];
-            let range_start = positions::offset(&file.text, &params["range"]["start"]).unwrap_or(0);
+            let range_start = positions::offset(view.text, &params["range"]["start"]).unwrap_or(0);
             let range_end =
-                positions::offset(&file.text, &params["range"]["end"]).unwrap_or(file.text.len());
+                positions::offset(view.text, &params["range"]["end"]).unwrap_or(view.text.len());
             for o in self.occurrences.get(&self.file).into_iter().flatten() {
                 if o.symbol
                     .as_deref()
@@ -719,18 +723,13 @@ impl Snapshot {
                     continue;
                 }
                 for (span, name) in &o.parameters {
-                    if span.start > file.text.len() {
+                    let Some(live) = view.project(span.start..span.end) else {
+                        continue;
+                    };
+                    if live.start < range_start || live.start > range_end {
                         continue;
                     }
-                    let position = positions::position(&file.text, span.start);
-                    if let (Some(start), Some(end)) = (
-                        positions::offset(&file.text, &params["range"]["start"]),
-                        positions::offset(&file.text, &params["range"]["end"]),
-                    ) {
-                        if span.start < start || span.start > end {
-                            continue;
-                        }
-                    }
+                    let position = positions::position(view.text, live.start);
                     let hint = json!({"position":position,"label":format!("{name}:"),"kind":2,"paddingRight":true});
                     if !hints.contains(&hint) {
                         hints.push(hint);
@@ -738,8 +737,11 @@ impl Snapshot {
                 }
             }
             for o in self.occurrences.get(&self.file).into_iter().flatten() {
-                if o.span.end < range_start
-                    || o.span.end > range_end
+                let Some(live) = view.project(o.span.start..o.span.end) else {
+                    continue;
+                };
+                if live.end < range_start
+                    || live.end > range_end
                     || o.kind != "variable"
                     || o.span.end > file.text.len()
                     || o.definition != Some((FileId::from_target(self.file), o.span))
@@ -747,7 +749,7 @@ impl Snapshot {
                 {
                     continue;
                 }
-                let hint = json!({"position":positions::position(&file.text,o.span.end),"label":format!(": {}",o.ty),"kind":1,"paddingLeft":false});
+                let hint = json!({"position":positions::position(view.text,live.end),"label":format!(": {}",o.ty),"kind":1,"paddingLeft":false});
                 if !hints.contains(&hint) {
                     hints.push(hint);
                 }
@@ -761,9 +763,9 @@ impl Snapshot {
             return json!(hints);
         }
         if method == "textDocument/semanticTokens/full" {
-            return self.tokens();
+            return self.tokens(&view);
         }
-        let Some(offset) = positions::offset(&file.text, &params["position"]) else {
+        let Some(offset) = view.cursor(&params["position"]) else {
             return Value::Null;
         };
         let Some((index, token)) = file
@@ -773,6 +775,9 @@ impl Snapshot {
             .enumerate()
             .find(|(_, t)| t.1.start <= offset && offset < t.1.end)
         else {
+            return Value::Null;
+        };
+        let Some(live) = view.project(token.1.start..token.1.end) else {
             return Value::Null;
         };
         let occurrence = self.occurrence(token.1.start, token.1.end);
@@ -845,7 +850,7 @@ impl Snapshot {
             Some(doc) => json!({"kind":"markdown","value":format!("```mlc\n{ty}\n```\n\n{doc}")}),
             None => json!({"kind":"plaintext","value":ty}),
         };
-        json!({"contents":contents,"range":positions::range(&file.text,token.1.start,token.1.end)})
+        json!({"contents":contents,"range":positions::range(view.text,live.start,live.end)})
     }
     fn alias_kind(&self, name: &str) -> Option<&'static str> {
         let declaration = self.declarations.get(name);
@@ -986,7 +991,7 @@ impl Snapshot {
         }
         "variable"
     }
-    fn tokens(&self) -> Value {
+    fn tokens(&self, view: &View<'_>) -> Value {
         let file = &self.files[&self.file];
         let mut tokens = vec![];
         for (index, (token, span)) in file.lexed.tokens.iter().enumerate() {
@@ -1013,11 +1018,14 @@ impl Snapshot {
         let mut data = vec![];
         let (mut last_line, mut last_column) = (0, 0);
         for (span, kind) in tokens {
-            let mut offset = span.start;
+            let Some(live) = view.project(span.start..span.end) else {
+                continue;
+            };
+            let mut offset = live.start;
             for line in file.text[span.start..span.end].split_inclusive('\n') {
                 let text = line.trim_end_matches(['\r', '\n']);
                 if !text.is_empty() {
-                    let pos = positions::position(&file.text, offset);
+                    let pos = positions::position(view.text, offset);
                     let row = pos["line"].as_u64().unwrap();
                     let column = pos["character"].as_u64().unwrap();
                     data.extend([

@@ -47,6 +47,10 @@ export using map = std::collection::hash_map::hash_map;
 export import std::rc;
 export using _ = {
     std::rc::Rc,
+    std::rc::RcRef,
+    std::rc::RcRefMut,
+    std::rc::ArcRef,
+    std::rc::ArcRefMut,
     std::rc::Arc,
 };
 export import std::mutex;
