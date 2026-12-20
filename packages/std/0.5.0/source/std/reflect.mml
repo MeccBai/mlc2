@@ -32,7 +32,7 @@ doc {
     generics @1: "Type receiving the generated interface.",
     returns: "The resulting owned display string.",
 }
-export macro<T> func format!($self) -> std::String {
+export macro<T> func format!($self) -> std::base::String {
     var format_str = std::base::String::new();
     const name = std::meta::type_name<T>();
 

@@ -1173,3 +1173,22 @@ fn macro_failures_preserve_unrelated_semantics() {
         position(text, "answer=")
     );
 }
+
+#[test]
+fn reflected_return_alias_preserves_method_in_index() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let text = "import std; import std::reflect; using _ = std::String; unit P {pub x:i32;}; pub P::func format($self)->String=std::reflect::format!<P>(); func main(){val p=P{1};val result=p.format();}";
+    fs::write(&path, text).unwrap();
+    let mut client = Client::new();
+    let hover = client.request(
+        "textDocument/hover",
+        json!({"textDocument":{"uri":uri(&path)},"position":position(text,"result=")}),
+    );
+    assert!(
+        hover["contents"]["value"]
+            .as_str()
+            .is_some_and(|s| s.contains("String")),
+        "{hover}"
+    );
+}

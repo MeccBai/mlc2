@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 mod resolution;
+mod signature;
 use resolution::{Aliases, immediate};
 mod editor;
 mod meta;

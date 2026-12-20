@@ -642,3 +642,53 @@ func main(){val line=Line{Point{5,56},Point{19,232}};line.dump();}
         "{run:?}"
     );
 }
+
+#[test]
+fn signature_aliases_are_scoped_and_recursive() {
+    let provider = r#"
+import std::meta;
+using Element = i32;
+export macro<T> func read!($self,values:$[Element:2])->Element {return values[0][0];}
+"#;
+    let source = r#"
+import provider;
+using Number = i32;
+using Element = i64;
+unit Box<T> {pub item:T;};
+pub Box<Number>::func read($self,values:$[Number:2])->Number = provider::read!<Box<i32>>();
+func main(){}
+"#;
+    let files = [("provider.mml", provider)];
+    let (_, out) = compile_files(source, &files);
+    assert!(out.status.success(), "{out:?}");
+    for bad in [
+        source.replace("->Number", "->Element"),
+        source.replace("$[Number:2]", "$mut [Number:2]"),
+        source.replace("$[Number:2]", "$[Number:3]"),
+        source.replace("Box<i32>", "Box<Element>"),
+    ] {
+        let (_, out) = compile_files(&bad, &files);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("must match"),
+            "{out:?}"
+        );
+    }
+}
+
+#[test]
+fn reflect_format_accepts_inferred_using_in_separate_module() {
+    let module = r#"import std;
+import std::reflect;
+using _ = std::String;
+export unit Point {pub x:i32;pub y:i32;}
+export unit Line {pub start:Point;pub end:Point;}
+api Point::func format($self) -> String = std::reflect::format!<Point>();
+api Point::func dump($self) = std::reflect::dump!<Point>();
+api Line::func dump($self) = std::reflect::dump!<Line>();
+"#;
+    let (_, out) = compile_files(
+        "import t; func main(){val p=t::Point{5,56};val line=t::Line{p,p};line.dump();}",
+        &[("t.mml", module)],
+    );
+    assert!(out.status.success(), "{out:?}");
+}

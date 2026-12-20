@@ -1,5 +1,6 @@
 //! Generate interfaces from type-bound macros.
 use super::reflection::Reflection;
+use super::signature::Signature;
 use super::*;
 
 impl Expander<'_> {
@@ -214,19 +215,25 @@ impl Expander<'_> {
             .receiver
             .as_ref()
             .ok_or_else(|| format!("Macro {name}! is not a type-bound macro"))?;
-        if symbol.receiver != receiver.kind
-            || !symbol.generics.iter().map(TempGenericParam::dump).eq(def
-                .value
-                .generics
-                .iter()
-                .map(TempGenericParam::dump))
-        {
+        let receiver_type = binding.receiver_type.ok_or("Missing macro receiver type")?;
+        let actual = Signature {
+            expander: self,
+            owner,
+            generics: &symbol.generics,
+            receiver: None,
+        };
+        let expected = Signature {
+            expander: self,
+            owner: def.owner,
+            generics: &def.value.generics,
+            receiver: Some((&receiver.type_parameter, &receiver_type.0)),
+        };
+        if symbol.receiver != receiver.kind || !expected.same_generics(&actual)? {
             return Err(format!(
                 "Interface {} must match the receiver and function generics of {name}!",
                 symbol.name
             ));
         }
-        let receiver_type = binding.receiver_type.ok_or("Missing macro receiver type")?;
         let (base, arguments) = owner_parts(&receiver_type.0)?;
         let unit_name = self.binding_name(base, owner)?;
         let module = self.plan.targets[owner].module_name;
@@ -241,7 +248,7 @@ impl Expander<'_> {
         }
         if let Some((left, _)) = &symbol.owner {
             if self.binding_name(left, owner)? != unit_name
-                || !same_types(&symbol.owner_args, arguments)
+                || !actual.same_types(&symbol.owner_args, &actual, arguments)?
             {
                 return Err(format!(
                     "Interface owner must match the type argument of {name}!"
@@ -259,6 +266,43 @@ impl Expander<'_> {
                 ));
             }
         }
+        let mut macro_params = def.value.params;
+        let fixed = macro_params.len() - usize::from(def.pack.is_some());
+        let mismatch = || {
+            format!(
+                "Interface {} must match the parameter and return types of {name}!",
+                symbol.name
+            )
+        };
+        if symbol.params.len() < fixed
+            || (def.pack.is_none() && symbol.params.len() != fixed)
+            || !expected.same_optional(
+                def.value.return_type.as_ref(),
+                &actual,
+                symbol.return_type.as_ref(),
+            )?
+        {
+            return Err(mismatch());
+        }
+        for (idx, param) in symbol.params.iter().enumerate() {
+            let ty =
+                if idx < fixed {
+                    macro_params[idx].ty.as_ref()
+                } else {
+                    match &def.pack {
+                        Some(pack::Pack::Homogeneous(element)) => Some(element),
+                        Some(pack::Pack::Args(None)) => continue,
+                        Some(pack::Pack::Args(Some(_))) => return Err(
+                            "A derived method must declare its constraints on the method generics"
+                                .into(),
+                        ),
+                        None => unreachable!(),
+                    }
+                };
+            if !expected.same_optional(ty, &actual, param.ty.as_ref())? {
+                return Err(mismatch());
+            }
+        }
         let reflection = Reflection {
             type_parameter: receiver.type_parameter.clone(),
             receiver_type,
@@ -268,15 +312,7 @@ impl Expander<'_> {
             binding_span: span,
             generics: unit.map(|unit| unit.generics.clone()).unwrap_or_default(),
         };
-        let mut macro_params = def.value.params;
-        let mut macro_return = def.value.return_type;
-        for ty in macro_params
-            .iter_mut()
-            .filter_map(|param| param.ty.as_mut())
-            .chain(macro_return.iter_mut())
-        {
-            reflection.substitute_type(ty);
-        }
+
         let mut pack = def.pack;
         if let Some(pack::Pack::Homogeneous(ty)) = &mut pack {
             reflection.substitute_type(ty);
@@ -289,15 +325,7 @@ impl Expander<'_> {
             for (i, actual) in symbol.params.iter().enumerate().skip(first) {
                 let mut expanded = parameter.clone();
                 expanded.name = format!("__macro_arg_{i}");
-                expanded.ty =
-                    match &pack {
-                        pack::Pack::Homogeneous(element) => Some(element.clone()),
-                        pack::Pack::Args(None) => actual.ty.clone(),
-                        pack::Pack::Args(Some(_)) => return Err(
-                            "A derived method must declare its constraints on the method generics"
-                                .into(),
-                        ),
-                    };
+
                 macro_params.push(expanded);
                 arguments.push(actual.name.clone());
             }
@@ -310,18 +338,7 @@ impl Expander<'_> {
                 },
             ));
         }
-        if macro_params.len() != symbol.params.len()
-            || macro_params
-                .iter()
-                .zip(&symbol.params)
-                .any(|(expected, actual)| type_text(&expected.ty) != type_text(&actual.ty))
-            || type_text(&macro_return) != type_text(&symbol.return_type)
-        {
-            return Err(format!(
-                "Interface {} must match the parameter and return types of {name}!",
-                symbol.name
-            ));
-        }
+
         symbol.macro_generated = true;
         if def.value.attributes.iter().any(|a| a == "no_warning") {
             symbol.attributes.push("no_warning".into());
@@ -401,16 +418,4 @@ fn owner_parts(ty: &TempType) -> Result<(&TempPath, &[Spanned<TempType>]), Strin
         TempType::Generic { base, args } => Ok((base, args)),
         _ => Err(format!("Invalid interface owner {}", ty.dump())),
     }
-}
-
-fn same_types(left: &[Spanned<TempType>], right: &[Spanned<TempType>]) -> bool {
-    left.len() == right.len()
-        && left
-            .iter()
-            .zip(right)
-            .all(|(left, right)| left.0.dump() == right.0.dump())
-}
-
-fn type_text(ty: &Option<Spanned<TempType>>) -> Option<String> {
-    ty.as_ref().map(|(ty, _)| ty.dump())
 }

@@ -240,6 +240,17 @@ unit Point: DumpAble {
 
 当前集合应用支持非泛型 Unit。具体的泛型实例继续使用直接绑定，例如 `pub Box<i32>::func dump($self) = dump!<Box<i32>>();`。
 
+绑定时，宏声明和接口声明中的类型别名分别按各自模块的 `using` 解析。参数、返回值和嵌套泛型实参可以使用不同的别名，只要最终类型相同。引用的可变性和数组长度仍须一致。
+
+```mml
+import std;
+import std::reflect;
+using _ = std::String;
+
+export unit Point { pub x:i32; pub y:i32; }
+api Point::func format($self) -> String = std::reflect::format!<Point>();
+```
+
 ### 展开与类型检查
 
 1. 找到 `Point` 和 `dump!` 的声明，将宏的 `T` 替换为 `Point`。泛型 Unit 要提供具体类型实参，例如 `Box<i32>`。展开从 Unit 声明读取字段列表，随后语义检查在具体实例上解析字段类型。
