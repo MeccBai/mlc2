@@ -60,6 +60,9 @@ struct Expander<'a> {
     serial: usize,
     signatures_only: bool,
     calls: Vec<MacroCallInfo>,
+    issues: Vec<ExpansionIssue>,
+    call_site: Option<(usize, Span)>,
+    failed_call: Option<Span>,
     reflection: Option<reflection::Reflection>,
     loop_values: HashMap<String, reflection::MacroValue>,
     pack: Option<(String, reflection::MacroArgs)>,
@@ -86,6 +89,17 @@ pub struct MacroCallInfo {
     pub definition: (usize, Span),
 }
 #[allow(dead_code)]
+pub struct ExpansionIssue {
+    pub owner: usize,
+    pub span: Span,
+    pub message: String,
+}
+
+pub struct Expansion {
+    pub calls: Vec<MacroCallInfo>,
+    pub issues: Vec<ExpansionIssue>,
+}
+
 pub fn expand(
     plan: &MacroContext<'_>,
     modules: &mut HashMap<usize, TempModule>,
@@ -96,7 +110,7 @@ pub fn expand_indexed(
     plan: &MacroContext<'_>,
     modules: &mut HashMap<usize, TempModule>,
     signatures_only: bool,
-) -> Result<Vec<MacroCallInfo>, String> {
+) -> Result<Expansion, String> {
     let mut ex = Expander {
         plan,
         meta_owners: meta::normalize(plan, modules),
@@ -110,17 +124,25 @@ pub fn expand_indexed(
         serial: 0,
         signatures_only,
         calls: vec![],
+        issues: vec![],
+        call_site: None,
+        failed_call: None,
         reflection: None,
         loop_values: HashMap::new(),
         pack: None,
     };
     for target in &plan.targets {
-        for (item, _) in &modules[&target.id] {
+        for (item, span) in &modules[&target.id] {
             match item {
                 TempGlobalStmt::MacroFunc(value) => {
                     let name = format!("{}::{}", target.module_name, value.name);
-                    let pack =
-                        pack::Pack::parse(&value.params).map_err(|e| format!("{name}!: {e}"))?;
+                    let pack = match pack::Pack::parse(&value.params) {
+                        Ok(pack) => pack,
+                        Err(e) => {
+                            ex.issue(target.id, *span, format!("{name}!: {e}"))?;
+                            continue;
+                        }
+                    };
                     if ex
                         .definitions
                         .insert(
@@ -133,7 +155,7 @@ pub fn expand_indexed(
                         )
                         .is_some()
                     {
-                        return Err(format!("Duplicate macro {name}!"));
+                        ex.issue(target.id, *span, format!("Duplicate macro {name}!"))?;
                     }
                 }
                 TempGlobalStmt::Unit(unit) => {
@@ -188,7 +210,8 @@ pub fn expand_indexed(
                 }
             }
         }
-        for (item, _) in module {
+        let mut dropped = Vec::new();
+        for (i, (item, span)) in module.iter_mut().enumerate() {
             match item {
                 TempGlobalStmt::Func(function) => {
                     if let Some(scope) = &mut function.body {
@@ -201,10 +224,22 @@ pub fn expand_indexed(
                     }
                 }
                 TempGlobalStmt::Variable(variable) => {
-                    ex.expression(&mut variable.initializer, id, &constants, 0)?
+                    let checkpoint = (ex.generated.len(), ex.calls.len());
+                    if let Err(message) =
+                        ex.expression(&mut variable.initializer, id, &constants, 0)
+                    {
+                        let site = ex.failed_call.take().unwrap_or(*span);
+                        ex.issue(id, site, message)?;
+                        ex.generated.truncate(checkpoint.0);
+                        ex.calls.truncate(checkpoint.1);
+                        dropped.push(i);
+                    }
                 }
                 _ => {}
             }
+        }
+        for i in dropped.into_iter().rev() {
+            module.remove(i);
         }
     }
     ex.macro_interface_generate(&mut expanded)?;
@@ -212,9 +247,33 @@ pub fn expand_indexed(
         expanded.get_mut(&id).unwrap().push((item, (0..0).into()));
     }
     *modules = expanded;
-    Ok(ex.calls)
+    Ok(Expansion {
+        calls: ex.calls,
+        issues: ex.issues,
+    })
 }
 impl Expander<'_> {
+    fn origin(&self, definition: usize) -> Box<MacroOrigin> {
+        let (owner, span) = self.call_site.expect("macro body has a call site");
+        Box::new(MacroOrigin {
+            definition: self.plan.targets[definition].module_name.to_owned(),
+            caller: self.plan.targets[owner].file.display().to_string(),
+            span,
+        })
+    }
+
+    fn issue(&mut self, owner: usize, span: Span, message: String) -> Result<(), String> {
+        if !self.signatures_only {
+            return Err(message);
+        }
+        self.issues.push(ExpansionIssue {
+            owner,
+            span,
+            message,
+        });
+        Ok(())
+    }
+
     fn macro_evaluator<'a>(
         &'a self,
         constants: &'a HashMap<String, Spanned<TempExpr>>,
@@ -255,120 +314,150 @@ impl Expander<'_> {
     ) -> Result<(), String> {
         let mut constants = constants.clone();
         for (statement, span) in &mut scope.statements {
-            if self.static_control(statement, owner, &constants, depth)? {
-                continue;
-            }
-            if self.reflect_statement(statement, *span, owner, &constants, depth)? {
-                continue;
-            }
-            match statement {
-                TempStmt::Variable(v) => {
-                    if let Some(ty) = &mut v.ty {
-                        self.expand_array_lengths(ty, &constants, owner)?;
-                    }
-                    if matches!(
-                        self.macro_evaluator(&constants, owner)
-                            .evaluate(&v.initializer, 0)?,
-                        reflection::MacroValue::Arg(_)
-                            | reflection::MacroValue::Type(_)
-                            | reflection::MacroValue::Generic(_)
-                            | reflection::MacroValue::ConcreteType(_)
-                            | reflection::MacroValue::Types(_)
-                            | reflection::MacroValue::Values(_)
-                            | reflection::MacroValue::Value(_)
-                            | reflection::MacroValue::Literal(_)
-                            | reflection::MacroValue::Name(_)
-                            | reflection::MacroValue::Args(_)
-                    ) {
-                        if v.value_type != mlc_syntax::ValueType::Constant {
-                            return Err("A macro value must use a const binding".into());
-                        }
-                        constants.insert(v.name.clone(), v.initializer.clone());
-                        *statement = TempStmt::Anonymous(TempScope { statements: vec![] });
-                        continue;
-                    }
-                    self.expression(&mut v.initializer, owner, &constants, depth)?;
-                    if v.value_type == mlc_syntax::ValueType::Constant
-                        || ((v.ty.is_none() || self.is_str_type(v.ty.as_ref(), owner))
-                            && constant_string(&v.initializer, &constants).is_some())
-                    {
-                        constants.insert(v.name.clone(), v.initializer.clone());
-                    } else {
-                        constants.remove(&v.name);
-                    }
+            let checkpoint = (self.generated.len(), self.calls.len());
+            let result = self.expand_statement(statement, *span, owner, &mut constants, depth);
+            if let Err(message) = result {
+                if !self.signatures_only || self.call_site.is_some() {
+                    return Err(message);
                 }
-                TempStmt::Assignment { target, value }
-                | TempStmt::CompoundAssignment { target, value, .. } => {
-                    self.expression(target, owner, &constants, depth)?;
-                    self.expression(value, owner, &constants, depth)?;
-                }
-                TempStmt::Tail(v) | TempStmt::Expression(v) => {
-                    self.expression(v, owner, &constants, depth)?
-                }
-                TempStmt::Return(Some(v)) => self.expression(v, owner, &constants, depth)?,
-                TempStmt::If {
-                    condition,
-                    then_scope,
-                    else_scope,
-                } => {
-                    self.expression(condition, owner, &constants, depth)?;
-                    self.scope(then_scope, owner, &constants, depth)?;
-                    if let Some(scope) = else_scope {
-                        self.scope(scope, owner, &constants, depth)?;
-                    }
-                }
-                TempStmt::While { condition, scope } => {
-                    self.expression(condition, owner, &constants, depth)?;
-                    self.scope(scope, owner, &constants, depth)?;
-                }
-                TempStmt::For {
-                    iterator, scope, ..
-                } => {
-                    self.expression(iterator, owner, &constants, depth)?;
-                    self.scope(scope, owner, &constants, depth)?;
-                }
-                TempStmt::Environment { bindings, scope } => {
-                    for binding in bindings {
-                        self.expression(&mut binding.value, owner, &constants, depth)?;
-                    }
-                    self.scope(scope, owner, &constants, depth)?;
-                }
-                TempStmt::Anonymous(scope) => self.scope(scope, owner, &constants, depth)?,
-                TempStmt::StaticMatch { value, branches } | TempStmt::Match { value, branches } => {
-                    self.expression(value, owner, &constants, depth)?;
-                    for (pattern, scope) in branches {
-                        if let TempMatchPattern::Expression(v) = pattern {
-                            self.expression(v, owner, &constants, depth)?;
-                        }
-                        self.scope(scope, owner, &constants, depth)?;
-                    }
-                }
-                TempStmt::VariantMatch {
-                    value, branches, ..
-                } => {
-                    self.expression(value, owner, &constants, depth)?;
-                    for (_, scope) in branches {
-                        self.scope(scope, owner, &constants, depth)?;
-                    }
-                }
-                TempStmt::MacroFor { .. } => {
-                    return Err("static for is only valid inside a macro function".into());
-                }
-                TempStmt::MacroAssert(_) => {}
-                TempStmt::Precheck { check, .. } => {
-                    if let Some(binding) = &mut check.binding {
-                        self.expression(&mut binding.initializer, owner, &constants, depth)?;
-                    }
-                    self.expression(&mut check.value, owner, &constants, depth)?;
-                    if let Some(block) = &mut check.handler {
-                        self.scope(block, owner, &constants, depth + 1)?;
-                    }
-                }
-                _ => {}
+                // Roll back helpers emitted by nested calls in the failed statement.
+                self.generated.truncate(checkpoint.0);
+                self.calls.truncate(checkpoint.1);
+                let site = self.failed_call.take().unwrap_or(*span);
+                self.issue(owner, site, message)?;
+                *statement = TempStmt::Anonymous(TempScope {
+                    origin: None,
+                    statements: vec![],
+                });
             }
         }
         Ok(())
     }
+    fn expand_statement(
+        &mut self,
+        statement: &mut TempStmt,
+        span: Span,
+        owner: usize,
+        constants: &mut HashMap<String, Spanned<TempExpr>>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if self.static_control(statement, owner, constants, depth)? {
+            return Ok(());
+        }
+        if self.reflect_statement(statement, span, owner, constants, depth)? {
+            return Ok(());
+        }
+        match statement {
+            TempStmt::Variable(v) => {
+                if let Some(ty) = &mut v.ty {
+                    self.expand_array_lengths(ty, constants, owner)?;
+                }
+                if matches!(
+                    self.macro_evaluator(constants, owner)
+                        .evaluate(&v.initializer, 0)?,
+                    reflection::MacroValue::Arg(_)
+                        | reflection::MacroValue::Type(_)
+                        | reflection::MacroValue::Generic(_)
+                        | reflection::MacroValue::ConcreteType(_)
+                        | reflection::MacroValue::Types(_)
+                        | reflection::MacroValue::Values(_)
+                        | reflection::MacroValue::Value(_)
+                        | reflection::MacroValue::Literal(_)
+                        | reflection::MacroValue::Name(_)
+                        | reflection::MacroValue::Args(_)
+                ) {
+                    if v.value_type != mlc_syntax::ValueType::Constant {
+                        return Err("A macro value must use a const binding".into());
+                    }
+                    constants.insert(v.name.clone(), v.initializer.clone());
+                    *statement = TempStmt::Anonymous(TempScope {
+                        origin: None,
+                        statements: vec![],
+                    });
+                    return Ok(());
+                }
+                self.expression(&mut v.initializer, owner, constants, depth)?;
+                if v.value_type == mlc_syntax::ValueType::Constant
+                    || ((v.ty.is_none() || self.is_str_type(v.ty.as_ref(), owner))
+                        && constant_string(&v.initializer, constants).is_some())
+                {
+                    constants.insert(v.name.clone(), v.initializer.clone());
+                } else {
+                    constants.remove(&v.name);
+                }
+            }
+            TempStmt::Assignment { target, value }
+            | TempStmt::CompoundAssignment { target, value, .. } => {
+                self.expression(target, owner, constants, depth)?;
+                self.expression(value, owner, constants, depth)?;
+            }
+            TempStmt::Tail(v) | TempStmt::Expression(v) => {
+                self.expression(v, owner, constants, depth)?
+            }
+            TempStmt::Return(Some(v)) => self.expression(v, owner, constants, depth)?,
+            TempStmt::If {
+                condition,
+                then_scope,
+                else_scope,
+            } => {
+                self.expression(condition, owner, constants, depth)?;
+                self.scope(then_scope, owner, constants, depth)?;
+                if let Some(scope) = else_scope {
+                    self.scope(scope, owner, constants, depth)?;
+                }
+            }
+            TempStmt::While { condition, scope } => {
+                self.expression(condition, owner, constants, depth)?;
+                self.scope(scope, owner, constants, depth)?;
+            }
+            TempStmt::For {
+                iterator, scope, ..
+            } => {
+                self.expression(iterator, owner, constants, depth)?;
+                self.scope(scope, owner, constants, depth)?;
+            }
+            TempStmt::Environment { bindings, scope } => {
+                for binding in bindings {
+                    self.expression(&mut binding.value, owner, constants, depth)?;
+                }
+                self.scope(scope, owner, constants, depth)?;
+            }
+            TempStmt::Anonymous(scope) => self.scope(scope, owner, constants, depth)?,
+            TempStmt::StaticMatch { value, branches } | TempStmt::Match { value, branches } => {
+                self.expression(value, owner, constants, depth)?;
+                for (pattern, scope) in branches {
+                    if let TempMatchPattern::Expression(v) = pattern {
+                        self.expression(v, owner, constants, depth)?;
+                    }
+                    self.scope(scope, owner, constants, depth)?;
+                }
+            }
+            TempStmt::VariantMatch {
+                value, branches, ..
+            } => {
+                self.expression(value, owner, constants, depth)?;
+                for (_, scope) in branches {
+                    self.scope(scope, owner, constants, depth)?;
+                }
+            }
+            TempStmt::MacroFor { .. } => {
+                return Err("static for is only valid inside a macro function".into());
+            }
+            TempStmt::MacroAssert(_) => {}
+            TempStmt::Precheck { check, .. } => {
+                if let Some(binding) = &mut check.binding {
+                    self.expression(&mut binding.initializer, owner, constants, depth)?;
+                }
+                self.expression(&mut check.value, owner, constants, depth)?;
+                if let Some(block) = &mut check.handler {
+                    self.scope(block, owner, constants, depth + 1)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     fn expression(
         &mut self,
         node: &mut Spanned<TempExpr>,
@@ -385,6 +474,9 @@ impl Expander<'_> {
                 let Some((name, span)) = call else {
                     return error;
                 };
+                if self.call_site.is_none() {
+                    self.failed_call.get_or_insert(span);
+                }
                 let target = &self.plan.targets[owner];
                 let position = match &target.input {
                     TargetInput::Source { lines, .. } => lines.span_start(span),
@@ -419,6 +511,7 @@ impl Expander<'_> {
         match &mut node.0 {
             TempExpr::Control(stmt) => {
                 let mut block = TempScope {
+                    origin: None,
                     statements: vec![((**stmt).clone(), node.1)],
                 };
                 self.scope(&mut block, owner, constants, depth)?;

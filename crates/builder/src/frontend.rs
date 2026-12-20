@@ -69,7 +69,7 @@ impl<'a> Pipeline<'a> {
         plan: &BuildPlan,
         modules: &mut HashMap<usize, TempModule>,
         mode: Mode,
-    ) -> Result<Vec<mlc_macros::MacroCallInfo>, String> {
+    ) -> Result<mlc_macros::Expansion, String> {
         mlc_macros::expand_indexed(&plan.macro_context(), modules, mode == Mode::Index)
     }
 

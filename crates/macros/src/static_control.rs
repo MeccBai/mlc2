@@ -25,9 +25,10 @@ impl Expander<'_> {
                     let mut selected = if value {
                         then_scope.clone()
                     } else {
-                        else_scope
-                            .clone()
-                            .unwrap_or_else(|| TempScope { statements: vec![] })
+                        else_scope.clone().unwrap_or_else(|| TempScope {
+                            origin: None,
+                            statements: vec![],
+                        })
                     };
                     self.scope(&mut selected, owner, constants, depth + 1)?;
                     *statement = TempStmt::Anonymous(selected);
@@ -46,9 +47,10 @@ impl Expander<'_> {
                     let (left, right) =
                         (evaluator.requirement(left)?, evaluator.requirement(right)?);
                     let mut then_scope = then_scope.clone();
-                    let mut else_scope = else_scope
-                        .clone()
-                        .unwrap_or(TempScope { statements: vec![] });
+                    let mut else_scope = else_scope.clone().unwrap_or(TempScope {
+                        origin: None,
+                        statements: vec![],
+                    });
                     for scope in [&mut then_scope, &mut else_scope] {
                         self.expand_static_branch(scope, owner, constants, depth + 1, condition.1);
                     }
@@ -75,9 +77,10 @@ impl Expander<'_> {
                 (
                     value.clone(),
                     vec![(path, then_scope.clone())],
-                    else_scope
-                        .clone()
-                        .unwrap_or(TempScope { statements: vec![] }),
+                    else_scope.clone().unwrap_or(TempScope {
+                        origin: None,
+                        statements: vec![],
+                    }),
                     operation == Some("require_ref_check"),
                 )
             }
@@ -121,9 +124,14 @@ impl Expander<'_> {
                 *statement = TempStmt::MacroAssert(condition);
                 return Ok(true);
             }
-            TempStmt::Expression((TempExpr::MacroCall { path, generics, args }, _))
-                if generics.is_empty() && path.segments == ["std", "meta", "panic"] =>
-            {
+            TempStmt::Expression((
+                TempExpr::MacroCall {
+                    path,
+                    generics,
+                    args,
+                },
+                _,
+            )) if generics.is_empty() && path.segments == ["std", "meta", "panic"] => {
                 let message = if let Some((pattern, args)) = args.split_first() {
                     let evaluator = self.macro_evaluator(constants, owner);
                     let MacroValue::Str(pattern) = evaluator.evaluate(pattern, 0)? else {

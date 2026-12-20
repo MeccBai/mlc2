@@ -30,6 +30,7 @@ pub struct PackageSymbolTable {
     pub(super) arenas: ArenaStore<SymbolTable>,
     pub(super) names: Arc<HashMap<String, FileId>>,
     pub(super) configs: Arc<HashMap<FileId, Config>>,
+    pub(super) modules_by_name: Arc<HashMap<String, FileId>>,
     pub(super) exports: Arc<HashMap<FileId, ExportTable>>,
     pub(super) aliases: Arc<HashMap<String, (String, FileId)>>,
     pub(super) searchable: Arc<HashMap<String, ExportSymbol>>,
@@ -77,6 +78,7 @@ impl PackageSymbolTable {
             arenas,
             names: self.names.clone(),
             configs: self.configs.clone(),
+            modules_by_name: self.modules_by_name.clone(),
             exports: self.exports.clone(),
             aliases: self.aliases.clone(),
             searchable: self.searchable.clone(),
@@ -117,6 +119,7 @@ impl PackageSymbolTable {
             arenas,
             names: Default::default(),
             configs: Default::default(),
+            modules_by_name: Default::default(),
             exports: Default::default(),
             aliases: Default::default(),
             searchable: Default::default(),
@@ -244,6 +247,10 @@ impl PackageSymbolTable {
     }
 
     pub(crate) fn update_config(&mut self, config: &Config) {
+        if !self.configs.contains_key(&config.file_id()) {
+            Arc::make_mut(&mut self.modules_by_name)
+                .insert(config.symbol_prefix(), config.file_id());
+        }
         Arc::make_mut(&mut self.configs).insert(config.file_id(), config.clone());
     }
 

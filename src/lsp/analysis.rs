@@ -396,8 +396,20 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
             },
         );
     }
-    let macro_calls = Pipeline::expand(&plan, &mut parsed_modules, Mode::Index)?;
-    let mut diagnostics = vec![];
+    let expanded = Pipeline::expand(&plan, &mut parsed_modules, Mode::Index)?;
+    let macro_calls = expanded.calls;
+    let mut diagnostics: Vec<_> = expanded
+        .issues
+        .into_iter()
+        .map(|issue| {
+            let file = &files[&issue.owner];
+            Diagnostic::error(issue.message).at(
+                file.path.to_string_lossy(),
+                std::sync::Arc::<str>::from(file.text.as_str()),
+                issue.span.start..issue.span.end,
+            )
+        })
+        .collect();
     let mut package = PackageSymbolTable::new();
     let mut asts = vec![];
     let mut indexes = HashMap::new();

@@ -166,17 +166,23 @@ where
     };
     interface_symbol_parser(owner)
         .then_ignore(operator(Token::Assign))
-        .then(path())
-        .then_ignore(operator(Token::LogicalNot))
-        .then(receiver_type)
-        .then_ignore(keyword(Token::LParen))
-        .then_ignore(keyword(Token::RParen))
+        .then(
+            path()
+                .then_ignore(operator(Token::LogicalNot))
+                .then(receiver_type)
+                .then_ignore(keyword(Token::LParen))
+                .then_ignore(keyword(Token::RParen))
+                .map_with(|pair, e| (pair, e.span())),
+        )
         .then_ignore(keyword(Token::Semicolon))
-        .map(|((symbol, macro_name), receiver_type)| TempMacroBinding {
-            symbol,
-            macro_name,
-            receiver_type,
-        })
+        .map(
+            |(symbol, ((macro_name, receiver_type), call_span))| TempMacroBinding {
+                call_span,
+                symbol,
+                macro_name,
+                receiver_type,
+            },
+        )
         .boxed()
 }
 

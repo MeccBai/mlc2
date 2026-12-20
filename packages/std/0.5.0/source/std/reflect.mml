@@ -1,5 +1,6 @@
 import std::meta;
 import std::fmt;
+import std::base;
 
 doc {
     summary: "Generate an interface that prints the type name and each member using Display.",
@@ -32,7 +33,7 @@ doc {
     returns: "The resulting owned display string.",
 }
 export macro<T> func format!($self) -> std::String {
-    var format_str = std::String::new();
+    var format_str = std::base::String::new();
     const name = std::meta::type_name<T>();
 
     format_str.concat(std::fmt::format!("{}:{{ ",name));

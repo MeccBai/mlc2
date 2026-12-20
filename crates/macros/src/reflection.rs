@@ -185,7 +185,10 @@ impl Expander<'_> {
                             self.scope(&mut body, owner, constants, depth + 1)?;
                             statements.push((TempStmt::Anonymous(body), span));
                         }
-                        *statement = TempStmt::Anonymous(TempScope { statements });
+                        *statement = TempStmt::Anonymous(TempScope {
+                            origin: None,
+                            statements,
+                        });
                         return Ok(true);
                     }
                     MacroValue::Args(MacroArgs::Reflected(fields)) => {
@@ -233,7 +236,10 @@ impl Expander<'_> {
                     result?;
                     statements.push((TempStmt::Anonymous(body), span));
                 }
-                *statement = TempStmt::Anonymous(TempScope { statements });
+                *statement = TempStmt::Anonymous(TempScope {
+                    origin: None,
+                    statements,
+                });
                 return Ok(true);
             }
             TempStmt::Variable(variable) => {

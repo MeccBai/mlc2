@@ -16,6 +16,7 @@ pub(super) fn rewrite_expr(node: &mut Spanned<TempExpr>, rewrite: &impl Fn(&mut 
     match &mut node.0 {
         TempExpr::Control(stmt) => {
             let mut block = TempScope {
+                origin: None,
                 statements: vec![((**stmt).clone(), node.1)],
             };
             rewrite_scope(&mut block, rewrite);

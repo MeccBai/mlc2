@@ -29,6 +29,7 @@ pub struct TempMacroReceiver {
 pub struct TempMacroBinding {
     pub symbol: TempInterfaceSymbol,
     pub macro_name: TempPath,
+    pub call_span: Span,
     pub receiver_type: Option<Spanned<TempType>>,
 }
 

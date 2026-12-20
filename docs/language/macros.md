@@ -28,6 +28,7 @@ func main() {
 `static for` 为每个实参展开一次 `emit` 调用。`std::meta::auto_call(value, format)` 选择该实参的格式化方法，返回 `std::String`。第二次调用只传入标签，参数包为空，因此没有输出。
 
 - 定义模块需显式导入 `std::meta`。只调用已导入的宏时，无需额外导入它。
+- 宏体中的函数、别名和模块路径在宏定义处解析。实参和绑定左侧的接口签名在调用处解析。宏使用的私有辅助函数和导入不会因此对调用方公开。
 - 宏名在定义和调用时都带 `!`。宏可以声明固定参数和返回类型，参数包可省略，若有则必须放在末尾。`Args` 接受异构实参，`Args<约束名>` 逐个检查约束，`Pack<T>` 则要求所有元素共用类型 `T`。
 - `static for value in values` 按实参顺序展开循环体，空包展开零次。宏在编译期展开，生成的代码按普通函数参数规则求值和传递实参。
 - 跨模块使用时，在定义上写 `export macro func`，调用方导入模块后用路径调用。也可以用 `using println = std::println;` 建立别名，再写 `println!(...)`。
@@ -246,7 +247,9 @@ unit Point: DumpAble {
 3. `members_of<T>()` 返回声明顺序的编译期字段序列，元素至少携带字段名和字段类型。`static for` 对每个字段展开一次循环体，空 Unit 展开零次。
 4. `require_check(member.type, std::fmt::Display)` 返回编译期布尔值。`assert(condition)` 接受编译期 `bool`，条件为假时终止此次宏展开。
 5. 对同一个字段值，`str(member.name)` 生成字段名字面量，`replace(member.name)` 在 `self->` 后生成一个字段标识符。例如字段 `x` 分别生成 `"x"` 和 `self->x`。
-6. 用绑定左侧的签名注册生成的方法，并按普通接口体执行语义检查。绑定展开错误报告绑定位置，字段约束失败同时给出宏中断言的位置。
+6. 用绑定左侧的签名注册生成的方法，并按普通接口体执行语义检查。展开和宏体检查失败时，错误指向绑定右侧的宏调用。使用 `macro unit` 时指向应用集合的位置。
+
+例如，只需 `import std::reflect;` 就能为具有 `i32` 字段的 `Point` 绑定 `std::reflect::dump!<Point>()`。如果 `Line` 的字段是 `Point`，还要让 `Point` 满足 `Display`。单独实现 `Point.dump()` 不会提供 `Point.format()`。
 
 上例等价于生成以下接口。字段之间没有分隔符，末尾也没有换行。需要调整输出时，在宏体中显式写入分隔符或改用 `println!`。
 

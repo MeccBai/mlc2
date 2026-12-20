@@ -42,10 +42,15 @@ impl Expander<'_> {
                         .insert(name.clone(), (target.id, group.clone()))
                         .is_some()
                     {
-                        return Err(format!(
-                            "Duplicate macro unit {name}\n  at {}",
-                            self.location(target.id, *span)
-                        ));
+                        self.issue(
+                            target.id,
+                            *span,
+                            format!(
+                                "Duplicate macro unit {name}\n  at {}",
+                                self.location(target.id, *span)
+                            ),
+                        )?;
+                        continue;
                     }
                 }
             }
@@ -54,77 +59,103 @@ impl Expander<'_> {
             let module = modules.get_mut(id).unwrap();
             let mut lowered = Vec::with_capacity(module.len());
             for (item, span) in std::mem::take(module) {
-                let bindings = match item {
-                    TempGlobalStmt::MacroBinding(binding) => vec![(binding, span, *id)],
-                    TempGlobalStmt::MacroUnit(_) => continue,
-                    TempGlobalStmt::Unit(unit) if !unit.macro_units.is_empty() => {
-                        let mut unsafe_marker = false;
-                        let mut methods = HashSet::new();
-                        let mut bindings = Vec::new();
-                        for (path, location) in &unit.macro_units {
-                            if path.segments == mlc_core::ast::builtins::UNSAFE_MARKER {
-                                if unsafe_marker {
-                                    return Err(format!(
-                                        "Duplicate std::meta::Unsafe marker\n  at {}",
-                                        self.location(*id, *location)
-                                    ));
-                                }
-                                if !self.imports_meta(*id) {
-                                    return Err(format!(
+                let bindings =
+                    match item {
+                        TempGlobalStmt::MacroBinding(binding) => vec![(binding, span, *id)],
+                        TempGlobalStmt::MacroUnit(_) => continue,
+                        TempGlobalStmt::Unit(unit) if !unit.macro_units.is_empty() => {
+                            let mut unsafe_marker = false;
+                            let mut methods = HashSet::new();
+                            let mut bindings = Vec::new();
+                            for (path, location) in &unit.macro_units {
+                                if path.segments == mlc_core::ast::builtins::UNSAFE_MARKER {
+                                    if unsafe_marker {
+                                        self.issue(
+                                            *id,
+                                            *location,
+                                            format!(
+                                                "Duplicate std::meta::Unsafe marker\n  at {}",
+                                                self.location(*id, *location)
+                                            ),
+                                        )?;
+                                        continue;
+                                    }
+                                    if !self.imports_meta(*id) {
+                                        self.issue(*id,*location,format!(
                                         "std::meta::Unsafe requires `import std::meta;`\n  at {}",
                                         self.location(*id, *location)
-                                    ));
+                                    ))?;
+                                        continue;
+                                    }
+                                    unsafe_marker = true;
+                                    continue;
                                 }
-                                unsafe_marker = true;
-                                continue;
-                            }
-                            if !unit.generics.is_empty() {
-                                return Err(format!(
+                                if !unit.generics.is_empty() {
+                                    self.issue(*id,*location,format!(
                                     "Macro unit applications require a concrete Unit\n  at {}",
                                     self.location(*id, unit.name_span)
-                                ));
-                            }
-                            let name = self.binding_name(path, *id)?;
-                            let Some((owner, group)) =
-                                groups.get(&name).filter(|(owner, group)| {
-                                    *owner == *id
-                                        || (group.visibility == TempVisibility::Export
-                                            && self.visible[id].contains(owner))
-                                })
-                            else {
-                                return Err(format!(
-                                    "Unknown or inaccessible macro unit {name}\n  at {}",
-                                    self.location(*id, *location)
-                                ));
-                            };
-                            for (binding, _) in &group.bindings {
-                                if !methods.insert(binding.symbol.name.clone()) {
-                                    return Err(format!(
+                                ))?;
+                                    continue;
+                                }
+                                let name = match self.binding_name(path, *id) {
+                                    Ok(name) => name,
+                                    Err(message) => {
+                                        self.issue(*id, *location, message)?;
+                                        continue;
+                                    }
+                                };
+                                let Some((owner, group)) =
+                                    groups.get(&name).filter(|(owner, group)| {
+                                        *owner == *id
+                                            || (group.visibility == TempVisibility::Export
+                                                && self.visible[id].contains(owner))
+                                    })
+                                else {
+                                    self.issue(
+                                        *id,
+                                        *location,
+                                        format!(
+                                            "Unknown or inaccessible macro unit {name}\n  at {}",
+                                            self.location(*id, *location)
+                                        ),
+                                    )?;
+                                    continue;
+                                };
+                                for (binding, _) in &group.bindings {
+                                    if !methods.insert(binding.symbol.name.clone()) {
+                                        self.issue(*id,*location,format!(
                                         "Duplicate method {} in macro units applied to {}\n  at {}",
                                         binding.symbol.name,
                                         unit.name,
                                         self.location(*id, *location)
-                                    ));
+                                    ))?;
+                                        continue;
+                                    }
+                                    let mut binding = binding.clone();
+                                    binding.receiver_type = Some(ty(&unit.name, unit.name_span));
+                                    binding.symbol.name_span = *location;
+                                    binding.call_span = *location;
+                                    bindings.push((binding, *location, *owner));
                                 }
-                                let mut binding = binding.clone();
-                                binding.receiver_type = Some(ty(&unit.name, unit.name_span));
-                                binding.symbol.name_span = *location;
-                                bindings.push((binding, *location, *owner));
                             }
+                            lowered.push((TempGlobalStmt::Unit(unit), span));
+                            bindings
                         }
-                        lowered.push((TempGlobalStmt::Unit(unit), span));
-                        bindings
-                    }
-                    item => {
-                        lowered.push((item, span));
-                        continue;
-                    }
-                };
+                        item => {
+                            lowered.push((item, span));
+                            continue;
+                        }
+                    };
                 for (binding, span, lookup_owner) in bindings {
-                    let interface = self
-                        .bind(binding, *id, lookup_owner, span, &units)
-                        .map_err(|error| format!("{error}\n  at {}", self.location(*id, span)))?;
-                    lowered.push((TempGlobalStmt::Interface(interface), span));
+                    let site = binding.call_span;
+                    match self.bind(binding, *id, lookup_owner, site, &units) {
+                        Ok(interface) => lowered.push((TempGlobalStmt::Interface(interface), span)),
+                        Err(error) => self.issue(
+                            *id,
+                            site,
+                            format!("{error}\n  at {}", self.location(*id, site)),
+                        )?,
+                    }
                 }
             }
             *module = lowered;
@@ -331,7 +362,10 @@ impl Expander<'_> {
         });
         self.pack = expansion;
         self.reflection = Some(reflection);
+        self.call_site = Some((owner, span));
+        body.origin = Some(self.origin(def.owner));
         let result = self.scope(&mut body, def.owner, &HashMap::new(), 0);
+        self.call_site = None;
         self.pack = None;
         self.reflection = None;
         result.map_err(|error| {

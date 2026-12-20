@@ -1142,3 +1142,34 @@ fn edits_track_saved_results_without_parsing_partial_code() {
         position(text, "answer=")
     );
 }
+
+#[test]
+fn macro_failures_preserve_unrelated_semantics() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let text = "unit P {pub x:i32;};\npub P::func foo($self)=missing!<P>();\nfunc main()->i32 {\n    broken!();\n    val answer=42;\n    return answer;\n}";
+    fs::write(&path, text).unwrap();
+    let doc = json!({"uri":uri(&path)});
+    let mut client = Client::new();
+    let report = client.request("textDocument/diagnostic", json!({"textDocument":doc}));
+    for at in ["missing!", "broken!"] {
+        assert!(
+            report["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["range"]["start"] == position(text, at)),
+            "{report}"
+        );
+    }
+    let params = json!({"textDocument":doc,"position":position(text,"answer;")});
+    let hover = client.request("textDocument/hover", params.clone());
+    assert!(
+        hover["contents"]["value"].as_str().unwrap().contains("i32"),
+        "{hover}"
+    );
+    assert_eq!(
+        client.request("textDocument/definition", params)["range"]["start"],
+        position(text, "answer=")
+    );
+}

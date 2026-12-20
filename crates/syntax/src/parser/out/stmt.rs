@@ -16,7 +16,16 @@ pub enum TempMatchPattern {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MacroOrigin {
+    pub definition: String,
+    pub caller: String,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TempScope {
+    #[serde(default)]
+    pub origin: Option<Box<MacroOrigin>>,
     pub statements: Vec<Spanned<TempStmt>>,
 }
 

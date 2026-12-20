@@ -13,36 +13,29 @@ pub(crate) fn generic_unit(
     path: &String,
     symbols: &(impl Resolution + ?Sized),
 ) -> Option<crate::ast::generic::UnitIndex> {
-    let name = config.symbol_name(path);
-    symbols
-        .local()
-        .generics
-        .units
-        .get_by_name(&name)
-        .or_else(|| symbols.local().generics.units.get_by_name(path))
-        .or_else(|| match symbols.named_export(config, path) {
-            Some(crate::ast::symbols::ExportSymbol::GenericUnit(index)) => Some(index),
-            _ => None,
-        })
-        .or_else(|| {
-            symbols.using_target(config, path).and_then(|name| {
-                symbols
-                    .local()
-                    .generics
-                    .units
-                    .get_by_name(&name)
-                    .or_else(|| {
-                        symbols
-                            .local()
-                            .generics
-                            .units
-                            .get_by_name(&config.symbol_name(&name))
-                    })
-                    .or_else(|| match symbols.named_export(config, &name) {
-                        Some(crate::ast::symbols::ExportSymbol::GenericUnit(index)) => Some(index),
-                        _ => None,
-                    })
+    let (table, config) = symbols.lexical().unwrap_or((symbols.local(), config));
+    let lookup = |name: &String| {
+        table
+            .generics
+            .units
+            .get_by_name(&config.symbol_name(name))
+            .or_else(|| table.generics.units.get_by_name(name))
+            .or_else(|| match symbols.named_export(config, name) {
+                Some(crate::ast::symbols::ExportSymbol::GenericUnit(index)) => Some(index),
+                _ => None,
             })
+    };
+    lookup(path)
+        .or_else(|| {
+            symbols
+                .using_target(config, path)
+                .and_then(|target| lookup(&target))
+        })
+        // A reflected concrete receiver can belong to the binding module.
+        .or_else(|| {
+            symbols
+                .lexical()
+                .and_then(|_| symbols.local().generics.units.get_by_name(path))
         })
 }
 

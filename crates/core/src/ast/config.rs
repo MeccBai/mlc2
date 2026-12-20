@@ -82,6 +82,7 @@ pub struct Config {
     pub release_build: bool,
     pub(crate) result_count: usize,
     pub(crate) diagnostic_file: Option<String>,
+    pub(crate) macro_site: Option<(String, Span)>,
     pub ctfe_worker: bool,
     pub builtin_module: Option<super::builtins::BuiltinModule>,
     file_id: FileId,
@@ -135,6 +136,7 @@ impl Config {
             release_build: false,
             result_count: 0,
             diagnostic_file: None,
+            macro_site: None,
             ctfe_worker: false,
             builtin_module: None,
             file_id,
@@ -202,8 +204,11 @@ impl Config {
         if self.poisoned {
             return;
         }
-        self.err_h
-            .submit_error_at(error, span, self.diagnostic_file.clone());
+        let (file, span) = match &self.macro_site {
+            Some((file, call)) => (Some(file.clone()), *call),
+            None => (self.diagnostic_file.clone(), span),
+        };
+        self.err_h.submit_error_at(error, span, file);
         self.poisoned = true;
     }
 

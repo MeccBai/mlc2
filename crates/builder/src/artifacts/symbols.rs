@@ -51,7 +51,10 @@ impl Symbols {
                             params: v.params.clone(),
                             return_type: v.return_type.clone(),
                             pre: None,
-                            body: TempScope { statements: vec![] },
+                            body: TempScope {
+                                origin: None,
+                                statements: vec![],
+                            },
                         }),
                         _ => item.clone(),
                     };

@@ -58,7 +58,10 @@ where
             .repeated()
             .collect::<Vec<_>>()
             .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace))
-            .map(|statements| Scope { statements });
+            .map(|statements| Scope {
+                origin: None,
+                statements,
+            });
 
         let declared_type = operator(Token::Colon).ignore_then(type_parser()).or_not();
         let initializer = operator(Token::Assign).ignore_then(expression.clone());
@@ -112,15 +115,20 @@ where
             .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace))
             .map(|(mut statements, last)| {
                 statements.extend(last);
-                Scope { statements }
+                Scope {
+                    origin: None,
+                    statements,
+                }
             });
         let arm = value_scope.clone().or(tail.map(|v| Scope {
+            origin: None,
             statements: vec![v],
         }));
 
         let if_ = recursive(|if_statement| {
             let if_statement = super::stack_check().ignore_then(if_statement);
             let else_scope = value_scope.clone().or(if_statement.map(|statement| Scope {
+                origin: None,
                 statements: vec![statement],
             }));
 
@@ -338,7 +346,10 @@ where
         .repeated()
         .collect::<Vec<_>>()
         .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace))
-        .map(|statements| Scope { statements })
+        .map(|statements| Scope {
+            origin: None,
+            statements,
+        })
         .labelled("scope")
         .boxed()
 }

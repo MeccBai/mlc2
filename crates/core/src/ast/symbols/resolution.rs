@@ -19,6 +19,9 @@ pub struct ResolveScope {
     pub current: FileId,
     pub imports: HashSet<FileId>,
     definition_site: bool,
+    // Lookup follows the macro definition. Storage, self and instances stay
+    // in the module that owns the generated body.
+    lexical: Option<Box<ResolveScope>>,
 }
 impl ResolveScope {
     pub fn new(current: FileId, imports: impl IntoIterator<Item = FileId>) -> Self {
@@ -26,6 +29,7 @@ impl ResolveScope {
             current,
             imports: imports.into_iter().collect(),
             definition_site: false,
+            lexical: None,
         }
     }
 }
@@ -55,6 +59,12 @@ pub trait Resolution: TypeStorage {
         self.local().types.get_by_name(&name.to_owned())
     }
     fn file_config(&self, _file: FileId) -> Option<Config> {
+        None
+    }
+    fn select_macro(&mut self, _module: &str) -> Option<ResolveScope> {
+        None
+    }
+    fn lexical(&self) -> Option<(&SymbolTable, &Config)> {
         None
     }
     fn select_file(&mut self, _file: FileId) -> Option<ResolveScope> {
@@ -114,7 +124,8 @@ pub trait Resolution: TypeStorage {
         self.local().get_base(data, bits, signed)
     }
     fn using_target(&self, config: &Config, name: &str) -> Option<String> {
-        self.local().using_target(config, name)
+        let (table, config) = self.lexical().unwrap_or((self.local(), config));
+        table.using_target(config, name)
     }
 
     fn generic_associated(&self, template: UnitIndex, method: &str) -> Option<InterfaceIndex> {
@@ -181,7 +192,8 @@ pub trait Resolution: TypeStorage {
                 continue;
             }
             if kind != PathSymbolKind::EnumValue {
-                if let Some(local) = self.local().resolve_kind(config, path, context, kind) {
+                let (table, site) = self.lexical().unwrap_or((self.local(), config));
+                if let Some(local) = table.resolve_kind(site, path, context, kind) {
                     return Some(local);
                 }
             }
@@ -255,12 +267,22 @@ pub trait Resolution: TypeStorage {
     }
 
     fn named_export(&self, config: &Config, name: &str) -> Option<ExportSymbol> {
+        let config = self.lexical().map_or(config, |(_, site)| site);
         self.lookup_export(name)
             .or_else(|| self.lookup_export(&config.symbol_name(name)))
     }
 
     fn named_type(&self, config: &Config, name: &str) -> Option<TypeIndex> {
         let lookup = |name: &str| {
+            if let Some((table, site)) = self.lexical() {
+                let qualified = site.symbol_name(name);
+                if let Some(ty) = table.types.get_by_name(&qualified) {
+                    return Some(ty);
+                }
+                if let Some(ExportSymbol::Type(ty)) = self.named_export(site, name) {
+                    return Some(ty);
+                }
+            }
             self.local_type(&config.symbol_name(name))
                 .or_else(|| self.local_type(name))
                 .or_else(|| match self.named_export(config, name) {
@@ -356,7 +378,12 @@ impl Resolution for ResolveContext<'_> {
         self.package.declared_file(name)
     }
     fn imports_file(&self, file: FileId) -> bool {
-        self.scope.imports.contains(&file)
+        self.scope
+            .lexical
+            .as_deref()
+            .unwrap_or(&self.scope)
+            .imports
+            .contains(&file)
     }
     fn visible_type_name(&self, owner: FileId, name: &str) -> Option<String> {
         let scope = self.package.resolve_scope(owner);
@@ -419,7 +446,8 @@ impl Resolution for ResolveContext<'_> {
         self.package.file(file).expect("registered indexed file")
     }
     fn lookup_export(&self, name: &str) -> Option<ExportSymbol> {
-        self.package.lookup_in(name, &self.scope)
+        self.package
+            .lookup_in(name, self.scope.lexical.as_deref().unwrap_or(&self.scope))
     }
     fn local_type(&self, name: &str) -> Option<TypeIndex> {
         // Interning a qualified value must not accidentally expose the private
@@ -431,6 +459,19 @@ impl Resolution for ResolveContext<'_> {
     }
     fn file_config(&self, file: FileId) -> Option<Config> {
         self.package.config(file).cloned()
+    }
+    fn select_macro(&mut self, module: &str) -> Option<ResolveScope> {
+        let file = *self.package.modules_by_name.get(module)?;
+        if file == self.scope.current && self.scope.lexical.is_none() {
+            return None;
+        }
+        let previous = self.scope.clone();
+        self.scope.lexical = Some(Box::new(self.package.resolve_scope(file)));
+        Some(previous)
+    }
+    fn lexical(&self) -> Option<(&SymbolTable, &Config)> {
+        let file = self.scope.lexical.as_ref()?.current;
+        Some((self.table(file), self.package.config(file)?))
     }
     fn select_file(&mut self, file: FileId) -> Option<ResolveScope> {
         let scope = self.package.resolve_scope(file);
@@ -482,6 +523,12 @@ impl<T: Resolution + ?Sized> Resolution for &mut T {
     }
     fn file_config(&self, file: FileId) -> Option<Config> {
         (**self).file_config(file)
+    }
+    fn lexical(&self) -> Option<(&SymbolTable, &Config)> {
+        (**self).lexical()
+    }
+    fn select_macro(&mut self, module: &str) -> Option<ResolveScope> {
+        (**self).select_macro(module)
     }
     fn select_file(&mut self, file: FileId) -> Option<ResolveScope> {
         (**self).select_file(file)

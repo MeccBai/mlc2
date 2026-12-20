@@ -172,6 +172,11 @@ impl Statement {
         if config.is_poisoned() {
             return (Vec::new(), None);
         }
+        let previous = scope.origin.map(|origin| {
+            let lookup = symbols.select_macro(&origin.definition);
+            let site = config.macro_site.replace((origin.caller, origin.span));
+            (lookup, site)
+        });
         let mut statements = Vec::new();
         let mut spans = Vec::new();
         let mut failed = false;
@@ -253,6 +258,12 @@ impl Statement {
         }
         if failed {
             config.propagate_poison();
+        }
+        if let Some((lookup, site)) = previous {
+            if let Some(old) = lookup {
+                symbols.restore_scope(old);
+            }
+            config.macro_site = site;
         }
         let tail = spans.last().copied();
         let statements = if config.statement_locations() {

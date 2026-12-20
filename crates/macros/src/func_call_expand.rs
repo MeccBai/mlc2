@@ -127,6 +127,7 @@ impl Expander<'_> {
                 },
             },
             body: Some(TempScope {
+                origin: body.origin.clone(),
                 statements: vec![(contract, span), (TempStmt::Return(Some(no)), span)],
             }),
         };
@@ -378,6 +379,9 @@ impl Expander<'_> {
                 },
             )
         });
+        let previous_site = self.call_site;
+        self.call_site.get_or_insert((owner, span));
+        body.origin = Some(self.origin(def.owner));
         let mut return_type = def.value.return_type.clone();
         let result = (|| {
             for parameter in &mut parameters {
@@ -390,6 +394,7 @@ impl Expander<'_> {
             }
             self.scope(&mut body, def.owner, &helper_constants, depth + 1)
         })();
+        self.call_site = previous_site;
         self.reflection = reflection;
         self.pack = previous_pack;
         result?;
@@ -460,6 +465,7 @@ impl Expander<'_> {
                 TempStmt::Expression(call)
             };
             forwarding.body = Some(TempScope {
+                origin: None,
                 statements: vec![(statement, span)],
             });
             self.generated

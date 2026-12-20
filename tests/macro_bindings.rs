@@ -541,3 +541,104 @@ fn pack_declarations_and_bindings_reject_invalid_shapes() {
         );
     }
 }
+
+#[test]
+fn bound_macro_uses_definition_imports_and_private_helpers() {
+    let provider = r#"import std::meta;
+import helper;
+func private_value()->i32 {return helper::number();}
+export macro<T> func read!($self)->i32 {return private_value();}
+"#;
+    let source = r#"import provider;
+unit Point {pub x:i32;};
+pub Point::func read($self)->i32 = provider::read!<Point>();
+func main()->i32 {val p=Point{0}; return p.read();}
+"#;
+    let (_, out) = compile_files(
+        source,
+        &[
+            ("provider.mml", provider),
+            ("helper.mml", "export func number()->i32{return 42;}"),
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
+fn reflected_dump_without_caller_fmt_reports_missing_display_at_invocation() {
+    let source = r#"import std::reflect;
+unit Point {pub x:i32;};
+pub Point::func dump($self) = std::reflect::dump!<Point>();
+func main(){val p=Point{1};p.dump();}
+"#;
+    let (_, good) = compile(source);
+    assert!(good.status.success(), "{good:?}");
+    let bad=source.replace("func main()", "unit Line {pub p:Point;};\npub Line::func dump($self) = std::reflect::dump!<Line>();\nfunc main()");
+    let (_, out) = compile(&bad);
+    let errors = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success()
+            && errors.contains("main.mml:5:30")
+            && errors.contains("assert failed")
+            && !errors.contains("Unknown function"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn nested_macro_diagnostic_points_to_outer_call() {
+    let source = "import provider;\nfunc main(){\n    provider::outer!();\n}\n";
+    let provider =
+        "import std::meta; macro func inner!(){missing();}\nexport macro func outer!(){inner!();}";
+    let (_, out) = compile_files(source, &[("provider.mml", provider)]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("Unknown function") && err.contains("main.mml:3:5"),
+        "{err}"
+    );
+}
+
+#[test]
+fn caller_imports_do_not_authorize_macro_body_names() {
+    let provider =
+        "import std::meta; export macro<T> func read!($self)->i32{return secret::read();}";
+    let source = "import provider; import secret; unit P {pub x:i32;};\npub P::func read($self)->i32 = provider::read!<P>();\nfunc main(){}";
+    let (_, out) = compile_files(
+        source,
+        &[
+            ("provider.mml", provider),
+            ("secret.mml", "export func read()->i32{return 1;}"),
+        ],
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("Unknown function") && err.contains("main.mml:2:32"),
+        "{err}"
+    );
+}
+
+#[test]
+fn nested_dump_accepts_display_from_binding_module() {
+    let source = r#"import std;
+import std::reflect;
+unit Point {pub x:i32;pub y:i32;};
+unit Line {pub start:Point;pub end:Point;};
+pub Point::func format($self)->std::String = std::reflect::format!<Point>();
+pub Line::func dump($self) = std::reflect::dump!<Line>();
+func main(){val line=Line{Point{5,56},Point{19,232}};line.dump();}
+"#;
+    let (root, out) = compile(source);
+    assert!(out.status.success(), "{out:?}");
+    let run = Command::new(env!("CARGO_BIN_EXE_mlc"))
+        .current_dir(root.path())
+        .args(["run", "main.mml", "--config", "config.toml"])
+        .env("MLC", support::library())
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success()
+            && String::from_utf8_lossy(&run.stdout)
+                .contains("Line:{ start:Point:{ x:5 y:56 } end:Point:{ x:19 y:232 } }"),
+        "{run:?}"
+    );
+}

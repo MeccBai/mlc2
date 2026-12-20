@@ -362,6 +362,7 @@ impl<'a> Hints<'a> {
         self.wrap(span, chain);
         match expr {
             TempExpr::Control(stmt) => self.scope(&TempScope {
+                origin: None,
                 statements: vec![((**stmt).clone(), span)],
             }),
             TempExpr::Init { target, values } => {
