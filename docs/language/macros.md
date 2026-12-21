@@ -229,7 +229,7 @@ func main() -> i32 {
 
 普通函数的 `Args` 只能放在最后，直接用参数名转发，空包传入零个参数。没有返回值时，`-> std::meta::return_of<F>` 展开为空，`return f(args);` 执行调用后退出。
 
-如果 Call 方法自身声明了类型参数，按声明顺序补在 F 后面，例如 `std::meta::return_of<Identity, i32>`。无法唯一确定签名时会报错。宏里使用带括号的 `std::meta::args_of<F>()` 遍历参数类型，或把 `std::meta::return_of<F>()` 传给类型谓词。
+如果 Call 方法自身声明了类型参数，按声明顺序补在 F 后面，例如 `std::meta::return_of<Identity, i32>`。当末尾参数为 `std::meta::Args` 时，仍可用 `return_of` 查询已确定的返回类型。此时参数列表随调用变化，`args_of` 会报错。宏里使用带括号的 `std::meta::args_of<F>()` 遍历参数类型，或把 `std::meta::return_of<F>()` 传给类型谓词。
 
 ### 手动绑定参数
 

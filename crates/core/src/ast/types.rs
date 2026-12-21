@@ -535,21 +535,39 @@ impl TypeIndex {
                     _ => false,
                 }
             }
-            (Unit(a), Unit(b)) if a.is_tuple() && b.is_tuple() => {
-                match (&a.application, &b.application) {
-                    (Some(a), Some(b)) => {
-                        a.same_template(b)
-                            && a.arguments.len() == b.arguments.len()
-                            && a.arguments.iter().zip(&b.arguments).all(|(x, y)| {
-                                x.type_check(false, y, arena) && y.type_check(false, x, arena)
-                            })
-                    }
-                    (None, None) => a.name == b.name,
-                    _ => false,
+            (Unit(a), Unit(b)) => match (&a.application, &b.application) {
+                (Some(a), Some(b)) => {
+                    a.same_template(b)
+                        && a.concrete == b.concrete
+                        && a.const_keys == b.const_keys
+                        && a.arguments.len() == b.arguments.len()
+                        && a.arguments
+                            .iter()
+                            .zip(&b.arguments)
+                            .all(|(x, y)| x.same_argument(*y, arena))
                 }
-            }
-            (Unit(_), Unit(_)) | (Enum(_), Enum(_)) => target == other,
+                (None, None) if a.is_tuple() && b.is_tuple() => a.name == b.name,
+                _ => target == other,
+            },
+            (Enum(_), Enum(_)) => target == other,
             (Generic(index), Generic(other)) => index == other,
+            _ => false,
+        }
+    }
+
+    // Tuple templates and function signatures may be interned in different
+    // files. Compare their identity recursively, without assignment coercions.
+    fn same_argument(self, other: Self, arena: &(impl TypeLookup + ?Sized)) -> bool {
+        use CompileType::{Function, Qualified};
+        if self == other {
+            return true;
+        }
+        match (arena.get_type(self), arena.get_type(other)) {
+            (Qualified { base: a, immut: x }, Qualified { base: b, immut: y }) => {
+                x == y && a.same_argument(*b, arena)
+            }
+            (Function(a), Function(b)) => a == b,
+            (Unit(_), Unit(_)) => self.type_check(false, &other, arena),
             _ => false,
         }
     }

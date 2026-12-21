@@ -227,6 +227,49 @@ func main()->i32{return inspect!()-4;}"#,
     );
 }
 #[test]
+fn nested_callable_bindings() {
+    check(
+        r#"import std;
+import std::meta;
+func main()->i32{
+    val inner=std::lambda((a:i32,b:i32,c:i32)->i32{return a+b+c;},std::tuple!(10));
+    val middle=std::lambda(inner,std::tuple!(12));
+    var outer=std::lambda(middle,std::tuple!(20));
+    if outer()!=42{return 1;}
+    val add=std::lambda((a:i32,b:i32)->i32{return a+b;},std::tuple!(10));
+    var apply=std::lambda(
+        (var f:std::Lambda<func(i32,i32)->i32,std::meta::Tuple<i32>>,x:i32)->i32{return f(x);},
+        std::tuple!(add)
+    );
+    return apply(32)-42;
+}"#,
+        None,
+    );
+}
+
+#[test]
+fn variadic_call_has_a_return_type_but_no_fixed_parameter_list() {
+    let source = r#"import std;
+import std::meta;
+export unit Answer {}
+#[operator(Call)]#
+api Answer::func answer($self,args:std::meta::Args)->i32{return 42;}
+"#;
+    check(
+        &format!(
+            "{source}func main()->i32{{var f=std::lambda(Answer{{}},std::tuple!(1));return f(true)-42;}}"
+        ),
+        None,
+    );
+    check(
+        &format!(
+            "{source}func main()->i32{{val x:std::meta::Tuple<std::meta::args_of<Answer>> = std::tuple!();return 0;}}"
+        ),
+        Some("unique signature"),
+    );
+}
+
+#[test]
 fn callable_forward() {
     check(
         r#"import std;

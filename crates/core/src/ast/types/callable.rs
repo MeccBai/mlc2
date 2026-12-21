@@ -136,9 +136,14 @@ impl Projection {
                 invalid(c, "Cannot bind Call receiver type", span);
                 return None;
             }
-            let names = method
+            // The synthetic Args pack describes call-site values only.
+            // It cannot occur in a declared return type.
+            let required = method
                 .generics
                 .iter()
+                .filter(|n| self.args || !n.starts_with("$args:"));
+            let names = required
+                .clone()
                 .filter(|n| !map.contains_key(&method.generic_map[*n]))
                 .cloned()
                 .collect::<Vec<_>>();
@@ -163,7 +168,7 @@ impl Projection {
             )?;
             map.extend(names.iter().map(|n| method.generic_map[n]).zip(values));
             let active = InstantiationActives::default();
-            for name in &method.generics {
+            for name in required {
                 let id = method.generic_map[name];
                 if !id.check_bound(map[&id], &map, c, s, &active, span) {
                     return None;
@@ -176,11 +181,15 @@ impl Projection {
                     Some(ty)
                 }
             };
-            let params = method
-                .params
-                .iter()
-                .map(|p| subst(p.0))
-                .collect::<Option<Vec<_>>>()?;
+            let params = if self.args {
+                method
+                    .params
+                    .iter()
+                    .map(|p| subst(p.0))
+                    .collect::<Option<Vec<_>>>()?
+            } else {
+                Vec::new()
+            };
             let ret = match method.ret_type {
                 Some(t) => Some(subst(t)?).filter(|t| !t.is_empty()),
                 None => None,
