@@ -90,7 +90,7 @@ pub(crate) fn resolve_type(
         return None;
     }
     match temp {
-        TempType::Associated(inner) => {
+        TempType::Associated(_, inner) => {
             resolve_type_with_bindings(config, *inner, symbols, bindings)
         }
         TempType::MutableStr => Some(CompileType::mutable_str(symbols)),

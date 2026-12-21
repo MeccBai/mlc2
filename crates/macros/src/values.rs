@@ -124,7 +124,7 @@ pub(crate) struct Evaluator<'a> {
 impl Evaluator<'_> {
     fn test_type(&self, operation: &str, ty: &TempType) -> Result<bool, String> {
         let kind = match ty {
-            TempType::Associated(inner) => return self.test_type(operation, &inner.0),
+            TempType::Associated(_, inner) => return self.test_type(operation, &inner.0),
             TempType::Resource { inner }
                 if !matches!(inner.0, TempType::Reference { .. })
                     && !matches!(&inner.0, TempType::Generic {base,..} if base.segments == ["Mem"]) =>

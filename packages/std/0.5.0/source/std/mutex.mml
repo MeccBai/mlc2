@@ -121,7 +121,7 @@ pub MutexRef<T>::func locked(shared:$Arc<Storage<T>>) -> MutexRef<T> {
     return MutexRef::from_block(shared->clone(), shared->get()->block);
 }
 
-MutexRef<T>::func from_block(owner:Arc<Storage<T>>, block:$mut NativeStorage<T>) -> MutexRef<T> {
+MutexRef<T>::func from_block(owner:'Arc<Storage<T>>, block:'$mut NativeStorage<T>) -> 'MutexRef<T> {
     acquire(@mut block->words[0]);
     var guard:res<LockGuard> = @mut block->words[0];
     var data = @mut block->data;

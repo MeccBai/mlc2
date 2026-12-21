@@ -19,7 +19,7 @@ Point::func new(x:i32, y:i32) -> Point {
     return Point{x, y};
 }
 
-Box<T>::func new(value:T) -> Box<T> {
+Box<T>::func new(value:'T) -> 'Box<T> {
     return Box{value};
 }
 

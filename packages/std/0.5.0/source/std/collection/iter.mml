@@ -13,7 +13,7 @@ doc {
 export generic IterRef<T> {
     func has_next($self) -> bool;
     func to_next($mut self);
-    func get_ref($self) -> $T;
+    func get_ref('$self) -> '$T;
 };
 
 doc {
@@ -23,7 +23,7 @@ doc {
 export generic IterMut<T> {
     func has_next($self) -> bool;
     func to_next($mut self);
-    func get_mut($mut self) -> $mut T;
+    func get_mut('$mut self) -> '$mut T;
 };
 
 doc {
@@ -33,7 +33,7 @@ doc {
 export generic IterClone<T> {
     func has_next($self) -> bool;
     func to_next($mut self);
-    func get_clone($self) -> T;
+    func get_clone('$self) -> 'T;
 };
 
 doc {

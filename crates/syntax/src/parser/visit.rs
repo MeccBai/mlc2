@@ -172,7 +172,7 @@ impl Visit for TempType {
                 returns.visit(v);
             }
             InferredResource | MutableStr | ConstStr => {}
-            Associated(inner) | Resource { inner } | Reference { inner, .. } => inner.visit(v),
+            Associated(_, inner) | Resource { inner } | Reference { inner, .. } => inner.visit(v),
             Array { element, .. } => element.visit(v),
             MetaArray { element, length } => {
                 element.visit(v);

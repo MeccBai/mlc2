@@ -8,12 +8,12 @@ unit Pair {
 };
 
 #[operator(Index)]#
-pub Pair::func at($self, index:u64) -> $i32 {
+pub Pair::func at('$self, index:u64) -> '$i32 {
     return @self->values[index];
 }
 
 #[operator(IndexMut)]#
-pub Pair::func at_mut($mut self, index:u64) -> $mut i32 {
+pub Pair::func at_mut('$mut self, index:u64) -> '$mut i32 {
     return @mut self->values[index];
 }
 

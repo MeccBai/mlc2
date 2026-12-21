@@ -20,6 +20,20 @@ fn check(source: &str, error: Option<&str>) {
         "{source}\n{log}"
     );
 }
+#[test]
+fn nested_output_slots() {
+    let inner = "func inner(p:'4 $'5 $i32)->'4 $'5 $i32{return p;}";
+    for body in ["p", "inner(p)"] {
+        for (slot, error) in [("'1 ", None), ("'2 ", Some(BAD)), ("", Some(BAD))] {
+            check(
+                &format!(
+                    "{inner}func relay(p:'0 $'1 $i32,n:'2 $i32)->'0 ${slot}$i32{{return {body};}}func main()->i32{{val n=1;val p=@n;return $$relay(@p,@n);}}"
+                ),
+                error,
+            );
+        }
+    }
+}
 const BAD: &str = "return lifetime contract";
 #[test]
 fn contracts() {
@@ -45,10 +59,10 @@ fn contracts() {
             error,
         );
     }
-    for (field, error) in [("left", None), ("right", Some(BAD))] {
+    for (field, error) in [("left", None), ("right", None)] {
         check(
             &format!(
-                "unit Duo<A,B>{{pub right:B;pub left:A;}}func select(d:Duo<'$i32,$i32>)->'$i32{{return d.{field};}}func main()->i32{{val a=1;val b=2;return $select(Duo<$i32,$i32>{{@b,@a}});}}"
+                "unit Duo<A,B>{{pub right:B;pub left:A;}}func select(d:'8 Duo<$i32,$i32>)->'8 $i32{{return d.{field};}}func main()->i32{{val a=1;val b=2;return $select(Duo<$i32,$i32>{{@b,@a}});}}"
             ),
             error,
         );
@@ -71,8 +85,8 @@ fn contracts() {
         Some(BAD),
     );
     check(
-        "unit Pair<A,B>{pub one:A;pub two:B;}func pair(a:'$i32)->Pair<'$i32,$i32>{return Pair<$i32,$i32>{a,a};}func main()->i32{val a=1;return $pair(@a).one;}",
-        Some(BAD),
+        "unit Pair<A,B>{pub one:A;pub two:B;}func pair(a:'$i32)->'Pair<$i32,$i32>{return Pair<$i32,$i32>{a,a};}func main()->i32{val a=1;return $pair(@a).one;}",
+        None,
     );
     check(
         "func id(a:$i32)->$i32{return a;}func main()->i32{val f:func('$i32)->'$i32=function_get(id);val n=3;return $function_call(f,@n);}",
@@ -85,5 +99,45 @@ fn contracts() {
     check(
         "func wrong(a:'$$i32)->$'$i32{return a;}func main()->i32{val x=1;val p=@x;return $$wrong(@p);}",
         Some(BAD),
+    );
+}
+#[test]
+fn numbered_slots() {
+    let pick = "func pick(a:'7 $i32,b:'3 $i32)->'7 $i32{return a;}";
+    for (changed, error) in [("a", Some("Access conflicts")), ("b", None)] {
+        check(
+            &format!(
+                "{pick}func main()->i32{{var a=1;var b=2;val f:func('$i32,'1 $i32)->'0 $i32=function_get(pick);val z=f(@a,@b);{changed}=3;return $z;}}"
+            ),
+            error,
+        );
+    }
+    check(
+        &format!(
+            "{pick}func main()->i32{{val a=1;val b=2;val f:func('1 $i32,'1 $i32)->'1 $i32=function_get(pick);return $f(@a,@b);}}"
+        ),
+        None,
+    );
+    check(
+        &format!(
+            "{pick}func main()->i32{{val f:func('0 $i32,'1 $i32)->'1 $i32=function_get(pick);return 0;}}"
+        ),
+        Some("Type mismatch"),
+    );
+    check(
+        "func wrong(a:'0 $i32,b:'1 $i32)->'1 $i32{return a;}func main()->i32{val a=1;return $wrong(@a,@a);}",
+        Some(BAD),
+    );
+    check(
+        "func inner(a:'0 $'1 $i32)->'1 $i32{return $a;}func main()->i32{val n=1;val p=@n;return $inner(@p);}",
+        None,
+    );
+    check(
+        "func wrong(a:'0 $'1 $i32)->'0 $i32{return $a;}func main()->i32{val n=1;val p=@n;return $wrong(@p);}",
+        Some(BAD),
+    );
+    check(
+        "unit View{pub n:i32;}pub View::func get('7 $self,n:'9 $i32)->'7 $i32{return @self->n;}func main()->i32{val v=View{1};var n=2;val r=v.get(@n);n=3;return $r;}",
+        None,
     );
 }

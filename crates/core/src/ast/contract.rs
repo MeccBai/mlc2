@@ -1,4 +1,4 @@
-//! Anonymous return lifetime. Unmarked signatures relate every input to every output.
+//! Signature-local reference slots. Unmarked signatures relate every input to every output.
 use super::{
     TypeIndex,
     types::{CompileType, TypeLookup},
@@ -6,65 +6,43 @@ use super::{
 use crate::parser::out::{TempParam, TempType};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Step {
-    Inner,
-    Element,
-    Arg(usize),
-}
-pub type Marks = Vec<Vec<Step>>;
+/// (reference depth, canonical signature-local slot), ordered outermost first.
+pub type Marks = Vec<(usize, u32)>;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Contract {
     pub inputs: Vec<Marks>,
     pub output: Marks,
 }
-fn marks(t: &TempType) -> Marks {
-    use TempType::*;
-    let child = |ty: &TempType, step: Step| {
-        marks(ty).into_iter().map(move |mut p| {
-            p.insert(0, step.clone());
-            p
-        })
-    };
-    match t {
-        Associated(t) => {
-            let mut m = marks(&t.0);
-            m.push(vec![]);
-            m
-        }
-        Reference { inner, .. } | Resource { inner } => child(&inner.0, Step::Inner).collect(),
-        Array { element, .. } | MetaArray { element, .. } => {
-            child(&element.0, Step::Element).collect()
-        }
-        Generic { args, .. } => args
-            .iter()
-            .enumerate()
-            .flat_map(|(i, t)| child(&t.0, Step::Arg(i)))
-            .collect(),
-        // A function pointer introduces a separate lifetime scope.
-        _ => vec![],
-    }
-}
 impl Contract {
     pub fn new<'a>(params: impl Iterator<Item = &'a TempType>, ret: Option<&TempType>) -> Self {
-        Self::build(params.map(marks), ret)
+        Self::build(params.map(TempType::slot_marks), ret)
     }
-    pub fn signature(params: &[TempParam], ret: Option<&TempType>, receiver: Option<bool>) -> Self {
+    pub fn signature(
+        params: &[TempParam],
+        ret: Option<&TempType>,
+        receiver: Option<Option<u32>>,
+    ) -> Self {
         Self::build(
             receiver
                 .into_iter()
-                .map(|marked| if marked { vec![vec![]] } else { vec![] })
+                .map(|slot| slot.into_iter().map(|id| (0, id)).collect())
                 .chain(
                     params
                         .iter()
-                        .map(|p| p.ty.as_ref().map(|t| marks(&t.0)).unwrap_or_default()),
+                        .map(|p| p.ty.as_ref().map(|t| t.0.slot_marks()).unwrap_or_default()),
                 ),
             ret,
         )
     }
     fn build(inputs: impl Iterator<Item = Marks>, ret: Option<&TempType>) -> Self {
         let mut inputs: Vec<_> = inputs.collect();
-        let output = ret.map(marks).unwrap_or_default();
+        let mut output = ret.map(TempType::slot_marks).unwrap_or_default();
+        // Signature identity is independent of the user's choice of numbers.
+        let mut ids = std::collections::HashMap::new();
+        for (_, id) in inputs.iter_mut().flatten().chain(&mut output) {
+            let next = ids.len() as u32;
+            *id = *ids.entry(*id).or_insert(next);
+        }
         while inputs.last().is_some_and(Vec::is_empty) {
             inputs.pop();
         }
@@ -87,21 +65,28 @@ impl Contract {
             return true;
         }
         if self.implicit() {
-            let all = |marks: &Marks| marks.iter().any(Vec::is_empty);
-            return all(&expected.output)
-                && params.enumerate().all(|(i, t)| {
-                    t.is_some_and(|ty| !carries(ty, types))
-                        || expected.inputs.get(i).is_some_and(all)
-                });
+            let Some(&(_, slot)) = expected.output.iter().find(|m| m.0 == 0) else {
+                return false;
+            };
+            return params.enumerate().all(|(i, t)| {
+                t.is_some_and(|ty| !carries(ty, types))
+                    || expected
+                        .inputs
+                        .get(i)
+                        .is_some_and(|m| m.contains(&(0, slot)))
+            });
         }
-        if self.inputs.is_empty() || self.output.is_empty() {
-            return true;
-        }
-        let subset = |a: &Marks, b: &Marks| a.iter().all(|p| b.contains(p));
-        subset(&self.output, &expected.output)
-            && self.inputs.iter().enumerate().all(|(i, m)| {
-                m.is_empty() || expected.inputs.get(i).is_some_and(|other| subset(m, other))
+        // Compare edges, not the two endpoint sets: swapped slots must fail.
+        self.edges().all(|edge| expected.edges().any(|e| e == edge))
+    }
+    pub fn edges(&self) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
+        self.inputs.iter().enumerate().flat_map(move |(i, marks)| {
+            marks.iter().flat_map(move |&(input, slot)| {
+                self.output
+                    .iter()
+                    .filter_map(move |&(output, id)| (slot == id).then_some((i, input, output)))
             })
+        })
     }
     pub fn format_input(&self, i: usize, ty: String) -> String {
         match self.inputs.get(i) {
@@ -114,40 +99,18 @@ impl Contract {
     }
 }
 fn decorate(paths: &Marks, mut text: String) -> String {
-    let mut positions = vec![];
-    for path in paths {
+    for &(depth, slot) in paths.iter().rev() {
         let mut start = 0;
-        for step in path {
-            let s = &text[start..];
-            start += match step {
-                Step::Inner => s.find('$').or_else(|| s.find('<')).map_or(0, |i| i + 1),
-                Step::Element => s.find('[').map_or(0, |i| i + 1),
-                Step::Arg(n) => {
-                    let mut depth = 0;
-                    let mut index = 0;
-                    let mut offset = 0;
-                    for (i, c) in s.char_indices() {
-                        match c {
-                            '<' | '[' | '(' => depth += 1,
-                            '>' | ']' | ')' => depth -= 1,
-                            ',' if depth == 1 => index += 1,
-                            _ => continue,
-                        }
-                        if depth == 1 && index == *n {
-                            offset = i + 1;
-                            break;
-                        }
-                    }
-                    offset
-                }
+        for _ in 0..depth {
+            let Some(i) = text[start..].find('$') else {
+                break;
             };
-            start += text[start..].len() - text[start..].trim_start().len();
+            start += i + 1;
+            if text[start..].starts_with("mut ") {
+                start += 4;
+            }
         }
-        positions.push(start);
-    }
-    positions.sort_unstable();
-    for i in positions.into_iter().rev() {
-        text.insert(i, '\'');
+        text.insert_str(start, &TempType::slot_prefix(slot));
     }
     text
 }

@@ -49,31 +49,6 @@ impl Value {
             self.add(&path, ids);
         }
     }
-
-    // All selected loans reach every marked result position.
-    pub(super) fn map_input(
-        &mut self,
-        value: &Value,
-        source: &ReturnSource,
-        trace: &mut Trace,
-        symbols: &dyn TypeLookup,
-    ) {
-        for (path, ids) in value.parts() {
-            if !path
-                .iter()
-                .zip(&source.input)
-                .all(|(a, b)| projection(a).may_match(projection(b)))
-            {
-                continue;
-            }
-            let common = path.len().min(source.input.len());
-
-            self.add(
-                &source.output,
-                &trace.project_ids(ids, &source.input[common..], symbols),
-            );
-        }
-    }
 }
 
 impl State {

@@ -110,7 +110,7 @@ func<T> reserve_rc_read(block:$mut RcBlock<T>) -> bool {
     return true;
 }
 
-pub RcRef<T>::func acquired(block:$mut RcBlock<T>) -> RcRef<T> {
+pub RcRef<T>::func acquired(block:'$mut RcBlock<T>) -> 'RcRef<T> {
     val guard:res<RcBorrow,$mut RcBlock<T>> = retain_rc(block);
     return RcRef<T>{block,guard};
 }
@@ -147,7 +147,7 @@ func<T> reserve_rc_write(block:$mut RcBlock<T>) -> bool {
     return true;
 }
 
-pub RcRefMut<T>::func acquired(block:$mut RcBlock<T>) -> RcRefMut<T> {
+pub RcRefMut<T>::func acquired(block:'$mut RcBlock<T>) -> 'RcRefMut<T> {
     val guard:res<RcBorrow,$mut RcBlock<T>> = retain_rc(block);
     return RcRefMut<T>{block,guard};
 }
@@ -251,7 +251,7 @@ func<T> reserve_arc_read(block:$mut ArcBlock<T>) -> bool {
     return true;
 }
 
-pub ArcRef<T>::func acquired(block:$mut ArcBlock<T>) -> ArcRef<T> {
+pub ArcRef<T>::func acquired(block:'$mut ArcBlock<T>) -> 'ArcRef<T> {
     val guard:res<ArcBorrow,$mut ArcBlock<T>> = retain_arc(block);
     return ArcRef<T>{block,guard};
 }
@@ -285,7 +285,7 @@ func<T> reserve_arc_write(block:$mut ArcBlock<T>) -> bool {
     return block->borrows.compare_exchange<Order::Acquire,Order::Relaxed>(0, u64::max()) == 0;
 }
 
-pub ArcRefMut<T>::func acquired(block:$mut ArcBlock<T>) -> ArcRefMut<T> {
+pub ArcRefMut<T>::func acquired(block:'$mut ArcBlock<T>) -> 'ArcRefMut<T> {
     val guard:res<ArcBorrow,$mut ArcBlock<T>> = retain_arc(block);
     return ArcRefMut<T>{block,guard};
 }

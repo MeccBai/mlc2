@@ -49,7 +49,7 @@ impl InterfaceRequire {
             prototype
                 .receiver
                 .present()
-                .then_some(prototype.receiver_associated),
+                .then_some(prototype.receiver_slot),
         );
         let temp_ret_temp = prototype.return_type;
 

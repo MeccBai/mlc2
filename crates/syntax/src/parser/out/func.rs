@@ -104,7 +104,7 @@ pub struct TempInterfaceSymbol {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owner_args: Vec<Spanned<TempType>>,
     #[serde(default)]
-    pub receiver_associated: bool,
+    pub receiver_slot: Option<u32>,
     pub receiver: ReceiverKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receiver_span: Option<Span>,
@@ -180,7 +180,9 @@ impl TempInterfaceSymbol {
             self.receiver.present(),
             format_args!(
                 "{}{}",
-                if self.receiver_associated { "'" } else { "" },
+                self.receiver_slot
+                    .map(super::TempType::slot_prefix)
+                    .unwrap_or_default(),
                 self.receiver.spelling()
             ),
             self.receiver.mutable(),

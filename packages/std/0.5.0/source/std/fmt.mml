@@ -40,7 +40,7 @@ unit FormatWriter {
     argument_index: u64;
 };
 
-pub FormatWriter::func new(pattern: str, output: $mut String) -> FormatWriter {
+pub FormatWriter::func new(pattern: 'str, output: '$mut String) -> 'FormatWriter {
     return FormatWriter {output, pattern, 0, 0, 0};
 }
 

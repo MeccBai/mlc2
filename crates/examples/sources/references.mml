@@ -10,10 +10,17 @@ func increment(value: $mut i32) {
 }
 
 
+// Only the first slot escapes. The other input can change while the result lives.
+func first(a: '0 $i32, b: '1 $i32) -> '0 $i32 {
+    return a;
+}
+
 func main() -> i32 {
     var value = 41;
     increment(@mut value);
-    val view = @value;
+    var other = 0;
+    val view = first(@value, @other);
+    other = 1;
     println!("value={}", $view);
     return 0;
 }

@@ -13,7 +13,7 @@ use super::{
 enum ParsedParam {
     Receiver {
         kind: super::out::ReceiverKind,
-        associated: bool,
+        slot: Option<u32>,
         span: Span,
     },
     Typed(Param),
@@ -77,13 +77,13 @@ where
     let variadic = keyword(Token::VarList).map_with(|_, extra| ParsedParam::Variadic(extra.span()));
 
     choice((
-        operator(Token::Association)
+        super::split::slot()
             .or_not()
             .then(receiver())
             .map(|(mark, (kind, span))| ParsedParam::Receiver {
                 kind,
                 span,
-                associated: mark.is_some(),
+                slot: mark,
             }),
         typed_param,
         variadic,
@@ -110,6 +110,13 @@ where
         .then(spanned_ident())
         .then(parameters_and_return())
         .map(|((generics, name), (params, ret))| (generics, name, params, ret))
+}
+
+fn receiver_slot(params: &[ParsedParam]) -> Option<u32> {
+    match params.first() {
+        Some(ParsedParam::Receiver { slot, .. }) => *slot,
+        _ => None,
+    }
 }
 
 fn parameters_and_return<'tokens, I>() -> impl Parser<
@@ -158,6 +165,15 @@ where
                     ));
                 }
             }
+            super::split::check_slots(
+                receiver_slot(&params),
+                params.iter().filter_map(|p| match p {
+                    ParsedParam::Typed(p) => p.ty.as_ref().map(|t| &t.0),
+                    _ => None,
+                }),
+                return_type.as_ref(),
+            )
+            .map_err(|(span, msg)| Rich::custom(span, msg))?;
             Ok((params, return_type))
         })
         .boxed()
@@ -258,13 +274,7 @@ where
         .then(signature_parser())
         .try_map(
             |(owner, (generics, (name, name_span), mut params, return_type)), span| {
-                let receiver_associated = matches!(
-                    params.first(),
-                    Some(ParsedParam::Receiver {
-                        associated: true,
-                        ..
-                    })
-                );
+                let receiver_slot = receiver_slot(&params);
                 let receiver = match params.first() {
                     Some(ParsedParam::Receiver { kind, span, .. }) => Some((*kind, *span)),
                     _ => None,
@@ -301,7 +311,7 @@ where
                     owner_args,
                     owner,
                     receiver: kind,
-                    receiver_associated,
+                    receiver_slot,
                     receiver_span,
                     name,
                     name_span,

@@ -376,7 +376,7 @@ impl InterfaceSymbol {
             prototype
                 .receiver
                 .present()
-                .then_some(prototype.receiver_associated),
+                .then_some(prototype.receiver_slot),
         );
         let parameter_bindings = prototype
             .params

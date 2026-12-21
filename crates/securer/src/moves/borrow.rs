@@ -105,7 +105,7 @@ impl Trace {
         });
     }
 
-    fn permits_return(&self, output: &[SourceStep], ids: &Origins, params: &[VariableId]) -> bool {
+    fn permits_return(&self, output_depth: usize, ids: &Origins, params: &[VariableId]) -> bool {
         let mut pending: Vec<_> = ids.iter().copied().collect();
         let mut seen = Origins::new();
         while let Some(id) = pending.pop() {
@@ -116,7 +116,7 @@ impl Trace {
                 if !signature::permits(
                     &self.allowed,
                     &ReturnSource {
-                        output: output.to_vec(),
+                        output_depth,
                         ..source.clone()
                     },
                 ) {
@@ -130,7 +130,7 @@ impl Trace {
                     if !signature::permits(
                         &self.allowed,
                         &ReturnSource {
-                            output: output.to_vec(),
+                            output_depth,
                             ..ReturnOrigin::Direct(index).into()
                         },
                     ) {
@@ -297,7 +297,7 @@ fn analyze(
                 && (r.level > 1 || expr::carries(r.base, symbols))
             {
                 let mut point = storage;
-                let levels = r.level - 1 + usize::from(expr::carries(r.base, symbols));
+                let levels = signature::stored_depth(param.ty, symbols);
                 for depth in 1..=levels {
                     point = point.project(Projection::Indirect(Element::Fixed(0)));
                     trace.input(
@@ -428,13 +428,24 @@ impl Forward for Analysis<'_> {
         s.tasks.finish()?;
         if self.trace.borrow().checking_contract {
             let trace = self.trace.borrow();
-            if v.parts()
-                .any(|(path, ids)| !trace.permits_return(path, ids, self.body.parameters()))
-            {
-                return Err(SafetyError {
-                    kind: SafetyErrorKind::ReturnContract,
-                    span: self.body.span(e),
-                });
+            let mut ids = v.ids;
+            let layers = self
+                .body
+                .return_type
+                .map_or(0, |ty| signature::stored_depth(ty, self.symbols));
+            for depth in 0..=layers {
+                if depth > 0 {
+                    ids = ids
+                        .iter()
+                        .flat_map(|&id| s.load(&trace.loans[id].place))
+                        .collect();
+                }
+                if !trace.permits_return(depth, &ids, self.body.parameters()) {
+                    return Err(SafetyError {
+                        kind: SafetyErrorKind::ReturnContract,
+                        span: self.body.span(e),
+                    });
+                }
             }
             return Ok(());
         }

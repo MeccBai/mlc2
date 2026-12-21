@@ -268,20 +268,9 @@ pub fn type_parser<'tokens, I>()
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
-    fn marked(ty: &TypeExpr) -> bool {
-        match ty {
-            TypeExpr::Associated(_) => true,
-            TypeExpr::Reference { inner, .. }
-            | TypeExpr::Resource { inner }
-            | TypeExpr::Array { element: inner, .. }
-            | TypeExpr::MetaArray { element: inner, .. } => marked(&inner.0),
-            TypeExpr::Generic { args, .. } => args.iter().any(|a| marked(&a.0)),
-            _ => false,
-        }
-    }
     signature_type()
         .try_map(|ty, span| {
-            if marked(&ty.0) {
+            if !ty.0.slot_marks().is_empty() {
                 Err(Rich::custom(
                     span,
                     "Lifetime markers are only allowed in function signatures",
@@ -291,6 +280,42 @@ where
             }
         })
         .boxed()
+}
+
+pub(super) fn slot<'tokens, I>() -> impl Parser<'tokens, I, u32, ParseExtra<'tokens>> + Clone
+where
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+{
+    operator(Token::Association)
+        .ignore_then(select! { TokenPack::Data {kind:Token::IntLiteral,text} => text }.or_not())
+        .try_map(|number, span| match number {
+            None => Ok(0),
+            Some(n) => n
+                .parse::<u32>()
+                .map_err(|_| Rich::custom(span, "Expected a decimal reference slot number")),
+        })
+}
+
+pub(super) fn check_slots<'tokens>(
+    receiver: Option<u32>,
+    params: impl Iterator<Item = &'tokens TypeExpr>,
+    ret: Option<&Spanned<TypeExpr>>,
+) -> Result<(), (Span, String)> {
+    let Some((ty, span)) = ret else { return Ok(()) };
+    let outputs = ty.slot_marks();
+    if outputs.is_empty() {
+        return Ok(());
+    }
+    let inputs = receiver
+        .into_iter()
+        .chain(params.flat_map(TypeExpr::slot_marks).map(|(_, slot)| slot))
+        .collect::<std::collections::HashSet<_>>();
+    for (_, slot) in outputs {
+        if !inputs.contains(&slot) {
+            return Err((*span, format!("Return slot '{slot} has no matching input")));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn signature_type<'tokens, I>()
@@ -410,9 +435,9 @@ where
             .ignore_then(str_name)
             .to(TypeExpr::ConstStr);
         let inferred_resource = keyword(Token::Resource).to(TypeExpr::InferredResource);
-        let associated = operator(Token::Association)
-            .ignore_then(ty.clone())
-            .map(|inner| TypeExpr::Associated(Box::new(inner)));
+        let associated = slot()
+            .then(ty.clone())
+            .map(|(id, inner)| TypeExpr::Associated(id, Box::new(inner)));
         let function = keyword(Token::Function)
             .ignore_then(
                 choice((ty.clone().map(Some), keyword(Token::VarList).to(None)))
@@ -430,6 +455,12 @@ where
                 {
                     return Err(Rich::custom(span, "... must be the last parameter"));
                 }
+                check_slots(
+                    None,
+                    params.iter().flatten().map(|p| &p.0),
+                    returns.as_ref(),
+                )
+                .map_err(|(span, msg)| Rich::custom(span, msg))?;
                 let variadic = params.last().is_some_and(Option::is_none);
                 Ok(TypeExpr::Function {
                     params: params.into_iter().flatten().collect(),
@@ -449,7 +480,28 @@ where
             array,
             named,
         ))
-        .map_with(|ty, extra| (ty, extra.span()))
+        .try_map(|ty, span| {
+            let invalid = match &ty {
+                TypeExpr::Associated(_, t) if matches!(t.0, TypeExpr::Associated(..)) => {
+                    return Err(Rich::custom(
+                        span,
+                        "Only one slot is allowed per reference position",
+                    ));
+                }
+                TypeExpr::Array { element, .. } | TypeExpr::MetaArray { element, .. } => {
+                    !element.0.slot_marks().is_empty()
+                }
+                TypeExpr::Generic { args, .. } => args.iter().any(|t| !t.0.slot_marks().is_empty()),
+                _ => false,
+            };
+            if invalid {
+                return Err(Rich::custom(
+                    span,
+                    "Mark the entire aggregate with one reference slot",
+                ));
+            }
+            Ok((ty, span))
+        })
         .labelled("type")
     })
     .boxed()

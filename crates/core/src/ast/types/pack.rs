@@ -117,7 +117,7 @@ pub(crate) fn resolve_slots(
             continue;
         }
         let mut t = &arg.0;
-        while let TempType::Associated(inner) = t {
+        while let TempType::Associated(_, inner) = t {
             t = &inner.0;
         }
         if let TempType::Path(p) = t

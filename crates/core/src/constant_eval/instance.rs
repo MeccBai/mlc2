@@ -42,22 +42,17 @@ fn node<T>(value: T) -> Spanned<T> {
 // Restore nested markers as well as the pointer's ABI when rebuilding host syntax.
 fn associated(
     mut ty: Spanned<TempType>,
-    marks: &[Vec<crate::ast::contract::Step>],
+    marks: &[(usize, u32)],
 ) -> Result<Spanned<TempType>, String> {
-    use crate::ast::contract::Step;
-    for path in marks {
+    for &(depth, id) in marks.iter().rev() {
         let mut slot = &mut ty;
-        for step in path {
-            slot = match (step, &mut slot.0) {
-                (Step::Inner, TempType::Reference { inner, .. } | TempType::Resource { inner }) => {
-                    inner
-                }
-                (Step::Element, TempType::Array { element, .. }) => element,
-                (Step::Arg(i), TempType::Generic { args, .. }) if *i < args.len() => &mut args[*i],
+        for _ in 0..depth {
+            slot = match &mut slot.0 {
+                TempType::Reference { inner, .. } | TempType::Resource { inner } => inner,
                 _ => return Err("Cannot reconstruct callback lifetime contract for CTFE".into()),
             };
         }
-        *slot = node(TempType::Associated(Box::new(slot.clone())));
+        *slot = node(TempType::Associated(id, Box::new(slot.clone())));
     }
     Ok(ty)
 }

@@ -97,7 +97,7 @@ doc {
     summary: "Borrow an element, aborting on an invalid index."
 }
 #[operator(Index)]#
-api Vec<T>::func at($self, index:u64) -> $T {
+api Vec<T>::func at('$self, index:u64) -> '$T {
     check_index(index, self->length);
     return @self->data[index];
 }
@@ -106,7 +106,7 @@ doc {
     summary: "Mutably borrow an element, aborting on an invalid index."
 }
 #[operator(IndexMut)]#
-api Vec<T>::func at_mut($mut self, index:u64) -> $mut T {
+api Vec<T>::func at_mut('$mut self, index:u64) -> '$mut T {
     check_index(index, self->length);
     return @mut self->data[index];
 }
@@ -154,7 +154,7 @@ doc {
     param @1: "Zero-based index.",
     returns: "A read-only reference, or None if the index is out of range.",
 }
-api Vec<T>::func get($self, index: u64) -> std::utils::Option<$T> {
+api Vec<T>::func get('$self, index: u64) -> 'std::utils::Option<$T> {
     return if index < self->length {
         std::utils::Option{@self->data[index]}
     } else {
@@ -168,7 +168,7 @@ doc {
     param @1: "Zero-based index.",
     returns: "A mutable reference, or None if the index is out of range.",
 }
-api Vec<T>::func get_mut($mut self, index: u64) ->  std::utils::Option<$mut T> {
+api Vec<T>::func get_mut('$mut self, index: u64) -> 'std::utils::Option<$mut T> {
     return if index < self->length {
         std::utils::Option{@mut self->data[index]}
     } else {
@@ -210,11 +210,11 @@ export unit<T> VecIterMut {
     length: u64;
 };
 
-VecIter<T>::func new(data: $T, length: u64) -> VecIter<T> {
+VecIter<T>::func new(data: '$T, length: u64) -> 'VecIter<T> {
     return VecIter {data, 0, length};
 }
 
-VecIterMut<T>::func new(data: $mut T, length: u64) -> VecIterMut<T> {
+VecIterMut<T>::func new(data: '$mut T, length: u64) -> 'VecIterMut<T> {
     return VecIterMut {data, 0, length};
 }
 
@@ -222,7 +222,7 @@ doc {
     summary: "Borrow the vector for read-only iteration.",
     returns: "An iterator positioned at the first element.",
 }
-api Vec<T>::func iter($self) -> VecIter<T> {
+api Vec<T>::func iter('$self) -> 'VecIter<T> {
     return VecIter::new(@self -> data[0], self -> length);
 }
 
@@ -230,7 +230,7 @@ doc {
     summary: "Borrow the vector for mutable iteration.",
     returns: "An iterator positioned at the first element.",
 }
-api Vec<T>::func iter_mut($mut self) -> VecIterMut<T> {
+api Vec<T>::func iter_mut('$mut self) -> 'VecIterMut<T> {
     return VecIterMut::new(@mut self -> data[0], self -> length);
 }
 

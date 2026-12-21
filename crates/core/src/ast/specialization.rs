@@ -17,7 +17,12 @@ struct Primary {
     exported: bool,
     bounds: Vec<String>,
     enums: Vec<String>,
-    signature: Option<(bool, Vec<(bool, String)>, Option<String>)>,
+    signature: Option<(
+        bool,
+        super::contract::Contract,
+        Vec<(bool, String)>,
+        Option<String>,
+    )>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Key {
@@ -155,7 +160,7 @@ fn shape(c: &Config, s: &dyn Resolution, args: &[TempGenericParam], ty: &TempTyp
             path(base),
             items.iter().map(nested).collect::<Vec<_>>().join(",")
         ),
-        TempType::Associated(t) => format!("'{}", nested(t)),
+        TempType::Associated(_, t) => nested(t),
         TempType::Reference { inner, mutable } => format!("ref{mutable}:{}", nested(inner)),
         TempType::Resource { inner } => format!("res:{}", nested(inner)),
         TempType::Array { element, length } => format!("[{}:{length}]", nested(element)),
@@ -164,7 +169,11 @@ fn shape(c: &Config, s: &dyn Resolution, args: &[TempGenericParam], ty: &TempTyp
             returns,
             variadic,
         } => format!(
-            "fn{variadic}({})->{}",
+            "fn{variadic}{:?}({})->{}",
+            super::contract::Contract::new(
+                params.iter().map(|t| &t.0),
+                returns.as_deref().map(|t| &t.0)
+            ),
             params.iter().map(nested).collect::<Vec<_>>().join(","),
             returns.as_deref().map(nested).unwrap_or_default()
         ),
@@ -195,10 +204,16 @@ fn signature(
     c: &Config,
     s: &dyn Resolution,
     f: &TempFuncSymbol,
-) -> (bool, Vec<(bool, String)>, Option<String>) {
+) -> (
+    bool,
+    super::contract::Contract,
+    Vec<(bool, String)>,
+    Option<String>,
+) {
     let ty = |t: &Spanned<TempType>| shape(c, s, &f.generics, &t.0);
     (
         f.constant,
+        super::contract::Contract::signature(&f.params, f.return_type.as_ref().map(|t| &t.0), None),
         f.params
             .iter()
             .map(|p| (p.environment, p.ty.as_ref().map(ty).unwrap_or_default()))

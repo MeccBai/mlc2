@@ -18,7 +18,7 @@ fn unknown_interface_owner_reports_owner_span() {
     let prototype = TempInterfaceSymbol {
         macro_generated: false,
         receiver_span: None,
-        receiver_associated: false,
+        receiver_slot: None,
         visibility: TempVisibility::Private,
         owner: Some((
             TempPath {

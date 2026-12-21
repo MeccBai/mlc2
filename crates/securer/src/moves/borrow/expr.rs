@@ -87,6 +87,8 @@ impl Eval<'_> {
     fn call_arguments(
         &mut self,
         sources: Option<&[ReturnSource]>,
+        dst: TempId,
+        result_type: Option<TypeIndex>,
         args: &[ExprResult],
         span: Span,
     ) -> Result<Value, SafetyError> {
@@ -94,6 +96,14 @@ impl Eval<'_> {
         // before the call accesses them. Stored references remain exclusive.
         let start = self.node.effects.len();
         let mut activate = Origins::new();
+        // While checking a body, keep nested result loans in distinct
+        // storage so a forwarded inner reference cannot become an outer one.
+        let depth = if self.trace.checking_contract && sources.is_some() {
+            result_type.map_or(0, |t| signature::stored_depth(t, self.symbols))
+        } else {
+            0
+        };
+        let mut nested = vec![Origins::new(); depth];
         let mut result = Value::default();
         for (index, arg) in args.iter().enumerate() {
             let value = self.consume(arg, false, span)?;
@@ -134,15 +144,14 @@ impl Eval<'_> {
                 continue;
             };
             for source in sources {
-                match source.origin {
-                    ReturnOrigin::Direct(i) if i == index => {
-                        result.map_input(&value, source, self.trace, self.symbols)
-                    }
+                let chain;
+                let ids = match source.origin {
+                    ReturnOrigin::Direct(i) if i == index => &value.ids,
                     ReturnOrigin::Stored(i, depth) if i == index => {
-                        let mut chain = value.clone();
+                        let mut current = value.ids.clone();
                         for _ in 0..depth {
                             let mut stored = Value::default();
-                            for &id in &chain.ids {
+                            for &id in &current {
                                 let place = self.trace.loans[id].place.clone();
                                 if !self.state.read_into(
                                     &place,
@@ -150,16 +159,53 @@ impl Eval<'_> {
                                     self.trace,
                                     self.symbols,
                                 ) {
-                                    stored.add(&[], &Origins::from([id]));
+                                    stored.ids.insert(id);
                                 }
                             }
-                            chain = stored;
+                            current = stored.ids;
                         }
-                        result.map_input(&chain, source, self.trace, self.symbols);
+                        chain = current;
+                        &chain
                     }
-                    _ => {}
+                    _ => continue,
+                };
+                if source.output_depth > 0 && !nested.is_empty() {
+                    nested[source.output_depth - 1].extend(ids);
+                } else {
+                    result.ids.extend(ids);
                 }
             }
+        }
+        if let Some(deepest) = nested.pop() {
+            nested.insert(0, std::mem::replace(&mut result.ids, deepest));
+        }
+        for (level, ids) in nested.into_iter().enumerate().rev() {
+            let place = Place::local(&VariableId {
+                name: format!("#return{}:{level}", dst.0),
+                ty: result_type.unwrap(),
+                declaration: span,
+                constant: false,
+            });
+            self.state.store(place.clone(), &result.ids, true);
+            let paths = if ids.is_empty() {
+                vec![Path::direct(place)]
+            } else {
+                ids.into_iter()
+                    .map(|id| Path {
+                        place: place.clone(),
+                        via: Some(id),
+                    })
+                    .collect()
+            };
+            result = self.borrow(
+                dst,
+                Value {
+                    paths,
+                    ..Value::default()
+                },
+                false,
+                span,
+            );
         }
         if !activate.is_empty() {
             self.node
@@ -498,7 +544,8 @@ impl Analysis<'_> {
                             }),
                         _ => None,
                     };
-                    let mut v = ev.call_arguments(sources.as_deref(), args, *span)?;
+                    let mut v =
+                        ev.call_arguments(sources.as_deref(), *dst, *result_type, args, *span)?;
                     let returned_ref = result_type.filter(|ty| !ty.is_empty()).and_then(|ty| {
                         match self.symbols.get_type(ty).unqualified(self.symbols) {
                             CompileType::Ref(r) if !r.ownership => Some(r.mut_base),

@@ -15,13 +15,13 @@ export unit<F: Callable, C> Lambda {
 }
 
 export func<F: Callable, T: std::meta::Types> lambda(
-    f: F,
-    cap: std::meta::Tuple<T>
-) -> Lambda<F, std::meta::Tuple<T>> {
+    f: 'F,
+    cap: 'std::meta::Tuple<T>
+) -> 'Lambda<F, std::meta::Tuple<T>> {
     return Lambda::new(f, cap);
 }
 
-Lambda<F, C>::func new(f: F, cap: C) -> Lambda<F, C> {
+Lambda<F, C>::func new(f: 'F, cap: 'C) -> 'Lambda<F, C> {
     return Lambda { f, cap };
 }
 
@@ -43,13 +43,13 @@ export unit<F: CallableMut, C> LambdaMut {
 }
 
 export func<F: CallableMut, T: std::meta::Types> lambda_mut(
-    f: F,
-    cap: std::meta::Tuple<T>
-) -> LambdaMut<F, std::meta::Tuple<T>> {
+    f: 'F,
+    cap: 'std::meta::Tuple<T>
+) -> 'LambdaMut<F, std::meta::Tuple<T>> {
     return LambdaMut::new(f, cap);
 }
 
-LambdaMut<F, C>::func new(f: F, cap: C) -> LambdaMut<F, C> {
+LambdaMut<F, C>::func new(f: 'F, cap: 'C) -> 'LambdaMut<F, C> {
     return LambdaMut { f, cap };
 }
 
@@ -71,13 +71,13 @@ export unit<F: CallableOnce, C> LambdaOnce {
 }
 
 export func<F: CallableOnce, T: std::meta::Types> lambda_once(
-    f: F,
-    cap: std::meta::Tuple<T>
-) -> LambdaOnce<F, std::meta::Tuple<T>> {
+    f: 'F,
+    cap: 'std::meta::Tuple<T>
+) -> 'LambdaOnce<F, std::meta::Tuple<T>> {
     return LambdaOnce::new(f, cap);
 }
 
-LambdaOnce<F, C>::func new(f: F, cap: C) -> LambdaOnce<F, C> {
+LambdaOnce<F, C>::func new(f: 'F, cap: 'C) -> 'LambdaOnce<F, C> {
     return LambdaOnce { f, cap };
 }
 
@@ -222,7 +222,7 @@ doc {
     summary: "Read the successful value. Terminates execution on failure.",
     returns: "Successful payload.",
 }
-api Result<T,U>::func unwrap(self) -> T {
+api Result<T,U>::func unwrap('self) -> 'T {
     match value = self {
         Success => {
             return value.value;
@@ -238,7 +238,7 @@ doc {
     summary: "Read the present value. Terminates execution when absent.",
     returns: "Present payload.",
 }
-api Option<T>::func unwrap(self) -> T {
+api Option<T>::func unwrap('self) -> 'T {
     match value = self {
         T => {
             return value;

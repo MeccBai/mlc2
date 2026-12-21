@@ -181,11 +181,20 @@ pub fn tokenize(source: &str) -> Result<Lexed, TokenError> {
         let packed = match token {
             Token::IntLiteral => {
                 let raw = &source[range.clone()];
-                let text = integer_text(raw).map_err(|reason| TokenError {
-                    span: range.clone(),
-                    context: raw.to_owned(),
-                    reason: Some(reason),
-                })?;
+                // A signature slot is a decimal label. Preserve the spelling
+                // for its parser instead of converting a radix-prefixed value.
+                let text = if matches!(
+                    tokens.last(),
+                    Some((TokenPack::Operator(Token::Association), _))
+                ) {
+                    raw.to_owned()
+                } else {
+                    integer_text(raw).map_err(|reason| TokenError {
+                        span: range.clone(),
+                        context: raw.to_owned(),
+                        reason: Some(reason),
+                    })?
+                };
                 TokenPack::Data { kind: token, text }
             }
             Token::Ident => TokenPack::Ident(source[range.clone()].to_owned()),

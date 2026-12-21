@@ -153,7 +153,7 @@ api HashMap<K,V>::func contains_key($self, key:K) -> bool {
     return self->slots[self->slot(@key)] != 0;
 }
 
-api HashMap<K,V>::func get($self, key:K) -> std::utils::Option<$V> {
+api HashMap<K,V>::func get('$self, key:K) -> 'std::utils::Option<$V> {
     val i = self->slot(@key);
     return if self->slots[i] != 0 {
         std::utils::Option{@self->entries[self->slots[i] - 1].value}
@@ -162,7 +162,7 @@ api HashMap<K,V>::func get($self, key:K) -> std::utils::Option<$V> {
     };
 }
 
-api HashMap<K,V>::func get_mut($mut self, key:K) -> std::utils::Option<$mut V> {
+api HashMap<K,V>::func get_mut('$mut self, key:K) -> 'std::utils::Option<$mut V> {
     val i = self->slot(@key);
     return if self->slots[i] != 0 {
         std::utils::Option{@mut self->entries[self->slots[i] - 1].value}

@@ -64,10 +64,38 @@ pub enum TempType {
         inner: Box<Spanned<TempType>>,
         mutable: bool,
     },
-    Associated(Box<Spanned<TempType>>),
+    Associated(u32, Box<Spanned<TempType>>),
 }
 
 impl TempType {
+    pub fn slot_prefix(slot: u32) -> String {
+        if slot == 0 {
+            "'".into()
+        } else {
+            format!("'{slot} ")
+        }
+    }
+
+    // Each reference layer is a position. Aggregates bind as a whole and
+    // function pointers own their nested signature's slot namespace.
+    pub fn slot_marks(&self) -> Vec<(usize, u32)> {
+        let mut marks = Vec::new();
+        let mut ty = self;
+        let mut depth = 0;
+        loop {
+            match ty {
+                Self::Associated(slot, inner) => {
+                    marks.push((depth, *slot));
+                    ty = &inner.0;
+                }
+                Self::Reference { inner, .. } | Self::Resource { inner } => {
+                    depth += 1;
+                    ty = &inner.0;
+                }
+                _ => return marks,
+            }
+        }
+    }
     pub fn dump(&self) -> String {
         match self {
             Self::ConstArgument(expr) => expr.dump(),
@@ -90,8 +118,10 @@ impl TempType {
             }
             Self::InferredResource => "res".into(),
             Self::Resource { inner } => match &inner.0 {
-                Self::Generic {base,args} => format!("res<{}, {}>",base.segments.join("::"),args[0].0.dump()),
-                ty => format!("res<{}>",ty.dump()),
+                Self::Generic { base, args } => {
+                    format!("res<{}, {}>", base.segments.join("::"), args[0].0.dump())
+                }
+                ty => format!("res<{}>", ty.dump()),
             },
             Self::Array { element, length } => format!("[{}:{length}]", element.0.dump()),
             Self::MetaArray { element, length } => {
@@ -106,7 +136,9 @@ impl TempType {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            Self::Associated(inner) => format!("'{}", inner.0.dump()),
+            Self::Associated(slot, inner) => {
+                format!("{}{}", Self::slot_prefix(*slot), inner.0.dump())
+            }
             Self::Reference { inner, mutable } => {
                 if *mutable {
                     format!("$mut {}", inner.0.dump())

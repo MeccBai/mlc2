@@ -56,6 +56,28 @@ fn inferred_using_rejects_empty_groups_and_non_paths() {
 }
 
 #[test]
+fn numbered_reference_slots_are_signature_local() {
+    parse_ok("func f(a:'7 $'2 $i32,cb:func('1 $i32)->'1 $i32)->'2 $i32;");
+    parse_ok("func f(d:'9 Duo<$i32,$i32>,a:'3 [$i32:2])->'9 $i32;");
+    parse_ok("func f(a:'$i32)->'0 $i32; A::func read('4 $self)->'4 $i32;");
+    for source in [
+        "func f(a:'1 $i32)->'2 $i32;",
+        "func f(a:'0 '1 $i32);",
+        "func f(a:'0x1 $i32);",
+        "func f(a:'4294967296 $i32);",
+        "func f(a:Pair<'0 $i32,'1 $i32>);",
+        "func f(a:'0 Pair<'0 $i32,$i32>);",
+        "func f(a:['0 $i32:2]);",
+        "unit View{pub a:'0 $i32;}",
+        "func f(a:'1 $i32,cb:func($i32)->'1 $i32);",
+        "func f(cb:func('1 $i32)->'1 $i32)->'1 $i32;",
+    ] {
+        let lexed = tokenize(source).unwrap();
+        assert!(!parse(&lexed.tokens, source.len()).1.is_empty(), "{source}");
+    }
+}
+
+#[test]
 fn associated_signature_positions() {
     let module = parse_ok(
         "func pick(a:'$i32,b:$'$i32)->'$i32; Client::func get('$mut self)->'$mut i32; using Callback = func('$i32) -> '$i32;",
@@ -68,7 +90,7 @@ fn associated_signature_positions() {
     let TempGlobalStmt::Interface(m) = &module[1].0 else {
         panic!()
     };
-    assert!(m.symbol.receiver_associated);
+    assert_eq!(m.symbol.receiver_slot, Some(0));
     assert_eq!(m.symbol.receiver, out::ReceiverKind::Exclusive);
     for source in ["using Bad = '$i32;", "func f(){val x:'$i32 = y;}"] {
         let lexed = tokenize(source).unwrap();

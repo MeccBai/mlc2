@@ -122,7 +122,7 @@ impl Expander<'_> {
                     length,
                 };
             }
-            TempType::Associated(inner)
+            TempType::Associated(_, inner)
             | TempType::Reference { inner, .. }
             | TempType::Resource { inner }
             | TempType::Array { element: inner, .. } => {
@@ -555,7 +555,7 @@ fn substitute_type<'a>(ty: &mut Spanned<TempType>, lookup: &impl Fn(&str) -> Opt
                 ty.0 = replacement.clone();
             }
         }
-        TempType::Associated(inner)
+        TempType::Associated(_, inner)
         | TempType::Reference { inner, .. }
         | TempType::Resource { inner }
         | TempType::Array { element: inner, .. }

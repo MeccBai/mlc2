@@ -167,7 +167,9 @@ impl Writer<'_> {
                 }
                 t => format!("res<{}>", self.ty(t)),
             },
-            TempType::Associated(inner) => format!("'{}", self.ty(&inner.0)),
+            TempType::Associated(slot, inner) => {
+                format!("{}{}", TempType::slot_prefix(*slot), self.ty(&inner.0))
+            }
             TempType::Reference { inner, mutable } => format!(
                 "${}{}",
                 if *mutable { "mut " } else { "" },

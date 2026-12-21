@@ -70,7 +70,7 @@ doc {
     summary: "Borrow the current bytes as str.",
     returns: "A view into this string. Use it while the storage is alive and unchanged.",
 }
-api String::func view($self) -> str {
+api String::func view('$self) -> 'str {
     return str::from_parts(@self -> data[0], self -> length);
 }
 
@@ -79,7 +79,7 @@ doc {
     summary: "Borrow the address of the NUL-terminated buffer.",
     returns: "A read-only pointer into this string. Growth may invalidate it.",
 }
-api String::func as_ptr($self) -> $i8 {
+api String::func as_ptr('$self) -> '$i8 {
     return @self -> data[0];
 }
 
@@ -238,7 +238,7 @@ doc {
     summary: "Borrow a byte, excluding the trailing NUL."
 }
 #[operator(Index)]#
-api String::func at($self, index:u64) -> $i8 {
+api String::func at('$self, index:u64) -> '$i8 {
     if index >= self->length {
         std::builtin::abort();
     }
@@ -249,7 +249,7 @@ doc {
     summary: "Mutably borrow a byte, excluding the trailing NUL."
 }
 #[operator(IndexMut)]#
-api String::func at_mut($mut self, index:u64) -> $mut i8 {
+api String::func at_mut('$mut self, index:u64) -> '$mut i8 {
     if index >= self->length {
         std::builtin::abort();
     }

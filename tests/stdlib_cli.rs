@@ -1485,6 +1485,35 @@ func main()->i32 {
 }
 
 #[test]
+fn hash_map_result_does_not_borrow_the_lookup_key() {
+    let (_, result) = compile(
+        r#"
+import std;
+export unit Key {pub id:$i32;}
+api Key::func hash($self)->u64{return 7;}
+#[operator(Eq)]#
+api Key::func equals($self,other:$Key)->bool{return $(self->id)==$(other->id);}
+func main()->i32{
+    val stored=1;
+    var query=1;
+    var map=std::HashMap<Key,i32>::new();
+    map.insert(Key{@stored},42);
+    val item=map.get(Key{@query});
+    query=2;
+    if $item.unwrap()!=42{return 1;}
+    query=1;
+    val writable=map.get_mut(Key{@query});
+    query=3;
+    $writable.unwrap()+=1;
+    return $map.get(Key{@stored}).unwrap()-43;
+}
+"#,
+        true,
+    );
+    success(&result);
+}
+
+#[test]
 fn hash_map_collision_and_growth() {
     let source = r#"
 import std;
