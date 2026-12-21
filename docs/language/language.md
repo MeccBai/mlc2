@@ -916,6 +916,32 @@ func main() -> i32 { return classify(3); }
 可求值的常量 if / match 仅生成选中分支；恒假的 `while` 可消除。
 不能安全展开的常量或未知条件保留运行期控制流，目前不做循环展开。
 
+### 后缀 `?` 与提前返回
+
+`expr?` 只求值一次，按值调用 `branch(self) -> std::meta::Tuple<bool, T>`。这个接口可以用 `std::Try<T>` 约束。第一个字段为 `true` 时，第二个字段作为表达式的值继续计算。为 `false` 时，当前函数立即返回第二个字段，跳过后续计算。
+
+```mml
+import std::meta;
+
+unit Gate { pub ok: bool; pub n: i32; }
+pub Gate::func branch(self) -> std::meta::Tuple<bool, i32> {
+    return std::meta::Tuple<bool, i32>{self.ok, self.n};
+}
+
+func read(ok: bool) -> i32 {
+    val g = Gate{ok, 40};
+    return g? + 2;
+}
+
+func main() -> i32 {
+    if read(true) != 42 { return 1; }
+    if read(false) != 40 { return 2; }
+    return 0;
+}
+```
+
+`T` 必须与当前函数的返回类型完全一致。即使 `i32` 通常可以提升为 `i64`，这里也必须先显式映射到所需类型。无返回值的函数不能使用 `?`。
+
 ## 18. Res、move 与自动析构
 
 ### 自定义资源策略

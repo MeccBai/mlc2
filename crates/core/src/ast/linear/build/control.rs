@@ -3,6 +3,143 @@ use crate::ast::statement::{Binding, MatchPattern, ResultSlot, Statement};
 use crate::parser::out::{TempScope, TempStmt};
 use std::sync::Arc;
 
+/// Lower `expr?` to one consuming method call and two mutually exclusive
+/// transfers from its tuple. Keep it inside the operand for short-circuiting.
+pub(super) fn conditional_return(
+    config: &mut Config,
+    expr: Spanned<TempExpr>,
+    span: Span,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
+    use crate::ast::{
+        statement::{AnonymousBlock, BranchRecipe, IfStatement, ReturnStatement},
+        symbols::resolver::{associated_candidate, interface_accessible},
+        types::{CompileType, base_type::DataType},
+    };
+    let Some(expected) = Statement::enclosing_return_type(context, symbols) else {
+        return Err(illegal(
+            config,
+            IllegalUseError::ReturnOutsideFunction,
+            span,
+        ));
+    };
+    let Some(expected) = expected.filter(|t| !t.is_empty()) else {
+        return Err(fail(
+            config,
+            span,
+            "`?` requires a function that returns a value",
+        ));
+    };
+    let base_span = expr.1;
+    let base = resolve(config, expr, symbols, context)?;
+    let protocol = "`?` requires an accessible branch(self) -> std::meta::Tuple<bool, T>";
+    if base.ty.is_empty() {
+        return Err(fail(config, span, protocol));
+    }
+    let owner = base.ty.unqualified_index(symbols);
+    let (index, generic) = associated_candidate(owner, "branch", symbols)
+        .ok_or_else(|| fail(config, span, protocol))?;
+    let method = symbols.get_interface(index, generic);
+    if method.receiver != crate::parser::out::ReceiverKind::Value
+        || !method.params.is_empty()
+        || !interface_accessible(config, symbols, index, generic, false)
+    {
+        return Err(fail(config, span, protocol));
+    }
+    let call = interface::method(
+        config,
+        base,
+        base_span,
+        index,
+        generic,
+        false,
+        vec![],
+        vec![],
+        false,
+        span,
+        symbols,
+        context,
+    )?;
+    let pair_ty = call.ty;
+    let boolean = symbols.get_base(DataType::Boolean, 8, true);
+    if pair_ty.is_empty() {
+        return Err(fail(config, span, protocol));
+    }
+    let CompileType::Unit(pair) = symbols.get_type(pair_ty).unqualified(symbols) else {
+        return Err(fail(config, span, protocol));
+    };
+    if !pair.is_tuple() || pair.members.len() != 2 || pair.members[0].member_type != boolean {
+        return Err(fail(config, span, protocol));
+    }
+    let ty = pair.members[1].member_type;
+    if ty.is_immutable(symbols) != expected.is_immutable(symbols)
+        || !expected.type_check(false, &ty, symbols)
+        || !ty.type_check(false, &expected, symbols)
+    {
+        return Err(fail(
+            config,
+            span,
+            &format!(
+                "`?` requires the payload type `{}` to match the return type `{}` exactly",
+                ty.format(symbols),
+                expected.format(symbols)
+            ),
+        ));
+    }
+    let pair = new_binding(config, pair_ty, span);
+    let result = new_binding(config, ty, span);
+    let field = |field, member_type| {
+        ResolvedOperand::value(
+            OperandSource::Member {
+                base: Box::new(OperandSource::Result {
+                    value: ExprResult::Variable {
+                        id: pair.as_ref().into(),
+                        span,
+                    },
+                    span,
+                }),
+                owner: pair_ty,
+                member_type,
+                through_ref: false,
+                writable: true,
+                field,
+                span,
+            },
+            member_type,
+        )
+    };
+    let condition = field(0, boolean).into_input(span)?;
+    let (yes, recipe) = prepare_binding(config, field(1, ty), ty, span, symbols)?;
+    let (no, _) = prepare(config, field(1, ty), expected, span, symbols)?;
+    let (init, _) = prepare_binding(config, call, pair_ty, span, symbols)?;
+    let body = Statement::AnonymousBlock(AnonymousBlock {
+        statements: vec![
+            Statement::VariableDecl(pair, init),
+            Statement::IfBlock(IfStatement {
+                condition,
+                selector: BranchRecipe(None),
+                then_branch: vec![Statement::Initialize(
+                    result.clone(),
+                    yes,
+                    BranchRecipe(recipe),
+                )],
+                else_branch: Some(vec![Statement::ReturnBlock(ReturnStatement {
+                    value: Some(no),
+                })]),
+            }),
+        ],
+    });
+    Ok(ResolvedOperand::value(
+        OperandSource::Control {
+            binding: result.as_ref().into(),
+            body: Box::new(body),
+            span,
+        },
+        ty,
+    ))
+}
+
 // Only the final statement of a value-producing scope contributes a result.
 fn mark_tail(scope: &mut TempScope) {
     if let Some((last, _)) = scope.statements.last_mut() {

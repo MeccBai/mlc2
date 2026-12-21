@@ -66,7 +66,15 @@ pub(super) fn space_before(previous: Option<&Token>, current: &Token) -> bool {
     }
     if matches!(
         current,
-        Semicolon | Comma | Colon | ColonColon | Dot | RParen | RightBracket | AttributeEnd
+        Question
+            | Semicolon
+            | Comma
+            | Colon
+            | ColonColon
+            | Dot
+            | RParen
+            | RightBracket
+            | AttributeEnd
     ) || matches!(
         previous,
         LParen

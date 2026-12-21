@@ -104,13 +104,37 @@ pub fn link(
             return Err(format!("Distribution linker not found: {}", lld.display()));
         }
         let runtime = runtime_path(cli, triplet)?;
-        command.args(targets::profile(triplet)?.arguments(&runtime, objects, &staged, kind)?);
+        let profile = targets::profile(triplet)?;
+        command.args(profile.arguments(&runtime, objects, &staged, kind)?);
         if mode == mlc_builder::project::BuildMode::Release {
             if triplet.ends_with("-msvc") {
-                command.arg("/opt:lldlto=3,lldltocgo=3");
+                command.args(["/opt:lldlto=3,lldltocgo=3", "/lldemit:llvm"]);
             } else {
-                command.args(["--lto-O3", "--lto-CGO3"]);
+                command.args(["--lto-O3", "--lto-CGO3", "--Xlink=/lldemit:llvm"]);
             }
+            command.args(&cli.link_args);
+            run_linker(&mut command)?;
+            let merged = staging.path().join("post-lto.obj");
+            let bitcode =
+                std::fs::read(&staged).map_err(|e| format!("Reading Full LTO output: {e}"))?;
+            mlc_builder::llvm::IrCompiler::with_optimization(triplet, true)
+                .and_then(|compiler| compiler.emit_post_lto(&bitcode, &merged))
+                .map_err(|e| format!("Post-LTO inlining failed: {e}"))?;
+            // Replace only direct bitcode inputs. Keep native objects, archives and import libraries.
+            let mut inputs = vec![merged];
+            for path in objects {
+                use std::io::Read;
+                let mut magic = [0; 4];
+                let mut file =
+                    std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+                file.read_exact(&mut magic)
+                    .map_err(|e| format!("{}: {e}", path.display()))?;
+                if magic != *b"BC\xc0\xde" && magic != [0xde, 0xc0, 0x17, 0x0b] {
+                    inputs.push(path.clone());
+                }
+            }
+            command = Command::new(&lld);
+            command.args(profile.arguments(&runtime, &inputs, &staged, kind)?);
         }
         if debug {
             let pdb = staged.with_extension(mlc_manifest::PDB_EXTENSION);
@@ -142,6 +166,11 @@ pub fn link(
         command.args(&cli.link_args);
         command
     };
+    run_linker(&mut command)?;
+    publish(debug, kind, triplet, parent, &staged, output)
+}
+
+fn run_linker(command: &mut Command) -> Result<(), String> {
     let result = command.output().map_err(|e| {
         format!(
             "Cannot launch linker/archiver: {e}\nExpected executable: {}",
@@ -159,6 +188,17 @@ pub fn link(
     if !result.stderr.is_empty() {
         crate::output::warning(String::from_utf8_lossy(&result.stderr).into_owned());
     }
+    Ok(())
+}
+
+fn publish(
+    debug: bool,
+    kind: TargetKind,
+    triplet: &str,
+    parent: &Path,
+    staged: &Path,
+    output: &Path,
+) -> Result<(), String> {
     if debug && kind != TargetKind::Static {
         let published = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
         std::fs::copy(
@@ -181,7 +221,7 @@ pub fn link(
         }
     }
     let published = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-    std::fs::copy(&staged, published.path()).map_err(|e| e.to_string())?;
+    std::fs::copy(staged, published.path()).map_err(|e| e.to_string())?;
     published.persist(output).map_err(|e| e.to_string())?;
     Ok(())
 }

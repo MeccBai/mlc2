@@ -40,12 +40,13 @@ pub(super) enum Pipeline {
     Native,
     O3,
     FullLto,
+    PostLto,
 }
 
 pub(super) fn object(
     machine: LLVMTargetMachineRef,
     triplet: &CStr,
-    ir: &str,
+    ir: &[u8],
     output: &Path,
     pipeline: Pipeline,
 ) -> Result<(), BackendError> {
@@ -89,10 +90,11 @@ pub(super) fn object(
         if pipeline != Pipeline::Native {
             use llvm_sys::transforms::pass_builder::*;
             let options = LLVMCreatePassBuilderOptions();
-            let passes = if pipeline == Pipeline::FullLto {
-                c"lto-pre-link<O3>"
-            } else {
-                c"default<O3>"
+            let passes = match pipeline {
+                Pipeline::FullLto => c"lto-pre-link<O3>",
+                Pipeline::PostLto => c"cgscc(inline),function(instcombine,simplifycfg),globaldce",
+                Pipeline::O3 => c"default<O3>",
+                Pipeline::Native => unreachable!(),
             };
             let failure = LLVMRunPasses(module.module, passes.as_ptr(), machine, options);
             LLVMDisposePassBuilderOptions(options);

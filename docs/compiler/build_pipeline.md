@@ -220,7 +220,9 @@ setup 转换注册包中的所有声明输入，并预编译所有源码模块�
 
 普通模块、补充实例模块和编译器生成的嵌入式启动模块共用这条输出路径。CTFE 与 Driver 的宿主执行独立于目标构建。静态库由 llvm-ar 归档，保留 Bitcode，直到最终链接。
 
-Release 链接时，lld-link 使用 `/opt:lldlto=3,lldltocgo=3`，ld.lld 使用 `--lto-O3 --lto-CGO3`。嵌入式链接同时传递 CPU。LLD 合并参与链接的 Bitcode 做跨模块优化，再生成机器码。原生对象和预编译动态库仍可链接，函数体不参与合并。对象、补充模块、包和最终链接缓存记录管线版本，避免复用旧 Release 原生对象。
+Release 最终链接时，LLD 合并 Bitcode 并执行 Full LTO。部分间接调用到这个阶段后期才能确定目标，因此再执行一轮 `cgscc(inline)`，随后用 `instcombine`、`simplifycfg` 和 `globaldce` 清理内联后的指令、分支和无用定义。LLVM 按通用成本模型选择内联点。
+
+Windows 的 MSVC 和 GNU 链接入口都通过 COFF LLD 的 `/lldemit:llvm` 输出优化后的模块。编译器追加上述优化并生成原生对象，第二次链接用它替换直接传入的 Bitcode，保留原生对象、归档和导入库。嵌入式 ELF 通过 `--lto-newpm-passes` 在一次链接中执行相同的优化序列，并传递目标 CPU。对象、补充模块、包和最终链接缓存记录管线版本。
 
 Cortex-M 启动代码通过 `@llvm.used` 保留硬件读取的中断向量表。链接脚本的 `KEEP(*(.isr_vector))` 只在链接器清理节时生效，无法恢复被 LTO 提前删除的表。
 

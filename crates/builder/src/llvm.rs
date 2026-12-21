@@ -8,7 +8,7 @@ mod target;
 pub use config::BackendConfig;
 pub use error::{BackendError, DiagnosticLine, DiagnosticSeverity, LinkDiagnostic};
 /// Cache identity for the IR and machine-code optimization pipeline.
-pub const OPTIMIZATION_PIPELINE: &str = "llvm-o3-release-full-lto-v2";
+pub const OPTIMIZATION_PIPELINE: &str = "llvm-o3-release-full-lto-late-inline-v3";
 use llvm_sys::target_machine::*;
 use mlc_manifest as manifest;
 use std::{
@@ -138,7 +138,24 @@ impl IrCompiler {
         )
     }
     pub fn emit_o3(&self, ir: String, output: &Path) -> Result<(), BackendError> {
-        emit::object(self.machine, &self.triplet, &ir, output, emit::Pipeline::O3)
+        emit::object(
+            self.machine,
+            &self.triplet,
+            ir.as_bytes(),
+            output,
+            emit::Pipeline::O3,
+        )
+    }
+
+    /// COFF LLD can emit the optimized linked module but cannot customize its pass pipeline.
+    pub fn emit_post_lto(&self, bitcode: &[u8], output: &Path) -> Result<(), BackendError> {
+        emit::object(
+            self.machine,
+            &self.triplet,
+            bitcode,
+            output,
+            emit::Pipeline::PostLto,
+        )
     }
 
     pub fn config(&self) -> &BackendConfig {
@@ -155,7 +172,7 @@ impl IrCompiler {
             return emit::object(
                 self.machine,
                 &self.triplet,
-                &ir,
+                ir.as_bytes(),
                 output,
                 emit::Pipeline::FullLto,
             );
@@ -167,7 +184,7 @@ impl IrCompiler {
         emit::object(
             self.machine,
             &self.triplet,
-            &ir,
+            ir.as_bytes(),
             output,
             if self.optimize_ir {
                 emit::Pipeline::O3

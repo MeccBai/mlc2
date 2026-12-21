@@ -181,6 +181,30 @@ fn linker_launch_error_preserves_io_cause() {
 }
 
 #[test]
+fn post_lto_inlines_a_small_direct_call_and_drops_the_private_callee() {
+    let root = tempfile::tempdir().unwrap();
+    let compiler =
+        IrCompiler::with_optimization(mlc_manifest::Target::default().triplet(), true).unwrap();
+    let output = root.path().join("late.obj");
+    // At the end of LTO, constant propagation has resolved the indirect call.
+    let ir = br#"
+        define internal i32 @late_inline_private_callback(i32 %x) {
+            %a = mul i32 %x, 3
+            ret i32 %a
+        }
+        define i32 @late_inline_public_caller(i32 %x) {
+            %a = call i32 @late_inline_private_callback(i32 %x)
+            ret i32 %a
+        }
+    "#;
+    compiler.emit_post_lto(ir, &output).unwrap();
+    let object = std::fs::read(output).unwrap();
+    let contains = |name: &[u8]| object.windows(name.len()).any(|bytes| bytes == name);
+    assert!(contains(b"late_inline_public_caller"));
+    assert!(!contains(b"late_inline_private_callback"));
+}
+
+#[test]
 fn only_release_emits_full_lto_bitcode() {
     use crate::project::BuildMode;
     let root = tempfile::tempdir().unwrap();
@@ -200,6 +224,11 @@ fn only_release_emits_full_lto_bitcode() {
             .emit_target("define i32 @sample() { ret i32 42 }".into(), &output, mode)
             .unwrap();
         let bytes = std::fs::read(output).unwrap();
+        if mode == BuildMode::Release {
+            let native = root.path().join("native.obj");
+            compiler.emit_post_lto(&bytes, &native).unwrap();
+            assert!(!std::fs::read(native).unwrap().starts_with(b"BC\xc0\xde"));
+        }
         assert_eq!(
             bytes.starts_with(b"BC\xc0\xde"),
             mode == BuildMode::Release,

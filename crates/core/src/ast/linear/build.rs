@@ -23,9 +23,9 @@ mod dispatch;
 pub(in crate::ast) mod environment;
 mod interface;
 mod overload;
-pub(crate) use overload::call_target;
 use crate::parser::out::{Span, Spanned, TempExpr, TempLiteralKind, TempType};
 pub(in crate::ast) use interface::infer_instance as infer_interface;
+pub(crate) use overload::call_target;
 
 pub(in crate::ast) fn evaluate(
     config: &mut Config,
@@ -411,6 +411,12 @@ fn resolve_access(
                 source.set_span(span);
             }
             operand
+        }
+        TempExpr::Unary {
+            op: Operator::ConditionalReturn,
+            value,
+        } => {
+            return control::conditional_return(config, *value, span, symbols, context);
         }
         TempExpr::Unary { op, value } => {
             let input_span = value.1;
