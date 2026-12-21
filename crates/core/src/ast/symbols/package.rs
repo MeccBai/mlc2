@@ -21,10 +21,6 @@ pub struct PackageSymbolTable {
     pub(super) claims: Option<super::Workers>,
     linkage: Option<Linkage>,
     pub(super) completed_instances: Vec<crate::ast::linear::Callable>,
-    pub function_sources:
-        std::collections::HashMap<FuncIndex, Vec<crate::ast::linear::ReturnSource>>,
-    pub interface_sources:
-        std::collections::HashMap<InterfaceIndex, Vec<crate::ast::linear::ReturnSource>>,
     imported_data: Arc<std::collections::HashSet<String>>,
     pub ctfe_worker: bool,
     pub(super) arenas: ArenaStore<SymbolTable>,
@@ -71,8 +67,6 @@ impl PackageSymbolTable {
             claims: self.claims.clone(),
             linkage: None,
             completed_instances: Vec::new(),
-            function_sources: Default::default(),
-            interface_sources: Default::default(),
             imported_data: self.imported_data.clone(),
             ctfe_worker: self.ctfe_worker,
             arenas,
@@ -111,9 +105,7 @@ impl PackageSymbolTable {
         Self {
             linkage: None,
             claims: None,
-            function_sources: Default::default(),
             completed_instances: Vec::new(),
-            interface_sources: Default::default(),
             imported_data: Default::default(),
             ctfe_worker: false,
             arenas,

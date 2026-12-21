@@ -12,6 +12,7 @@ mod editor;
 mod meta;
 mod pack;
 mod substitute;
+mod tuple;
 pub use editor::{reflection_bindings, reflection_signature};
 use substitute::substitute_scope;
 
@@ -51,8 +52,11 @@ struct Definition {
 struct Expander<'a> {
     plan: &'a MacroContext<'a>,
     definitions: HashMap<String, Definition>,
+    tuple_locals: HashMap<String, usize>,
+    tuple_returns: HashMap<String, usize>,
     meta_owners: HashSet<usize>,
     generic_names: HashSet<String>,
+    meta_calls: HashMap<String, Vec<TempInterfaceSymbol>>,
     meta_units: HashMap<String, TempUnit>,
     meta_enums: HashMap<String, TempEnum>,
     aliases: Aliases<'a>,
@@ -114,9 +118,12 @@ pub fn expand_indexed(
 ) -> Result<Expansion, String> {
     let mut ex = Expander {
         plan,
+        tuple_locals: HashMap::new(),
+        tuple_returns: HashMap::new(),
         meta_owners: meta::normalize(plan, modules),
         definitions: HashMap::new(),
         generic_names: HashSet::new(),
+        meta_calls: HashMap::new(),
         meta_units: HashMap::new(),
         meta_enums: HashMap::new(),
         aliases: Aliases::default(),
@@ -159,6 +166,14 @@ pub fn expand_indexed(
                         ex.issue(target.id, *span, format!("Duplicate macro {name}!"))?;
                     }
                 }
+                TempGlobalStmt::Interface(f)
+                    if f.symbol.attributes.iter().any(|a| a == "operator(Call)") =>
+                {
+                    if let Some((path, _)) = &f.symbol.owner {
+                        let (key, _) = ex.aliases.resolve(target.module_name, path)?;
+                        ex.meta_calls.entry(key).or_default().push(f.symbol.clone());
+                    }
+                }
                 TempGlobalStmt::Unit(unit) => {
                     ex.meta_units.insert(
                         format!("{}::{}", target.module_name, unit.name),
@@ -182,6 +197,19 @@ pub fn expand_indexed(
         let mut visible = HashSet::from([target.id]);
         visible.extend(target.visible_imports.iter().copied());
         ex.visible.insert(target.id, visible);
+    }
+    for (&id, module) in modules.iter() {
+        for (item, _) in module {
+            if let TempGlobalStmt::Func(f) = item
+                && let Some(ty) = &f.symbol.return_type
+                && let Some(n) = ex.tuple_len(ty, id)
+            {
+                ex.tuple_returns.insert(
+                    format!("{}::{}", plan.targets[id].module_name, f.symbol.name),
+                    n,
+                );
+            }
+        }
     }
     // Preserve resolved macro aliases even if a later expansion fails.
     for (&id, module) in modules.iter_mut() {
@@ -216,12 +244,16 @@ pub fn expand_indexed(
             match item {
                 TempGlobalStmt::Func(function) => {
                     if let Some(scope) = &mut function.body {
+                        ex.tuple_params(&function.symbol.params, id);
                         ex.scope(scope, id, &constants, 0)?;
+                        ex.tuple_locals.clear();
                     }
                 }
                 TempGlobalStmt::Interface(function) => {
                     if let Some(scope) = &mut function.body {
+                        ex.tuple_params(&function.symbol.params, id);
                         ex.scope(scope, id, &constants, 0)?;
+                        ex.tuple_locals.clear();
                     }
                 }
                 TempGlobalStmt::Variable(variable) => {
@@ -285,6 +317,7 @@ impl Expander<'_> {
             aliases: &self.aliases,
             reflection: self.reflection.as_ref(),
             generic_names: &self.generic_names,
+            calls: &self.meta_calls,
             units: &self.meta_units,
             enums: &self.meta_enums,
             module: self.plan.targets[owner].module_name,
@@ -313,6 +346,7 @@ impl Expander<'_> {
         constants: &HashMap<String, Spanned<TempExpr>>,
         depth: usize,
     ) -> Result<(), String> {
+        let outer_tuples = self.tuple_locals.clone();
         let mut constants = constants.clone();
         for (statement, span) in &mut scope.statements {
             let checkpoint = (self.generated.len(), self.calls.len());
@@ -332,6 +366,7 @@ impl Expander<'_> {
                 });
             }
         }
+        self.tuple_locals = outer_tuples;
         Ok(())
     }
     fn expand_statement(
@@ -378,6 +413,14 @@ impl Expander<'_> {
                     return Ok(());
                 }
                 self.expression(&mut v.initializer, owner, constants, depth)?;
+                self.tuple_locals.remove(&v.name);
+                if let Some(n) =
+                    v.ty.as_ref()
+                        .and_then(|t| self.tuple_len(t, owner))
+                        .or_else(|| self.tuple_shape(&v.initializer.0, owner))
+                {
+                    self.tuple_locals.insert(v.name.clone(), n);
+                }
                 if v.value_type == mlc_syntax::ValueType::Constant
                     || ((v.ty.is_none() || self.is_str_type(v.ty.as_ref(), owner))
                         && constant_string(&v.initializer, constants).is_some())
@@ -508,6 +551,8 @@ impl Expander<'_> {
         if depth > 64 {
             return Err("Macro expansion exceeded 64 nested calls".into());
         }
+        self.materialize_tuple(node, owner);
+        self.mark_spread(node, owner)?;
         self.reflect_expression(node, constants, owner)?;
         match &mut node.0 {
             TempExpr::Control(stmt) => {

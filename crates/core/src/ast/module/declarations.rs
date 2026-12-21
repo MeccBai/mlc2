@@ -385,6 +385,7 @@ pub(super) fn parse(
         }
     }
     if !config.is_poisoned() {
+        crate::ast::specialization::finish(config, symbols);
         symbols.local_mut().declarations_mut().functions_declared = true;
         crate::ast::types::unit_type::resource::bind_declarations(config, symbols);
     }

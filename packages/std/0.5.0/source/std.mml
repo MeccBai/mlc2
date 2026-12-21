@@ -1,4 +1,5 @@
 export import std::builtin;
+import std::meta;
 export import std::base;
 export import std::fmt;
 export import std::collection;
@@ -21,6 +22,10 @@ export using _ = {
     std::collection::vec::vec,
 };
 export using _ = {
+    std::utils::Callable,
+    std::utils::Lambda,
+    std::utils::lambda,
+    std::utils::tuple,
     std::utils::sum,
     std::utils::Addable,
     std::utils::Integer,

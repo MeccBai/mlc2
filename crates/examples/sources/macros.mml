@@ -31,7 +31,9 @@ macro func<T:Integer> sum!(values:std::meta::Pack<T>) -> T {
 
 
 func main() -> i32 {
-    show_each!("item", 42, true, "hello");
+    // Store heterogeneous values now and expand them when the callback runs.
+    val saved = std::tuple!(42, true, "hello");
+    show_each!("item", std::meta::Args(saved));
     // An empty pack emits no lines.
     show_each!("unused");
     return sum!(1, 2, 3) + sum!<i32>() - 6;

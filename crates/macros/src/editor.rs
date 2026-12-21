@@ -51,6 +51,8 @@ pub fn reflection_signature(path: &str) -> Option<&'static str> {
         "std::meta::is_base" => Some("is_base<T>() / is_base(type: std::meta::Type) -> bool"),
         "std::meta::is_ref" => Some("is_ref<T>() / is_ref(type: std::meta::Type) -> bool"),
         "std::meta::is_func" => Some("is_func<T>() / is_func(type: std::meta::Type) -> bool"),
+        "std::meta::return_of" => Some("return_of<F, ...>() -> std::meta::Type"),
+        "std::meta::args_of" => Some("args_of<F, ...>() -> std::meta::Types"),
         "std::meta::members_of" => {
             Some("members_of<T>() / members_of(type: std::meta::Type) -> std::meta::Args")
         }

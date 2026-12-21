@@ -67,12 +67,21 @@ pub(crate) fn operator(
     let reason = if file != config.file_id() {
         Some("declare the method in the Unit's defining module")
     } else if !public || !has_self {
-        Some("the method must be public and borrow self")
+        Some(if matches!(operator, Operator::Call) {
+            "Call requires a public method with a receiver"
+        } else {
+            "the method must be public and borrow self"
+        })
     } else if !mutable && matches!(operator, mlc_syntax::operators::Operator::IndexMut) {
         Some("IndexMut requires $mut self")
     } else if !mutable && matches!(operator, Operator::DerefMut) {
         Some("DerefMut requires $mut self")
-    } else if mutable && !matches!(operator, Operator::IndexMut | Operator::DerefMut) {
+    } else if mutable
+        && !matches!(
+            operator,
+            Operator::IndexMut | Operator::DerefMut | Operator::Call
+        )
+    {
         Some("the method must take $self")
     } else if unit
         .application
@@ -80,6 +89,8 @@ pub(crate) fn operator(
         .is_some_and(|application| application.concrete)
     {
         Some("overloads apply to the whole generic Unit")
+    } else if matches!(operator, Operator::Call) {
+        None
     } else if matches!(operator, Operator::Dereference | Operator::DerefMut) {
         if !params.is_empty() {
             Some("Deref and DerefMut take only a receiver and optional env parameters")

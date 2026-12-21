@@ -137,7 +137,6 @@ impl fmt::Display for IllegalUseError {
             MissingEnvironment { name } => return write!(f, "Missing ENV binding {name}; pass all ENV arguments explicitly"),
             EnvironmentTypeMismatch { name, expected, found } => return write!(f, "ENV binding {name} has type {found}, expected {expected}; pass all ENV arguments explicitly"),
             SymbolNotCallable => "This symbol is not callable",
-            ExplicitFunctionCallRequired => "Invoke function pointers explicitly with function_call(pointer, arguments...)",
             GenericCountMismatch => "Generic argument count mismatch",
             GenericInferenceMissing { name } => return write!(f, "Cannot infer generic parameter `{name}` from the arguments; specify generic arguments explicitly"),
             GenericInferenceConflict { name, expected, found } => return write!(f, "Conflicting inferred types for generic parameter `{name}`: `{expected}` and `{found}`"),

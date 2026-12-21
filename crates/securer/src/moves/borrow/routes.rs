@@ -1,8 +1,8 @@
 //! Relative provenance for aggregates. Reuse Place for storage, and strip
-//! function-local identities only at the summary boundary.
+//! function-local identities only at the signature boundary.
+use super::SourceStep::{Field, Index};
 use super::expr::Value;
 use super::*;
-use mlc_core::ast::linear::SourceStep::{self, Field, Index};
 
 impl Projection {
     fn step(&self) -> Option<SourceStep> {
@@ -50,7 +50,7 @@ impl Value {
         }
     }
 
-    // Project the input, then preserve any unconsumed suffix in the result.
+    // All selected loans reach every marked result position.
     pub(super) fn map_input(
         &mut self,
         value: &Value,
@@ -67,10 +67,9 @@ impl Value {
                 continue;
             }
             let common = path.len().min(source.input.len());
-            let mut output = source.output.clone();
-            output.extend_from_slice(&path[common..]);
+
             self.add(
-                &output,
+                &source.output,
                 &trace.project_ids(ids, &source.input[common..], symbols),
             );
         }
@@ -117,7 +116,7 @@ impl State {
                 .iter()
                 .map_while(Projection::step)
                 .collect();
-            if trace.summarizing && common < place.projections.len() {
+            if trace.checking_contract && common < place.projections.len() {
                 let input: Vec<_> = place.projections[common..]
                     .iter()
                     .map_while(Projection::step)
@@ -140,7 +139,7 @@ impl Trace {
         steps: &[SourceStep],
         symbols: &dyn TypeLookup,
     ) -> Origins {
-        if steps.is_empty() || !self.summarizing {
+        if steps.is_empty() || !self.checking_contract {
             return ids.clone();
         }
         ids.iter()

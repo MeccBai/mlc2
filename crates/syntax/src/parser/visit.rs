@@ -50,7 +50,13 @@ macro_rules! children {
         }
     };
 }
-children!(TempGenericParam, const_type, constraint, constraint_args);
+children!(
+    TempGenericParam,
+    specialization,
+    const_type,
+    constraint,
+    constraint_args
+);
 children!(TempUnitMember, ty);
 children!(TempResource, release, arguments);
 children!(TempParam, ty);
@@ -166,7 +172,7 @@ impl Visit for TempType {
                 returns.visit(v);
             }
             InferredResource | MutableStr | ConstStr => {}
-            Resource { inner } | Reference { inner, .. } => inner.visit(v),
+            Associated(inner) | Resource { inner } | Reference { inner, .. } => inner.visit(v),
             Array { element, .. } => element.visit(v),
             MetaArray { element, length } => {
                 element.visit(v);

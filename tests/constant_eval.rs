@@ -72,13 +72,13 @@ fn late_instances_are_checked_once_in_their_defining_module() {
 }
 
 #[test]
-fn host_and_target_infer_the_same_reference_return_sources() {
+fn host_and_target_use_the_same_reference_contract() {
     for (modifier, main) in [
         ("", "return provider::run();"),
         ("const ", "const n = provider::run(); return n;"),
     ] {
         let source = format!(
-            r#"func first(a:$i32, b:$i32)->$i32 {{ return a; }}
+            r#"func first(a:'$i32, b:$i32)->'$i32 {{ return a; }}
 export {modifier}func run()->i32 {{
     var a = 42;
     var b = 2;

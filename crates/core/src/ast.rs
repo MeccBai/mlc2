@@ -2,6 +2,7 @@ pub mod arena;
 pub mod attribute;
 pub mod builtins;
 pub mod config;
+pub mod contract;
 pub mod const_generic;
 pub mod dispatch;
 pub mod function;
@@ -10,6 +11,7 @@ pub mod linear;
 pub mod operand;
 pub mod statement;
 pub mod symbol_name;
+pub(crate) mod specialization;
 pub mod symbols;
 pub mod types;
 

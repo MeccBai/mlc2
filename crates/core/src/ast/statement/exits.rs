@@ -39,7 +39,26 @@ impl Statement {
                 );
                 return Self::Poison;
             }
-            (None, Some((_, value_span))) => {
+            (None, Some(expr)) => {
+                let value_span = expr.1;
+                // A forwarded void call still runs and exits the current scope.
+                if matches!(expr.0, TempExpr::Call { .. }) {
+                    match build::resolve(config, expr, symbols, context) {
+                        Ok(value) if value.ty.is_empty() => {
+                            return match value.into_input(value_span) {
+                                Ok(input) => Self::AnonymousBlock(super::AnonymousBlock {
+                                    statements: vec![
+                                        Self::Evaluate(input),
+                                        Self::ReturnBlock(ReturnStatement { value: None }),
+                                    ],
+                                }),
+                                Err(e) => Self::LoweringError(e),
+                            };
+                        }
+                        Err(e) => return Self::LoweringError(e),
+                        _ => {}
+                    }
+                }
                 config.submit_error(
                     CompileError::IllegalUse(IllegalUseError::UnexpectedReturnValue),
                     value_span,

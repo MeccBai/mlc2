@@ -14,11 +14,25 @@ pub(crate) type ConstArguments = HashMap<String, (TypeIndex, ConstantData)>;
 pub(crate) fn split(
     config: &mut Config,
     params: Vec<TempGenericParam>,
+    symbols: &dyn Resolution,
 ) -> (Vec<TempGenericParam>, Vec<ConstParam>) {
     let mut seen = HashSet::new();
     let mut types = Vec::new();
     let mut constants = Vec::new();
-    for param in params {
+    let count = params.len();
+    for (i, param) in params.into_iter().enumerate() {
+        if i + 1 < count
+            && let Some((path, span)) = &param.constraint
+            && super::dispatch::builtin(config, path, symbols)
+                == Some(super::builtins::Builtin::Types)
+        {
+            invalid(
+                config,
+                "std::meta::Types must be the final generic parameter",
+                *span,
+            );
+            break;
+        }
         if !seen.insert(param.name.clone()) {
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::DuplicateVariable { name: param.name }),

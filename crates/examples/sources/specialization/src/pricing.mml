@@ -1,0 +1,5 @@
+// Primary templates have no default implementation.
+export enum Discount(i32) { Fixed(0), Percent(1) }
+
+export unit<T, const D: Discount> Offer;
+export func<const D: Discount> label() -> str;

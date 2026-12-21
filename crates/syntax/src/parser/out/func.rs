@@ -46,6 +46,8 @@ pub struct TempFunc {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempFuncSymbol {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub primary: bool,
     #[serde(default)]
     pub constant: bool,
     pub visibility: TempVisibility,
@@ -101,6 +103,8 @@ pub struct TempInterfaceSymbol {
     pub owner: Option<Spanned<TempPath>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owner_args: Vec<Spanned<TempType>>,
+    #[serde(default)]
+    pub receiver_associated: bool,
     pub receiver: ReceiverKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receiver_span: Option<Span>,
@@ -174,7 +178,11 @@ impl TempInterfaceSymbol {
                 .as_ref()
                 .map(|(owner, _)| owner.segments.join("::")),
             self.receiver.present(),
-            self.receiver.spelling(),
+            format_args!(
+                "{}{}",
+                if self.receiver_associated { "'" } else { "" },
+                self.receiver.spelling()
+            ),
             self.receiver.mutable(),
             self.visibility,
             self.generics

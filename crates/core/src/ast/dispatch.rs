@@ -179,7 +179,7 @@ pub(crate) fn pointer_type(
             {
                 let mut params = vec![byte.make_ref(s, m.receiver.mutable())];
                 params.extend(m.params.iter().map(|p| p.0));
-                let ty = FunctionType::declare(params, m.ret_type, false, s);
+                let ty = FunctionType::declare(params, m.ret_type, false, m.contract.clone(), s);
                 row.members.push(field(&m.name, ty));
             }
         }

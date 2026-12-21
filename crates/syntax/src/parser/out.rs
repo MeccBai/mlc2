@@ -34,6 +34,8 @@ pub enum TempVisibility {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TempGenericParam {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub specialization: Option<TempPath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub const_type: Option<Spanned<TempType>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_reference: bool,
@@ -109,6 +111,8 @@ impl TempUnitMember {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempUnit {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub primary: bool,
     pub resource: Option<TempResource>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub macro_units: Vec<Spanned<TempPath>>,
@@ -157,7 +161,9 @@ impl TempUnit {
     fn dump_impl(&self, with_span: bool) -> String {
         let mut output = format!(
             "{}: {}\n    Visibility: {:?}\n    Attributes: {:?}\n    Generics: [{}]",
-            if self.resource.is_some() {
+            if self.primary {
+                "Unit template"
+            } else if self.resource.is_some() {
                 "Resource"
             } else if self.is_union {
                 "Union"

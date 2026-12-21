@@ -1,0 +1,219 @@
+mod support;
+use std::{fs, process::Command};
+fn check(source: &str, error: Option<&str>) {
+    let root = tempfile::tempdir().unwrap();
+    support::write_modules(root.path(), source);
+    fs::write(root.path().join("config.toml"), "").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_mlc"))
+        .current_dir(root.path())
+        .env("MLC", support::library())
+        .args(["build", "main.mml", "--config", "config.toml"])
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&out.stderr);
+    if let Some(msg) = error {
+        assert!(
+            !out.status.success() && log.contains(msg) && !log.contains("internal compiler error"),
+            "{source}\n{log}"
+        );
+        return;
+    }
+    assert!(out.status.success(), "{source}\n{log}");
+    let status = Command::new(
+        root.path()
+            .join("build/default/main")
+            .with_extension(std::env::consts::EXE_EXTENSION),
+    )
+    .status()
+    .unwrap();
+    assert!(status.success(), "{status}");
+}
+#[test]
+fn type_packs() {
+    check(
+        r#"
+import std::meta;
+using _ = std::meta::Tuple;
+unit<R,T:std::meta::Types> Bind {
+    pub callback:func(T)->R;
+    pub args:Tuple<T>;
+}
+unit<A,B> Pair {pub a:A;pub b:B;}
+unit<T:std::meta::Types> Wrapper {pub pair:Pair<T>;}
+func<R,T:std::meta::Types> invoke(f:func(T)->R,args:Tuple<T>)->R {
+    return f(std::meta::Args(args));
+}
+func<T:std::meta::Types> forward(b:Bind<i32,T>)->i32{
+    return invoke<i32,T>(b.callback,b.args);
+}
+func answer()->i32{return 42;}
+func add(x:i32,ok:bool)->i32{if ok {return x+2;}return x;}
+func main()->i32{
+    val a=Bind<i32,i32,bool>{function_get(add),Tuple{40,true}};
+    val w=Wrapper<i32,bool>{Pair{42,true}};
+    if forward<i32,bool>(a)!=42 {return 1;}
+    if invoke(a.callback,a.args)!=42 {return 2;}
+    val b=Bind<i32>{function_get(answer),Tuple{}};
+    if forward(b)!=42 {return 3;}
+    val inferred=Bind{function_get(add),Tuple{40,true}};
+    if forward(inferred)!=42 {return 4;}
+    return w.pair.a-42;
+}
+"#,
+        None,
+    );
+    check(
+        r#"
+import std::meta;
+using _ = {std::meta::Types,std::meta::Tuple};
+export unit<T:Types> Saved { pub values:Tuple<T>; }
+export func<T:Types> save(values:Tuple<T>)->Saved<T>{return Saved<T>{values};}
+// main.mml
+import provider;
+import std::meta;
+func main()->i32{
+    val input=std::meta::Tuple{1,2,39};
+    val saved=provider::save(input);
+    return saved.values._0+saved.values._1+saved.values._2-42;
+}
+"#,
+        None,
+    );
+    check(
+        r#"import std::meta;
+unit<T:std::meta::Types> Mixed {pub callback:func(i32,T,bool)->i32;}
+func calc(x:i32,y:$i32,z:bool)->i32{if z{return x+$y;}return 0;}
+func main()->i32{val m=Mixed<$i32>{function_get(calc)};val a=2;return m.callback(40,@a,true)-42;}"#,
+        None,
+    );
+    check(
+        r#"import std::meta;
+export const func<T:std::meta::Types> width()->u64{return size<std::meta::Tuple<T>>();}
+// main.mml
+import provider;
+func main()->i32{const n=provider::width<i32,i32>();if n!=8 {return 1;}return 0;}"#,
+        None,
+    );
+    check(
+        r#"import std::meta;
+macro func count!()->i32 {
+    var n=0;
+    static for field in std::meta::members_of<std::meta::Tuple<i32,bool>>() { n+=1; }
+    return n;
+}
+func main()->i32{return count!()-2;}"#,
+        None,
+    );
+    check(
+        r#"import std::meta;
+func<T:std::meta::Types> pick(f:func(T)->i32, x:std::meta::Tuple<T>)->i32{return f(std::meta::Args(x));}
+func number(x:i32)->i32{return x;}
+func main()->i32{return pick(function_get(number),std::meta::Tuple{true});}"#,
+        Some("Conflicting inferred types"),
+    );
+    check(
+        r#"import std::meta;
+unit<A,B> Pair {pub a:A;pub b:B;}
+unit<T:std::meta::Types> Repeat {pub pair:Pair<T,T>;}
+func main()->i32{val t=Repeat<i32>{Pair{21,21}};return t.pair.a+t.pair.b-42;}"#,
+        None,
+    );
+    for bad in [
+        "unit<T:std::meta::Types,U> X {}",
+        "unit<T:std::meta::Types,U:std::meta::Types> X {}",
+        "func<T:std::meta::Types,const N:u64> f() {}",
+    ] {
+        check(
+            &format!("import std::meta; {bad} func main()->i32 {{return 0;}}"),
+            Some("final generic parameter"),
+        );
+    }
+    check(
+        "import std::meta; unit<T:std::meta::Types> X{pub data:T;} func main()->i32{return 0;}",
+        Some("must be expanded"),
+    );
+    check(
+        "import std::meta; unit<A,B> Pair{pub a:A;pub b:B;} unit<T:std::meta::Types> X{pub data:Pair<T>;} func main()->i32{val x=X<i32>{};return 0;}",
+        Some("Generic argument count mismatch"),
+    );
+}
+#[test]
+fn callable_signatures() {
+    check(
+        r#"
+import std::meta;
+generic Callable {generic_operator<Call>;}
+unit Offset {pub n:i32;}
+#[operator(Call)]#
+pub Offset::func add($self,a:i32,b:bool)->i32{if b{return self->n+a;}return 0;}
+unit Identity {}
+#[operator(Call)]#
+pub Identity::func<T> take($self,x:T)->T{return x;}
+func<F:Callable> invoke(f:F,args:std::meta::Args)->std::meta::return_of<F>{return f(args);}
+func<F:Callable> apply(f:F,x:std::meta::Tuple<std::meta::args_of<F>>)->std::meta::return_of<F>{return f(std::meta::Args(x));}
+func plus(a:i32,b:bool)->i32{if b{return a+1;}return 0;}
+func done(){}
+func finish()->std::meta::return_of<func()>{done();}
+func main()->i32{
+    finish();
+    invoke(function_get(done));
+    val a:std::meta::return_of<Identity,i32> =42;
+    val b:std::meta::Tuple<std::meta::args_of<Identity,i32>> =std::meta::Tuple{a};
+    if b._0!=42{return 1;}
+    if invoke(Offset{1},41,true)!=42{return 2;}
+    if invoke(function_get(plus),41,true)!=42{return 3;}
+    return apply<Offset>(Offset{1},std::meta::Tuple{41,true})-42;
+}
+"#,
+        None,
+    );
+    check(
+        r#"import std::meta;
+unit Identity {}
+#[operator(Call)]#
+pub Identity::func<T> take($self,x:T)->T{return x;}
+func main()->i32{val a:std::meta::return_of<Identity> = 42;return a;}
+"#,
+        Some("unique signature"),
+    );
+}
+#[test]
+fn callable_macro() {
+    check(
+        r#"import std::meta;
+unit Identity {}
+#[operator(Call)]#
+pub Identity::func<T> take($self,x:T)->T{return x;}
+macro func inspect!()->i32{
+    var n=0;
+    static for t in std::meta::args_of<func(i32,bool)->i32>(){n+=1;}
+    static for t in std::meta::args_of<Identity,i32>(){n+=1;}
+    static if std::meta::is_base(std::meta::return_of<Identity,i32>()){n+=1;}
+    return n;
+}
+func main()->i32{return inspect!()-4;}"#,
+        None,
+    );
+}
+#[test]
+fn callable_forward() {
+    check(
+        r#"import std;
+export unit Offset {pub n:i32;}
+#[operator(Call)]#
+api Offset::func add($self,a:i32)->i32{return self->n+a;}
+func bump(x:$mut i32){$x+=1;}
+func add(a:i32,b:i32)->i32{return a+b;}
+func main()->i32{
+    var x=std::lambda(function_get(add),std::tuple!(40));
+    var y=std::lambda(function_get(add),std::tuple!(21,21));
+    var z=std::lambda(Offset{40},std::tuple!());
+    var inc=std::lambda(function_get(bump),std::tuple!());
+    var n=1;
+    inc(@mut n);
+    if z(n)!=42{return 1;}
+    return x(n)-y();
+}"#,
+        None,
+    );
+}

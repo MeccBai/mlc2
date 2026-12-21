@@ -1,0 +1,27 @@
+// Run: mlc run
+// Expected output: Fixed: 175, Percent: 170
+import std;
+import pricing;
+// Remove either implementation import to see the missing specialization diagnostic.
+import fixed;
+import percent;
+
+using _ = {pricing::Discount, pricing::Offer, pricing::label};
+
+func subtract(price: i32, saving: i32) -> i32 {
+    return price - saving;
+}
+
+func main() -> i32 {
+    val price = 200;
+    val coupon = Offer<i32, Discount::Fixed> { 25 };
+    val sale = Offer<i32, Discount::Percent> { 20, 30 };
+
+    // std::lambda returns a std::Lambda with price bound to the first argument.
+    var after = std::lambda(function_get(subtract), std::tuple!(price));
+    val fixed_price = after(coupon.saving());
+    val sale_price = after(sale.saving(price));
+    std::println!("{}: {}, {}: {}", label<Discount::Fixed>(),
+        fixed_price, label<Discount::Percent>(), sale_price);
+    return 0;
+}

@@ -102,7 +102,9 @@ impl CompileType {
     pub fn layout(&self, types: &(impl TypeLookup + ?Sized)) -> Layout {
         match self {
             Self::Qualified { base, .. } => base.layout(types),
-            Self::MacroType(_) => panic!("Macro metadata has no runtime layout"),
+            Self::TypePack(_) | Self::MacroType(_) => {
+                panic!("Macro metadata has no runtime layout")
+            }
             Self::Generic(_) => ice("Cannot get layout of a Generic type."),
             Self::Str => types.target_layout().str_layout().into(),
             Self::Function(_) => types.target_layout().pointer_layout(),

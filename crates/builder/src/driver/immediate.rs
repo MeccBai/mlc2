@@ -55,6 +55,7 @@ impl Schema<'_> {
         top: bool,
     ) -> Result<Type, String> {
         let (path, args) = match ty {
+            TempType::Associated(inner) => return self.resolve(owner, &inner.0, bindings, top),
             TempType::Path(p) => (p, &[][..]),
             TempType::Generic { base, args } => (base, args.as_slice()),
             TempType::Array { element, length } => {

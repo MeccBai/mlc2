@@ -1,0 +1,9 @@
+[Project]
+Name = "specialization"
+Version = "0.1.0"
+OutputDir = "build"
+
+[[Project.Targets]]
+Name = "specialization"
+Type = "bin"
+Entry = "src/main.mml"

@@ -46,7 +46,15 @@ impl LinearBody {
     ) -> Vec<ExprResult> {
         values
             .into_iter()
-            .map(|input| self.prepare_value(input))
+            .filter_map(|mut input| {
+                if matches!(input.transfer, Some(Transfer::Discard)) {
+                    input.transfer = None;
+                    self.lower_input(input);
+                    None
+                } else {
+                    Some(self.prepare_value(input))
+                }
+            })
             .collect()
     }
 
@@ -389,6 +397,7 @@ impl LinearBody {
     fn lower_transfer(&mut self, source: ExprResult, transfer: Transfer, span: Span) -> ExprResult {
         let id = self.temp();
         let (dst, instruction) = match transfer {
+            Transfer::Discard => unreachable!("discarded argument consumed by prepare_values"),
             Transfer::Move { ty } => {
                 let dst = temporary(id, ty);
                 (dst, ExprInst::Move { dst, source, span })

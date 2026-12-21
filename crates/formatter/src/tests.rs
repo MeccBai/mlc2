@@ -3,6 +3,14 @@ mod layout;
 mod separation;
 
 #[test]
+fn preserves_lifetime_markers() {
+    let text = stable("Point::func get('$self,a:$'$i32)->'$i32;");
+    for part in ["'$self", "$'$i32", "-> '$i32"] {
+        assert!(text.contains(part), "{text}");
+    }
+}
+
+#[test]
 fn preserves_integer_prefix_case_and_separators() {
     let text = stable("func main(){var x=[0Xff_FF,0b10_01,0O7_55,1_000,012];}");
     for literal in ["0Xff_FF", "0b10_01", "0O7_55", "1_000", "012"] {

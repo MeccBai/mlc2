@@ -1,13 +1,47 @@
 //! Forward provenance and backward demand share the move checker's structured traversal.
 mod contracts;
 mod expr;
+mod signature;
 pub use expr::carries;
 mod live;
 mod routes;
 use super::*;
-use mlc_core::ast::linear::{ReturnOrigin, ReturnSource, SourceStep};
+
 use mlc_core::ast::{TypeIndex, types::CompileType};
 use std::{cell::RefCell, collections::BTreeSet};
+
+/// How a returned loan reaches a caller's argument.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum ReturnOrigin {
+    Direct(usize),
+    Stored(usize, usize),
+}
+
+/// Relative paths are independent of a function's local variable and loan ids.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum SourceStep {
+    Field(usize),
+    Index(Option<usize>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct ReturnSource {
+    origin: ReturnOrigin,
+    input: Vec<SourceStep>,
+    output: Vec<SourceStep>,
+    output_depth: usize,
+}
+
+impl From<ReturnOrigin> for ReturnSource {
+    fn from(origin: ReturnOrigin) -> Self {
+        Self {
+            origin,
+            input: Vec::new(),
+            output: Vec::new(),
+            output_depth: 0,
+        }
+    }
+}
 
 type Origins = BTreeSet<usize>;
 #[derive(Clone)]
@@ -41,8 +75,8 @@ struct Node {
 }
 #[derive(Default)]
 struct Trace {
-    summarizing: bool,
-    returned: BTreeSet<ReturnSource>,
+    checking_contract: bool,
+    allowed: Vec<ReturnSource>,
     inputs: HashMap<usize, (ReturnSource, TypeIndex)>,
     projected: BTreeMap<ReturnSource, usize>,
     nodes: BTreeMap<Expr, Node>,
@@ -60,7 +94,7 @@ impl Trace {
     ) {
         let id = self.loans.len();
         entry.store(storage.clone(), &Origins::from([id]), true);
-        if self.summarizing {
+        if self.checking_contract {
             self.inputs.insert(id, (source.into(), ty));
         }
         self.loans.push(Loan {
@@ -71,7 +105,7 @@ impl Trace {
         });
     }
 
-    fn record_return(&mut self, output: &[SourceStep], ids: &Origins, params: &[VariableId]) {
+    fn permits_return(&self, output: &[SourceStep], ids: &Origins, params: &[VariableId]) -> bool {
         let mut pending: Vec<_> = ids.iter().copied().collect();
         let mut seen = Origins::new();
         while let Some(id) = pending.pop() {
@@ -79,24 +113,35 @@ impl Trace {
                 continue;
             }
             if let Some((source, _)) = self.inputs.get(&id) {
-                self.returned.insert(ReturnSource {
-                    output: output.to_vec(),
-                    ..source.clone()
-                });
+                if !signature::permits(
+                    &self.allowed,
+                    &ReturnSource {
+                        output: output.to_vec(),
+                        ..source.clone()
+                    },
+                ) {
+                    return false;
+                }
                 continue;
             }
             let loan = &self.loans[id];
             if loan.parents.is_empty() {
                 if let Some(index) = params.iter().position(|p| *p == loan.place.root) {
-                    self.returned.insert(ReturnSource {
-                        output: output.to_vec(),
-                        ..ReturnOrigin::Direct(index).into()
-                    });
+                    if !signature::permits(
+                        &self.allowed,
+                        &ReturnSource {
+                            output: output.to_vec(),
+                            ..ReturnOrigin::Direct(index).into()
+                        },
+                    ) {
+                        return false;
+                    }
                 }
             } else {
                 pending.extend(&loan.parents);
             }
         }
+        true
     }
 }
 
@@ -189,6 +234,9 @@ pub(crate) fn check(body: &LinearBody, symbols: &dyn TypeLookup) -> Result<(), S
         contracts::creates(i, symbols)
             || matches!(i,ExprInst::Call{callee,..} if symbols.unlocks(callee))
     });
+    if !body.contract.implicit() {
+        analyze(body, symbols, true)?;
+    }
     if !contracts
         && !body.instruction_stream().iter().any(|i| {
             matches!(
@@ -205,21 +253,23 @@ pub(crate) fn check(body: &LinearBody, symbols: &dyn TypeLookup) -> Result<(), S
     analyze(body, symbols, false)?.backward()
 }
 
-pub fn return_sources(
-    body: &LinearBody,
-    symbols: &dyn TypeLookup,
-) -> Result<Vec<ReturnSource>, SafetyError> {
-    let trace = analyze(body, symbols, true)?;
-    Ok(trace.returned.into_iter().collect())
-}
-
 fn analyze(
     body: &LinearBody,
     symbols: &dyn TypeLookup,
-    summarizing: bool,
+    checking_contract: bool,
 ) -> Result<Trace, SafetyError> {
     let mut trace = Trace {
-        summarizing,
+        checking_contract,
+        allowed: if checking_contract {
+            signature::routes(
+                &body.contract,
+                body.parameters().iter().map(|p| p.ty),
+                body.return_type,
+                symbols,
+            )
+        } else {
+            vec![]
+        },
         ..Trace::default()
     };
     let mut entry = State::default();
@@ -231,7 +281,7 @@ fn analyze(
             CompileType::Ref(r) if !r.ownership => Some(r),
             _ => None,
         };
-        if reference.is_some() || (summarizing && expr::carries(param.ty, symbols)) {
+        if reference.is_some() || (checking_contract && expr::carries(param.ty, symbols)) {
             let storage = Place::local(param);
             trace.input(
                 &mut entry,
@@ -241,18 +291,23 @@ fn analyze(
                 reference.is_some_and(|r| r.mut_base),
             );
             // Reading a reference from the pointee and borrowing the pointee
-            // itself must remain distinguishable throughout summary inference.
-            if summarizing
+            // itself must remain distinguishable throughout contract validation.
+            if checking_contract
                 && let Some(r) = reference
                 && (r.level > 1 || expr::carries(r.base, symbols))
             {
-                trace.input(
-                    &mut entry,
-                    storage.project(Projection::Indirect(Element::Fixed(0))),
-                    ReturnOrigin::Stored(index),
-                    r.base,
-                    r.mut_base,
-                );
+                let mut point = storage;
+                let levels = r.level - 1 + usize::from(expr::carries(r.base, symbols));
+                for depth in 1..=levels {
+                    point = point.project(Projection::Indirect(Element::Fixed(0)));
+                    trace.input(
+                        &mut entry,
+                        point.clone(),
+                        ReturnOrigin::Stored(index, depth),
+                        r.base,
+                        r.mut_base,
+                    );
+                }
             }
         }
     }
@@ -261,7 +316,7 @@ fn analyze(
         body,
         symbols,
         trace: &trace,
-        lifetime_check: !summarizing,
+        lifetime_check: !checking_contract,
     }
     .run(entry)?;
     Ok(trace.into_inner())
@@ -371,10 +426,15 @@ impl Forward for Analysis<'_> {
             return Ok(());
         };
         s.tasks.finish()?;
-        if self.trace.borrow().summarizing {
-            let mut trace = self.trace.borrow_mut();
-            for (path, ids) in v.parts() {
-                trace.record_return(path, ids, self.body.parameters());
+        if self.trace.borrow().checking_contract {
+            let trace = self.trace.borrow();
+            if v.parts()
+                .any(|(path, ids)| !trace.permits_return(path, ids, self.body.parameters()))
+            {
+                return Err(SafetyError {
+                    kind: SafetyErrorKind::ReturnContract,
+                    span: self.body.span(e),
+                });
             }
             return Ok(());
         }

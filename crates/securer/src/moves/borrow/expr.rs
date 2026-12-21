@@ -138,18 +138,24 @@ impl Eval<'_> {
                     ReturnOrigin::Direct(i) if i == index => {
                         result.map_input(&value, source, self.trace, self.symbols)
                     }
-                    ReturnOrigin::Stored(i) if i == index => {
-                        let mut stored = Value::default();
-                        for &id in &value.ids {
-                            let place = self.trace.loans[id].place.clone();
-                            if !self
-                                .state
-                                .read_into(&place, &mut stored, self.trace, self.symbols)
-                            {
-                                stored.add(&[], &Origins::from([id]));
+                    ReturnOrigin::Stored(i, depth) if i == index => {
+                        let mut chain = value.clone();
+                        for _ in 0..depth {
+                            let mut stored = Value::default();
+                            for &id in &chain.ids {
+                                let place = self.trace.loans[id].place.clone();
+                                if !self.state.read_into(
+                                    &place,
+                                    &mut stored,
+                                    self.trace,
+                                    self.symbols,
+                                ) {
+                                    stored.add(&[], &Origins::from([id]));
+                                }
                             }
+                            chain = stored;
                         }
-                        result.map_input(&stored, source, self.trace, self.symbols);
+                        result.map_input(&chain, source, self.trace, self.symbols);
                     }
                     _ => {}
                 }
@@ -297,21 +303,7 @@ fn temporary_owner(inst: &ExprInst, symbols: &dyn TypeLookup) -> Option<(TypeInd
     }
 }
 
-pub fn carries(ty: TypeIndex, s: &dyn TypeLookup) -> bool {
-    if ty.is_empty() {
-        return false;
-    }
-    match s.get_type(ty).unqualified(s) {
-        CompileType::Ref(_) => !ty.is_resource(s),
-        CompileType::Str => true,
-        CompileType::Unit(u) => u.variant.as_ref().map_or_else(
-            || u.members.iter().any(|m| carries(m.member_type, s)),
-            |union| union.candidates.iter().any(|ty| carries(*ty, s)),
-        ),
-        CompileType::List(l) => carries(l.element_type, s),
-        _ => false,
-    }
-}
+pub use mlc_core::ast::contract::carries;
 impl Analysis<'_> {
     pub(super) fn eval(
         &self,
@@ -490,10 +482,23 @@ impl Analysis<'_> {
                         ev.consume(pointer, false, *span)?;
                     }
                     let sources = match inst {
-                        Call { callee, .. } if !creates => self.symbols.return_sources(callee),
+                        Call { callee, .. } if !creates => self
+                            .symbols
+                            .signature(callee)
+                            .filter(|sig| !sig.contract.implicit())
+                            .map(|sig| {
+                                signature::routes(
+                                    sig.contract,
+                                    sig.receiver
+                                        .into_iter()
+                                        .chain(sig.params.iter().map(|p| p.0)),
+                                    sig.result,
+                                    self.symbols,
+                                )
+                            }),
                         _ => None,
                     };
-                    let mut v = ev.call_arguments(sources, args, *span)?;
+                    let mut v = ev.call_arguments(sources.as_deref(), args, *span)?;
                     let returned_ref = result_type.filter(|ty| !ty.is_empty()).and_then(|ty| {
                         match self.symbols.get_type(ty).unqualified(self.symbols) {
                             CompileType::Ref(r) if !r.ownership => Some(r.mut_base),
@@ -609,7 +614,7 @@ impl Analysis<'_> {
                 v.ids.clear();
                 v.fields.clear();
             }
-            if ev.trace.summarizing
+            if ev.trace.checking_contract
                 && v.ids.is_empty()
                 && let MemberAddress { dst, .. }
                 | IndexAddress { dst, .. }

@@ -153,6 +153,9 @@ fn signature(
     }
     if let Some(ty) = returns {
         *ty = substitute(config, *ty, generics, symbols, actives, span)?;
+        if ty.is_empty() {
+            *returns = None;
+        }
     }
     Some(())
 }
@@ -378,6 +381,7 @@ impl FuncIndex {
             return FuncIndex::empty();
         }
 
+        super::bindings::expand_args(&mut symbol.params, &mut symbol.parameter_bindings, symbols);
         crate::ast::linear::build::environment::validate(
             config,
             &symbol.params,
@@ -527,6 +531,7 @@ impl InterfaceIndex {
         {
             return InterfaceIndex::empty();
         }
+        super::bindings::expand_args(&mut symbol.params, &mut symbol.parameter_bindings, symbols);
         crate::ast::linear::build::environment::validate(
             config,
             &symbol.params,

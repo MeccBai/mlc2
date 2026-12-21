@@ -72,6 +72,7 @@ fn attribute_parse<T: Attribute + PartialEq + Eq + std::hash::Hash>(
 }
 
 const OPERATOR_TAGS: &[(&str, Operator)] = &[
+    ("Call", Operator::Call),
     ("Deref", Operator::Dereference),
     ("DerefMut", Operator::DerefMut),
     ("Index", Operator::Index),

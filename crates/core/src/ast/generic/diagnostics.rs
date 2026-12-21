@@ -187,7 +187,14 @@ impl InterfaceRequire {
         for (position, ((expected, _), (found, _))) in
             self.params.iter().zip(&interface.params).enumerate()
         {
-            if !expected.type_check(false, found, symbols) {
+            // Callers provide a value meeting the requirement. The implementation
+            // must accept that value, including its callback contract.
+            let compatible = if expected.contains_function_pointer(symbols) {
+                found.type_check(false, expected, symbols)
+            } else {
+                expected.type_check(false, found, symbols)
+            };
+            if !compatible {
                 return Some(format!(
                     "parameter {} must have type {}, but found {}",
                     position + 1,
@@ -195,6 +202,20 @@ impl InterfaceRequire {
                     found.format(symbols)
                 ));
             }
+        }
+        if !interface.contract.fits(
+            &self.contract,
+            interface
+                .receiver_type
+                .into_iter()
+                .chain(interface.params.iter().map(|p| p.0))
+                .map(Some),
+            interface.ret_type,
+            symbols,
+        ) {
+            return Some(format!(
+                "interface `{name}` may return references from inputs outside the required lifetime contract"
+            ));
         }
         None
     }

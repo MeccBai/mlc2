@@ -193,13 +193,13 @@ pub fn generate_with_module_configs(
             incremental::ANALYZED.with_borrow_mut(|ids| ids.push(id.0));
         }
         let mut module_timer = mlc_builder::timing::Timer::new(&plan.targets[id.0].module_name);
-        let sources = pipeline.analyze(&mut package, ast)?;
+        pipeline.analyze(&mut package, ast)?;
         module_timer.mark("analysis");
         checked(ast, plan.strict_for(id.0))?;
         if source {
             session.record_summary(
                 id.0,
-                artifacts::InterfaceSummary::extract(&package, FileId::from_target(id.0), sources)?,
+                artifacts::InterfaceSummary::extract(&package, FileId::from_target(id.0))?,
             );
         }
     }

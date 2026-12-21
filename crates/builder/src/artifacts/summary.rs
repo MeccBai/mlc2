@@ -1,5 +1,5 @@
 //! Resolved facts that are part of the public contract but absent from syntax.
-use super::{GlobalSignatures, Purity, ReturnSources, semantic_hash};
+use super::{GlobalSignatures, Purity, semantic_hash};
 use mlc_core::ast::{config::FileId, linear::ConstantData, symbols::PackageSymbolTable};
 use serde::{Deserialize, Serialize};
 
@@ -10,16 +10,11 @@ pub struct InterfaceSummary {
     pub using_table: mlc_core::ast::symbols::UsingTable,
     pub purity: Purity,
     pub ctfe_eligibility: std::collections::BTreeMap<String, bool>,
-    pub return_sources: ReturnSources,
     pub global_signatures: GlobalSignatures,
 }
 
 impl InterfaceSummary {
-    pub fn extract(
-        package: &PackageSymbolTable,
-        file: FileId,
-        return_sources: ReturnSources,
-    ) -> Result<Self, String> {
+    pub fn extract(package: &PackageSymbolTable, file: FileId) -> Result<Self, String> {
         fn encode(data: &ConstantData) -> serde_json::Value {
             match data {
                 ConstantData::Scalar(v) => serde_json::json!(["scalar", v.value]),
@@ -55,7 +50,6 @@ impl InterfaceSummary {
             using_table: table.usings.clone(),
             purity: table.purity.clone(),
             ctfe_eligibility: table.ctfe_eligibility.clone(),
-            return_sources,
             global_signatures: signatures,
         })
     }
@@ -73,7 +67,6 @@ impl InterfaceSummary {
             .unwrap()
             .purity
             .clone_from(&self.purity);
-        crate::eir_sources::install(package, file, &self.return_sources);
     }
 }
 
@@ -104,24 +97,17 @@ mod tests {
         symbols.summary.purity.insert("read".into(), false);
         let purity = symbols.public_hash().unwrap();
         assert_ne!(empty, purity);
-        symbols.summary.return_sources.insert(
-            "borrow".into(),
-            vec![mlc_core::ast::linear::ReturnOrigin::Direct(0).into()],
-        );
-        let sources = symbols.public_hash().unwrap();
-        assert_ne!(purity, sources);
         symbols
             .summary
             .global_signatures
             .insert("n".into(), ("i32".into(), Some("value".into())));
-        assert_ne!(sources, symbols.public_hash().unwrap());
+        assert_ne!(purity, symbols.public_hash().unwrap());
         assert_eq!(
             symbols.public_hash().unwrap(),
             crate::artifacts::semantic_hash(&symbols).unwrap()
         );
         let value = serde_json::to_value(&symbols).unwrap();
         assert_eq!(value["Purity"]["read"], false);
-        assert_eq!(value["ReturnSources"]["borrow"][0]["origin"]["Direct"], 0);
         assert_eq!(value["GlobalSignatures"]["n"][0], "i32");
         let public = symbols.public_hash().unwrap();
         symbols

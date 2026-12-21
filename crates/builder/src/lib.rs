@@ -5,7 +5,6 @@ pub mod build;
 pub mod config;
 pub mod driver;
 pub mod eir;
-mod eir_sources;
 pub mod frontend;
 pub mod llvm;
 pub mod paths;

@@ -53,7 +53,8 @@ pub(super) fn associated_owner(
             span,
         ));
     }
-    let mut args = resolve_arguments(config, args, symbols, context, index, generic, Some(owner))?;
+    let (mut args, effects) =
+        resolve_arguments(config, args, symbols, context, index, generic, Some(owner))?;
     let symbol = symbols.get_interface(index, generic);
     super::environment::complete(
         config,
@@ -79,7 +80,7 @@ pub(super) fn associated_owner(
     } else {
         index
     };
-    finish(config, index, args, false, span, symbols, context)
+    finish(config, index, args, effects, false, span, symbols, context)
 }
 
 pub(super) fn member(
@@ -237,16 +238,17 @@ pub(super) fn member(
             symbols,
             context,
         )?;
-        let error = if !pointer.ty.is_empty()
-            && matches!(
-                symbols.get_type(pointer.ty).unqualified(symbols),
-                crate::ast::types::CompileType::Function(_)
-            ) {
-            IllegalUseError::ExplicitFunctionCallRequired
-        } else {
-            IllegalUseError::SymbolNotCallable
-        };
-        return Err(illegal(config, error, callee_span));
+        return super::call::value(
+            config,
+            pointer,
+            callee_span,
+            constants,
+            args,
+            callee_span.start > span.start,
+            span,
+            symbols,
+            context,
+        );
     }
     let owner = owner.with_immutability(false, symbols);
     let Some((index, generic)) = associated_candidate(owner, name, symbols) else {
@@ -365,7 +367,7 @@ pub(super) fn auto_call(
     )
 }
 
-fn method(
+pub(super) fn method(
     config: &mut Config,
     base: ResolvedOperand,
     base_span: Span,
@@ -399,7 +401,7 @@ pub(super) fn method_values(
     generic: bool,
     indirect: bool,
     constants: Vec<Spanned<TempType>>,
-    mut args: Vec<(Span, ResolvedOperand)>,
+    (mut args, mut effects): call::Arguments,
     pipeline: bool,
     span: Span,
     symbols: &mut dyn Resolution,
@@ -443,6 +445,7 @@ pub(super) fn method_values(
                 ty,
             )
         };
+        effects.after_receiver();
         values.push((base_span, receiver));
     }
     super::environment::complete(
@@ -472,7 +475,9 @@ pub(super) fn method_values(
     } else {
         index
     };
-    finish(config, index, values, pipeline, span, symbols, context)
+    finish(
+        config, index, values, effects, pipeline, span, symbols, context,
+    )
 }
 
 pub(super) fn path_call(
@@ -493,26 +498,22 @@ pub(super) fn path_call(
             span,
         ));
     }
-    if let Some(mut explicit) = explicit {
+    if let Some(explicit) = explicit {
         let symbol = symbols.get_interface(index, true).clone();
-        if explicit.len() != symbol.generics.len() + symbol.const_generics.len() {
-            return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
-        }
-        let mut bindings = HashMap::new();
-        let constants = explicit.split_off(symbol.generics.len());
-        for (name, arg) in symbol.generics.iter().zip(explicit) {
-            let at = arg.1;
-            let ty = resolve_type(
-                config,
-                arg,
-                symbols,
-                context.map(|cx| cx as &dyn TypeContext),
-            )
-            .ok_or(EirError { span: at })?;
-            bindings.insert(symbol.generic_map[name], ty);
-        }
+        let (bindings, constants) = crate::ast::types::pack::explicit(
+            config,
+            explicit,
+            &symbol.generics,
+            &symbol.generic_map,
+            symbol.const_generics.len(),
+            span,
+            symbols,
+            context.map(|cx| cx as &dyn TypeContext),
+        )
+        .ok_or(EirError { span })?;
         let index = instantiate(config, index, &bindings, constants, span, symbols, context)?;
-        let mut values = resolve_arguments(config, args, symbols, context, index, false, None)?;
+        let (mut values, effects) =
+            resolve_arguments(config, args, symbols, context, index, false, None)?;
         let symbol = symbols.get_interface_regular(index);
         super::environment::complete(
             config,
@@ -524,10 +525,13 @@ pub(super) fn path_call(
             symbols,
             context,
         )?;
-        return finish(config, index, values, pipeline, span, symbols, context);
+        return finish(
+            config, index, values, effects, pipeline, span, symbols, context,
+        );
     }
     let constants = vec![];
-    let mut values = resolve_arguments(config, args, symbols, context, index, generic, None)?;
+    let (mut values, effects) =
+        resolve_arguments(config, args, symbols, context, index, generic, None)?;
     let symbol = symbols.get_interface(index, generic);
     super::environment::complete(
         config,
@@ -552,7 +556,9 @@ pub(super) fn path_call(
     } else {
         index
     };
-    finish(config, index, values, pipeline, span, symbols, context)
+    finish(
+        config, index, values, effects, pipeline, span, symbols, context,
+    )
 }
 
 pub(in crate::ast) fn infer_instance(
@@ -629,7 +635,7 @@ fn resolve_arguments(
     index: InterfaceIndex,
     generic: bool,
     owner: Option<TypeIndex>,
-) -> Result<Vec<(Span, ResolvedOperand)>, EirError> {
+) -> Result<call::Arguments, EirError> {
     let symbol = symbols.get_interface(index, generic);
     let mut params = symbol
         .receiver_type
@@ -654,6 +660,7 @@ fn finish(
     config: &mut Config,
     index: InterfaceIndex,
     args: Vec<(Span, ResolvedOperand)>,
+    effects: call::EmptySpreads,
     pipeline: bool,
     span: Span,
     symbols: &dyn Resolution,
@@ -692,7 +699,7 @@ fn finish(
             .filter(|(_, name)| name != "...")
             .map(|(ty, _)| *ty),
     );
-    let values = args
+    let mut values = args
         .into_iter()
         .map(|(at, value)| match types.next() {
             Some(ty) => {
@@ -720,6 +727,7 @@ fn finish(
             parameters,
         });
     }
+    effects.insert(&mut values, 0);
     Ok(ResolvedOperand::value(
         OperandSource::Call {
             result_type,

@@ -1,0 +1,14 @@
+import pricing;
+using _ = pricing::Discount;
+
+export unit<T, Discount::Fixed> Offer {
+    pub amount: T;
+}
+
+api Offer<T, Discount::Fixed>::func saving($self) -> T {
+    return self->amount;
+}
+
+export func<Discount::Fixed> label() -> str {
+    return "Fixed";
+}

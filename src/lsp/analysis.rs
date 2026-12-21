@@ -309,6 +309,7 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
                         generics.push((
                             *span,
                             TempGenericParam {
+                                specialization: None,
                                 const_type: None,
                                 name: receiver.type_parameter.clone(),
                                 name_span: f.name_span,

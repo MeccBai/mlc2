@@ -4,19 +4,33 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 enum Shape {
+    TypePack(Vec<TypeIndex>),
     Base(BaseType),
     Str,
     Ref(RefType),
     List(ListType),
     Qualified(TypeIndex, bool),
-    Function(Vec<TypeIndex>, Option<TypeIndex>, bool, bool),
+    Function(
+        Vec<TypeIndex>,
+        Option<TypeIndex>,
+        bool,
+        bool,
+        crate::ast::contract::Contract,
+    ),
 }
 impl Shape {
     fn function(f: &FunctionType) -> Self {
-        Self::Function(f.params.clone(), f.returns, f.c_abi, f.variadic)
+        Self::Function(
+            f.params.clone(),
+            f.returns,
+            f.c_abi,
+            f.variadic,
+            f.contract.clone(),
+        )
     }
     fn of(ty: &CompileType) -> Option<Self> {
         Some(match ty {
+            CompileType::TypePack(items) => Self::TypePack(items.clone()),
             CompileType::Base(b) => Self::Base(b.clone()),
             CompileType::Str => Self::Str,
             CompileType::Ref(r) => Self::Ref(r.clone()),

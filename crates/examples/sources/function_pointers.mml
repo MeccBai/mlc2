@@ -1,4 +1,4 @@
-// function-pointers: Pass a function pointer as an ordinary parameter.
+// function-pointers: Use the same call syntax for function pointers and callable Units.
 // Run: mlc run function_pointers.mml
 // Expected output: answer=42
 import std;
@@ -10,17 +10,32 @@ func twice(value: i32) -> i32 {
 }
 
 
-func apply(
-    callback: func(i32) -> i32,
+generic Callable {
+    generic_operator<Call>;
+}
+
+unit Offset {
+    pub amount: i32;
+}
+
+#[operator(Call)]#
+pub Offset::func add($self, value: i32) -> i32 {
+    return value + self->amount;
+}
+
+func<F: Callable> apply(
+    callback: F,
     value: i32
 ) -> i32 {
-    return function_call(callback, value);
+    return callback(value);
 }
 
 
 func main() -> i32 {
     // Obtain a function pointer using the builtin.
     val callback = function_get(twice);
-    println!("answer={}", apply(callback, 21));
+    val add_two = Offset { 2 };
+    val result = apply(add_two, apply(callback, 20));
+    println!("answer={}", result);
     return 0;
 }

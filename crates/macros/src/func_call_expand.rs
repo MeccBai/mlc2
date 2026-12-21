@@ -68,6 +68,7 @@ impl Expander<'_> {
         {
             let t = "__mlc_plan";
             generics.push(TempGenericParam {
+                specialization: None,
                 name: t.into(),
                 name_span: span,
                 const_type: None,
@@ -113,6 +114,7 @@ impl Expander<'_> {
         };
         let function = TempFunc {
             symbol: TempFuncSymbol {
+                primary: false,
                 constant: true,
                 visibility: TempVisibility::Export,
                 name: name.clone(),
@@ -212,6 +214,7 @@ impl Expander<'_> {
                 def.value.generics.len()
             ));
         }
+        let original = self.spread_macro_args(args, owner)?;
         let pack = def.pack;
         let fixed = def.value.params.len() - usize::from(pack.is_some());
         if pack.is_none() && args.len() != fixed {
@@ -374,6 +377,10 @@ impl Expander<'_> {
                 def.value.params[fixed].name.clone(),
                 reflection::MacroArgs::Variadic {
                     caller: owner,
+                    types: parameters[fixed..]
+                        .iter()
+                        .map(|p| p.ty.clone().unwrap())
+                        .collect(),
                     arguments: parameters[fixed..].iter().map(|p| p.name.clone()).collect(),
                     ty: pack.ty(),
                 },
@@ -419,6 +426,7 @@ impl Expander<'_> {
         }
         let function = TempFunc {
             symbol: TempFuncSymbol {
+                primary: false,
                 constant: false,
                 visibility: TempVisibility::Export,
                 name: helper.clone(),
@@ -434,6 +442,11 @@ impl Expander<'_> {
             },
             body: Some(body),
         };
+        let shape = function
+            .symbol
+            .return_type
+            .as_ref()
+            .and_then(|t| self.tuple_len(t, def.owner));
         let mut call_owner = def.owner;
         if let Some(bridge) = bridge_owner.filter(|bridge| *bridge != def.owner) {
             let mut forwarding = function.clone();
@@ -477,6 +490,9 @@ impl Expander<'_> {
         node.0 = TempExpr::Call {
             callee: {
                 let name = format!("{}::{helper}", self.plan.targets[call_owner].module_name);
+                if let Some(n) = shape {
+                    self.tuple_returns.insert(name.clone(), n);
+                }
                 if !explicit.is_empty()
                     && matches!(pack, Some(pack::Pack::Args(_)))
                     && args.len() > fixed
@@ -489,7 +505,7 @@ impl Expander<'_> {
                     pack::callee(&name, span, std::mem::take(explicit))
                 }
             },
-            args: std::mem::take(args),
+            args: original.unwrap_or_else(|| std::mem::take(args)),
         };
         Ok(())
     }

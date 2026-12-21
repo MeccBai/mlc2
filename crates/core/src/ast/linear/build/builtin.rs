@@ -3,7 +3,7 @@ use crate::ast::{
     builtins::{Builtin, BuiltinDefinition, FUNCTIONS, lookup},
     linear::{Callee, Intrinsic},
     symbols::PathSymbol,
-    types::{CompileType, FunctionType, RefType, TypeContext, base_type::DataType, resolve_type},
+    types::{CompileType, FunctionType, RefType, TypeContext, base_type::DataType},
 };
 use crate::parser::out::{TempPath, TempType};
 
@@ -92,22 +92,6 @@ pub(super) fn function_address(
     ))
 }
 
-fn type_argument(
-    config: &mut Config,
-    ty: Spanned<TempType>,
-    symbols: &mut dyn Resolution,
-    context: Option<&StatementContext>,
-) -> Result<TypeIndex, EirError> {
-    let span = ty.1;
-    resolve_type(
-        config,
-        ty,
-        symbols,
-        context.map(|ctx| ctx as &dyn TypeContext),
-    )
-    .ok_or(EirError { span })
-}
-
 pub(super) fn resolve_builtin(
     config: &mut Config,
     index: Option<crate::ast::FuncIndex>,
@@ -124,7 +108,15 @@ pub(super) fn resolve_builtin(
     }
     if matches!(
         kind,
-        Builtin::VTable | Builtin::ResVTable | Builtin::VPtr | Builtin::VMutPtr | Builtin::ResVPtr
+        Builtin::ReturnOf
+            | Builtin::ArgsOf
+            | Builtin::Types
+            | Builtin::Tuple
+            | Builtin::VTable
+            | Builtin::ResVTable
+            | Builtin::VPtr
+            | Builtin::VMutPtr
+            | Builtin::ResVPtr
     ) {
         return Err(illegal(
             config,
@@ -137,16 +129,19 @@ pub(super) fn resolve_builtin(
     if definition.requires_unsafe {
         call::require_unsafe(config, symbols, context, definition.name, span)?;
     }
+    let types = crate::ast::types::pack::resolve_list(
+        config,
+        types,
+        symbols,
+        context.map(|cx| cx as &dyn TypeContext),
+    )
+    .ok_or(EirError { span })?;
     if types.len() != definition.type_arguments
         && !(types.is_empty() && matches!(kind, Builtin::UnsafeCreate | Builtin::UnsafeDelete))
     {
         return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
     }
-    let target = types
-        .into_iter()
-        .next()
-        .map(|ty| type_argument(config, ty, symbols, context))
-        .transpose()?;
+    let target = types.into_iter().next();
     if args.len() != definition.arguments {
         return Err(illegal(
             config,

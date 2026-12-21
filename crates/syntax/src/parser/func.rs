@@ -5,7 +5,7 @@ use crate::lexer::{TokenPack, token::Token};
 use super::{
     FunctionDecl, Param, ParseError,
     out::{Span, TempFuncSymbol, TempInterface, TempInterfaceSymbol},
-    split::{generic_params, keyword, operator, path, spanned_ident, type_parser},
+    split::{keyword, operator, path, spanned_ident, type_parser},
     stmt::scope_parser,
 };
 
@@ -13,6 +13,7 @@ use super::{
 enum ParsedParam {
     Receiver {
         kind: super::out::ReceiverKind,
+        associated: bool,
         span: Span,
     },
     Typed(Param),
@@ -54,7 +55,7 @@ where
                 .then(keyword(Token::Variable).or_not())
                 .then(spanned_ident())
                 .then_ignore(operator(Token::Colon))
-                .then(type_parser()),
+                .then(super::split::signature_type()),
         )
         .map(
             |(attributes, (((environment, mutable), (name, name_span)), ty))| {
@@ -76,7 +77,14 @@ where
     let variadic = keyword(Token::VarList).map_with(|_, extra| ParsedParam::Variadic(extra.span()));
 
     choice((
-        receiver().map(|(kind, span)| ParsedParam::Receiver { kind, span }),
+        operator(Token::Association)
+            .or_not()
+            .then(receiver())
+            .map(|(mark, (kind, span))| ParsedParam::Receiver {
+                kind,
+                span,
+                associated: mark.is_some(),
+            }),
         typed_param,
         variadic,
     ))
@@ -104,10 +112,14 @@ where
         .collect::<Vec<_>>()
         .delimited_by(keyword(Token::LParen), keyword(Token::RParen));
 
-    generic_params()
+    super::split::declaration_params()
         .then(spanned_ident())
         .then(params)
-        .then(operator(Token::Arrow).ignore_then(type_parser()).or_not())
+        .then(
+            operator(Token::Arrow)
+                .ignore_then(super::split::signature_type())
+                .or_not(),
+        )
         .try_map(|(((generics, name), params), return_type), _| {
             if let Some(ParsedParam::Variadic(span)) = params
                 .iter()
@@ -202,6 +214,10 @@ where
                 )?;
                 Ok(FunctionDecl {
                     symbol: TempFuncSymbol {
+                        primary: body.is_none()
+                            && generics
+                                .iter()
+                                .any(|p| p.const_type.is_some() || p.specialization.is_some()),
                         constant: constant.is_some(),
                         visibility: Default::default(),
                         name,
@@ -244,8 +260,15 @@ where
         .then(signature_parser())
         .try_map(
             |(owner, (generics, (name, name_span), mut params, return_type)), span| {
+                let receiver_associated = matches!(
+                    params.first(),
+                    Some(ParsedParam::Receiver {
+                        associated: true,
+                        ..
+                    })
+                );
                 let receiver = match params.first() {
-                    Some(ParsedParam::Receiver { kind, span }) => Some((*kind, *span)),
+                    Some(ParsedParam::Receiver { kind, span, .. }) => Some((*kind, *span)),
                     _ => None,
                 };
                 let has_self = receiver.is_some();
@@ -280,6 +303,7 @@ where
                     owner_args,
                     owner,
                     receiver: kind,
+                    receiver_associated,
                     receiver_span,
                     name,
                     name_span,
@@ -301,7 +325,19 @@ where
 {
     interface_symbol_parser(true)
         .then(body_parser())
-        .map(|(symbol, body)| TempInterface { symbol, body })
+        .validate(|(symbol, body), _, emitter| {
+            if symbol
+                .generics
+                .iter()
+                .any(|p| p.specialization.is_some() || (body.is_none() && p.const_type.is_some()))
+            {
+                emitter.emit(Rich::custom(
+                    symbol.name_span,
+                    "Interfaces cannot be specialized independently",
+                ));
+            }
+            TempInterface { symbol, body }
+        })
         .labelled("interface")
         .boxed()
 }

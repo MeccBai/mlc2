@@ -7,6 +7,41 @@ use crate::ast::{
     types::CompileType,
 };
 
+pub(crate) fn call_target(
+    ty: TypeIndex,
+    symbols: &dyn Resolution,
+) -> Option<(crate::ast::arena::InterfaceIndex, bool)> {
+    let (file, owner) = unit_origin(ty, symbols)?;
+    let [target] = symbols
+        .table(file)
+        .operator_interfaces
+        .get(&(owner.to_owned(), Operator::Call))?
+        .as_slice()
+    else {
+        return None;
+    };
+    Some(*target)
+}
+
+pub(super) fn call_accessible(
+    ty: TypeIndex,
+    index: crate::ast::arena::InterfaceIndex,
+    generic: bool,
+    config: &Config,
+    symbols: &dyn Resolution,
+    context: Option<&StatementContext>,
+) -> bool {
+    interface_accessible(config, symbols, index, generic, false)
+        || bound_accessible(
+            context,
+            symbols,
+            ty,
+            index,
+            generic,
+            crate::ast::types::callable::is_call_bound,
+        )
+}
+
 pub(super) fn resolve(
     config: &mut Config,
     left: (ResolvedOperand, Span),
@@ -98,7 +133,7 @@ pub(super) fn resolve(
         generic,
         false,
         vec![],
-        vec![(right_span, right)],
+        (vec![(right_span, right)], Default::default()),
         false,
         span,
         symbols,
@@ -238,7 +273,7 @@ pub(super) fn deref_ref(
         generic,
         false,
         vec![],
-        vec![],
+        Default::default(),
         false,
         span,
         symbols,
@@ -251,7 +286,18 @@ pub(super) fn deref_ref(
 fn method_writes(mut ty: TypeIndex, mut access: Access<'_>, symbols: &mut dyn Resolution) -> bool {
     loop {
         match access {
+            Access::Call => {
+                return call_target(ty, symbols)
+                    .is_some_and(|(i, g)| symbols.get_interface(i, g).receiver.mutable());
+            }
             Access::Method(name) => {
+                if let CompileType::Unit(unit) = symbols.get_type(ty).unqualified(symbols)
+                    && let Some(field) = unit.get_member(name)
+                {
+                    ty = field.member_type;
+                    access = Access::Call;
+                    continue;
+                }
                 let owner = ty.with_immutability(false, symbols);
                 return crate::ast::symbols::resolver::associated_candidate(owner, name, symbols)
                     .is_some_and(|(i, g)| symbols.get_interface(i, g).receiver.mutable());

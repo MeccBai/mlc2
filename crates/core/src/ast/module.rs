@@ -39,7 +39,7 @@ pub(super) struct PendingBodies {
 pub struct AbstractSyntaxTree {
     pub body: Vec<Function>,
     pub config: Config,
-    declarations: Option<DeferredDeclarations>,
+    declarations: Option<TempModule>,
     imports: Vec<ImportModule>,
     pending: Option<PendingBodies>,
     prepared: bool,
@@ -49,7 +49,7 @@ pub struct AbstractSyntaxTree {
 }
 
 impl AbstractSyntaxTree {
-    /// Construction only groups and retains Temp declarations.
+    /// Retain syntax until imports are available for specialization.
     pub fn new(config: Config, temp_ast: TempModule, usings: symbols::UsingTable) -> Self {
         let imports = temp_ast
             .iter()
@@ -73,7 +73,7 @@ impl AbstractSyntaxTree {
         Self {
             body: Vec::new(),
             config,
-            declarations: Some(DeferredDeclarations::new(temp_ast)),
+            declarations: Some(temp_ast),
             imports,
             pending: None,
             prepared: false,
@@ -102,7 +102,18 @@ impl AbstractSyntaxTree {
             );
             return;
         }
-        let declarations = self.declarations.take().expect("unprepared declarations");
+        let mut module = self.declarations.take().expect("unprepared declarations");
+        package.file_mut(id).unwrap().declarations_mut().usings = std::mem::take(&mut self.usings);
+        super::specialization::prepare(
+            &mut self.config,
+            package,
+            &mut module,
+            &mut self.exported_types,
+        );
+        if self.config.is_poisoned() {
+            return;
+        }
+        let declarations = DeferredDeclarations::new(module);
         let ordered = declarations.source_order();
         let symbols = package.file_mut(id).expect("registered file");
         symbols.types.layout = self.config.target_layout();
@@ -110,7 +121,6 @@ impl AbstractSyntaxTree {
         if self.config.is_poisoned() {
             return;
         }
-        symbols.declarations_mut().usings = std::mem::take(&mut self.usings);
         if let Err((name, span)) = package.claim_names(id) {
             self.config.submit_error(
                 CompileError::IllegalUse(

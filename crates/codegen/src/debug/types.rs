@@ -19,7 +19,10 @@ impl DebugInfoBuilder {
             return Some(*id);
         }
         let source = package.get_type(ty).unqualified(package);
-        if matches!(source, CompileType::MacroType(_) | CompileType::Generic(_)) {
+        if matches!(
+            source,
+            CompileType::TypePack(_) | CompileType::MacroType(_) | CompileType::Generic(_)
+        ) {
             return None;
         }
 
@@ -175,7 +178,10 @@ impl DebugInfoBuilder {
                 let layout = package.target_layout();
                 Self::pointer_definition(Some(signature), layout.ptr_size, layout.ptr_align)
             }
-            CompileType::MacroType(_) | CompileType::Generic(_) | CompileType::Qualified { .. } => {
+            CompileType::TypePack(_)
+            | CompileType::MacroType(_)
+            | CompileType::Generic(_)
+            | CompileType::Qualified { .. } => {
                 unreachable!("debug type lookup already filters non-runtime types")
             }
         };

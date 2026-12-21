@@ -55,7 +55,9 @@ impl IrGenerator {
     pub fn type_lowering(index: TypeIndex, symbols: &PackageSymbolTable) -> LlvmType {
         let ty = symbols.get_type(index);
         match ty.unqualified(symbols) {
-            types::CompileType::MacroType(_) => panic!("Macro metadata reached LLVM lowering"),
+            types::CompileType::TypePack(_) | types::CompileType::MacroType(_) => {
+                panic!("Macro metadata reached LLVM lowering")
+            }
             types::CompileType::Str => LlvmType::Struct(vec![LlvmType::Ptr, LlvmType::Int(64)]),
             Base(base) => Self::base_lowering(base),
             Enum(enumeration) => Self::enum_lowering(enumeration, symbols),

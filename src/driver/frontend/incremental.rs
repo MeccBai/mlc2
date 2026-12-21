@@ -154,7 +154,6 @@ impl Session {
                 for name in &file.helpers {
                     summary.purity.remove(name);
                     summary.ctfe_eligibility.remove(name);
-                    summary.return_sources.remove(name);
                 }
                 summary
             })
@@ -184,7 +183,6 @@ impl Session {
         if file.summary.ctfe_eligibility != summary.ctfe_eligibility
             || file.summary.global_signatures != summary.global_signatures
             || file.summary.purity != summary.purity
-            || file.summary.return_sources != summary.return_sources
         {
             self.changed_interfaces.insert(id);
         }

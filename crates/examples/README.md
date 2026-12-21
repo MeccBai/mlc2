@@ -74,6 +74,19 @@ a call to an ordinary helper during constant evaluation. The compiler checks
 the reachable call chain for forbidden operations such as C FFI or access to
 runtime globals.
 
+## Enum specialization
+
+```powershell
+mlc example specialization -o offers
+cd offers
+mlc run
+```
+
+The two implementations of `Offer` use different fields and methods. The entry
+point binds the original price with `std::lambda` and prints
+`Fixed: 175, Percent: 170`. Remove `import percent;` to see how a missing
+specialization is diagnosed.
+
 ## Verification
 
 `cargo test -p mlc_examples` checks parsing and the catalogue.

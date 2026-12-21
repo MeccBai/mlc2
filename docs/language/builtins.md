@@ -66,7 +66,7 @@ builtin conversion interface is `cast<i8>(300)`.
 
 `function_get(name)` obtains a function pointer; `function_get<T,...>(name)`
 explicitly instantiates its generic target. The pointer type is `func(args) -> T`;
-invoke it with `function_call(pointer, args...)`. An indirect call supplies every
+invoke it with `pointer(args...)` or `function_call(pointer, args...)`. An indirect call supplies every
 parameter explicitly, including ENV parameters. Interface method addresses
 and capturing lambdas are not supported.
 

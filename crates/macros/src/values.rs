@@ -33,6 +33,7 @@ pub(crate) enum MacroArgs {
     Variadic {
         caller: usize,
         arguments: Rc<[String]>,
+        types: Rc<[Spanned<TempType>]>,
         ty: MacroType,
     },
 }
@@ -112,6 +113,7 @@ pub(crate) struct Evaluator<'a> {
     pub aliases: &'a Aliases<'a>,
     pub generic_names: &'a HashSet<String>,
     pub module: &'a str,
+    pub calls: &'a HashMap<String, Vec<TempInterfaceSymbol>>,
     pub units: &'a HashMap<String, TempUnit>,
     pub enums: &'a HashMap<String, TempEnum>,
     pub reflection: Option<&'a Reflection>,
@@ -122,6 +124,7 @@ pub(crate) struct Evaluator<'a> {
 impl Evaluator<'_> {
     fn test_type(&self, operation: &str, ty: &TempType) -> Result<bool, String> {
         let kind = match ty {
+            TempType::Associated(inner) => return self.test_type(operation, &inner.0),
             TempType::Resource { inner }
                 if !matches!(inner.0, TempType::Reference { .. })
                     && !matches!(&inner.0, TempType::Generic {base,..} if base.segments == ["Mem"]) =>
@@ -229,6 +232,89 @@ impl Evaluator<'_> {
                 TempExpr::Path(path) => Ok(path.clone()),
                 _ => Err("Expected a generic constraint".into()),
             },
+        }
+    }
+
+    fn callable(
+        &self,
+        callee: &TempCallee,
+        args: &[Spanned<TempExpr>],
+        depth: usize,
+    ) -> Result<MacroValue, String> {
+        let mut types = match (callee, args) {
+            (TempCallee::GenericPath { args, .. }, []) => args.clone(),
+            _ => vec![self.query_type(callee, args, depth)?],
+        };
+        if let Some(r) = self.reflection {
+            for t in &mut types {
+                r.substitute_type(t)
+            }
+        }
+        let Some(((ty, _), extra)) = types.split_first() else {
+            return Err("Expected a callable type".into());
+        };
+        let (params, ret) = match ty {
+            TempType::Function {
+                params,
+                returns,
+                variadic: false,
+            } if extra.is_empty() => (params.clone(), returns.as_deref().cloned()),
+            TempType::Path(path) | TempType::Generic { base: path, .. } => {
+                let (key, _) = self.aliases.resolve(self.module, path)?;
+                let Some([method]) = self.calls.get(&key).map(Vec::as_slice) else {
+                    return Err("Expected a unique Call operator".into());
+                };
+                let owner = match ty {
+                    TempType::Generic { args, .. } => args.as_slice(),
+                    _ => &[],
+                };
+                if method.owner_args.len() != owner.len() {
+                    return Err("Missing Call owner type arguments".into());
+                }
+                let mut bindings = HashMap::new();
+                for ((formal, _), (actual, _)) in method.owner_args.iter().zip(owner) {
+                    if let TempType::Path(p) = formal
+                        && let [n] = p.segments.as_slice()
+                    {
+                        bindings.insert(n.as_str(), actual);
+                    } else if formal != actual {
+                        return Err("Call owner type mismatch".into());
+                    }
+                }
+                let missing = method
+                    .generics
+                    .iter()
+                    .filter(|p| !bindings.contains_key(p.name.as_str()))
+                    .collect::<Vec<_>>();
+                if missing.len() != extra.len() {
+                    return Err(
+                        "Call requires a unique signature with all method type arguments supplied"
+                            .into(),
+                    );
+                }
+                for (p, (t, _)) in missing.into_iter().zip(extra) {
+                    bindings.insert(p.name.as_str(), t);
+                }
+                let subst = |mut t: Spanned<TempType>| {
+                    super::substitute_type(&mut t, &|n| bindings.get(n).copied());
+                    t
+                };
+                let params = method
+                    .params
+                    .iter()
+                    .map(|p| p.ty.clone().map(subst))
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or("Expected a fixed Call signature")?;
+                (params, method.return_type.clone().map(subst))
+            }
+            _ => return Err("Expected a fixed function pointer or Call operator".into()),
+        };
+        if intrinsic(callee) == Some("args_of") {
+            Ok(MacroValue::Types(params))
+        } else {
+            Ok(ret
+                .map(MacroValue::ConcreteType)
+                .unwrap_or_else(|| MacroValue::Types(vec![])))
         }
     }
 
@@ -345,6 +431,11 @@ impl Evaluator<'_> {
             } => mlc_syntax::string_literal::decode(text)
                 .map(MacroValue::Str)
                 .ok_or_else(|| "Invalid string literal in macro expression".into()),
+            TempExpr::Call { callee, args }
+                if matches!(intrinsic(callee), Some("args_of" | "return_of")) =>
+            {
+                self.callable(callee, args, depth + 1)
+            }
             TempExpr::Call { callee, args } if intrinsic(callee).is_some_and(is_type_predicate) => {
                 let operation = intrinsic(callee).unwrap();
                 let ty = self.query_type(callee, args, depth + 1)?;
@@ -404,6 +495,24 @@ impl Evaluator<'_> {
                     return Ok(MacroValue::Types(variants));
                 }
                 if operation == "members_of" {
+                    if key == "std::meta::Tuple"
+                        && let TempType::Generic { args, .. } = &ty.0
+                    {
+                        let fields = args
+                            .iter()
+                            .enumerate()
+                            .map(|(i, arg)| {
+                                Rc::new(TempUnitMember {
+                                    attributes: vec![],
+                                    name: format!("_{i}"),
+                                    name_span: arg.1,
+                                    ty: arg.clone(),
+                                    public: true,
+                                })
+                            })
+                            .collect();
+                        return Ok(MacroValue::Args(MacroArgs::Reflected(fields)));
+                    }
                     if let Some(fields) = self
                         .reflection
                         .filter(|reflection| reflection.receiver_type.0 == ty.0)

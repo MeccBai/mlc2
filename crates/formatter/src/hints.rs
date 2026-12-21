@@ -336,7 +336,7 @@ impl<'a> Hints<'a> {
                     self.ty(ty);
                 }
             }
-            TempType::Reference { inner, .. } => self.ty(inner),
+            TempType::Associated(inner) | TempType::Reference { inner, .. } => self.ty(inner),
             TempType::Resource { inner } => {
                 self.within(span.start, span.end, Token::LAngle, Style::Vertical);
                 self.ty(inner);

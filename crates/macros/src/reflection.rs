@@ -122,12 +122,20 @@ impl Expander<'_> {
                     length,
                 };
             }
-            TempType::Reference { inner, .. }
+            TempType::Associated(inner)
+            | TempType::Reference { inner, .. }
             | TempType::Resource { inner }
             | TempType::Array { element: inner, .. } => {
                 self.expand_array_lengths(inner, constants, owner)?
             }
-            TempType::Generic { args, .. } => {
+            TempType::Generic { base, args } => {
+                if let Some((name, MacroArgs::Variadic { types, .. })) = &self.pack
+                    && let [(TempType::Path(arg), _)] = args.as_slice()
+                    && arg.segments.as_slice() == [name.as_str()]
+                    && self.meta_path(owner, base, "Tuple")
+                {
+                    *args = types.to_vec();
+                }
                 for arg in args {
                     self.expand_array_lengths(arg, constants, owner)?;
                 }
@@ -155,7 +163,7 @@ impl Expander<'_> {
         constants: &HashMap<String, Spanned<TempExpr>>,
         depth: usize,
     ) -> Result<bool, String> {
-        if self.reflection.is_none() && self.pack.is_none() {
+        if self.reflection.is_none() && self.call_site.is_none() && self.pack.is_none() {
             return Ok(false);
         };
         match statement {
@@ -547,7 +555,8 @@ fn substitute_type<'a>(ty: &mut Spanned<TempType>, lookup: &impl Fn(&str) -> Opt
                 ty.0 = replacement.clone();
             }
         }
-        TempType::Reference { inner, .. }
+        TempType::Associated(inner)
+        | TempType::Reference { inner, .. }
         | TempType::Resource { inner }
         | TempType::Array { element: inner, .. }
         | TempType::MetaArray { element: inner, .. } => substitute_type(inner, lookup),

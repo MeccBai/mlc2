@@ -2,7 +2,6 @@
 
 mod moves;
 pub use moves::borrow::carries;
-pub use moves::borrow::return_sources;
 
 use std::fmt;
 
@@ -40,6 +39,7 @@ pub enum SafetyErrorKind {
     ExpiredBorrow,
     EscapingStore,
     ArrayIndexOutOfBounds { index: i128, length: usize },
+    ReturnContract,
     ReferenceReturnWithoutSource,
 }
 
@@ -81,6 +81,9 @@ impl fmt::Display for SafetyError {
             SafetyErrorKind::ExpiredBorrow => "The borrowed value has gone out of scope",
             SafetyErrorKind::MoveGlobal => "Cannot move a resource out of global storage",
             SafetyErrorKind::UseAfterMove => "Use of a moved value",
+            SafetyErrorKind::ReturnContract => {
+                "Returned reference violates the return lifetime contract"
+            }
             SafetyErrorKind::ReferenceReturnWithoutSource => {
                 "Returning a reference requires a source that outlives this function"
             }

@@ -1,3 +1,5 @@
+use crate::ast::types::pack;
+use crate::ast::types::unit_type::tuple;
 use crate::ast::{
     TypeIndex,
     arena::get_ident,
@@ -48,6 +50,11 @@ pub(crate) fn resolve_type(
     if config.is_poisoned() {
         return None;
     }
+    if let Some(result) =
+        crate::ast::types::callable::query(config, &temp, symbols, Some(bindings), false, false)
+    {
+        return result;
+    }
     let (temp, span) = temp;
     if let Some(result) =
         crate::ast::dispatch::resolve_pointer(config, &temp, symbols, bindings, span)
@@ -75,9 +82,17 @@ pub(crate) fn resolve_type(
     if let TempType::Path(path) | TempType::Generic { base: path, .. } = &temp
         && let Some(ty) = crate::ast::types::MacroType::from_path(&path.segments, None)
     {
-        panic!("Macro metadata type {ty} reached runtime type resolution");
+        crate::ast::const_generic::invalid(
+            config,
+            &format!("Macro metadata type {ty} cannot be used as a runtime type"),
+            span,
+        );
+        return None;
     }
     match temp {
+        TempType::Associated(inner) => {
+            resolve_type_with_bindings(config, *inner, symbols, bindings)
+        }
         TempType::MutableStr => Some(CompileType::mutable_str(symbols)),
         TempType::ConstStr => {
             let ty = symbols.local_type("str")?;
@@ -88,16 +103,18 @@ pub(crate) fn resolve_type(
             returns,
             variadic,
         } => {
-            let params = params
-                .into_iter()
-                .map(|ty| resolve_type_with_bindings(config, ty, symbols, bindings))
-                .collect::<Option<Vec<_>>>()?;
+            let mut contract = crate::ast::contract::Contract::new(
+                params.iter().map(|p| &p.0),
+                returns.as_deref().map(|r| &r.0),
+            );
+            let params = pack::resolve_slots(config, params, symbols, Some(bindings))?;
+            let params = pack::expand_params(params, &mut contract, symbols);
             let returns = match returns {
-                Some(ty) => Some(resolve_type_with_bindings(config, *ty, symbols, bindings)?),
+                Some(ty) => crate::ast::types::callable::returns(config, *ty, symbols, bindings),
                 None => None,
             };
             Some(crate::ast::types::FunctionType::declare(
-                params, returns, variadic, symbols,
+                params, returns, variadic, contract, symbols,
             ))
         }
         TempType::InferredResource => {
@@ -184,6 +201,16 @@ pub(crate) fn resolve_type(
                 return Some(ty.with_immutability(true, symbols));
             }
             if let Some(ty) = bindings.resolve_generic(&path, symbols) {
+                if pack::parameter(ty, symbols).is_some()
+                    || matches!(symbols.get_type(ty), CompileType::TypePack(_))
+                {
+                    crate::ast::const_generic::invalid(
+                        config,
+                        "A Types pack must be expanded in a type argument or function pointer parameter list",
+                        span,
+                    );
+                    return None;
+                }
                 return Some(ty);
             }
             match symbols.named_type(config, &path) {
@@ -228,15 +255,55 @@ pub(crate) fn resolve_type(
                 );
                 return None;
             }
-            let index = match generic_unit(config, &path, symbols) {
-                Some(index) => index,
-                None => {
-                    config.submit_error(CompileError::Resolve(ResolveError::UnknownGeneric), span);
-                    return None;
+            let mut index = if !policy && tuple::is_tuple(config, &base, symbols) {
+                if args.is_empty() {
+                    return Some(tuple::empty(symbols));
+                }
+                tuple::template(symbols, args.len())
+            } else {
+                match generic_unit(config, &path, symbols) {
+                    Some(index) => index,
+                    None => {
+                        config.submit_error(
+                            CompileError::Resolve(ResolveError::UnknownGeneric),
+                            span,
+                        );
+                        return None;
+                    }
                 }
             };
 
-            let unit = symbols.get_generic_unit(index).clone();
+            let owner = &symbols.get_generic_unit(index).name;
+            if let Some(implementation) = crate::ast::specialization::select(
+                config,
+                symbols,
+                index.file_id(),
+                owner.rsplit("::").next().unwrap(),
+                &mut args,
+                span,
+            )
+            .ok()?
+            {
+                let file = symbols.table(implementation.file);
+                if args.is_empty() {
+                    if let Some(id) = file.types.get_by_name(&implementation.full) {
+                        return Some(id);
+                    }
+                }
+                index = file
+                    .generics
+                    .units
+                    .get_by_name(&implementation.full)
+                    .or_else(|| {
+                        crate::ast::const_generic::invalid(
+                            config,
+                            "Specialized Unit is unavailable",
+                            span,
+                        );
+                        None
+                    })?;
+            }
+            let mut unit = symbols.get_generic_unit(index).clone();
             if !policy && unit.resource.is_some() {
                 crate::ast::types::unit_type::resource::reject(
                     config,
@@ -253,21 +320,46 @@ pub(crate) fn resolve_type(
                 );
                 return None;
             }
-            if args.len() != unit.generics.len() + unit.const_generics.len() {
-                config.submit_error(
-                    CompileError::IllegalUse(
-                        crate::diagnostic::error::IllegalUseError::GenericCountMismatch,
-                    ),
-                    span,
-                );
-                return None;
+            let const_args = pack::split_constants(
+                config,
+                &mut args,
+                unit.const_generics.len(),
+                &unit.generics,
+                &unit.generic_map,
+                symbols,
+                span,
+            )?;
+            let mut resolved = pack::resolve_list(config, args, symbols, Some(bindings))?;
+            let variadic = pack::trailing(&unit.generics, &unit.generic_map, symbols);
+            let pending = !policy
+                && (pack::unresolved(&resolved, symbols)
+                    || (variadic && resolved.iter().any(|ty| ty.is_generic(symbols))));
+            if pending && const_args.is_empty() {
+                return Some(crate::ast::types::UnitType::pending_application(
+                    index,
+                    resolved,
+                    Default::default(),
+                    symbols,
+                ));
             }
-            let const_args = args.split_off(unit.generics.len());
-            let mut resolved = args
-                .into_iter()
-                .map(|arg| resolve_type_with_bindings(config, arg, symbols, bindings))
-                .collect::<Option<Vec<_>>>()?;
-
+            if unit.is_tuple() && resolved.len() != unit.generics.len() {
+                if resolved.is_empty() {
+                    return Some(tuple::empty(symbols));
+                }
+                index = tuple::template(symbols, resolved.len());
+                unit = symbols.get_generic_unit(index).clone();
+            }
+            let pending_args = pending.then(|| resolved.clone());
+            if !pending {
+                resolved = pack::bind(
+                    config,
+                    resolved,
+                    unit.generics.len(),
+                    variadic,
+                    span,
+                    symbols,
+                )?;
+            }
             if policy
                 && let CompileType::Ref(pattern) = symbols
                     .get_type(unit.members[0].member_type)
@@ -312,7 +404,7 @@ pub(crate) fn resolve_type(
             let concrete = unit
                 .generic_map
                 .iter()
-                .map(|(name, id)| (name.clone(), params[id]))
+                .filter_map(|(name, id)| Some((name.clone(), *params.get(id)?)))
                 .collect::<HashMap<_, _>>();
             let types = crate::ast::symbols::owner::in_owner(
                 config,
@@ -336,6 +428,11 @@ pub(crate) fn resolve_type(
                 symbols,
                 bindings.statement_context(),
             )?;
+            if let Some(args) = pending_args {
+                return Some(crate::ast::types::UnitType::pending_application(
+                    index, args, constants, symbols,
+                ));
+            }
             unit.instantiate_with_consts(
                 config,
                 &params,

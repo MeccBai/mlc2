@@ -66,12 +66,11 @@ pub fn runtime(installation: &Path, target: Target) -> PathBuf {
     let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("runtimes")
         .join(target.triplet());
-    if repository.is_dir() && (target != Target::default() || repository.join("ucrt.lib").is_file()) {
+    if repository.is_dir() && (target != Target::default() || repository.join("ucrt.lib").is_file())
+    {
         return repository;
     }
-    let bundled = installation
-        .join("runtimes")
-        .join(target.triplet());
+    let bundled = installation.join("runtimes").join(target.triplet());
     if bundled.is_dir() {
         return bundled;
     }

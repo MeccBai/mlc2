@@ -56,6 +56,7 @@ impl Pack {
             Self::Args(req) => {
                 let name = format!("__MacroType{index}");
                 generics.push(TempGenericParam {
+                    specialization: None,
                     const_type: None,
                     name: name.clone(),
                     name_span: span,

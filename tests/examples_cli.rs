@@ -44,9 +44,14 @@ fn example_commands_need_no_project_or_config_and_print_only_text() {
 #[cfg(windows)]
 mod support;
 
+// The example projects share one temporary installation and its writable std cache.
+#[cfg(windows)]
+static EXAMPLE_BUILD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(windows)]
 #[test]
 fn multi_module_project_generates_and_runs() {
+    let _guard = EXAMPLE_BUILD.lock().unwrap_or_else(|e| e.into_inner());
     let root = tempfile::tempdir().unwrap();
     let mlc = env!("CARGO_BIN_EXE_mlc");
     let generated = Command::new(mlc)
@@ -77,6 +82,7 @@ fn multi_module_project_generates_and_runs() {
 #[cfg(windows)]
 #[test]
 fn bundled_driver_derives_names_again_after_an_enum_edit() {
+    let _guard = EXAMPLE_BUILD.lock().unwrap_or_else(|e| e.into_inner());
     let root = tempfile::tempdir().unwrap();
     let project = root.path();
     for file in ["Project.toml", "names.mml", "main.mml"] {
@@ -112,4 +118,33 @@ fn bundled_driver_derives_names_again_after_an_enum_edit() {
         .replace("state_name(State::Running)", "state_name(State::Paused)");
     std::fs::write(main, source).unwrap();
     check("Idle -> Paused -> Done");
+}
+
+#[cfg(windows)]
+#[test]
+fn specialization_project_generates_and_runs() {
+    let _guard = EXAMPLE_BUILD.lock().unwrap_or_else(|e| e.into_inner());
+    let root = tempfile::tempdir().unwrap();
+    let mlc = env!("CARGO_BIN_EXE_mlc");
+    let generated = Command::new(mlc)
+        .current_dir(root.path())
+        .args(["example", "specialization", "-o", "offers"])
+        .output()
+        .unwrap();
+    assert!(generated.status.success(), "{generated:?}");
+    let project = root.path().join("offers");
+    std::fs::write(project.join("config.toml"), "").unwrap();
+    let result = Command::new(mlc)
+        .env("MLC", support::library())
+        .current_dir(project)
+        .args(["run", "--config", "config.toml"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert!(
+        String::from_utf8_lossy(&result.stdout)
+            .lines()
+            .any(|line| line == "Fixed: 175, Percent: 170"),
+        "{result:?}"
+    );
 }

@@ -39,6 +39,7 @@ impl std::fmt::Display for Token {
             Self::RemAssign => "%=",
             Self::AddressOf => "@",
             Self::Dereference => "$",
+            Self::Association => "'",
             Self::LeftBracket => "[",
             Self::RightBracket => "]",
             Self::Arrow => "->",

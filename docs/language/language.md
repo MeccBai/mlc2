@@ -284,9 +284,33 @@ func main() -> i32 {
 
 ### 运算符重载与 ENV
 
-`#[operator(Add)]#` 将普通 interface 绑定到运算符。重载须和 Unit 位于同一模块，使用 `pub`，导出随 Unit。除 `IndexMut` 和 `DerefMut` 外均要求只读 `$self`。每种算术或比较运算符只允许一个重载。算术和比较重载的左右操作数必须是同一个具体 Unit 类型。右参可以按值或以只读引用接收。算术重载返回该 Unit，比较重载返回 `bool`。
+`#[operator(Add)]#` 将普通 interface 绑定到运算符。重载须和 Unit 位于同一模块，使用 `pub`，导出随 Unit。除 `Call`、`IndexMut` 和 `DerefMut` 外均要求只读 `$self`。每种算术或比较运算符只允许一个重载。算术和比较重载的左右操作数必须是同一个具体 Unit 类型。右参可以按值或以只读引用接收。算术重载返回该 Unit，比较重载返回 `bool`。
 
-支持 `Add`、`Sub`、`Mul`、`Div`、`Mod`、`Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`、`Index`、`IndexMut`、`Deref` 和 `DerefMut`。各运算独立绑定。复合赋值通过对应的算术运算求值再写回，左侧位置只求值一次。如果运算符通过 `$self` 共享借用左侧对象，右侧不能同时通过 `@mut` 修改它。
+支持 `Add`、`Sub`、`Mul`、`Div`、`Mod`、`Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`、`Index`、`IndexMut`、`Deref`、`DerefMut` 和 `Call`。各运算独立绑定。复合赋值通过对应的算术运算求值再写回，左侧位置只求值一次。如果运算符通过 `$self` 共享借用左侧对象，右侧不能同时通过 `@mut` 修改它。
+
+### 括号重载
+
+`#[operator(Call)]#` 让 Unit 的实例可以像函数一样调用。每个 Unit 只能绑定一个公开方法。方法名自定，参数数量、泛型、尾部 `env` 参数和返回类型沿用普通方法的规则。
+
+```rust
+unit Counter { pub count: i32; }
+
+#[operator(Call)]#
+pub Counter::func next($mut self) -> i32 {
+    self->count += 1;
+    return self->count;
+}
+
+func main() -> i32 {
+    var counter = Counter { 0 };
+    counter();
+    return counter() - 2;
+}
+```
+
+这里的 `counter()` 等价于 `counter.next()`。用 `$self` 共享借用，用 `$mut self` 独占借用，用 `self` 按值传入。返回引用遵循方法签名上的生命周期契约。
+
+`generic_operator<Call>` 接受绑定了该运算符的 Unit 和函数指针。实例化时检查具体调用的参数和返回类型。可调用的字段、数组元素和其他调用的结果也能直接写成 `obj.callback(x)`、`callbacks[i](x)`、`factory()(x)`。
 
 ### 解引用与箭头访问
 
@@ -634,6 +658,64 @@ Unit 和 Union 构造可以省略由上下文唯一确定的泛型实参。信�
 关联函数也支持参数推断，如 `Base::swap(@mut a,@mut b)`。类型通过 `using` 引入或转导出后，仍可从实参推断泛型参数。例如 `import std;` 后写 `val s = std::Rc::new(10);`，得到 `std::Rc<i32>`。这不增加函数重载。
 泛型参数名称用作运行期值表达式暂不支持，不能把 T 当值或函数使用。
 
+### 尾部类型参数包
+
+导入 `std::meta` 后，用 `T: std::meta::Types` 接收零个或多个类型。一个泛型声明最多有一个类型包，必须放在最后。实例化时，包按原顺序展开到泛型实参列表或函数指针参数列表中。展开后仍需满足目标的参数数量和类型约束。
+
+```mml
+import std::meta;
+using _ = std::meta::Tuple;
+
+unit<R, T: std::meta::Types> Bind {
+    pub callback: func(T) -> R;
+    pub args: Tuple<T>;
+}
+
+func<T: std::meta::Types> run(b: Bind<i32, T>) -> i32 {
+    return b.callback(std::meta::Args(b.args));
+}
+
+func add(x: i32, enabled: bool) -> i32 {
+    if enabled { return x + 2; }
+    return x;
+}
+
+func main() -> i32 {
+    val b = Bind<i32, i32, bool> { function_get(add), Tuple { 40, true } };
+    return run(b) - 42;
+}
+```
+
+这里 `T` 为 `i32, bool`，回调类型为 `func(i32, bool) -> i32`，`b.args._0` 和 `b.args._1` 分别是保存的两个值。若写 `Bind<i32>`，回调类型就是 `func() -> i32`，参数存储类型为 `Tuple<>`。
+
+类型包本身不占用运行时存储，不能直接声明 `args: T`。需要保存这些值时用 `Tuple<T>`，传参时用 [`std::meta::Args` 展开字段](macros.md#保存和展开异构参数)。
+
+### 枚举特化
+
+用分号声明主模板。普通类型参数放在前面，后面的 `const` 参数必须全部是枚举。带花括号的声明仍是普通定义，即使内容为空。
+
+```rust
+enum Mode(i32) { Fast(0), Small(1) }
+
+unit<T, const M: Mode> Buffer;
+func<const M: Mode> capacity() -> i32;
+
+unit<T, Mode::Fast> Buffer { pub value: T; }
+pub Buffer<T, Mode::Fast>::func read($self) -> T {
+    return self->value;
+}
+func<Mode::Fast> capacity() -> i32 { return 42; }
+
+func main() -> i32 {
+    val b = Buffer<i32, Mode::Fast> { capacity<Mode::Fast>() };
+    return b.read() - 42;
+}
+```
+
+每个实现必须保留普通类型参数和约束，并按顺序写全所有枚举成员。函数的参数类型、返回类型和引用生命周期契约必须与主模板一致。Unit 的不同特化可以有不同的字段和方法。方法跟随同一模块中的 Unit 特化，主模板不能声明方法，方法也不能单独特化。
+
+跨模块使用时，声明模块导出主模板，实现模块导入声明模块并导出对应特化。调用方需要同时看见主模板和选中的实现，可以通过 `export import` 转导出。只导入主模板时不能实例化，也没有默认实现。不同模块提供的同值特化具有独立的类型身份，同时可见时会报冲突。
+
 ## 14. Enum
 
 ```rust
@@ -725,7 +807,7 @@ function_get<T1,T2>(name) 按顺序实例化泛型函数，实参必须完整且
 func(T)->T 中的泛型随外层声明实例化，也参与泛型函数调用推断。
 类型身份由参数、返回类型、可变参数标志和 ABI 决定，不包含函数名称。
 显式 func(...) 类型为内部 ABI；C ABI 指针可从外部函数自动推断，但不能赋给内部 ABI 类型。
-间接调用使用 `function_call(pointer, args...)`，签名中的参数全部按位置显式传入，包括 ENV 参数。
+间接调用可以写成 `pointer(args...)` 或 `function_call(pointer, args...)`，签名中的参数全部按位置显式传入，包括 ENV 参数。
 支持相同签名的复制和赋值。不支持 lambda、null 函数指针、算术或值 match。
 不能取得 Interface、cast、alloc 等编译器内建函数的地址。
 
@@ -957,6 +1039,38 @@ func main() -> i32 {
 这里 `p` 仍指向 `x`。把 `x = 2` 移到 `val before = $p` 前面会产生借用冲突。若函数可能从两个参数中任选一个返回，使用结果期间必须同时保证两个可能的来源都有效。
 
 给可变方法传参时，可以先读取接收者并算出独立的值，例如 `v.push(v.len())`。如果参数本身仍借用接收者，例如 `s.append(s.view())`，调用时就会发生冲突。通过地址或 FFI 构造引用时，还需自行遵守[独占借用约定](cli.md#独占借用)。
+
+#### 返回引用的生命周期契约
+
+函数签名中完全没有 `'` 时，调用方把每个输入引用都视为每个返回引用的可能来源。即使函数体只返回第一个参数，第二个参数的借用也会持续到结果的最后一次使用。要缩小这个范围，可以在类型前加 `'`。
+
+```rust
+func first(a: '$i32, b: $i32) -> '$i32 {
+    return a;
+}
+
+func main() -> i32 {
+    val x = 10;
+    var y = 20;
+    val p = first(@x, @y);
+    // p 不依赖 y
+    y = 30;
+    return $p + y;
+}
+```
+
+这里把 `return a;` 改成 `return b;` 会报错。一旦签名中出现标记，只有标记过的输入位置能为标记过的返回位置提供引用。**未标记的返回引用必须独立于所有输入**。例如 `func lookup(key: '$i32) -> $i32;` 可以返回全局对象的引用，不能返回 `key`。局部变量的地址始终不能逃逸。
+
+一个签名只有一个关联集合。若标记了多个输入，每个标记的返回引用都可能来自其中任意一个。对于 `func choose(a: '$mut i32, b: '$mut i32) -> '$mut i32;`，结果存活期间两个输入都保持独占借用。标记不改变引用本身的读写权限。
+
+| 写法 | 关联位置 |
+| --- | --- |
+| `'$self`、`'$mut self` | 方法接收者的引用 |
+| `'$$i32`、`$'$i32` | 分别标记外层、内层引用 |
+| `Pair<'$i32, $i32>` | 只标记第一个类型实参中的引用 |
+| `'View`、`'T` | 整个类型中包含的引用。若实例化后的类型没有引用，该位置不产生借用 |
+
+函数指针也可以写成 `func('$i32, $i32) -> '$i32`。能赋给它的函数必须保证返回值不依赖第二个参数。反过来，示例中的 `first` 可以赋给 `func($i32, $i32) -> $i32`，此后通过该指针调用时会同时借用两个参数。泛型方法要求和虚表也遵循这个方向，具体实现允许的来源不能超出声明范围。外部函数的实现者负责保证其声明成立。
 
 ### Rc 和 Arc 共享所有权
 
@@ -1192,7 +1306,7 @@ func destroy(lock: $mut u64) {}
 | `#[unlock]#` | 任务的 `$mut self` 方法 | 完成当前任务的解锁，详见[任务解锁](#任务解锁) |
 | `#[no_warning]#` | 函数、方法、`const func`、宏函数 | 关闭本定义的全部警告，在 [Strict](cli.md) 升级前生效。不能单独标注参数，也不会隐藏错误 |
 
-`operator` 支持 15 个标签。算术用 `Add`、`Sub`、`Mul`、`Div`、`Mod`，比较用 `Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`，下标用 `Index`、`IndexMut`，解引用用 `Deref`、`DerefMut`。
+`operator` 支持 16 个标签。括号调用用 `Call`。算术用 `Add`、`Sub`、`Mul`、`Div`、`Mod`，比较用 `Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`，下标用 `Index`、`IndexMut`，解引用用 `Deref`、`DerefMut`。
 
 另有两类属性不计入上表。`#[ffi]#` 由 `mlc symbols` 为外部函数生成，源码不能手写。[Driver 自定义属性](macros.md) 由提供方用 `export attribute` 声明，导入后使用带命名空间的名称，例如 `#[logos::regex("[0-9]+")]#`。
 

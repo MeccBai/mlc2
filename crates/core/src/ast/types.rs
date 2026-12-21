@@ -1,3 +1,5 @@
+pub(crate) mod callable;
+pub(crate) mod pack;
 use std::collections::HashMap;
 pub mod base_type;
 pub use base_type::BaseType;
@@ -103,6 +105,8 @@ impl std::fmt::Display for MacroType {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompileType {
     MacroType(MacroType),
+    /// Compile-time binding for a trailing std::meta::Types parameter.
+    TypePack(Vec<TypeIndex>),
     /// Native UTF-8 view. Writable backing requires the explicit mut str qualification.
     Str,
     Function(FunctionType),
@@ -167,7 +171,11 @@ impl CompileType {
         match self {
             Self::Qualified { base, .. } => base.is_generic(arena),
             Generic(_) => true,
-            CompileType::MacroType(_) | CompileType::Str | Base(_) | Enum(_) => false,
+            CompileType::TypePack(_)
+            | CompileType::MacroType(_)
+            | CompileType::Str
+            | Base(_)
+            | Enum(_) => false,
             Self::Function(function) => function.is_generic(arena),
             Ref(ref_type) => ref_type.base.is_generic(arena),
             Unit(unit_type) => unit_type.has_generic(),
@@ -179,6 +187,7 @@ impl CompileType {
         match self {
             Self::Str => "str".into(),
             Self::MacroType(ty) => ty.to_string(),
+            Self::TypePack(items) => pack::format(items, arena),
             Self::Function(function) => function.format(arena),
             Self::Qualified { base, immut } => {
                 format!(
@@ -206,6 +215,7 @@ impl CompileType {
         match self {
             Self::Str => "str".into(),
             Self::MacroType(ty) => ty.to_string(),
+            Self::TypePack(items) => pack::format(items, arena),
             Self::Function(function) => function.format(arena),
             Self::Qualified { base, immut } => {
                 format!(
@@ -304,6 +314,7 @@ impl TypeIndex {
         match ty {
             CompileType::Str => "str".into(),
             CompileType::MacroType(ty) => ty.to_string(),
+            CompileType::TypePack(items) => pack::format(items, arena),
             CompileType::Function(function) => function.format(arena),
             Base(base) => base.dump(),
             Ref(ref_type) => ref_type.dump(arena),
@@ -323,6 +334,7 @@ impl TypeIndex {
         match ty {
             CompileType::Str => "str".into(),
             CompileType::MacroType(ty) => ty.to_string(),
+            CompileType::TypePack(items) => pack::format(items, arena),
             CompileType::Function(function) => function.format(arena),
             Base(base_type) => base_type.name(),
             Ref(ref_type) => ref_type.format(arena),
@@ -342,7 +354,11 @@ impl TypeIndex {
     pub fn has_generic(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> bool {
         let ty = arena.get_type(*self).unqualified(arena);
         match ty {
-            CompileType::MacroType(_) | CompileType::Str | Base(_) | Enum(_) => false,
+            CompileType::TypePack(_)
+            | CompileType::MacroType(_)
+            | CompileType::Str
+            | Base(_)
+            | Enum(_) => false,
             CompileType::Function(function) => function.is_generic(arena),
             Ref(ref_type) => ref_type.base.has_generic(arena),
             Unit(unit) => unit.has_generic(),
@@ -509,13 +525,26 @@ impl TypeIndex {
         match (arena.get_type(target), arena.get_type(other)) {
             (CompileType::Str, CompileType::Str) => true,
             (CompileType::MacroType(a), CompileType::MacroType(b)) => a == b,
-            (CompileType::Function(a), CompileType::Function(b)) => a == b,
+            (CompileType::Function(a), CompileType::Function(b)) => a.accepts(b, arena),
             (Base(base), Base(other)) => base.type_check(tolerance, other),
             (Ref(ref_t), Ref(ref2)) => ref_t.type_check(ref2, arena),
             (List(list), List(list2)) => list.type_check(list2, arena),
             (Unit(a), Unit(b)) if a.dispatch.is_some() || b.dispatch.is_some() => {
                 match (&a.dispatch, &b.dispatch) {
                     (Some(a), Some(b)) => a.accepts(b) && (tolerance || b.accepts(a)),
+                    _ => false,
+                }
+            }
+            (Unit(a), Unit(b)) if a.is_tuple() && b.is_tuple() => {
+                match (&a.application, &b.application) {
+                    (Some(a), Some(b)) => {
+                        a.same_template(b)
+                            && a.arguments.len() == b.arguments.len()
+                            && a.arguments.iter().zip(&b.arguments).all(|(x, y)| {
+                                x.type_check(false, y, arena) && y.type_check(false, x, arena)
+                            })
+                    }
+                    (None, None) => a.name == b.name,
                     _ => false,
                 }
             }

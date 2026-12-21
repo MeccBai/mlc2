@@ -32,6 +32,10 @@ pub enum AtomicInstruction {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Builtin {
+    ReturnOf,
+    ArgsOf,
+    Types,
+    Tuple,
     VTable,
     ResVTable,
     VPtr,
@@ -290,6 +294,7 @@ impl BuiltinModule {
             Some((
                 TempGlobalStmt::Func(TempFunc {
                     symbol: TempFuncSymbol {
+                        primary: false,
                         constant: !matches!(self, Self::Mem | Self::Ctfe)
                             && !matches!(
                                 definition.kind,
@@ -298,6 +303,10 @@ impl BuiltinModule {
                                     | Builtin::VPtr
                                     | Builtin::VMutPtr
                                     | Builtin::ResVPtr
+                                    | Builtin::ReturnOf
+                                    | Builtin::ArgsOf
+                                    | Builtin::Types
+                                    | Builtin::Tuple
                                     | Builtin::VTable
                                     | Builtin::ResVTable
                             ),
@@ -306,6 +315,7 @@ impl BuiltinModule {
                         name_span: span,
                         generics: (0..definition.type_arguments)
                             .map(|_| TempGenericParam {
+                                specialization: None,
                                 const_type: None,
                                 name: "T".into(),
                                 name_span: span,
@@ -392,6 +402,8 @@ pub fn is_meta_intrinsic(name: &str) -> bool {
             "str"
                 | "name"
                 | "type_name"
+                | "return_of"
+                | "args_of"
                 | "members_of"
                 | "options_of"
                 | "variants_of"

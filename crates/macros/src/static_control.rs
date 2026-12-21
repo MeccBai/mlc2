@@ -9,7 +9,7 @@ impl Expander<'_> {
         constants: &HashMap<String, Spanned<TempExpr>>,
         depth: usize,
     ) -> Result<bool, String> {
-        if self.reflection.is_none() && self.pack.is_none() {
+        if self.reflection.is_none() && self.pack.is_none() && self.call_site.is_none() {
             return Ok(false);
         }
         let (value, mut cases, mut fallback, allow_reference) = match statement {

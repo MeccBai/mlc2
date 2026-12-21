@@ -5,6 +5,29 @@ use mlc_manifest::Target;
 use std::{fs, process::Command};
 
 #[test]
+fn callable_example_runs_with_both_callback_kinds() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("main.mml"),
+        include_str!("../crates/examples/sources/function_pointers.mml"),
+    )
+    .unwrap();
+    fs::write(root.path().join("config.toml"), "").unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_mlc"))
+        .current_dir(root.path())
+        .env("MLC", support::library())
+        .args(["build", "main.mml", "--config", "config.toml"])
+        .output()
+        .unwrap();
+    assert!(build.status.success(), "{build:?}");
+    let run = Command::new(root.path().join("build/default/main.exe"))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(String::from_utf8_lossy(&run.stdout).trim(), "answer=42");
+}
+
+#[test]
 fn ordinary_generic_and_c_abi_function_pointers_run() {
     let root = tempfile::tempdir().unwrap();
     let source = r#"
@@ -18,16 +41,37 @@ func<T> apply_typed(f:func(T)->T,x:T)->T { return function_call(f,x); }
 unit TypedHolder<T> {pub callback:func(T)->T;};
 global val global_ptr=function_get(max);
 unit Holder<F> { pub callback:F; };
-func<F> invoke(f:F)->i32 { return function_call(f,4,7); }
+generic Callable { generic_operator<Call>; }
+func<F:Callable> invoke(f:F)->i32 { return f(4,7); }
+unit Counter {pub count:i32;}
+#[operator(Call)]#
+pub Counter::func next($mut self)->i32 {self->count+=1;return self->count;}
+unit Offset {pub n:i32;}
+#[operator(Call)]#
+pub Offset::func sum($self,a:i32,b:i32)->i32 {return self->n+a+b;}
+unit Once {pub n:i32;}
+#[operator(Call)]#
+pub Once::func take(self)->i32{return self.n;}
+func factory()->Offset{return Offset{1};}
 func<F> check_holder(ptr:F)->i32 {
     var holder=Holder<F>{ptr};
-    if(function_call(holder.callback,4,7)!=11){return 5;}
+    if(holder.callback(4,7)!=11){return 5;}
     var borrowed=@holder;
-    if(function_call(borrowed->callback,4,7)!=11){return 6;}
+    if(borrowed->callback(4,7)!=11){return 6;}
     return 0;
 }
 #[unsafe]# func main()->i32 {
-    if(function_call(global_ptr,4,7)!=7){return 8;}
+    var c=Counter{0};
+    if c()!=1 {return 21;}
+    if c()!=2 {return 22;}
+    if invoke(Offset{1})!=12 {return 23;}
+    if factory()(3,4)!=8 {return 24;}
+    val once=Once{3};
+    if once()!=3 {return 25;}
+    val callbacks=[function_get(max),function_get(other)];
+    if callbacks[1](4,7)!=11 {return 26;}
+    if make()(4,7)!=7 {return 27;}
+    if(global_ptr(4,7)!=7){return 8;}
     var ptr:func(i32,i32)->i32=make();
     if(apply(ptr)!=7){return 9;}
     var typed=TypedHolder<u32>{function_get<u32>(identity)};

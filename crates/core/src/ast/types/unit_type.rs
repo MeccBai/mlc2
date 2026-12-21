@@ -19,6 +19,7 @@ use std::hash::Hash;
 mod application;
 mod deconstruct;
 pub mod resource;
+pub(crate) mod tuple;
 pub use application::UnitApplication;
 pub(crate) use deconstruct::prepare_deconstructs;
 pub use deconstruct::{Deconstruct, DropMember};
@@ -94,7 +95,7 @@ impl UnitType {
             this.member_resort(symbols);
         }
         let (type_params, const_generics) =
-            crate::ast::const_generic::split(config, prototype.generics);
+            crate::ast::const_generic::split(config, prototype.generics, symbols);
         let (generics, generic_map, _bindings) =
             bindings::generics(config, "unit", &this.name, type_params, symbols);
         this.const_generics = const_generics;
@@ -462,7 +463,7 @@ impl UnitType {
             application: Some(UnitApplication {
                 template,
                 template_name: self.name.clone(),
-                arguments,
+                arguments: super::pack::expand(arguments, symbols),
                 constants: config.const_arguments.clone(),
                 const_keys: instance_args
                     .into_iter()

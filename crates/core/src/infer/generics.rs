@@ -1,6 +1,41 @@
+use crate::ast::types::pack;
 use crate::ast::{GenericIndex, TypeIndex, symbols::Resolution, types::CompileType};
 use crate::diagnostic::error::IllegalUseError;
 use std::collections::HashMap;
+
+fn sequence(
+    pattern: &[TypeIndex],
+    actual: &[TypeIndex],
+    bindings: &mut HashMap<GenericIndex, TypeIndex>,
+    names: &HashMap<String, GenericIndex>,
+    s: &mut dyn Resolution,
+) -> Result<(), IllegalUseError> {
+    let packs = pattern
+        .iter()
+        .filter(|&&t| pack::parameter(t, s).is_some())
+        .count();
+    let extra = actual
+        .len()
+        .checked_sub(pattern.len() - packs)
+        .ok_or(IllegalUseError::GenericCountMismatch)?;
+    if (packs == 0 && extra != 0) || (packs > 0 && extra % packs != 0) {
+        return Err(IllegalUseError::GenericCountMismatch);
+    }
+    let mut at = 0;
+    for &t in pattern {
+        let ty = if pack::parameter(t, s).is_some() {
+            let end = at + extra / packs;
+            let bound = pack::intern(actual[at..end].to_vec(), s);
+            at = end;
+            bound
+        } else {
+            at += 1;
+            actual[at - 1]
+        };
+        infer(t, ty, bindings, names, s)?;
+    }
+    Ok(())
+}
 pub(crate) fn infer(
     expected: TypeIndex,
     found: TypeIndex,
@@ -42,31 +77,45 @@ pub(crate) fn infer(
             infer(a.element_type, b.element_type, bindings, names, symbols)
         }
         (CompileType::Function(a), CompileType::Function(b))
-            if a.params.len() == b.params.len()
+            if (a.params.len() == b.params.len() || pack::unresolved(&a.params, symbols))
                 && a.c_abi == b.c_abi
                 && a.variadic == b.variadic
+                && b.contract.fits(
+                    &a.contract,
+                    b.params.iter().copied().map(Some),
+                    b.returns,
+                    symbols,
+                )
                 && a.returns.is_some() == b.returns.is_some() =>
         {
-            for (expected, found) in a
-                .params
-                .into_iter()
-                .zip(b.params)
-                .chain(a.returns.into_iter().zip(b.returns))
-            {
+            sequence(&a.params, &b.params, bindings, names, symbols)?;
+            if let Some((expected, found)) = a.returns.zip(b.returns) {
                 infer(expected, found, bindings, names, symbols)?;
             }
             Ok(())
         }
         (CompileType::Unit(a), CompileType::Unit(b))
+            if a.is_tuple()
+                && b.is_tuple()
+                && b.application.is_none()
+                && a.application.is_some() =>
+        {
+            sequence(
+                &a.application.unwrap().arguments,
+                &[],
+                bindings,
+                names,
+                symbols,
+            )
+        }
+        (CompileType::Unit(a), CompileType::Unit(b))
             if a.application.is_some() && b.application.is_some() =>
         {
+            let both_tuple = a.is_tuple() && b.is_tuple();
             let a = a.application.unwrap();
             let b = b.application.unwrap();
-            if a.template == b.template && a.arguments.len() == b.arguments.len() {
-                for (a, b) in a.arguments.into_iter().zip(b.arguments) {
-                    infer(a, b, bindings, names, symbols)?;
-                }
-                return Ok(());
+            if a.same_template(&b) || both_tuple {
+                return sequence(&a.arguments, &b.arguments, bindings, names, symbols);
             }
             Err(mismatch(expected, found, symbols))
         }

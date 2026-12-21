@@ -1,6 +1,30 @@
 use super::*;
 
 #[test]
+fn function_pointer_lifetime_contract_is_directional() {
+    valid(
+        "func pick(x:'$i32,y:$i32)->'$i32{return x;}func main(){val p:func($i32,$i32)->$i32=function_get(pick);}",
+    );
+    invalid_semantics(
+        "func pick(x:$i32,y:$i32)->$i32{return y;}func main(){val p:func('$i32,$i32)->'$i32=function_get(pick);}",
+    );
+    invalid_semantics(
+        "func pick(x:$i32,y:'$i32)->'$i32{return y;}func main(){val p:func('$i32,$i32)->'$i32=function_get(pick);}",
+    );
+}
+
+#[test]
+fn generic_method_lifetime_contract_is_directional() {
+    valid(
+        "generic View{func get($self,x:$i32)->$i32;};unit P{};pub P::func get($self,x:'$i32)->'$i32{return x;}func<T:View> check_view(t:T){}func main(){check_view<P>(P{});}",
+    );
+    let ast = invalid_semantics(
+        "generic View{func get('$self,x:$i32)->'$i32;};unit P{};pub P::func get($self,x:$i32)->$i32{return x;}func<T:View> check_view(t:T){}func main(){check_view<P>(P{});}",
+    );
+    assert!(format!("{:?}", ast.config.error_handle().errors).contains("lifetime contract"));
+}
+
+#[test]
 fn explicit_function_addresses_and_indirect_calls_are_checked() {
     for source in [
         "unit<F> Box{pub f:F;}func id(x:i32)->i32{return x;}func<T> wrap(f:func(T)->T)->Box<func(T)->T>{return Box<func(T)->T>{f};}func main()->i32{var x=wrap<i32>(function_get(id));return function_call(x.f,42);}",
@@ -57,30 +81,14 @@ fn function_pointer_errors_are_semantic_not_panics() {
 }
 
 #[test]
-fn pointer_values_require_explicit_call_at_every_callee_position() {
-    use crate::diagnostic::error::IllegalUseError::ExplicitFunctionCallRequired;
-
-    for (source, invocation) in [
-        (
-            "func id(x:i32)->i32{return x;}func main(){var p=function_get(id);p(7);}",
-            "p(7)",
-        ),
-        (
-            "unit Holder{pub callback:func(i32)->i32;} func id(x:i32)->i32{return x;}func main(){var h=Holder{function_get(id)};h.callback(7);}",
-            "h.callback(7)",
-        ),
-        (
-            "func id(x:i32)->i32{return x;}func main(){var p=[function_get(id)];p[0](7);}",
-            "p[0](7)",
-        ),
+fn pointer_values_are_callable_at_every_callee_position() {
+    for source in [
+        "func id(x:i32)->i32{return x;}func main(){val p=function_get(id);p(7);}",
+        "unit Holder{pub callback:func(i32)->i32;}func id(x:i32)->i32{return x;}func main(){val h=Holder{function_get(id)};h.callback(7);}",
+        "func id(x:i32)->i32{return x;}func main(){val p=[function_get(id)];p[0](7);}",
+        "func id(x:i32)->i32{return x;}func factory()->func(i32)->i32{return function_get(id);}func main()->i32{return factory()(7);}",
     ] {
-        let ast = invalid_semantics(source);
-        assert_eq!(
-            ast.config.error_handle().first_error(),
-            Some(CompileError::IllegalUse(ExplicitFunctionCallRequired)),
-            "invalid diagnostic for `{invocation}`: {:?}",
-            ast.config.error_handle()
-        );
+        valid(source);
     }
 }
 

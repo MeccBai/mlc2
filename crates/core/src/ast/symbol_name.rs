@@ -54,6 +54,11 @@ impl SymbolName {
     }
 
     pub fn generic_instance(name: &str, arguments: &[String]) -> String {
+        let name = if name.starts_with("std::meta::Tuple$") {
+            "std::meta::Tuple"
+        } else {
+            name
+        };
         format!("{name}<{}>", arguments.join(","))
     }
 

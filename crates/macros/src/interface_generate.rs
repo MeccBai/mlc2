@@ -333,6 +333,10 @@ impl Expander<'_> {
                 parameter.name,
                 reflection::MacroArgs::Variadic {
                     caller: owner,
+                    types: symbol.params[first..]
+                        .iter()
+                        .filter_map(|p| p.ty.clone())
+                        .collect(),
                     arguments: arguments.into(),
                     ty: pack.ty(),
                 },

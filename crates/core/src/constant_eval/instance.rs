@@ -39,6 +39,29 @@ fn node<T>(value: T) -> Spanned<T> {
     (value, (0..0).into())
 }
 
+// Restore nested markers as well as the pointer's ABI when rebuilding host syntax.
+fn associated(
+    mut ty: Spanned<TempType>,
+    marks: &[Vec<crate::ast::contract::Step>],
+) -> Result<Spanned<TempType>, String> {
+    use crate::ast::contract::Step;
+    for path in marks {
+        let mut slot = &mut ty;
+        for step in path {
+            slot = match (step, &mut slot.0) {
+                (Step::Inner, TempType::Reference { inner, .. } | TempType::Resource { inner }) => {
+                    inner
+                }
+                (Step::Element, TempType::Array { element, .. }) => element,
+                (Step::Arg(i), TempType::Generic { args, .. }) if *i < args.len() => &mut args[*i],
+                _ => return Err("Cannot reconstruct callback lifetime contract for CTFE".into()),
+            };
+        }
+        *slot = node(TempType::Associated(Box::new(slot.clone())));
+    }
+    Ok(ty)
+}
+
 impl Arguments<'_> {
     fn path(&self, name: &str) -> TempPath {
         let name = self
@@ -55,12 +78,23 @@ impl Arguments<'_> {
         types: &[TypeIndex],
         values: impl Iterator<Item = &'v ConstantData>,
     ) -> Result<Vec<Spanned<TempType>>, String> {
+        let (types, tail) = match types.split_last() {
+            Some((&last, fixed))
+                if let CompileType::TypePack(items) = self.symbols.get_type(last) =>
+            {
+                (fixed, items.as_slice())
+            }
+            _ => (types, &[][..]),
+        };
         let mut args = types
             .iter()
             .map(|&ty| self.ty(ty))
             .collect::<Result<Vec<_>, _>>()?;
         for value in values {
             args.push(node(TempType::ConstArgument(Box::new(self.value(value)?))));
+        }
+        for &t in tail {
+            args.push(self.ty(t)?);
         }
         Ok(args)
     }
@@ -77,6 +111,14 @@ impl Arguments<'_> {
                     TempType::MutableStr
                 }
                 CompileType::Enum(e) => TempType::Path(self.path(&e.name)),
+                CompileType::Unit(u) if u.is_tuple() => TempType::Generic {
+                    base: self.path("std::meta::Tuple"),
+                    args: u
+                        .members
+                        .iter()
+                        .map(|m| self.ty(m.member_type))
+                        .collect::<Result<_, _>>()?,
+                },
                 CompileType::Unit(u) => {
                     if let Some(app) = &u.application {
                         let template = symbols.get_generic_unit(app.template);
@@ -86,7 +128,20 @@ impl Arguments<'_> {
                             .map(|param| &app.constants[&param.name].1);
                         TempType::Generic {
                             base: self.path(&app.template_name),
-                            args: self.collect(&app.arguments, constants)?,
+                            args: {
+                                let mut args = self.collect(&app.arguments, constants)?;
+                                if !template.const_generics.is_empty()
+                                    && crate::ast::types::pack::trailing(
+                                        &template.generics,
+                                        &template.generic_map,
+                                        symbols,
+                                    )
+                                {
+                                    args[template.generics.len() - 1..]
+                                        .rotate_right(template.const_generics.len());
+                                }
+                                args
+                            },
                         }
                     } else {
                         TempType::Path(self.path(&u.name))
@@ -107,9 +162,22 @@ impl Arguments<'_> {
                     params: f
                         .params
                         .iter()
-                        .map(|&ty| self.ty(ty))
+                        .enumerate()
+                        .map(|(i, &ty)| {
+                            associated(
+                                self.ty(ty)?,
+                                f.contract
+                                    .inputs
+                                    .get(i)
+                                    .map(Vec::as_slice)
+                                    .unwrap_or_default(),
+                            )
+                        })
                         .collect::<Result<_, _>>()?,
-                    returns: f.returns.map(|ty| self.ty(ty).map(Box::new)).transpose()?,
+                    returns: f
+                        .returns
+                        .map(|ty| associated(self.ty(ty)?, &f.contract.output).map(Box::new))
+                        .transpose()?,
                     variadic: f.variadic,
                 },
                 CompileType::Ref(r) => {

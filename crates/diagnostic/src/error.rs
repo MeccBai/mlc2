@@ -139,7 +139,6 @@ pub enum IllegalUseError {
         expected: String,
         found: String,
     },
-    ExplicitFunctionCallRequired,
     GenericCountMismatch,
     GenericInferenceMissing {
         name: String,

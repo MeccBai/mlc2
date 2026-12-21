@@ -1,7 +1,7 @@
 //! Shared semantic stages. Each client chooses its module order, diagnostics
 //! and cache policy. All exports must precede body analysis.
+use crate::eir;
 use crate::plan::{BuildPlan, TargetIndex, TargetInput};
-use crate::{artifacts::ReturnSources, eir, eir_sources};
 use mlc_core::ast::{
     AbstractSyntaxTree, Function,
     config::{Config, FileId, TargetLayout},
@@ -126,32 +126,32 @@ impl<'a> Pipeline<'a> {
         &mut self,
         package: &mut PackageSymbolTable,
         ast: &mut AbstractSyntaxTree,
-    ) -> Result<ReturnSources, Report> {
+    ) -> Result<(), Report> {
         let file = ast.config.file_id();
         let target = &self.plan.targets[file.target_index()];
         if ast.config.is_poisoned() {
-            return Ok(ReturnSources::new());
+            return Ok(());
         }
         if self.mode == Mode::Index || matches!(target.input, TargetInput::Source { .. }) {
             ast.analysis(package);
         } else if ast.has_globals() {
             ast.analysis_globals(package);
         } else {
-            return Ok(ReturnSources::new());
+            return Ok(());
         }
         if ast.config.is_poisoned() {
-            return Ok(ReturnSources::new());
+            return Ok(());
         }
-        self.publish(package, Some((file, &ast.body)))
+        self.check_bodies(package, Some((file, &ast.body)))
     }
 
     // Instantiation can add bodies to an already analyzed dependency.
     // Collect only new identities and keep the original EIR in its owner.
-    fn publish(
+    fn check_bodies(
         &mut self,
         package: &mut PackageSymbolTable,
         module: Option<(FileId, &[Function])>,
-    ) -> Result<ReturnSources, Report> {
+    ) -> Result<(), Report> {
         let fresh: Vec<_> = package
             .take_completed_instances()
             .into_iter()
@@ -163,7 +163,6 @@ impl<'a> Pipeline<'a> {
             bodies.extend(functions.iter().filter(|f| !eir::is_instance(package, f)));
         }
         let path = |file: FileId| self.plan.targets[file.target_index()].file.as_path();
-        let sources = eir_sources::infer(package, &bodies, path)?;
         let mut errors = Vec::new();
         if let Some((file, _)) = module
             && let Err(report) = eir::check_globals(package, file, path(file))
@@ -176,7 +175,7 @@ impl<'a> Pipeline<'a> {
             }
         }
         if errors.is_empty() {
-            Ok(sources)
+            Ok(())
         } else {
             Err(Report::new(errors))
         }
@@ -184,7 +183,7 @@ impl<'a> Pipeline<'a> {
 
     pub fn finish(mut self, package: &mut PackageSymbolTable) -> Result<HashSet<Callable>, Report> {
         // CTFE may request a concrete root after the last module.
-        self.publish(package, None)?;
+        self.check_bodies(package, None)?;
         Ok(self.instances)
     }
 }

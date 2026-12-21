@@ -33,6 +33,36 @@ func main() {
 - `static for value in values` 按实参顺序展开循环体，空包展开零次。宏在编译期展开，生成的代码按普通函数参数规则求值和传递实参。
 - 跨模块使用时，在定义上写 `export macro func`，调用方导入模块后用路径调用。也可以用 `using println = std::println;` 建立别名，再写 `println!(...)`。
 
+## 保存和展开异构参数
+
+`std::meta::Args` 可以接收宏参数，也可以在普通函数和方法末尾接收任意数量的实参。要把这些值留到以后再用，可以用 `std::tuple!` 保存为一个 Tuple，或用花括号直接构造。字段从 `_0` 开始，按实参顺序排列。
+
+```mml
+import std;
+import std::meta;
+using _ = std::meta::Tuple;
+
+macro func pack!(args: std::meta::Args) -> Tuple<args> {
+    return Tuple(args);
+}
+
+func add(a: i32, b: i32) -> i32 {
+    return a + b;
+}
+
+func main() -> i32 {
+    var pair = Tuple<i32, str> { 1, "item" };
+    pair._0 = 2;
+    val saved = std::tuple!(40, pair._0);
+    val copy = pack!(std::meta::Args(saved));
+    return add(std::meta::Args(copy)) - 42;
+}
+```
+
+`Tuple<args>` 取参数包对应的类型，`Tuple(args)` 将包中的值保存为该类型的实例。圆括号形式仅用于参数包。普通值可写成 `Tuple { 1, "item" }`，空包可写成 `std::tuple!()`，对应的类型为 `Tuple<>`。
+
+在函数、可调用对象或宏的实参列表中，`std::meta::Args(saved)` 按顺序传入各字段。字段遵循普通的借用和移动规则。宏展开时需要知道字段数，如果无法从表达式确定，可以先用显式 Tuple 类型声明局部变量。
+
 ## 前置检查与自定义诊断
 
 `macro func` 和 `export const func` 可以在函数签名后写 `check`。条件必须是编译期可求值的 `bool`。
@@ -174,6 +204,51 @@ func main() -> i32 {
 | `is_base` | 整数、浮点数和 `bool` |
 | `is_ref` | 引用类型，包括显式 `res` 引用 |
 | `is_func` | `func(...) -> T` 函数指针类型 |
+
+### 可调用对象的签名
+
+`std::meta::return_of<F>` 取得返回类型，`std::meta::args_of<F>` 取得参数类型序列，可用在 Tuple 或函数指针参数列表里。签名来自函数指针或 Unit 的 `#[operator(Call)]#` 方法，不包含接收者。两项查询只提取类型，不用于重建生命周期契约。
+
+```mml
+import std::meta;
+
+func<F> forward(f: F, args: std::meta::Args) -> std::meta::return_of<F> {
+    return f(args);
+}
+
+func add(a: i32, b: i32) -> i32 {
+    return a + b;
+}
+
+func main() -> i32 {
+    val pair: std::meta::Tuple<std::meta::args_of<func(i32, i32) -> i32>> =
+        std::meta::Tuple { 40, 2 };
+    return forward(function_get(add), std::meta::Args(pair)) - 42;
+}
+```
+
+普通函数的 `Args` 只能放在最后，直接用参数名转发，空包传入零个参数。没有返回值时，`-> std::meta::return_of<F>` 展开为空，`return f(args);` 执行调用后退出。
+
+如果 Call 方法自身声明了类型参数，按声明顺序补在 F 后面，例如 `std::meta::return_of<Identity, i32>`。无法唯一确定签名时会报错。宏里使用带括号的 `std::meta::args_of<F>()` 遍历参数类型，或把 `std::meta::return_of<F>()` 传给类型谓词。
+
+### 手动绑定参数
+
+`std::lambda(f, tuple)` 将回调和前置参数保存在 `std::Lambda` 中。每次调用先传入 Tuple 的字段，再传入现场实参。调用需要可变绑定，捕获字段遵循普通移动和借用规则。
+
+```mml
+import std;
+
+func add(a: i32, b: i32) -> i32 {
+    return a + b;
+}
+
+func main() -> i32 {
+    var plus_two = std::lambda(function_get(add), std::tuple!(2));
+    return plus_two(40) - 42;
+}
+```
+
+### Union 变体
 
 `std::meta::variants_of<T>()` 按声明顺序返回 Union 的 `Types` 序列。对于泛型 Union，序列中的元素使用实际类型实参。
 

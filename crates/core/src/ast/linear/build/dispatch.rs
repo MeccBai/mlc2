@@ -208,7 +208,8 @@ pub(super) fn member(
         span,
         ResolvedOperand::value(base.into_input(span)?.source, data),
     )];
-    arguments.extend(call::arguments(config, args, &params, s, cx)?);
+    let (args, effects) = call::arguments(config, args, &params, s, cx)?;
+    arguments.extend(args);
     let target = call::IndirectTarget::Bound {
         owner,
         data,
@@ -222,7 +223,7 @@ pub(super) fn member(
         config,
         signature,
         Some(target),
-        arguments,
+        (arguments, effects),
         false,
         span,
         s,

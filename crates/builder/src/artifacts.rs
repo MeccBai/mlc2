@@ -20,8 +20,6 @@ pub use symbols::Symbols;
 /// Resolved type and optional evaluated constant fingerprint, keyed by exported name.
 pub type GlobalSignatures = BTreeMap<String, (String, Option<String>)>;
 pub type Purity = BTreeMap<String, bool>;
-/// Zero-based parameter positions including self. Absence means unknown.
-pub type ReturnSources = BTreeMap<String, Vec<mlc_core::ast::linear::ReturnSource>>;
 mod templates;
 pub use templates::GenericBundle;
 

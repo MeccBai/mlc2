@@ -94,7 +94,15 @@ pub(super) fn initializer(
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
     let application = expected.and_then(|ty| crate::infer::application(ty, symbols));
+    use crate::ast::types::unit_type::tuple;
     let template = match &target {
+        Some((TempType::Path(path), _)) if tuple::is_tuple(config, path, symbols) => {
+            if values.is_empty() {
+                let owner = tuple::empty(symbols);
+                return initialize_as(config, owner, true, values, span, symbols, context);
+            }
+            Some(tuple::template(symbols, values.len()))
+        }
         Some((TempType::Path(path), _)) => crate::ast::symbols::resolver::generic_unit(
             config,
             &crate::ast::symbol_name::SymbolName::path(&path.segments),

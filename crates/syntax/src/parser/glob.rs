@@ -13,9 +13,7 @@ use super::{
         TempInterface, TempModule, TempPath, TempType, TempUnit, TempUnitMember, TempUsing,
         TempVar, TempVisibility,
     },
-    split::{
-        attributes, generic_params, keyword, operator, path, spanned_ident, type_parser, visibility,
-    },
+    split::{attributes, keyword, operator, path, spanned_ident, type_parser, visibility},
 };
 
 mod resource;
@@ -30,6 +28,7 @@ enum RawItem {
     MacroUnit(super::out::TempMacroUnit),
     Interface(TempInterface),
     Unit {
+        primary: bool,
         resource: Option<super::out::TempResource>,
         name: Spanned<String>,
         generics: Vec<TempGenericParam>,
@@ -90,9 +89,9 @@ where
                 public,
             },
         );
-    let aggregate_name = generic_params()
+    let aggregate_name = super::split::declaration_params()
         .then(spanned_ident())
-        .then(generic_params())
+        .then(super::split::declaration_params())
         .try_map(|((prefix, name), suffix), span| {
             if !prefix.is_empty() && !suffix.is_empty() {
                 return Err(Rich::custom(
@@ -120,14 +119,17 @@ where
             member
                 .repeated()
                 .collect::<Vec<_>>()
-                .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace)),
+                .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace))
+                .then_ignore(keyword(Token::Semicolon).or_not())
+                .map(Some)
+                .or(keyword(Token::Semicolon).to(None)),
         )
-        .then_ignore(keyword(Token::Semicolon).or_not())
         .map(|(((name, generics), macro_units), members)| RawItem::Unit {
+            primary: members.is_none(),
             resource: None,
             name,
             generics,
-            members,
+            members: members.unwrap_or_default(),
             macro_units,
             is_union: false,
         });
@@ -148,6 +150,7 @@ where
             macro_units: vec![],
             name,
             generics,
+            primary: false,
             is_union: true,
             members: candidates
                 .into_iter()
@@ -426,6 +429,7 @@ where
                     TempGlobalStmt::Interface(interface)
                 }
                 RawItem::Unit {
+                    primary,
                     resource,
                     name: (name, name_span),
                     generics,
@@ -433,6 +437,7 @@ where
                     macro_units,
                     is_union,
                 } => TempGlobalStmt::Unit(TempUnit {
+                    primary,
                     resource,
                     macro_units,
                     is_union,

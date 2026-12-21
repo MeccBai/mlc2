@@ -108,6 +108,19 @@ fn serialized_private_aliases_are_not_part_of_the_public_digest() {
 }
 
 #[test]
+fn lifetime_contract_is_public_even_without_a_body() {
+    let signature = |src| Symbols::from_module(&parse(src));
+    let default = signature("export func f(x:$i32,y:$i32)->$i32{return x;}");
+    let marked = signature("export func f(x:'$i32,y:$i32)->'$i32{return x;}");
+    let changed = signature("export func f(x:$i32,y:'$i32)->'$i32{return y;}");
+    let key = marked.public_hash().unwrap();
+    assert_ne!(default.public_hash().unwrap(), key);
+    assert_ne!(changed.public_hash().unwrap(), key);
+    let restored: Symbols = from_binary(&to_binary(&marked).unwrap()).unwrap();
+    assert_eq!(restored.public_hash().unwrap(), key);
+}
+
+#[test]
 fn positions_bodies_and_private_functions_do_not_change_public_signatures() {
     let a = Symbols::from_module(&parse("export func f(x:i32) -> i32 { return x; }"));
     let b = Symbols::from_module(&parse(

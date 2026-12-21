@@ -73,7 +73,13 @@ fn pointer_size_and_alignment_follow_config_for_all_type_queries() {
     symbols.types.layout = config.target_layout();
     let integer = symbols.get_base(DataType::Integer, 32, true);
     let reference = integer.make_ref(&mut symbols.types, false);
-    let function = FunctionType::declare(vec![], Some(integer), false, &mut symbols);
+    let function = FunctionType::declare(
+        vec![],
+        Some(integer),
+        false,
+        Default::default(),
+        &mut symbols,
+    );
     for ty in [reference, function] {
         assert_eq!(ty.size(&symbols), 4);
         assert_eq!(ty.align(&symbols), 4);

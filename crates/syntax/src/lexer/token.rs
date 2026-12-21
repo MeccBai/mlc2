@@ -84,6 +84,8 @@ pub enum Token {
     AddressOf,
     #[token("$")]
     Dereference,
+    #[token("'")]
+    Association,
     #[token("[")]
     LeftBracket,
     #[token("]")]
@@ -205,6 +207,7 @@ impl Token {
                 | Token::RemAssign
                 | Token::AddressOf
                 | Token::Dereference
+                | Token::Association
                 | Token::Arrow
                 | Token::Dot
                 | Token::Comma

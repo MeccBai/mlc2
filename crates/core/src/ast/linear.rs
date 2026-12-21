@@ -26,41 +26,6 @@ pub struct ReleaseAdapter {
     pub count_field: Option<usize>,
 }
 
-/// How a returned loan reaches a caller's argument.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-pub enum ReturnOrigin {
-    Direct(usize),
-    Stored(usize),
-}
-
-/// Relative paths are independent of a function's local variable and loan ids.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-pub enum SourceStep {
-    Field(usize),
-    Index(Option<usize>),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
-pub struct ReturnSource {
-    pub origin: ReturnOrigin,
-    pub input: Vec<SourceStep>,
-    pub output: Vec<SourceStep>,
-}
-
-impl From<ReturnOrigin> for ReturnSource {
-    fn from(origin: ReturnOrigin) -> Self {
-        Self {
-            origin,
-            input: Vec::new(),
-            output: Vec::new(),
-        }
-    }
-}
-
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct GlobalInitializers {
     pub static_values: std::collections::HashMap<String, ConstantData>,
@@ -87,6 +52,7 @@ pub struct ExprIdent {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Transfer {
+    Discard,
     Move { ty: TypeIndex },
     RefCopy { ty: TypeIndex, mutable: bool },
 }
@@ -536,6 +502,8 @@ struct ExpressionInfo {
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct LinearBody {
+    pub contract: super::contract::Contract,
+    pub return_type: Option<TypeIndex>,
     pub guard_divide: bool,
     pub source_file: Option<crate::ast::config::FileId>,
     pending: Vec<Stmt>,

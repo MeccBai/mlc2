@@ -133,12 +133,13 @@ fn nested_argument_reads_and_unwrap() {
 }
 
 #[test]
-fn persisted_return_sources_and_body_only_invalidation() {
+fn signature_contract_controls_incremental_and_binary_callers() {
     use mlc_builder::artifacts::{self, ObjectMode};
+    let _guard = COMPILER_LOCK.lock().unwrap();
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
     fs::write(root.join("config.toml"), "").unwrap();
-    let build = |ok: bool| {
+    let build = |expected: Option<&str>| {
         let out = Command::new(env!("CARGO_BIN_EXE_mlc"))
             .current_dir(root)
             .env("MLC", support::library())
@@ -146,141 +147,77 @@ fn persisted_return_sources_and_body_only_invalidation() {
             .output()
             .unwrap();
         let log = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(out.status.success(), ok, "{log}");
-        if !ok {
-            assert!(log.contains("Access conflicts with a live borrow"), "{log}");
+        assert_eq!(out.status.success(), expected.is_none(), "{log}");
+        if let Some(text) = expected {
+            assert!(log.contains(text), "{log}");
         }
     };
     let leaf = root.join("leaf.mml");
-    let source = r#"
-export func first(a:$i32,b:$i32)->$i32 {return helper(a,b);}
-func helper(a:$i32,b:$i32)->$i32 {return a;}
-export func choose(a:$i32,b:$i32,c:bool)->$i32 {if(c){return a;}return b;}
-export unit Pair { pub x:$i32; };
-export func wrap(a:$i32,b:$i32)->Pair {return Pair{a};}
-api Pair::func read($self,b:$i32)->$i32 {return self->x;}
-api Pair::func reborrow($self)->$i32 {return @self->x[0];}
-export unit Owned { pub allocation:res $mut i32; pub data:$i32; };
-api Owned::func passthrough($self)->$i32 {return self->data;}
-api Owned::func borrowed($self)->$i32 {return @self->data[0];}
-export func second(a:$i32,b:$i32)->$i32 {return first(b,a);}
-export func chain(a:$i32,b:$i32)->$i32 {return second(b,a);}
-export func forward(p:$Pair,b:$i32)->$i32 {return p->read(b);}
-export func either(p:$Pair,b:$i32,c:bool)->$i32 {if(c){return forward(p,b);}return b;}
-export unit Mixed { pub n:i32; pub x:$i32; };
-export func both(p:$Mixed,c:bool)->$i32 {if(c){return @p->n;}return p->x;}
-export unit Duo { pub left:$i32; pub right:$i32; };
-export func swap(p:Duo)->Duo {return Duo{p.right,p.left};}
-export func select_right(p:$Duo)->$i32 {return p->right;}
-export func at_one(p:[$i32:2])->$i32 {return p[1];}
-"#;
-    fs::write(&leaf, source).unwrap();
+    let source = "export func first(a:'$i32,b:$i32)->'$i32 {return a;}";
     let main =
         "import leaf; func main()->i32 {var a=0;var b=1;val p=leaf::first(@a,@b);b=2;return $p;}";
+    let conflict = Some("Access conflicts with a live borrow");
     fs::write(root.join("main.mml"), main).unwrap();
-    build(true);
+    fs::write(&leaf, source).unwrap();
+    build(None);
+    // Only the signature changes. Unmarked signatures borrow every input.
+    fs::write(&leaf, source.replace("'", "")).unwrap();
+    build(conflict);
+    fs::write(&leaf, source.replace("return a;", "return b;")).unwrap();
+    build(Some("return lifetime contract"));
+    fs::write(&leaf, source.replace("->'$i32", "->$i32")).unwrap();
+    build(Some("return lifetime contract"));
+    fs::write(&leaf, source).unwrap();
+    build(None);
     let objects = root
         .join("build/objects/default")
         .join(mlc_manifest::Target::default().triplet());
     let mut m = artifacts::load(&objects.join("leaf.sym")).unwrap().manifest;
-    use mlc_core::ast::linear::{
-        ReturnOrigin::{Direct, Stored},
-        ReturnSource,
-        SourceStep::{Field, Index},
-    };
-    let stored_field = |i| ReturnSource {
-        origin: Stored(0),
-        input: vec![Field(i)],
-        output: vec![],
-    };
-    let sources = &m.symbols.summary.return_sources;
-    for (name, expected) in [
-        ("first", vec![Direct(0).into()]),
-        ("choose", vec![Direct(0).into(), Direct(1).into()]),
-        (
-            "wrap",
-            vec![ReturnSource {
-                origin: Direct(0),
-                input: vec![],
-                output: vec![Field(0)],
-            }],
-        ),
-        ("read", vec![stored_field(0)]),
-        ("reborrow", vec![Direct(0).into(), stored_field(0)]),
-        ("passthrough", vec![stored_field(1)]),
-        ("borrowed", vec![Direct(0).into(), stored_field(1)]),
-        ("second", vec![Direct(1).into()]),
-        ("chain", vec![Direct(0).into()]),
-        ("forward", vec![stored_field(0)]),
-        ("either", vec![Direct(1).into(), stored_field(0)]),
-        ("both", vec![Direct(0).into(), stored_field(1)]),
-        ("select_right", vec![stored_field(1)]),
-        (
-            "swap",
-            vec![
-                ReturnSource {
-                    origin: Direct(0),
-                    input: vec![Field(0)],
-                    output: vec![Field(1)],
-                },
-                ReturnSource {
-                    origin: Direct(0),
-                    input: vec![Field(1)],
-                    output: vec![Field(0)],
-                },
-            ],
-        ),
-        (
-            "at_one",
-            vec![ReturnSource {
-                origin: Direct(0),
-                input: vec![Index(Some(1))],
-                output: vec![],
-            }],
-        ),
-    ] {
-        let actual = sources
-            .iter()
-            .find(|(k, _)| k.ends_with(name))
-            .map(|(_, v)| v);
-        assert_eq!(actual, Some(&expected), "{sources:?}");
-    }
-    fs::write(&leaf, source.replacen("return a;", "return b;", 1)).unwrap();
-    build(false);
     m.config.object = ObjectMode::Only;
     fs::copy(objects.join("leaf.obj"), root.join("leaf.obj")).unwrap();
     fs::write(root.join("leaf.sym"), artifacts::to_binary(&m).unwrap()).unwrap();
     fs::remove_file(leaf).unwrap();
-    build(true);
-    for pick in [
-        "leaf::swap(pair).left",
-        "leaf::select_right(@pair)",
-        "leaf::at_one([@a,@b])",
-    ] {
-        let body = format!(
-            "import leaf; func main()->i32 {{var a=0;var b=1;val pair=leaf::Duo{{@a,@b}};val p={pick};a=2;return $p;}}"
-        );
-        fs::write(root.join("main.mml"), &body).unwrap();
-        build(true);
-        fs::write(root.join("main.mml"), body.replace("a=2;", "b=2;")).unwrap();
-        build(false);
-    }
+    build(None);
     fs::write(root.join("main.mml"), main.replace("b=2;", "a=2;")).unwrap();
-    build(false);
-    // No source body is available. Loading the stored reference must retain
-    // the actual referent, including across the extra forwarding call.
-    let stored = "import leaf; func main()->i32 {var a=0;var b=1;val p=leaf::forward(@leaf::wrap(@a,@b),@b);b=2;return $p;}";
-    fs::write(root.join("main.mml"), stored).unwrap();
-    build(true);
-    fs::write(root.join("main.mml"), stored.replace("b=2;", "a=2;")).unwrap();
-    build(false);
-    let borrowed = "import leaf; func main()->i32 {var a=0;var b=1;var pair=leaf::wrap(@a,@b);val p=pair.reborrow();pair=leaf::wrap(@b,@a);return $p;}";
-    fs::write(root.join("main.mml"), borrowed).unwrap();
-    build(false);
+    build(conflict);
+}
+
+#[test]
+fn default_contract_conservatively_associates_aggregate_outputs() {
+    compile_with_aggregate("a");
+    compile_with_aggregate("b");
+}
+
+fn compile_with_aggregate(changed: &str) {
+    let _guard = COMPILER_LOCK.lock().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    fs::write(root.join("config.toml"), "").unwrap();
     fs::write(
         root.join("main.mml"),
-        borrowed.replace("reborrow()", "read(@b)"),
+        format!(
+            r#"
+unit Duo {{ pub left:$i32; pub right:$i32; }};
+func swap(p:Duo)->Duo {{return Duo{{p.right,p.left}};}}
+func main()->i32 {{
+    var a=0; var b=1;
+    val p=swap(Duo{{@a,@b}}).left;
+    {changed}=2;
+    return $p;
+}}
+"#
+        ),
     )
     .unwrap();
-    build(true);
+    let out = Command::new(env!("CARGO_BIN_EXE_mlc"))
+        .current_dir(root)
+        .env("MLC", support::library())
+        .args(["build", "main.mml", "--config", "config.toml"])
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && log.contains("Access conflicts with a live borrow"),
+        "{log}"
+    );
 }

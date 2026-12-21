@@ -85,24 +85,161 @@ pub(super) fn specialize_params(
     Ok(())
 }
 
+pub(super) type Arguments = (Vec<(Span, ResolvedOperand)>, EmptySpreads);
+
+/// Empty spreads have no parameter slots, but still participate in evaluation order.
+#[derive(Default)]
+pub(super) struct EmptySpreads(Vec<(usize, OperandInput)>);
+impl EmptySpreads {
+    pub(super) fn after_receiver(&mut self) {
+        for (at, _) in &mut self.0 {
+            *at += 1;
+        }
+    }
+    pub(super) fn insert(self, values: &mut Vec<OperandInput>, offset: usize) {
+        for (at, input) in self.0.into_iter().rev() {
+            values.insert(at + offset, input);
+        }
+    }
+}
+
 pub(super) fn arguments(
     config: &mut Config,
     args: impl IntoIterator<Item = Spanned<TempExpr>>,
     params: &[TypeIndex],
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
-) -> Result<Vec<(Span, ResolvedOperand)>, EirError> {
-    args.into_iter()
-        .enumerate()
-        .map(|(i, arg)| {
-            let span = arg.1;
-            let value = match params.get(i) {
-                Some(&ty) => resolve_as(config, arg, ty, symbols, context),
-                None => resolve(config, arg, symbols, context),
-            }?;
-            Ok((span, value))
-        })
-        .collect()
+) -> Result<Arguments, EirError> {
+    let mut values = Vec::new();
+    let mut effects = EmptySpreads::default();
+    for arg in args {
+        let span = arg.1;
+        if let TempExpr::Path(path) = &arg.0
+            && let [name] = path.segments.as_slice()
+            && let Some(cx) = context
+            && cx.lookup(name).is_none()
+            && let Some(&id) = cx.type_bindings().get(&format!("$args:{name}"))
+            && let CompileType::TypePack(pack) = symbols.get_type(id)
+        {
+            for i in 0..pack.len() {
+                let expr = TempExpr::Path(crate::parser::out::TempPath {
+                    segments: vec![format!("$args:{name}:{i}")],
+                });
+                values.push((span, resolve(config, (expr, span), symbols, context)?));
+            }
+            continue;
+        }
+        if let TempExpr::Call {
+            callee: TempCallee::Expr(callee),
+            args,
+        } = &arg.0
+            && matches!(&callee.0,TempExpr::Path(path) if path.segments==["$tuple_args"])
+        {
+            let [tuple] = args.as_slice() else {
+                return Err(illegal(
+                    config,
+                    IllegalUseError::ArgumentCountMismatch,
+                    span,
+                ));
+            };
+            let value = resolve(config, tuple.clone(), symbols, context)?;
+            spread(
+                config,
+                value,
+                span,
+                symbols,
+                context,
+                &mut values,
+                &mut effects,
+            )?;
+            continue;
+        }
+        let value = match params.get(values.len()) {
+            Some(&ty) if crate::ast::types::pack::parameter(ty, symbols).is_none() => {
+                resolve_as(config, arg, ty, symbols, context)
+            }
+            _ => resolve(config, arg, symbols, context),
+        }?;
+        values.push((span, value));
+    }
+    Ok((values, effects))
+}
+
+fn spread(
+    config: &mut Config,
+    mut value: ResolvedOperand,
+    span: Span,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+    values: &mut Vec<(Span, ResolvedOperand)>,
+    effects: &mut EmptySpreads,
+) -> Result<(), EirError> {
+    use crate::ast::statement::{BranchRecipe, Statement};
+    let count =
+        match (!value.ty.is_empty()).then(|| symbols.get_type(value.ty).unqualified(symbols)) {
+            Some(CompileType::Unit(unit)) if unit.is_tuple() => unit.members.len(),
+            _ => {
+                return Err(illegal(
+                    config,
+                    IllegalUseError::InvalidBuiltinArgument {
+                        name: "std::meta::Args".into(),
+                    },
+                    span,
+                ));
+            }
+        };
+    if count == 0 {
+        let mut input = value.into_input(span)?;
+        input.transfer = Some(super::super::Transfer::Discard);
+        effects.0.push((values.len(), input));
+        return Ok(());
+    }
+    // A place can be projected directly. Bind other receivers exactly once
+    // before projecting them, preserving normal field moves and loans.
+    let mut first = None;
+    if count > 1 && !matches!(value.source, Some(OperandSource::Result { .. })) {
+        let ty = value.ty;
+        let binding = control::new_binding(config, ty, span);
+        let (input, recipe) = prepare_binding(config, value, ty, span, symbols)?;
+        first = Some(OperandSource::Control {
+            binding: binding.as_ref().into(),
+            body: Box::new(Statement::Initialize(
+                binding.clone(),
+                input,
+                BranchRecipe(recipe),
+            )),
+            span,
+        });
+        value = ResolvedOperand::value(
+            OperandSource::Result {
+                value: ExprResult::Variable {
+                    id: binding.as_ref().into(),
+                    span,
+                },
+                span,
+            },
+            ty,
+        );
+    }
+    for i in 0..count {
+        let mut base = value.clone();
+        if let Some(source) = first.take() {
+            base.source = Some(source);
+        }
+        let field = project_member(
+            config,
+            base,
+            span,
+            &format!("_{i}"),
+            span,
+            false,
+            span,
+            symbols,
+            context,
+        )?;
+        values.push((span, field));
+    }
+    Ok(())
 }
 
 pub(super) fn resolve_call(
@@ -116,9 +253,27 @@ pub(super) fn resolve_call(
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
     let pipeline = matches!(&callee, TempCallee::Expr(callee) if callee.1.start > span.start);
+    let target = match target {
+        Target::Explicit(i)
+            if symbols
+                .get_function(i, true)
+                .generics
+                .last()
+                .is_some_and(|n| n.starts_with("$args:")) =>
+        {
+            Target::Inferred(i)
+        }
+        t => t,
+    };
     let mut prefix = vec![];
     let index = match (target, callee) {
-        (Target::Inferred(index), TempCallee::PartialPath { args, .. }) => {
+        (
+            Target::Inferred(index),
+            TempCallee::GenericPath { args, .. } | TempCallee::PartialPath { args, .. },
+        ) => {
+            if args.len() >= symbols.get_function(index, true).generics.len() {
+                return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
+            }
             prefix = args;
             index
         }
@@ -146,7 +301,7 @@ pub(super) fn resolve_call(
             specialize_params(config, &mut params, &args, &hints, symbols, context)?;
         }
     }
-    let mut arguments = arguments(config, args, &params, symbols, context)?;
+    let (mut arguments, effects) = arguments(config, args, &params, symbols, context)?;
     let symbol = symbols.get_function(index, matches!(target, Target::Inferred(_)));
     if symbol.const_signature.is_none() {
         super::environment::complete(
@@ -168,7 +323,14 @@ pub(super) fn resolve_call(
         index
     };
     finish(
-        config, index, None, arguments, pipeline, span, symbols, context,
+        config,
+        index,
+        None,
+        (arguments, effects),
+        pipeline,
+        span,
+        symbols,
+        context,
     )
 }
 
@@ -186,6 +348,82 @@ pub(super) fn indirect(
         .ok_or_else(|| illegal(config, IllegalUseError::ArgumentCountMismatch, span))?;
     let pointer_span = first.1;
     let pointer = resolve(config, first, symbols, context)?;
+    pointer_call(
+        config,
+        pointer,
+        pointer_span,
+        args,
+        pipeline,
+        span,
+        symbols,
+        context,
+    )
+}
+
+pub(super) fn value(
+    config: &mut Config,
+    callee: ResolvedOperand,
+    callee_span: Span,
+    explicit: Vec<Spanned<crate::parser::out::TempType>>,
+    args: Vec<Spanned<TempExpr>>,
+    pipeline: bool,
+    span: Span,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
+    if let Some((index, generic)) = overload::call_target(callee.ty, symbols) {
+        if !overload::call_accessible(callee.ty, index, generic, config, symbols, context) {
+            return Err(illegal(
+                config,
+                IllegalUseError::MemberAccessViolation,
+                span,
+            ));
+        }
+        return interface::method(
+            config,
+            callee,
+            callee_span,
+            index,
+            generic,
+            false,
+            explicit,
+            args,
+            pipeline,
+            span,
+            symbols,
+            context,
+        );
+    }
+    if !explicit.is_empty()
+        && !callee.ty.is_empty()
+        && matches!(
+            symbols.get_type(callee.ty).unqualified(symbols),
+            CompileType::Function(_)
+        )
+    {
+        return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
+    }
+    pointer_call(
+        config,
+        callee,
+        callee_span,
+        args,
+        pipeline,
+        span,
+        symbols,
+        context,
+    )
+}
+fn pointer_call(
+    config: &mut Config,
+    pointer: ResolvedOperand,
+    pointer_span: Span,
+    args: impl IntoIterator<Item = Spanned<TempExpr>>,
+    pipeline: bool,
+    span: Span,
+    symbols: &mut dyn Resolution,
+    context: Option<&StatementContext>,
+) -> Result<ResolvedOperand, EirError> {
     let index = if !pointer.ty.is_empty()
         && let crate::ast::types::CompileType::Function(function) =
             symbols.get_type(pointer.ty).unqualified(symbols)
@@ -286,7 +524,7 @@ pub(super) fn finish(
     config: &mut Config,
     index: FuncIndex,
     pointer: Option<IndirectTarget>,
-    arguments: Vec<(Span, ResolvedOperand)>,
+    (arguments, effects): Arguments,
     pipeline: bool,
     span: Span,
     symbols: &dyn Resolution,
@@ -413,6 +651,12 @@ pub(super) fn finish(
             parameters: parameter_spans,
         });
     }
+    let mut values = values;
+    let has_effects = !effects.0.is_empty();
+    effects.insert(
+        &mut values,
+        usize::from(matches!(pointer, Some(IndirectTarget::Bound { .. }))),
+    );
     let source = match pointer {
         Some(IndirectTarget::Bound {
             owner,
@@ -457,7 +701,7 @@ pub(super) fn finish(
         },
     };
     let mut value = ResolvedOperand::value(source, result_type.unwrap_or_else(TypeIndex::empty));
-    if constant {
+    if constant && !has_effects {
         value.constant = constants
             .into_iter()
             .collect::<Option<_>>()
@@ -514,28 +758,48 @@ impl crate::constant_eval::CtfeInstance {
 pub(super) fn instantiate_explicit(
     config: &mut Config,
     index: FuncIndex,
-    mut arguments: Vec<Spanned<crate::parser::out::TempType>>,
+    arguments: Vec<Spanned<crate::parser::out::TempType>>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<FuncIndex, EirError> {
+    let mut arguments = arguments;
+    let name = &symbols.get_function(index, true).name;
+    let index = if let Some(implementation) = crate::ast::specialization::select(
+        config,
+        symbols,
+        index.file_id(),
+        name,
+        &mut arguments,
+        span,
+    )
+    .map_err(|_| EirError { span })?
+    {
+        let file = symbols.table(implementation.file);
+        if arguments.is_empty()
+            && let Some(target) = file.functions.get_by_name(&implementation.name)
+        {
+            return Ok(target);
+        }
+        file.generics
+            .functions
+            .get_by_name(&implementation.name)
+            .ok_or_else(|| illegal(config, IllegalUseError::GenericCountMismatch, span))?
+    } else {
+        index
+    };
     let symbol = symbols.get_function(index, true).clone();
-    if arguments.len() != symbol.generics.len() + symbol.const_generics.len() {
-        return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
-    }
-    let constants = arguments.split_off(symbol.generics.len());
-    let mut bindings = std::collections::HashMap::new();
-    for (name, argument) in symbol.generics.iter().zip(arguments) {
-        let arg_span = argument.1;
-        let ty = crate::ast::types::resolve_type(
-            config,
-            argument,
-            symbols,
-            context.map(|ctx| ctx as &dyn crate::ast::types::TypeContext),
-        )
-        .ok_or(EirError { span: arg_span })?;
-        bindings.insert(symbol.generic_map[name], ty);
-    }
+    let (bindings, constants) = crate::ast::types::pack::explicit(
+        config,
+        arguments,
+        &symbol.generics,
+        &symbol.generic_map,
+        symbol.const_generics.len(),
+        span,
+        symbols,
+        context.map(|cx| cx as &dyn crate::ast::types::TypeContext),
+    )
+    .ok_or(EirError { span })?;
     let constants = resolve_constants(
         config,
         index.file_id(),
@@ -682,15 +946,6 @@ pub(super) fn unresolved(
         Some(PathSymbol::Variable(binding)) if binding.is_poisoned() => {
             config.propagate_poison();
             return EirError { span };
-        }
-        Some(PathSymbol::Variable(binding))
-            if !binding.var_type.is_empty()
-                && matches!(
-                    symbols.get_type(binding.var_type).unqualified(symbols),
-                    crate::ast::types::CompileType::Function(_)
-                ) =>
-        {
-            CompileError::IllegalUse(IllegalUseError::ExplicitFunctionCallRequired)
         }
         Some(PathSymbol::EnumValue(_) | PathSymbol::Variable(_)) => {
             CompileError::IllegalUse(IllegalUseError::SymbolNotCallable)

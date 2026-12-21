@@ -67,6 +67,30 @@ pub(crate) fn generics(
         indices.insert(parameter.name.clone(), index);
         names.push(parameter.name.clone());
     }
+    // Mark the pack before resolving constraints that forward it, even
+    // when the constrained parameter precedes the pack declaration.
+    for parameter in &parameters {
+        if config.is_poisoned() {
+            break;
+        }
+        if let Some((path, span)) = &parameter.constraint
+            && crate::ast::dispatch::builtin(config, path, symbols)
+                == Some(crate::ast::builtins::Builtin::Types)
+        {
+            if names.last() != Some(&parameter.name) || !parameter.constraint_args.is_empty() {
+                super::super::const_generic::invalid(
+                    config,
+                    "std::meta::Types must be the final generic parameter and takes no arguments",
+                    *span,
+                );
+                break;
+            }
+            let id = indices[&parameter.name];
+            let mut req = symbols.get_generic(id).clone();
+            req.type_pack = true;
+            symbols.local_mut().generics.requires.set(&id, req);
+        }
+    }
     for parameter in parameters {
         if config.is_poisoned() {
             break;
@@ -74,18 +98,31 @@ pub(crate) fn generics(
         let Some((path, span)) = parameter.constraint else {
             continue;
         };
+        if symbols.get_generic(indices[&parameter.name]).type_pack {
+            continue;
+        }
         let Some(template) = GenericRequire::find(config, &path, symbols) else {
             config.submit_error(CompileError::Resolve(ResolveError::UnknownConstraint), span);
             break;
         };
-        let arguments = parameter
-            .constraint_args
-            .into_iter()
-            .map(|ty| resolve_type_with_bindings(config, ty, symbols, &types))
-            .collect::<Option<Vec<_>>>();
-        let Some(arguments) = arguments else { break };
+        use crate::ast::types::pack;
+        let Some(arguments) =
+            pack::resolve_list(config, parameter.constraint_args, symbols, Some(&types))
+        else {
+            break;
+        };
         let requirement = symbols.get_generic(template);
-        if requirement.parameters.len() != arguments.len() {
+        let variadic = requirement
+            .parameters
+            .last()
+            .is_some_and(|id| symbols.get_generic(*id).type_pack);
+        if !pack::unresolved(&arguments, symbols)
+            && (if variadic {
+                arguments.len() + 1 < requirement.parameters.len()
+            } else {
+                requirement.parameters.len() != arguments.len()
+            })
+        {
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::GenericCountMismatch),
                 span,
@@ -93,7 +130,7 @@ pub(crate) fn generics(
             break;
         }
         let index = indices[&parameter.name];
-        let mut require = if arguments.is_empty() {
+        let mut require = if requirement.parameters.is_empty() && arguments.is_empty() {
             requirement.clone()
         } else {
             let mut require = GenericRequire::empty(parameter.name);
@@ -106,6 +143,66 @@ pub(crate) fn generics(
         symbols.local_mut().generics.requires.set(&index, require);
     }
     (names, indices, types)
+}
+
+// A trailing Args introduces an inferred type pack, with no runtime wrapper.
+pub(super) fn args_parameter(
+    c: &mut Config,
+    params: &[TempParam],
+    generics: &mut Vec<TempGenericParam>,
+    s: &dyn Resolution,
+) {
+    let Some(p) = params.last() else { return };
+    let Some((TempType::Path(path), span)) = &p.ty else {
+        return;
+    };
+    let path = path.segments.join("::");
+    if s.using_target(c, &path).unwrap_or(path) != "std::meta::Args" {
+        return;
+    }
+    if p.environment || p.binding == ParamBinding::Var {
+        crate::ast::const_generic::invalid(c, "Args must be a trailing immutable parameter", *span);
+        return;
+    }
+    generics.push(TempGenericParam {
+        specialization: None,
+        name: format!("$args:{}", p.name),
+        name_span: p.name_span,
+        const_type: None,
+        constraint: Some((
+            crate::parser::out::TempPath {
+                segments: vec!["std".into(), "meta".into(), "Types".into()],
+            },
+            *span,
+        )),
+        constraint_args: vec![],
+        allow_reference: false,
+    });
+}
+
+pub(super) fn expand_args(
+    params: &mut Vec<(TypeIndex, String)>,
+    bindings: &mut Vec<(Span, ParamBinding)>,
+    s: &dyn Resolution,
+) {
+    let Some((ty, name)) = params.last() else {
+        return;
+    };
+    if ty.is_empty() {
+        return;
+    }
+    let CompileType::TypePack(items) = s.get_type(*ty) else {
+        return;
+    };
+    let name = name.clone();
+    params.pop();
+    let binding = bindings.pop();
+    for (i, t) in items.iter().enumerate() {
+        params.push((*t, format!("$args:{name}:{i}")));
+        if let Some(b) = binding {
+            bindings.push(b);
+        }
+    }
 }
 
 pub(super) fn signature(
@@ -130,6 +227,10 @@ pub(super) fn signature(
             );
             break;
         }
+        if let Some(&pack) = types.get(&format!("$args:{}", parameter.name)) {
+            params.push((pack, parameter.name));
+            continue;
+        }
         let ty = match parameter.ty {
             Some(ty) => match resolve_type_with_bindings(config, ty, symbols, types) {
                 Some(ty) => ty,
@@ -147,7 +248,7 @@ pub(super) fn signature(
         params.push((ty, parameter.name));
     }
     let ret = returns
-        .and_then(|ty| resolve_type_with_bindings(config, ty, symbols, types))
+        .and_then(|ty| crate::ast::types::callable::returns(config, ty, symbols, types))
         .map(|ty| ty.with_immutability(false, symbols));
     (params, ret)
 }

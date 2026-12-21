@@ -79,7 +79,10 @@ pub(crate) fn call_bindings(
     span: Span,
     symbols: &mut dyn Resolution,
 ) -> Result<Bindings, EirError> {
-    let variadic = params.last().is_some_and(|(_, name)| name == "...");
+    let pack = params
+        .last()
+        .and_then(|(t, _)| crate::ast::types::pack::parameter(*t, symbols));
+    let variadic = pack.is_some() || params.last().is_some_and(|(_, name)| name == "...");
     let fixed = params.len() - usize::from(variadic);
     let required = fixed + usize::from(receiver.is_some());
     if values.len() < required || (!variadic && values.len() != required) {
@@ -88,7 +91,8 @@ pub(crate) fn call_bindings(
     let expected = receiver
         .into_iter()
         .chain(params[..fixed].iter().map(|(ty, _)| *ty));
-    for (expected, actual) in expected.zip(values) {
+    let mut values = values;
+    for (expected, actual) in expected.zip(values.by_ref()) {
         if receiver.is_some() && bindings.len() == parameters.len() {
             break;
         }
@@ -108,6 +112,13 @@ pub(crate) fn call_bindings(
             span,
             symbols,
         )?;
+    }
+    if let Some(id) = pack {
+        let tail = values.collect::<Vec<_>>();
+        if tail.iter().any(|t| t.is_empty()) {
+            return Err(report(config, IllegalUseError::CannotInferType, span));
+        }
+        bindings.insert(id, crate::ast::types::pack::intern(tail, symbols));
     }
     for (key, ty) in hints {
         bindings.entry(key).or_insert(ty);

@@ -23,6 +23,7 @@ mod dispatch;
 pub(in crate::ast) mod environment;
 mod interface;
 mod overload;
+pub(crate) use overload::call_target;
 use crate::parser::out::{Span, Spanned, TempExpr, TempLiteralKind, TempType};
 pub(in crate::ast) use interface::infer_instance as infer_interface;
 
@@ -44,6 +45,7 @@ pub(in crate::ast) fn condition(
     build(config, expr, symbols, context, true)
 }
 
+#[derive(Clone)]
 pub(in crate::ast) struct ResolvedOperand {
     source: Option<OperandSource>,
     pub(in crate::ast) ty: TypeIndex,
@@ -219,6 +221,7 @@ enum Access<'a> {
     Read,
     Write,
     Method(&'a str),
+    Call,
     Field(&'a str, &'a Access<'a>),
     Element(&'a Access<'a>),
 }
@@ -1049,12 +1052,40 @@ fn resolve_call_expression(
             config, target, args, callee, expected, span, symbols, context,
         );
     }
-    if path.is_none() {
-        return Err(illegal(
+    if path.is_none()
+        || path.is_some_and(|(p, _, _)| {
+            matches!(
+                symbols.resolve_path(config, p, context),
+                Some(crate::ast::symbols::PathSymbol::Variable(_))
+            )
+        })
+    {
+        let (expr, types) = match callee {
+            crate::parser::out::TempCallee::Expr(expr) => (*expr, vec![]),
+            crate::parser::out::TempCallee::GenericPath { path, args } => {
+                ((TempExpr::Path(path), span), args)
+            }
+            _ => {
+                return Err(illegal(
+                    config,
+                    IllegalUseError::UnsupportedGenericCall,
+                    span,
+                ));
+            }
+        };
+        let at = expr.1;
+        let value = resolve_access(config, expr, Access::Call, symbols, context)?;
+        return call::value(
             config,
-            IllegalUseError::ExplicitFunctionCallRequired,
+            value,
+            at,
+            types,
+            args,
+            at.start > span.start,
             span,
-        ));
+            symbols,
+            context,
+        );
     }
     Err(call::unresolved(
         config,

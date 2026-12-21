@@ -100,7 +100,7 @@ where
             ))
         });
     keyword(Token::ResourcePolicy)
-        .ignore_then(generic_params())
+        .ignore_then(crate::parser::split::generic_params())
         .then(spanned_ident())
         .then_ignore(operator(Token::Colon))
         .then(type_parser())
@@ -123,6 +123,7 @@ where
                 }
             }
             Ok(RawItem::Unit {
+                primary:false,
                 resource: Some(TempResource { ffi, no_send, null, release, arguments: arguments.unwrap_or_default() }),
                 members: vec![TempUnitMember {
 attributes: Vec::new(),

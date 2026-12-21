@@ -2,7 +2,7 @@
 use crate::ast::TypeIndex;
 
 mod calls;
-mod generics;
+pub(crate) mod generics;
 pub(crate) mod numeric;
 use crate::ast::{
     symbols::Resolution,

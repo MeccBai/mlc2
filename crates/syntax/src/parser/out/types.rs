@@ -64,6 +64,7 @@ pub enum TempType {
         inner: Box<Spanned<TempType>>,
         mutable: bool,
     },
+    Associated(Box<Spanned<TempType>>),
 }
 
 impl TempType {
@@ -105,6 +106,7 @@ impl TempType {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
+            Self::Associated(inner) => format!("'{}", inner.0.dump()),
             Self::Reference { inner, mutable } => {
                 if *mutable {
                     format!("$mut {}", inner.0.dump())

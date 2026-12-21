@@ -5,7 +5,7 @@ use std::{fs, process::Command};
 fn compile_time_entry_example_uses_a_separate_provider() {
     let document = include_str!("../docs/language/language.md").replace("\r\n", "\n");
     let section = document
-        .split_once("### 编译期入口")
+        .split_once("例如，`math.mml`")
         .unwrap()
         .1
         .split_once("### 宿主环境")

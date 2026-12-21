@@ -85,7 +85,7 @@ pub(in crate::ast) fn initialize(
         Err(e) => Statement::LoweringError(e),
     }
 }
-fn new_binding(config: &mut Config, ty: TypeIndex, span: Span) -> Arc<Binding> {
+pub(super) fn new_binding(config: &mut Config, ty: TypeIndex, span: Span) -> Arc<Binding> {
     config.result_count += 1;
     Arc::new(Binding {
         constant: Default::default(),

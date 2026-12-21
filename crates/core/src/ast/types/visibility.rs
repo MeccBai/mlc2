@@ -28,6 +28,7 @@ pub(crate) fn unavailable_type(
     let owner = |name: &str| types.declaration_file(name).unwrap_or(ty.file_id());
     let nested = |ty| unavailable_type(ty, types, available);
     match types.get_type(ty).unqualified(types) {
+        CompileType::TypePack(items) => items.iter().copied().find_map(nested),
         CompileType::Unit(unit) => {
             if let Some(application) = &unit.application {
                 let declaration = types.get_generic_unit(application.template);

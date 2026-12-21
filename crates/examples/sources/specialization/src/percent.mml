@@ -1,0 +1,18 @@
+import pricing;
+using _ = pricing::Discount;
+
+// This specialization adds a cap to the discount.
+export unit<T, Discount::Percent> Offer {
+    pub rate: T;
+    pub cap: T;
+}
+
+api Offer<T, Discount::Percent>::func saving($self, price: T) -> T {
+    val saving = price * self->rate / 100;
+    if saving > self->cap { return self->cap; }
+    return saving;
+}
+
+export func<Discount::Percent> label() -> str {
+    return "Percent";
+}

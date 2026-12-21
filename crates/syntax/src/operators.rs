@@ -39,6 +39,8 @@ pub enum Operator {
     IndexMut,
     /// Mutable counterpart of the unary dereference overload.
     DerefMut,
+    /// Invocation on a callable value.
+    Call,
 }
 
 impl Operator {

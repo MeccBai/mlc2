@@ -345,7 +345,98 @@ fn declaration_only_source_never_creates_an_archive_or_requires_an_archiver() {
         &["build", "app", "--archiver", "missing-archiver"],
     );
     let stderr = String::from_utf8_lossy(&result.stderr);
-    assert!(!result.status.success() && stderr.contains("mlc setup"), "{result:?}");
+    assert!(
+        !result.status.success() && stderr.contains("mlc setup"),
+        "{result:?}"
+    );
     assert!(stderr.contains("lib.sym"), "{stderr}");
     assert_eq!(fs::read(declaration).unwrap(), b"damaged");
+}
+
+#[test]
+fn specialization_survives_package_declarations() {
+    let installation = tempfile::tempdir().unwrap();
+    let library = tempfile::tempdir().unwrap();
+    let consumer = tempfile::tempdir().unwrap();
+    fs::write(
+        library.path().join("Project.toml"),
+        r#"[Project]
+Name='sorting'
+Version='1.0.0'
+OutputDir='build'
+[[Project.Targets]]
+Name='sorting'
+Type='lib'
+Public=['sorting::base','sorting::fast']
+"#,
+    )
+    .unwrap();
+    fs::create_dir(library.path().join("sorting")).unwrap();
+    fs::write(
+        library.path().join("sorting/base.mml"),
+        r#"
+export enum Mode(i32){Fast(0)}
+export unit<T,const M:Mode> Boxed;
+export func<const M:Mode> offset()->i32;
+"#,
+    )
+    .unwrap();
+    fs::write(
+        library.path().join("sorting/fast.mml"),
+        r#"
+import sorting::base;
+using _ = sorting::base::Mode;
+export unit<T,Mode::Fast> Boxed {pub data:T;}
+api Boxed<T,Mode::Fast>::func read($self)->T{return self->data;}
+export func<Mode::Fast> offset()->i32{return 2;}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        consumer.path().join("main.mml"),
+        r#"
+import sorting::base;
+import sorting::fast;
+using _ = {sorting::base::Mode,sorting::base::Boxed,sorting::base::offset};
+func main()->i32{
+    val b=Boxed<i32,Mode::Fast>{40};
+    return b.read()+offset<Mode::Fast>();
+}
+"#,
+    )
+    .unwrap();
+    for kind in ["static", "shared"] {
+        success(invoke(
+            library.path(),
+            installation.path(),
+            &["install", "sorting", "--release", "--package-type", kind],
+        ));
+        fs::write(
+            consumer.path().join("Project.toml"),
+            format!(
+                r#"[Project]
+Name='consumer'
+Version='1.0.0'
+OutputDir='build'
+[[Project.Targets]]
+Name='app'
+Entry='main.mml'
+Type='bin'
+[[Project.Targets.Requires]]
+Name='sorting'
+Version='1.0.0'
+Type='{kind}'
+"#
+            ),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            let result = invoke(
+                consumer.path(),
+                installation.path(),
+                &["run", "app", "--release"],
+            );
+            assert_eq!(result.status.code(), Some(42), "{kind}: {result:?}");
+        }
+    }
 }

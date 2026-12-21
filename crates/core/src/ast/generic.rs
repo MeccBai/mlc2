@@ -25,6 +25,7 @@ mod lower;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InterfaceRequire {
+    pub contract: super::contract::Contract,
     pub name: String,
     pub ret_type: Option<TypeIndex>,
     pub params: Vec<(TypeIndex, String)>,
@@ -42,6 +43,14 @@ impl InterfaceRequire {
     ) -> Option<Self> {
         let name = SymbolName::callable(None, &prototype.name);
 
+        let contract = super::contract::Contract::signature(
+            &prototype.params,
+            prototype.return_type.as_ref().map(|r| &r.0),
+            prototype
+                .receiver
+                .present()
+                .then_some(prototype.receiver_associated),
+        );
         let temp_ret_temp = prototype.return_type;
 
         let ret_type = match temp_ret_temp {
@@ -71,6 +80,7 @@ impl InterfaceRequire {
             name,
             ret_type,
             params,
+            contract,
             receiver: prototype.receiver,
             owner: prototype.owner.is_some(),
         })
@@ -119,10 +129,13 @@ fn supports_operator(
         );
     }
     match symbols.get_type(ty).unqualified(symbols) {
+        CompileType::Function(_) => matches!(op, Call),
         CompileType::List(_) => matches!(op, Index | IndexMut),
-        CompileType::Ref(r) => matches!(op, Index | Dereference) || (matches!(op, IndexMut | DerefMut) && r.mut_base),
+        CompileType::Ref(r) => {
+            matches!(op, Index | Dereference) || (matches!(op, IndexMut | DerefMut) && r.mut_base)
+        }
         Base(_) if ty.is_integer(symbols) || ty.is_float(symbols) => {
-            !matches!(op, Index | IndexMut | Dereference | DerefMut)
+            !matches!(op, Index | IndexMut | Dereference | DerefMut | Call)
         }
         Base(_) | Enum(_) => matches!(op, Equal | NotEqual),
         _ => false,
@@ -131,7 +144,9 @@ fn supports_operator(
 
 impl GenericTypeRequire {
     fn builtin(path: &TempPath) -> Option<&str> {
-        let [name] = path.segments.as_slice() else { return None };
+        let [name] = path.segments.as_slice() else {
+            return None;
+        };
         name.strip_prefix("generic_")
     }
 
@@ -256,6 +271,8 @@ impl Constraints {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GenericRequire {
+    pub(crate) projection: Option<super::types::callable::Projection>,
+    pub(crate) type_pack: bool,
     pub(crate) allow_reference: bool,
     pub name: String,
     pub requires: Vec<Constraints>,
@@ -272,6 +289,8 @@ impl GenericRequire {
             requires: Vec::new(),
             parameters: vec![],
             application: None,
+            projection: None,
+            type_pack: false,
             allow_reference: false,
             attributes: Vec::new(),
             exported: false,
@@ -354,6 +373,8 @@ impl GenericRequire {
                 requires,
                 parameters,
                 application: None,
+                projection: None,
+                type_pack: false,
                 allow_reference: false,
                 attributes: prototype.attributes,
                 exported: prototype.visibility.normal_export(config, &name_span),
@@ -408,6 +429,9 @@ impl GenericIndex {
         symbols: &mut dyn Resolution,
         span: Span,
     ) -> Option<TypeIndex> {
+        if let Some(query) = symbols.get_generic(self).projection.clone() {
+            return query.instantiate(config, params, symbols, span);
+        }
         let param = match params.get(&self) {
             Some(param) => *param,
             None => {
@@ -418,6 +442,9 @@ impl GenericIndex {
 
         let requirement = symbols.get_generic(self);
         let allow_reference = requirement.allow_reference;
+        if requirement.type_pack {
+            return matches!(symbols.get_type(param), CompileType::TypePack(_)).then_some(param);
+        }
         (requirement.application.is_some()
             || self.check_bound_candidate(param, symbols, config, span, allow_reference))
         .then_some(param)
@@ -440,6 +467,7 @@ impl TypeIndex {
         let value = self.is_immutable(symbols);
         let ty = symbols.get_type(self).unqualified(symbols).clone();
         match ty {
+            CompileType::TypePack(_) => Some(self),
             CompileType::MacroType(_) => panic!("Macro metadata reached runtime generic matching"),
             CompileType::Str | Base(_) | Enum(_) => Some(self),
             CompileType::Function(function) if !function.is_generic(symbols) => Some(self),

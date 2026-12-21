@@ -446,6 +446,33 @@ struct Bundle {
 
 const BUNDLES: &[Bundle] = &[
     Bundle {
+        name: "specialization",
+        description: "Select fixed and capped percentage discounts with enum-specialized Units and functions",
+        command: "mlc run",
+        files: &[
+            (
+                "Project.toml",
+                include_str!("../sources/specialization/Project.toml"),
+            ),
+            (
+                "src/pricing.mml",
+                include_str!("../sources/specialization/src/pricing.mml"),
+            ),
+            (
+                "src/fixed.mml",
+                include_str!("../sources/specialization/src/fixed.mml"),
+            ),
+            (
+                "src/percent.mml",
+                include_str!("../sources/specialization/src/percent.mml"),
+            ),
+            (
+                "src/main.mml",
+                include_str!("../sources/specialization/src/main.mml"),
+            ),
+        ],
+    },
+    Bundle {
         name: "multi-module",
         description: "Compare weather readings using imports, re-exports and inferred generic types",
         command: "mlc run",

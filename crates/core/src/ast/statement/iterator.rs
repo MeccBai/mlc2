@@ -187,6 +187,7 @@ impl Statement {
                 .zip([Some(element_type), Some(boolean), None])
         {
             let requirement = InterfaceRequire {
+                contract: Default::default(),
                 name: name.into(),
                 ret_type: returned,
                 params: vec![],

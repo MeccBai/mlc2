@@ -69,6 +69,10 @@ pub(crate) fn collect(
         );
     }
     for (name, index, unit) in file.generics.units.entries() {
+        // Tuple templates are synthesized independently in each resolving module.
+        if unit.is_tuple() {
+            continue;
+        }
         out.insert(
             name.clone(),
             ExportSymbol::GenericUnit(index),

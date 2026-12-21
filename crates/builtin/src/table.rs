@@ -2,6 +2,34 @@ use super::{AtomicOp, Builtin, BuiltinDefinition};
 
 pub const FUNCTIONS: &[BuiltinDefinition] = &[
     BuiltinDefinition {
+        name: "std::meta::return_of",
+        kind: Builtin::ReturnOf,
+        requires_unsafe: false,
+        type_arguments: 1,
+        arguments: 0,
+    },
+    BuiltinDefinition {
+        name: "std::meta::args_of",
+        kind: Builtin::ArgsOf,
+        requires_unsafe: false,
+        type_arguments: 1,
+        arguments: 0,
+    },
+    BuiltinDefinition {
+        name: "std::meta::Types",
+        kind: Builtin::Types,
+        requires_unsafe: false,
+        type_arguments: 0,
+        arguments: 0,
+    },
+    BuiltinDefinition {
+        name: "std::meta::Tuple",
+        kind: Builtin::Tuple,
+        requires_unsafe: false,
+        type_arguments: 0,
+        arguments: 0,
+    },
+    BuiltinDefinition {
         name: "std::meta::VTable",
         kind: Builtin::VTable,
         requires_unsafe: false,

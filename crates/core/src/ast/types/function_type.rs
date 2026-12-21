@@ -3,6 +3,7 @@ use crate::ast::{FuncIndex, TypeIndex, function::FuncSymbol, types::TypeLookup};
 /// 函数名不是类型身份；signature 保存相同调用 ABI 的具体符号。
 #[derive(Debug, Clone, Eq)]
 pub struct FunctionType {
+    pub contract: crate::ast::contract::Contract,
     pub params: Vec<TypeIndex>,
     pub returns: Option<TypeIndex>,
     pub c_abi: bool,
@@ -12,22 +13,38 @@ pub struct FunctionType {
 
 impl PartialEq for FunctionType {
     fn eq(&self, other: &Self) -> bool {
+        self.contract == other.contract && self.same_signature(other)
+    }
+}
+
+impl FunctionType {
+    pub(crate) fn accepts(&self, actual: &Self, types: &(impl TypeLookup + ?Sized)) -> bool {
+        self.same_signature(actual)
+            && actual.contract.fits(
+                &self.contract,
+                self.params.iter().copied().map(Some),
+                self.returns,
+                types,
+            )
+    }
+
+    fn same_signature(&self, other: &Self) -> bool {
         self.params == other.params
             && self.returns == other.returns
             && self.c_abi == other.c_abi
             && self.variadic == other.variadic
     }
-}
 
-impl FunctionType {
     /// A declared pointer type needs an ABI signature, not a function body.
     pub fn declare(
         params: Vec<TypeIndex>,
         returns: Option<TypeIndex>,
         variadic: bool,
+        contract: crate::ast::contract::Contract,
         symbols: &mut dyn crate::ast::symbols::Resolution,
     ) -> TypeIndex {
         let mut ty = Self {
+            contract,
             params,
             returns,
             variadic,
@@ -51,6 +68,7 @@ impl FunctionType {
         ty.signature = symbols.local_mut().functions.insert_instance(
             name.clone(),
             FuncSymbol {
+                contract: ty.contract.clone(),
                 const_generics: vec![],
                 macro_reads: Default::default(),
                 const_instance: None,
@@ -94,14 +112,24 @@ impl FunctionType {
             .into_iter()
             .map(|ty| ty.instantiation(config, bindings, symbols, actives, span))
             .collect::<Option<Vec<_>>>()?;
+        let mut contract = self.contract;
+        let params = super::pack::expand_params(params, &mut contract, symbols);
         let returns = match self.returns {
-            Some(ty) => Some(ty.instantiation(config, bindings, symbols, actives, span)?),
+            Some(ty) => Some(ty.instantiation(config, bindings, symbols, actives, span)?)
+                .filter(|t| !t.is_empty()),
             None => None,
         };
-        Some(Self::declare(params, returns, self.variadic, symbols))
+        Some(Self::declare(
+            params,
+            returns,
+            self.variadic,
+            contract,
+            symbols,
+        ))
     }
     pub fn new(signature: FuncIndex, symbol: &FuncSymbol) -> Self {
         Self {
+            contract: symbol.contract.clone(),
             params: symbol
                 .params
                 .iter()
@@ -131,7 +159,12 @@ impl FunctionType {
     }
 
     fn format_with(&self, format: impl Fn(TypeIndex) -> String) -> String {
-        let mut params = self.params.iter().map(|ty| format(*ty)).collect::<Vec<_>>();
+        let mut params = self
+            .params
+            .iter()
+            .enumerate()
+            .map(|(i, ty)| self.contract.format_input(i, format(*ty)))
+            .collect::<Vec<_>>();
         if self.variadic {
             params.push("...".into());
         }
@@ -139,7 +172,9 @@ impl FunctionType {
             "{}func({})->{}",
             if self.c_abi { "c_abi " } else { "" },
             params.join(","),
-            self.returns.map(format).unwrap_or_else(|| "void".into())
+            self.returns
+                .map(|ty| self.contract.format_output(format(ty)))
+                .unwrap_or_else(|| "void".into())
         )
     }
 }

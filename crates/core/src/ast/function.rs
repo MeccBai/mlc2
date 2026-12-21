@@ -57,6 +57,7 @@ pub struct FuncSymbol {
     pub span: Span,
     pub name: String,
     pub params: Vec<(TypeIndex, String)>,
+    pub contract: super::contract::Contract,
     pub parameter_bindings: Vec<(Span, crate::parser::out::ParamBinding)>,
     pub environment: usize,
     pub ret_type: Option<TypeIndex>,
@@ -92,6 +93,7 @@ pub struct InterfaceSymbol {
     pub generic_map: HashMap<String, GenericIndex>,
     pub name: String,
     pub params: Vec<(TypeIndex, String)>,
+    pub contract: super::contract::Contract,
     pub parameter_bindings: Vec<(Span, crate::parser::out::ParamBinding)>,
     pub environment: usize,
     pub ret_type: Option<TypeIndex>,
@@ -104,7 +106,7 @@ impl FuncSymbol {
 
     pub fn new(
         config: &mut Config,
-        prototype: TempFuncSymbol,
+        mut prototype: TempFuncSymbol,
         symbols: &mut dyn Resolution,
     ) -> (Self, Span) {
         let name_span = prototype.name_span;
@@ -166,7 +168,9 @@ impl FuncSymbol {
             .map(|_| std::sync::OnceLock::new())
             .collect();
         let name = SymbolName::callable(None, &prototype.name);
-        let (type_params, const_generics) = super::const_generic::split(config, prototype.generics);
+        bindings::args_parameter(config, &prototype.params, &mut prototype.generics, symbols);
+        let (type_params, const_generics) =
+            super::const_generic::split(config, prototype.generics, symbols);
         let (generics, generic_map, types) =
             bindings::generics(config, "func", &name, type_params, symbols);
         let environment = prototype
@@ -174,6 +178,11 @@ impl FuncSymbol {
             .iter()
             .filter(|param| param.environment)
             .count();
+        let contract = super::contract::Contract::signature(
+            &prototype.params,
+            prototype.return_type.as_ref().map(|r| &r.0),
+            None,
+        );
         let parameter_bindings = prototype
             .params
             .iter()
@@ -210,6 +219,7 @@ impl FuncSymbol {
                 span: name_span,
                 name,
                 params,
+                contract,
                 parameter_bindings,
                 environment,
                 ret_type,
@@ -272,6 +282,7 @@ impl FuncBody {
             symbols,
             body,
             parameters,
+            &symbol.contract,
             symbol.ret_type,
             tail.unwrap_or(span),
         )
@@ -334,6 +345,7 @@ impl InterfaceSymbol {
                 prototype
                     .generics
                     .push(crate::parser::out::TempGenericParam {
+                        specialization: None,
                         const_type: None,
                         name: name.clone(),
                         name_span: *span,
@@ -348,7 +360,9 @@ impl InterfaceSymbol {
             .as_ref()
             .map(|(path, _)| config.symbol_name(&SymbolName::path(&path.segments)));
         let name = SymbolName::callable(owner_name.as_deref(), &prototype.name);
-        let (type_params, const_generics) = super::const_generic::split(config, prototype.generics);
+        bindings::args_parameter(config, &prototype.params, &mut prototype.generics, symbols);
+        let (type_params, const_generics) =
+            super::const_generic::split(config, prototype.generics, symbols);
         let (generics, generic_map, types) =
             bindings::generics(config, "interface", &name, type_params, symbols);
         let environment = prototype
@@ -356,6 +370,14 @@ impl InterfaceSymbol {
             .iter()
             .filter(|param| param.environment)
             .count();
+        let contract = super::contract::Contract::signature(
+            &prototype.params,
+            prototype.return_type.as_ref().map(|r| &r.0),
+            prototype
+                .receiver
+                .present()
+                .then_some(prototype.receiver_associated),
+        );
         let parameter_bindings = prototype
             .params
             .iter()
@@ -433,7 +455,9 @@ impl InterfaceSymbol {
                 ret_type,
                 operator,
                 public,
-                prototype.receiver.present() && !prototype.receiver.owned(),
+                prototype.receiver.present()
+                    && (!prototype.receiver.owned()
+                        || matches!(operator, mlc_syntax::operators::Operator::Call)),
                 prototype.receiver.mutable(),
                 name_span,
             );
@@ -486,6 +510,7 @@ impl InterfaceSymbol {
                 span: name_span,
                 name,
                 params,
+                contract,
                 parameter_bindings,
                 environment,
                 ret_type,
@@ -561,6 +586,7 @@ impl Interface {
             symbols,
             body,
             parameters,
+            &symbol.contract,
             symbol.ret_type,
             tail.unwrap_or(span),
         );
@@ -579,6 +605,7 @@ fn plan_checked_body(
     symbols: &dyn Resolution,
     body: Vec<Statement>,
     parameters: Vec<VariableId>,
+    contract: &super::contract::Contract,
     return_type: Option<TypeIndex>,
     span: Span,
 ) -> Result<Arc<super::linear::LinearBody>, super::linear::EirError> {
@@ -587,6 +614,8 @@ fn plan_checked_body(
     }
     let mut eir = super::linear::LinearBody::from_statements(body)?;
     eir.parameters = parameters;
+    eir.contract = contract.clone();
+    eir.return_type = return_type;
     // Successful compile-time calls have already been replaced with data.
     // Editor analysis defers evaluation, and the host bridge calls the entry.
     if !config.ctfe_worker && config.semantic.is_none() {

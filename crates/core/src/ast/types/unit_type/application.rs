@@ -91,6 +91,8 @@ impl UnitApplication {
             .into_iter()
             .map(|ty| ty.instantiation(config, params, symbols, actives, span))
             .collect::<Option<Vec<_>>>()?;
+        use crate::ast::types::pack;
+        let arguments = pack::expand(arguments, symbols);
         if arguments.iter().any(|ty| ty.is_generic(symbols)) {
             return Some(UnitType::pending_application(
                 self.template,
@@ -99,7 +101,23 @@ impl UnitApplication {
                 symbols,
             ));
         }
-        let unit = symbols.get_generic_unit(self.template).clone();
+        let mut template = self.template;
+        let mut unit = symbols.get_generic_unit(template).clone();
+        if unit.is_tuple() && arguments.len() != unit.generics.len() {
+            if arguments.is_empty() {
+                return Some(super::tuple::empty(symbols));
+            }
+            template = super::tuple::template(symbols, arguments.len());
+            unit = symbols.get_generic_unit(template).clone();
+        }
+        let arguments = pack::bind(
+            config,
+            arguments,
+            unit.generics.len(),
+            pack::trailing(&unit.generics, &unit.generic_map, symbols),
+            span,
+            symbols,
+        )?;
         // Retain outer bindings alongside this Unit's own parameter bindings.
         let mut merged = params.clone();
         for (name, ty) in unit.generics.iter().zip(arguments) {
@@ -112,7 +130,7 @@ impl UnitApplication {
             symbols,
             actives,
             span,
-            self.template.file_id(),
+            template.file_id(),
         )
     }
 }

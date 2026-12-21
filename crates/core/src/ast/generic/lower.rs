@@ -21,6 +21,16 @@ impl GenericRequire {
                     (Constraints::Interface(a), Constraints::Interface(b)) => {
                         a.name == b.name
                             && a.owner == b.owner
+                            && a.contract.fits(
+                                &b.contract,
+                                b.receiver
+                                    .present()
+                                    .then_some(None)
+                                    .into_iter()
+                                    .chain(b.params.iter().map(|p| Some(p.0))),
+                                b.ret_type,
+                                symbols,
+                            )
                             && interface_compatible(a, b, symbols, true)
                     }
                     (a, b) => a == b,
@@ -154,6 +164,12 @@ impl GenericRequire {
                     if previous.name != interface.name {
                         continue;
                     }
+                    if previous.contract != interface.contract {
+                        return Err(format!(
+                            "conflicting lifetime contracts for `{}`",
+                            interface.name
+                        ));
+                    }
                     if !interface_compatible(previous, interface, symbols, false) {
                         return Err(format!(
                             "incompatible signatures for interface {}",
@@ -257,6 +273,7 @@ fn types_compatible(a: TypeIndex, b: TypeIndex, symbols: &dyn Resolution, exact:
         (CompileType::Function(a), CompileType::Function(b)) => {
             a.c_abi == b.c_abi
                 && a.variadic == b.variadic
+                && a.contract == b.contract
                 && a.params.len() == b.params.len()
                 && a.params
                     .iter()

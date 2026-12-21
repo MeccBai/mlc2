@@ -12,6 +12,16 @@ impl GenericIndex {
         span: Span,
     ) -> bool {
         let requirement = symbols.get_generic(self);
+        if requirement.type_pack {
+            if matches!(symbols.get_type(subject), CompileType::TypePack(_)) {
+                return true;
+            }
+            config.submit_error(
+                CompileError::IllegalUse(IllegalUseError::GenericCountMismatch),
+                span,
+            );
+            return false;
+        }
         let allow_reference = requirement.allow_reference;
         let application = requirement.application.clone();
         let Some((template, arguments)) = application else {
@@ -53,13 +63,21 @@ impl GenericIndex {
     ) -> Option<GenericIndex> {
         mlc_syntax::stack::instantiation(config.current_file());
         let template = symbols.get_generic(self).clone();
-        if template.parameters.len() != arguments.len() {
-            config.submit_error(
-                CompileError::IllegalUse(IllegalUseError::GenericCountMismatch),
-                span,
-            );
-            return None;
-        }
+        use crate::ast::types::pack;
+        let variadic = template
+            .parameters
+            .last()
+            .is_some_and(|id| symbols.get_generic(*id).type_pack);
+        let args = pack::expand(arguments.to_vec(), symbols);
+        let bound = pack::bind(
+            config,
+            args,
+            template.parameters.len(),
+            variadic,
+            span,
+            symbols,
+        )?;
+        let arguments = bound.as_slice();
         let arguments_names = arguments
             .iter()
             .map(|argument| argument.format(symbols))
