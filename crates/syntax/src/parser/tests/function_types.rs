@@ -59,3 +59,15 @@ fn malformed_function_types_are_syntax_errors() {
         );
     }
 }
+
+#[test]
+fn anonymous_functions_follow_the_enclosing_platform_filter() {
+    let source =
+        "#[os(windows)]# func f(){val callback=(x:i32)->i32{return (x+1);};} func other(){}";
+    assert_eq!(parse_ok(source).len(), 3);
+    let lexed = tokenize(source).unwrap();
+    let (module, _, errors) =
+        parse_filtered(&lexed.tokens, source.len(), |attrs| Ok(attrs.is_empty()));
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(module.unwrap().len(), 1);
+}

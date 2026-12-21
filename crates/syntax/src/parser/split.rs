@@ -2,11 +2,9 @@ use chumsky::{input::ValueInput, prelude::*};
 
 use crate::lexer::{TokenPack, token::Token};
 
-use super::{GenericParam, ParseError, Path, Spanned, TypeExpr, Visibility, out::Span};
+use super::{GenericParam, ParseExtra, Path, Spanned, TypeExpr, Visibility, out::Span};
 
-pub fn keyword<'tokens, I>(
-    token: Token,
-) -> impl Parser<'tokens, I, (), extra::Err<ParseError<'tokens>>> + Clone
+pub fn keyword<'tokens, I>(token: Token) -> impl Parser<'tokens, I, (), ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -15,15 +13,14 @@ where
 
 pub fn operator<'tokens, I>(
     token: Token,
-) -> impl Parser<'tokens, I, (), extra::Err<ParseError<'tokens>>> + Clone
+) -> impl Parser<'tokens, I, (), ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
     just(TokenPack::Operator(token)).ignored()
 }
 
-pub fn ident<'tokens, I>()
--> impl Parser<'tokens, I, String, extra::Err<ParseError<'tokens>>> + Clone
+pub fn ident<'tokens, I>() -> impl Parser<'tokens, I, String, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -31,14 +28,14 @@ where
 }
 
 pub fn spanned_ident<'tokens, I>()
--> impl Parser<'tokens, I, Spanned<String>, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, Spanned<String>, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
     ident().map_with(|name, extra| (name, extra.span()))
 }
 
-pub fn path<'tokens, I>() -> impl Parser<'tokens, I, Path, extra::Err<ParseError<'tokens>>> + Clone
+pub fn path<'tokens, I>() -> impl Parser<'tokens, I, Path, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -50,8 +47,7 @@ where
         .labelled("path")
 }
 
-pub fn visibility<'tokens, I>()
--> impl Parser<'tokens, I, Visibility, extra::Err<ParseError<'tokens>>> + Clone
+pub fn visibility<'tokens, I>() -> impl Parser<'tokens, I, Visibility, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -65,7 +61,7 @@ where
 }
 
 pub(super) fn custom_attributes<'tokens, I>()
--> impl Parser<'tokens, I, Vec<String>, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, Vec<String>, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -80,8 +76,7 @@ where
     })
 }
 
-pub fn attributes<'tokens, I>()
--> impl Parser<'tokens, I, Vec<String>, extra::Err<ParseError<'tokens>>> + Clone
+pub fn attributes<'tokens, I>() -> impl Parser<'tokens, I, Vec<String>, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -140,7 +135,7 @@ where
 }
 
 pub fn generic_params<'tokens, I>()
--> impl Parser<'tokens, I, Vec<GenericParam>, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, Vec<GenericParam>, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -156,7 +151,7 @@ where
 }
 
 pub fn declaration_params<'tokens, I>()
--> impl Parser<'tokens, I, Vec<GenericParam>, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, Vec<GenericParam>, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -236,7 +231,7 @@ where
 }
 
 pub(super) fn const_argument<'tokens, I>()
--> impl Parser<'tokens, I, Spanned<TypeExpr>, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, Spanned<TypeExpr>, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -269,7 +264,7 @@ where
 }
 
 pub fn type_parser<'tokens, I>()
--> impl Parser<'tokens, I, Spanned<TypeExpr>, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, Spanned<TypeExpr>, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -299,7 +294,7 @@ where
 }
 
 pub(super) fn signature_type<'tokens, I>()
--> impl Parser<'tokens, I, Spanned<TypeExpr>, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, Spanned<TypeExpr>, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {

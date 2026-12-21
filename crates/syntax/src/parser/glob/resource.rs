@@ -1,8 +1,7 @@
 use super::*;
 use crate::parser::out::{FfiPolicy, TempResource};
 
-pub(super) fn parser<'tokens, I>()
--> impl Parser<'tokens, I, RawItem, extra::Err<ParseError<'tokens>>> + Clone
+pub(super) fn parser<'tokens, I>() -> impl Parser<'tokens, I, RawItem, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {

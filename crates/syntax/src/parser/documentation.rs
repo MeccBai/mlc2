@@ -1,5 +1,5 @@
 use super::{
-    ParseError, Span, Spanned, TempGlobalStmt,
+    ParseExtra, Span, Spanned, TempGlobalStmt,
     split::{ident, keyword, operator},
 };
 use crate::lexer::{TokenPack, token::Token};
@@ -131,8 +131,7 @@ fn signature(symbol: &super::out::TempInterfaceSymbol) -> (usize, bool, usize, b
     )
 }
 
-pub(super) fn parser<'tokens, I>()
--> impl Parser<'tokens, I, DocBlock, extra::Err<ParseError<'tokens>>> + Clone
+pub(super) fn parser<'tokens, I>() -> impl Parser<'tokens, I, DocBlock, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {

@@ -3,14 +3,14 @@ use chumsky::{input::ValueInput, prelude::*};
 use crate::lexer::{TokenPack, token::Token};
 
 use super::{
-    GenericRequirement, ParseError,
+    GenericRequirement, ParseExtra,
     func::interface_symbol_parser,
     out::{Span, Spanned},
     split::{generic_params, keyword, operator, path, spanned_ident, visibility},
 };
 
 pub fn requirement_parser<'tokens, I>()
--> impl Parser<'tokens, I, Spanned<GenericRequirement>, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, Spanned<GenericRequirement>, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -46,7 +46,7 @@ pub fn generic_parser<'tokens, I>() -> impl Parser<
         (Spanned<String>, Vec<super::GenericParam>),
         Vec<Spanned<GenericRequirement>>,
     ),
-    extra::Err<ParseError<'tokens>>,
+    ParseExtra<'tokens>,
 > + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,

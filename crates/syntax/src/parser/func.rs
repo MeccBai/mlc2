@@ -3,7 +3,7 @@ use chumsky::{input::ValueInput, prelude::*};
 use crate::lexer::{TokenPack, token::Token};
 
 use super::{
-    FunctionDecl, Param, ParseError,
+    FunctionDecl, Param, ParseExtra,
     out::{Span, TempFuncSymbol, TempInterface, TempInterfaceSymbol},
     split::{keyword, operator, path, spanned_ident, type_parser},
     stmt::scope_parser,
@@ -21,7 +21,7 @@ enum ParsedParam {
 }
 
 pub(super) fn receiver<'tokens, I>()
--> impl Parser<'tokens, I, (super::out::ReceiverKind, Span), extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, (super::out::ReceiverKind, Span), ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -44,7 +44,7 @@ where
 }
 
 fn parameter_parser<'tokens, I>()
--> impl Parser<'tokens, I, ParsedParam, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, ParsedParam, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -101,7 +101,22 @@ fn signature_parser<'tokens, I>() -> impl Parser<
         Vec<ParsedParam>,
         Option<super::Spanned<super::TypeExpr>>,
     ),
-    extra::Err<ParseError<'tokens>>,
+    ParseExtra<'tokens>,
+> + Clone
+where
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+{
+    super::split::declaration_params()
+        .then(spanned_ident())
+        .then(parameters_and_return())
+        .map(|((generics, name), (params, ret))| (generics, name, params, ret))
+}
+
+fn parameters_and_return<'tokens, I>() -> impl Parser<
+    'tokens,
+    I,
+    (Vec<ParsedParam>, Option<super::Spanned<super::TypeExpr>>),
+    ParseExtra<'tokens>,
 > + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
@@ -112,15 +127,13 @@ where
         .collect::<Vec<_>>()
         .delimited_by(keyword(Token::LParen), keyword(Token::RParen));
 
-    super::split::declaration_params()
-        .then(spanned_ident())
-        .then(params)
+    params
         .then(
             operator(Token::Arrow)
                 .ignore_then(super::split::signature_type())
                 .or_not(),
         )
-        .try_map(|(((generics, name), params), return_type), _| {
+        .try_map(|(params, return_type), _| {
             if let Some(ParsedParam::Variadic(span)) = params
                 .iter()
                 .rev()
@@ -145,13 +158,13 @@ where
                     ));
                 }
             }
-            Ok((generics, name, params, return_type))
+            Ok((params, return_type))
         })
         .boxed()
 }
 
 fn body_parser<'tokens, I>()
--> impl Parser<'tokens, I, Option<super::Scope>, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, Option<super::Scope>, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -162,7 +175,7 @@ where
 }
 
 pub fn function_parser<'tokens, I>()
--> impl Parser<'tokens, I, FunctionDecl, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, FunctionDecl, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -196,22 +209,7 @@ where
                         ),
                     );
                 }
-                let params = std::iter::Iterator::collect::<Result<Vec<_>, _>>(
-                    params.into_iter().map(|param| match param {
-                        ParsedParam::Typed(param) => Ok(param),
-                        ParsedParam::Variadic(name_span) => Ok(Param {
-                            attributes: vec![],
-                            name: "...".to_owned(),
-                            name_span,
-                            ty: None,
-                            environment: false,
-                            binding: crate::parser::out::ParamBinding::Val,
-                        }),
-                        ParsedParam::Receiver { .. } => {
-                            Err(Rich::custom(span, "self is only valid in an interface"))
-                        }
-                    }),
-                )?;
+                let params = function_params(params)?;
                 Ok(FunctionDecl {
                     symbol: TempFuncSymbol {
                         primary: body.is_none()
@@ -237,7 +235,7 @@ where
 
 pub fn interface_symbol_parser<'tokens, I>(
     require_owner: bool,
-) -> impl Parser<'tokens, I, TempInterfaceSymbol, extra::Err<ParseError<'tokens>>> + Clone
+) -> impl Parser<'tokens, I, TempInterfaceSymbol, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -319,7 +317,7 @@ where
 }
 
 pub fn interface_parser<'tokens, I>()
--> impl Parser<'tokens, I, TempInterface, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, TempInterface, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -339,5 +337,71 @@ where
             TempInterface { symbol, body }
         })
         .labelled("interface")
+        .boxed()
+}
+fn function_params<'tokens>(
+    params: Vec<ParsedParam>,
+) -> Result<Vec<Param>, super::ParseError<'tokens>> {
+    std::iter::Iterator::collect::<Result<Vec<_>, _>>(params.into_iter().map(|param| match param {
+        ParsedParam::Typed(param) => Ok(param),
+        ParsedParam::Variadic(name_span) => Ok(Param {
+            attributes: vec![],
+            name: "...".to_owned(),
+            name_span,
+            ty: None,
+            environment: false,
+            binding: crate::parser::out::ParamBinding::Val,
+        }),
+        ParsedParam::Receiver { span, .. } => {
+            Err(Rich::custom(span, "self is only valid in an interface"))
+        }
+    }))
+}
+
+pub(super) fn anonymous<'tokens, I>()
+-> impl Parser<'tokens, I, super::Spanned<super::Expr>, ParseExtra<'tokens>> + Clone
+where
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+{
+    use super::{Expr, Path, out::TempCallee};
+    parameters_and_return()
+        .try_map(|(params, ret), _| Ok((function_params(params)?, ret)))
+        .then(custom(|input| input.parse(scope_parser())))
+        .map_with(|((params, return_type), body), extra| {
+            let span: Span = extra.span();
+            let name = format!("$lambda${}", span.start);
+            let path = |name: String| {
+                (
+                    Expr::Path(Path {
+                        segments: vec![name],
+                    }),
+                    (span.start..span.start).into(),
+                )
+            };
+            extra.state().push((
+                FunctionDecl {
+                    symbol: TempFuncSymbol {
+                        primary: false,
+                        constant: false,
+                        visibility: Default::default(),
+                        name: name.clone(),
+                        name_span: (span.start..span.start).into(),
+                        generics: vec![],
+                        params,
+                        return_type,
+                        attributes: vec![],
+                    },
+                    body: Some(body),
+                },
+                span,
+            ));
+            (
+                Expr::Call {
+                    callee: TempCallee::Expr(Box::new(path("function_get".into()))),
+                    args: vec![path(name)],
+                },
+                span,
+            )
+        })
         .boxed()
 }

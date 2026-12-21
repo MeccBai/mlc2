@@ -6,9 +6,9 @@ mod generic;
 mod glob;
 mod macros;
 pub mod out;
-pub mod visit;
 mod split;
 mod stmt;
+pub mod visit;
 
 use chumsky::{input::Input, prelude::*};
 
@@ -27,7 +27,12 @@ pub use out::{TempGlobalStmt, TempModule};
 
 pub type ParseError<'tokens> = Rich<'tokens, TokenPack, Span>;
 
-fn stack_check<'tokens, I>() -> impl Parser<'tokens, I, (), extra::Err<ParseError<'tokens>>> + Clone
+// Chumsky restores this list on backtracking, including failed alternatives
+// that have already parsed a nested anonymous function.
+type Lifted = chumsky::inspector::TruncateState<Spanned<FunctionDecl>>;
+type ParseExtra<'tokens> = extra::Full<ParseError<'tokens>, Lifted, ()>;
+
+fn stack_check<'tokens, I>() -> impl Parser<'tokens, I, (), ParseExtra<'tokens>> + Clone
 where
     I: chumsky::input::ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {

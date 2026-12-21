@@ -3,7 +3,7 @@ use chumsky::{input::ValueInput, prelude::*};
 use crate::lexer::{TokenPack, token::Token};
 
 use super::{
-    ParseError, Spanned,
+    ParseExtra, Spanned,
     func::interface_symbol_parser,
     out::{Span, TempMacroBinding, TempMacroFunc, TempMacroReceiver, TempMacroUnit, TempParam},
     split::{attributes, keyword, operator, path, spanned_ident, type_parser, visibility},
@@ -12,7 +12,7 @@ use super::{
 
 pub(super) fn ident<'tokens, I>(
     name: &str,
-) -> impl Parser<'tokens, I, (), extra::Err<ParseError<'tokens>>> + Clone
+) -> impl Parser<'tokens, I, (), ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -20,7 +20,7 @@ where
 }
 
 pub(super) fn precheck_parser<'tokens, I>()
--> impl Parser<'tokens, I, super::out::TempCheck, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, super::out::TempCheck, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -55,7 +55,7 @@ where
 }
 
 pub(super) fn declaration<'tokens, I>()
--> impl Parser<'tokens, I, TempMacroFunc, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, TempMacroFunc, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -152,7 +152,7 @@ where
 
 pub(super) fn binding<'tokens, I>(
     owner: bool,
-) -> impl Parser<'tokens, I, TempMacroBinding, extra::Err<ParseError<'tokens>>> + Clone
+) -> impl Parser<'tokens, I, TempMacroBinding, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -187,7 +187,7 @@ where
 }
 
 pub(super) fn unit<'tokens, I>()
--> impl Parser<'tokens, I, TempMacroUnit, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, TempMacroUnit, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {

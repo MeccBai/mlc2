@@ -4,7 +4,7 @@ use crate::language::ValueType;
 use crate::lexer::{TokenPack, token::Token};
 
 use super::{
-    MatchPattern, ParseError, Scope, Spanned, Statement,
+    MatchPattern, ParseExtra, Scope, Spanned, Statement,
     expr::{expression_parser, iterator_expression_parser},
     out::{Span, TempEnvBinding, TempForBinding, TempVar},
     split::{ident, keyword, operator, spanned_ident, type_parser},
@@ -13,10 +13,8 @@ use super::{
 // A semicolon after a standalone control expression discards its result.
 // Keep it outside the atom parser, where it belongs to the enclosing statement.
 fn in_scope<'tokens, I>(
-    statement: impl Parser<'tokens, I, Spanned<Statement>, extra::Err<ParseError<'tokens>>>
-    + Clone
-    + 'tokens,
-) -> impl Parser<'tokens, I, Spanned<Statement>, extra::Err<ParseError<'tokens>>> + Clone
+    statement: impl Parser<'tokens, I, Spanned<Statement>, ParseExtra<'tokens>> + Clone + 'tokens,
+) -> impl Parser<'tokens, I, Spanned<Statement>, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -44,7 +42,7 @@ where
 }
 
 pub fn statement_parser<'tokens, I>()
--> impl Parser<'tokens, I, Spanned<Statement>, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, Spanned<Statement>, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -337,8 +335,7 @@ where
     .boxed()
 }
 
-pub fn scope_parser<'tokens, I>()
--> impl Parser<'tokens, I, Scope, extra::Err<ParseError<'tokens>>> + Clone
+pub fn scope_parser<'tokens, I>() -> impl Parser<'tokens, I, Scope, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {

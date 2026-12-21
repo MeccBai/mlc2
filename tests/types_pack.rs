@@ -138,6 +138,37 @@ func main()->i32{val t=Repeat<i32>{Pair{21,21}};return t.pair.a+t.pair.b-42;}"#,
     );
 }
 #[test]
+fn anonymous_functions() {
+    check(
+        r#"import std;
+func make()->func(i32)->i32 {return (x:i32)->i32{return x+1;};}
+func main()->i32{
+    val empty=(){};
+    empty();
+    val twice=(var n:i32)->i32{n*=2;return n;};
+    val nested=(x:i32)->i32{
+        val square=(a:i32)->i32{return a*a;};
+        return square(x);
+    };
+    var linear=std::lambda(
+        (a:i32,b:i32,x:i32)->i32{return a*x+b;},
+        std::tuple!(2,3)
+    );
+    if twice(4)!=8 {return 1;}
+    if nested(3)!=9 {return 2;}
+    if make()(1)!=2 {return 3;}
+    if linear(10)!=23 {return 4;}
+    if linear(20)!=43 {return 5;}
+    return ((x:i32)->i32{return x-42;})(42);
+}"#,
+        None,
+    );
+    check(
+        "func main()->i32{val outside=42; val f=()->i32{return outside;};return f();}",
+        Some("Unknown variable"),
+    );
+}
+#[test]
 fn callable_signatures() {
     check(
         r#"

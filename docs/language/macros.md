@@ -238,12 +238,11 @@ func main() -> i32 {
 ```mml
 import std;
 
-func add(a: i32, b: i32) -> i32 {
-    return a + b;
-}
-
 func main() -> i32 {
-    var plus_two = std::lambda(function_get(add), std::tuple!(2));
+    var plus_two = std::lambda(
+        (a: i32, b: i32) -> i32 { return a + b; },
+        std::tuple!(2)
+    );
     return plus_two(40) - 42;
 }
 ```

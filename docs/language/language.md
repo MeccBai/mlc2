@@ -808,8 +808,25 @@ func(T)->T 中的泛型随外层声明实例化，也参与泛型函数调用推
 类型身份由参数、返回类型、可变参数标志和 ABI 决定，不包含函数名称。
 显式 func(...) 类型为内部 ABI；C ABI 指针可从外部函数自动推断，但不能赋给内部 ABI 类型。
 间接调用可以写成 `pointer(args...)` 或 `function_call(pointer, args...)`，签名中的参数全部按位置显式传入，包括 ENV 参数。
-支持相同签名的复制和赋值。不支持 lambda、null 函数指针、算术或值 match。
+支持相同签名的复制和赋值。不支持 null 函数指针、算术或值 match。
 不能取得 Interface、cast、alloc 等编译器内建函数的地址。
+
+### 匿名函数
+
+匿名函数直接产生函数指针。参数和返回类型沿用普通函数的写法，省略返回类型表示无返回值。函数体不能捕获外层局部变量。需要保存参数时，用 `std::lambda` 将元组中的值绑定到前几个参数。
+
+```rust
+import std;
+
+func main() -> i32 {
+    val scale = 2;
+    var linear = std::lambda(
+        (a: i32, b: i32, x: i32) -> i32 { return a * x + b; },
+        std::tuple!(scale, 3)
+    );
+    return linear(10) - 23;
+}
+```
 
 ## 17. 控制流与作用域
 
@@ -1542,7 +1559,7 @@ func main() -> i32 {
 
 ## 23. 尚未提供的语法与边界
 
-不提供 lambda / 捕获闭包、继承、any、async / await、异常语法、用户手写析构、
+不提供隐式捕获闭包、继承、any、async / await、异常语法、用户手写析构、
 文本宏预处理、函数重载或可变长度数组对象。
 RAII 不是 GC，Ref 不是完整安全指针；指针索引和 C 可变参数仍需调用者处理，分配失败会直接终止程序。
 标准库已有 String、format!、print!、println!、Display 和内存接口，以及部分 C 库声明；

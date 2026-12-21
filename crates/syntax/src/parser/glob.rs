@@ -5,7 +5,7 @@ use crate::language::ValueType;
 use crate::lexer::{TokenPack, token::Token};
 
 use super::{
-    ParseError, Spanned,
+    ParseError, ParseExtra, Spanned,
     func::{function_parser, interface_parser},
     generic::generic_parser,
     out::{
@@ -60,8 +60,7 @@ enum ParsedItem {
     Aliases(Vec<ConditionalItem>),
 }
 
-fn item_parser<'tokens, I>()
--> impl Parser<'tokens, I, ParsedItem, extra::Err<ParseError<'tokens>>> + Clone
+fn item_parser<'tokens, I>() -> impl Parser<'tokens, I, ParsedItem, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -532,7 +531,18 @@ where
         .repeated();
     empty()
         .to(Vec::new())
-        .foldl(declarations, |mut module, (doc, item)| {
+        .foldl_with(declarations, |mut module, (doc, item), extra| {
+            // Lift into the same conditional declaration group. A disabled
+            // parent must not leak private functions into the module.
+            if !extra.state().is_empty() {
+                let conditions = match &item {
+                    ParsedItem::Single((conditions, _)) => conditions.clone(),
+                    ParsedItem::Aliases(_) => Vec::new(),
+                };
+                module.extend(extra.state().drain(..).map(|(f, span)| {
+                    (None, (conditions.clone(), (TempGlobalStmt::Func(f), span)))
+                }));
+            }
             match item {
                 ParsedItem::Single(item) => module.push((doc, item)),
                 ParsedItem::Aliases(aliases) => {
@@ -542,5 +552,6 @@ where
             module
         })
         .then_ignore(end())
+        .with_state(super::Lifted::from(Vec::new()))
         .boxed()
 }

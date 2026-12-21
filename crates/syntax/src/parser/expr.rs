@@ -4,7 +4,7 @@ use crate::lexer::{TokenPack, token::Token};
 use crate::operators::Operator;
 
 use super::{
-    Expr, LiteralKind, ParseError, Spanned,
+    Expr, LiteralKind, ParseExtra, Spanned,
     out::{Span, TempCallee},
     split::{keyword, operator, path, spanned_ident, type_parser},
 };
@@ -19,7 +19,7 @@ enum Postfix {
 fn binary<'tokens, I>(
     token: Token,
     op: Operator,
-) -> impl Parser<'tokens, I, Operator, extra::Err<ParseError<'tokens>>> + Clone
+) -> impl Parser<'tokens, I, Operator, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -29,11 +29,11 @@ where
 fn fold_binary<'tokens, I, P, O>(
     operand: P,
     op: O,
-) -> impl Parser<'tokens, I, Spanned<Expr>, extra::Err<ParseError<'tokens>>> + Clone
+) -> impl Parser<'tokens, I, Spanned<Expr>, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
-    P: Parser<'tokens, I, Spanned<Expr>, extra::Err<ParseError<'tokens>>> + Clone + 'tokens,
-    O: Parser<'tokens, I, Operator, extra::Err<ParseError<'tokens>>> + Clone + 'tokens,
+    P: Parser<'tokens, I, Spanned<Expr>, ParseExtra<'tokens>> + Clone + 'tokens,
+    O: Parser<'tokens, I, Operator, ParseExtra<'tokens>> + Clone + 'tokens,
 {
     operand
         .clone()
@@ -87,7 +87,7 @@ fn append_same_type_operand(
 }
 
 pub fn expression_parser<'tokens, I>()
--> impl Parser<'tokens, I, Spanned<Expr>, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, Spanned<Expr>, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -95,7 +95,7 @@ where
 }
 
 pub(super) fn iterator_expression_parser<'tokens, I>()
--> impl Parser<'tokens, I, Spanned<Expr>, extra::Err<ParseError<'tokens>>> + Clone
+-> impl Parser<'tokens, I, Spanned<Expr>, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -104,7 +104,7 @@ where
 
 fn expression_with_initializers<'tokens, I>(
     allow_initializers: bool,
-) -> impl Parser<'tokens, I, Spanned<Expr>, extra::Err<ParseError<'tokens>>> + Clone
+) -> impl Parser<'tokens, I, Spanned<Expr>, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -283,6 +283,7 @@ where
         .rewind()
         .ignore_then(custom(|input| input.parse(super::stmt::statement_parser())))
         .map(|(stmt, span)| (Expr::Control(Box::new(stmt)), span));
+        let anonymous = super::func::anonymous();
         let atom = if allow_initializers {
             choice((
                 control.clone(),
@@ -292,6 +293,7 @@ where
                 generic_call,
                 typed_init,
                 path_expr,
+                anonymous.clone(),
                 parenthesized,
                 bare_init,
                 array,
@@ -305,6 +307,7 @@ where
                 table_call,
                 generic_call,
                 path_expr,
+                anonymous.clone(),
                 parenthesized,
             ))
             .boxed()
