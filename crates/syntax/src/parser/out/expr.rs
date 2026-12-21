@@ -164,10 +164,6 @@ impl TempExpr {
             Self::Literal { text, .. } => text.clone(),
             Self::Path(path) => path.segments.join("::"),
             Self::Group(inner) => format!("({})", inner.0.dump()),
-            Self::Unary {
-                op: crate::operators::Operator::ConditionalReturn,
-                value,
-            } => format!("{}?", value.0.dump()),
             Self::Unary { op, value } => format!("{op:?}({})", value.0.dump()),
             Self::Binary {
                 operands,

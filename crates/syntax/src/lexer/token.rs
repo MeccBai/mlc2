@@ -86,8 +86,6 @@ pub enum Token {
     Dereference,
     #[token("'")]
     Association,
-    #[token("?")]
-    Question,
     #[token("[")]
     LeftBracket,
     #[token("]")]
@@ -210,7 +208,6 @@ impl Token {
                 | Token::AddressOf
                 | Token::Dereference
                 | Token::Association
-                | Token::Question
                 | Token::Arrow
                 | Token::Dot
                 | Token::Comma

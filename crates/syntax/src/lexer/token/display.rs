@@ -40,7 +40,6 @@ impl std::fmt::Display for Token {
             Self::AddressOf => "@",
             Self::Dereference => "$",
             Self::Association => "'",
-            Self::Question => "?",
             Self::LeftBracket => "[",
             Self::RightBracket => "]",
             Self::Arrow => "->",

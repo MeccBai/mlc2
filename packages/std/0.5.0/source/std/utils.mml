@@ -5,10 +5,6 @@ import std::mem;
 import c_std::runtime;
 import std::meta;
 
-export generic Try<T> {
-    func branch(self) -> std::meta::Tuple<bool, T>;
-}
-
 export generic Callable {
     generic_operator<Call>;
 }
