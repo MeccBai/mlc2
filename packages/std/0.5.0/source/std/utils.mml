@@ -27,10 +27,66 @@ Lambda<F, C>::func new(f: F, cap: C) -> Lambda<F, C> {
 
 #[operator(Call)]#
 api Lambda<F, C>::func<F: Callable> call(
+    $self,
+    args: std::meta::Args
+) -> std::meta::return_of<F> {
+    return self->f(std::meta::Args(self->cap), args);
+}
+
+export generic CallableMut {
+    generic_operator<CallMut>;
+}
+
+export unit<F: CallableMut, C> LambdaMut {
+    f: F;
+    cap: C;
+}
+
+export func<F: CallableMut, T: std::meta::Types> lambda_mut(
+    f: F,
+    cap: std::meta::Tuple<T>
+) -> LambdaMut<F, std::meta::Tuple<T>> {
+    return LambdaMut::new(f, cap);
+}
+
+LambdaMut<F, C>::func new(f: F, cap: C) -> LambdaMut<F, C> {
+    return LambdaMut { f, cap };
+}
+
+#[operator(CallMut)]#
+api LambdaMut<F, C>::func<F: CallableMut> call(
     $mut self,
     args: std::meta::Args
 ) -> std::meta::return_of<F> {
     return self->f(std::meta::Args(self->cap), args);
+}
+
+export generic CallableOnce {
+    generic_operator<CallOnce>;
+}
+
+export unit<F: CallableOnce, C> LambdaOnce {
+    f: F;
+    cap: C;
+}
+
+export func<F: CallableOnce, T: std::meta::Types> lambda_once(
+    f: F,
+    cap: std::meta::Tuple<T>
+) -> LambdaOnce<F, std::meta::Tuple<T>> {
+    return LambdaOnce::new(f, cap);
+}
+
+LambdaOnce<F, C>::func new(f: F, cap: C) -> LambdaOnce<F, C> {
+    return LambdaOnce { f, cap };
+}
+
+#[operator(CallOnce)]#
+api LambdaOnce<F, C>::func<F: CallableOnce> call(
+    mut self,
+    args: std::meta::Args
+) -> std::meta::return_of<F> {
+    return self.f(std::meta::Args(self.cap), args);
 }
 
 export macro func tuple!(args: std::meta::Args) -> std::meta::Tuple<args> {

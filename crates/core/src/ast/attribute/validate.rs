@@ -53,8 +53,7 @@ pub(crate) fn operator(
     returns: Option<TypeIndex>,
     operator: &mlc_syntax::operators::Operator,
     public: bool,
-    has_self: bool,
-    mutable: bool,
+    receiver: crate::parser::out::ReceiverKind,
     span: Span,
 ) -> bool {
     let Some((file, _)) = unit_origin(owner, symbols) else {
@@ -64,23 +63,29 @@ pub(crate) fn operator(
     let CompileType::Unit(unit) = symbols.get_type(owner).unqualified(symbols) else {
         unreachable!("validated Unit owner");
     };
+    use crate::parser::out::ReceiverKind;
+    let mutable = receiver.mutable();
     let reason = if file != config.file_id() {
         Some("declare the method in the Unit's defining module")
-    } else if !public || !has_self {
-        Some(if matches!(operator, Operator::Call) {
-            "Call requires a public method with a receiver"
+    } else if !public || !receiver.present() || (receiver.owned() && !operator.is_call()) {
+        Some(if operator.is_call() {
+            "call operators require a public method with a receiver"
         } else {
             "the method must be public and borrow self"
         })
+    } else if *operator == Operator::Call && receiver != ReceiverKind::Shared {
+        Some("Call requires $self")
+    } else if *operator == Operator::CallMut && receiver != ReceiverKind::Exclusive {
+        Some("CallMut requires $mut self")
+    } else if *operator == Operator::CallOnce && !receiver.owned() {
+        Some("CallOnce requires self or mut self")
     } else if !mutable && matches!(operator, mlc_syntax::operators::Operator::IndexMut) {
         Some("IndexMut requires $mut self")
     } else if !mutable && matches!(operator, Operator::DerefMut) {
         Some("DerefMut requires $mut self")
     } else if mutable
-        && !matches!(
-            operator,
-            Operator::IndexMut | Operator::DerefMut | Operator::Call
-        )
+        && !operator.is_call()
+        && !matches!(operator, Operator::IndexMut | Operator::DerefMut)
     {
         Some("the method must take $self")
     } else if unit
@@ -89,7 +94,7 @@ pub(crate) fn operator(
         .is_some_and(|application| application.concrete)
     {
         Some("overloads apply to the whole generic Unit")
-    } else if matches!(operator, Operator::Call) {
+    } else if operator.is_call() {
         None
     } else if matches!(operator, Operator::Dereference | Operator::DerefMut) {
         if !params.is_empty() {

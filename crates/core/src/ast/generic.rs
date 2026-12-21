@@ -118,6 +118,24 @@ fn supports_operator(
     symbols: &dyn Resolution,
 ) -> bool {
     use mlc_syntax::operators::Operator::*;
+    if op.is_call() {
+        if matches!(
+            symbols.get_type(ty).unqualified(symbols),
+            CompileType::Function(_)
+        ) {
+            return true;
+        }
+        let Some((index, generic)) = crate::ast::linear::build::call_target(ty, symbols) else {
+            return false;
+        };
+        use crate::parser::out::ReceiverKind;
+        return match symbols.get_interface(index, generic).receiver {
+            ReceiverKind::Shared => true,
+            ReceiverKind::Exclusive => matches!(op, CallMut | CallOnce),
+            ReceiverKind::Value | ReceiverKind::MutableValue => matches!(op, CallOnce),
+            ReceiverKind::None => false,
+        };
+    }
     if let Some((file, name)) = crate::ast::attribute::validate::unit_origin(ty, symbols) {
         return matches!(
             symbols
@@ -129,13 +147,12 @@ fn supports_operator(
         );
     }
     match symbols.get_type(ty).unqualified(symbols) {
-        CompileType::Function(_) => matches!(op, Call),
         CompileType::List(_) => matches!(op, Index | IndexMut),
         CompileType::Ref(r) => {
             matches!(op, Index | Dereference) || (matches!(op, IndexMut | DerefMut) && r.mut_base)
         }
         Base(_) if ty.is_integer(symbols) || ty.is_float(symbols) => {
-            !matches!(op, Index | IndexMut | Dereference | DerefMut | Call)
+            !matches!(op, Index | IndexMut | Dereference | DerefMut)
         }
         Base(_) | Enum(_) => matches!(op, Equal | NotEqual),
         _ => false,

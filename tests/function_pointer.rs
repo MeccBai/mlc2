@@ -44,13 +44,13 @@ unit Holder<F> { pub callback:F; };
 generic Callable { generic_operator<Call>; }
 func<F:Callable> invoke(f:F)->i32 { return f(4,7); }
 unit Counter {pub count:i32;}
-#[operator(Call)]#
+#[operator(CallMut)]#
 pub Counter::func next($mut self)->i32 {self->count+=1;return self->count;}
 unit Offset {pub n:i32;}
 #[operator(Call)]#
 pub Offset::func sum($self,a:i32,b:i32)->i32 {return self->n+a+b;}
 unit Once {pub n:i32;}
-#[operator(Call)]#
+#[operator(CallOnce)]#
 pub Once::func take(self)->i32{return self.n;}
 func factory()->Offset{return Offset{1};}
 func<F> check_holder(ptr:F)->i32 {

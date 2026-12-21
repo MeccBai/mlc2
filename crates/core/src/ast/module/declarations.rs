@@ -213,7 +213,13 @@ pub(super) fn parse(
                     };
                     let (_, owner) =
                         unit_origin(symbol.owner, symbols).expect("validated operator owner");
-                    Some((owner.to_owned(), operator.clone()))
+                    // All receiver modes share one invocation slot and signature.
+                    let slot = if operator.is_call() {
+                        mlc_syntax::operators::Operator::Call
+                    } else {
+                        operator.clone()
+                    };
+                    Some((owner.to_owned(), slot))
                 });
                 if let Some((owner, operator)) = &key
                     && !matches!(

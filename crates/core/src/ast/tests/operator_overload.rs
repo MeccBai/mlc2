@@ -128,8 +128,8 @@ func main() {var a=Box<i32>{1};var b=Box<i32>{2};a+b;}
 fn call_operator_uses_method_receivers_and_arguments() {
     for source in [
         "unit Adder{pub n:i32;}#[operator(Call)]# pub Adder::func invoke($self,x:i32)->i32{return self->n+x;} func main()->i32{val f=Adder{1};return f(2);}",
-        "unit A{}#[operator(Call)]# pub A::func run(self){} func main(){val a=A{};a();}",
-        "unit A{}#[operator(Call)]# pub A::func run($mut self,env key:i32)->i32{return key;}func main(){var a=A{};anonymous env(key=2){a();}}",
+        "unit A{}#[operator(CallOnce)]# pub A::func run(self){} func main(){val a=A{};a();}",
+        "unit A{}#[operator(CallMut)]# pub A::func run($mut self,env key:i32)->i32{return key;}func main(){var a=A{};anonymous env(key=2){a();}}",
         "unit A{}#[operator(Call)]# pub A::func<T> run($self,x:T)->T{return x;}func main(){val a=A{};a(2);}",
         "generic Callable {generic_operator<Call>;} func<F:Callable> apply(f:F)->i32{return f(2);}func id(n:i32)->i32{return n;}func main()->i32{return apply(function_get(id));}",
     ] {
@@ -137,7 +137,12 @@ fn call_operator_uses_method_receivers_and_arguments() {
     }
     for source in [
         "unit A{}#[operator(Call)]# pub A::func run(){}",
-        "unit A{}#[operator(Call)]# pub A::func run($self){}#[operator(Call)]# pub A::func run2(self){}",
+        "unit A{}#[operator(Call)]# pub A::func run(self){}",
+        "unit A{}#[operator(CallMut)]# pub A::func run($self){}",
+        "unit A{}#[operator(CallOnce)]# pub A::func run($mut self){}",
+        "unit A{}#[operator(CallMut)]# pub A::func run($mut self){}func main(){val a=A{};a();}",
+        "unit A{}#[operator(Call),operator(CallMut)]# pub A::func run($self){}",
+        "unit A{}#[operator(Call)]# pub A::func run($self){}#[operator(CallOnce)]# pub A::func run2(self){}",
         "unit A{}#[operator(Call)]# pub A::func run($mut self){}func main(){val a=A{};a();}",
         "unit A{}#[operator(Call)]# pub A::func run($self,n:i32){}func main(){val a=A{};a();}",
         "generic Callable{generic_operator<Call>;}func<F:Callable> take(f:F){}func main(){take(1);}",
@@ -298,4 +303,25 @@ func<T:Read> value(c:T)->i32 { anonymous env(scale=2) {return $c;} }
 func main()->i32 {return value(Cell{1});}
 "#,
     );
+}
+
+#[test]
+fn callable_capabilities_only_weaken() {
+    let modes = [
+        ("Call", "$self"),
+        ("CallMut", "$mut self"),
+        ("CallOnce", "self"),
+    ];
+    for (level, (op, receiver)) in modes.iter().enumerate() {
+        for (need, (bound, _)) in modes.iter().enumerate() {
+            let source = format!(
+                "unit A{{}} #[operator({op})]# pub A::func run({receiver}){{}} generic C{{generic_operator<{bound}>;}} func<F:C> accept(f:F){{}} func main(){{accept(A{{}});}}"
+            );
+            if level <= need {
+                valid(&source);
+            } else {
+                invalid_semantics(&source);
+            }
+        }
+    }
 }

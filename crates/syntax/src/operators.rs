@@ -41,9 +41,15 @@ pub enum Operator {
     DerefMut,
     /// Invocation on a callable value.
     Call,
+    CallMut,
+    CallOnce,
 }
 
 impl Operator {
+    pub fn is_call(&self) -> bool {
+        matches!(self, Self::Call | Self::CallMut | Self::CallOnce)
+    }
+
     /// Larger values bind more tightly. Binary operators are left associative.
     pub fn precedence(&self) -> u8 {
         use Operator::*;

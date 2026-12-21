@@ -167,7 +167,12 @@ pub fn expand_indexed(
                     }
                 }
                 TempGlobalStmt::Interface(f)
-                    if f.symbol.attributes.iter().any(|a| a == "operator(Call)") =>
+                    if f.symbol.attributes.iter().any(|a| {
+                        matches!(
+                            a.as_str(),
+                            "operator(Call)" | "operator(CallMut)" | "operator(CallOnce)"
+                        )
+                    }) =>
                 {
                     if let Some((path, _)) = &f.symbol.owner {
                         let (key, _) = ex.aliases.resolve(target.module_name, path)?;

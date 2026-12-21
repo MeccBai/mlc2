@@ -137,6 +137,25 @@ func main()->i32{val t=Repeat<i32>{Pair{21,21}};return t.pair.a+t.pair.b-42;}"#,
         Some("Generic argument count mismatch"),
     );
 }
+
+#[test]
+fn once_moves_bound_resources() {
+    let source = r#"import std;
+import std::mem;
+func consume(x:res $mut i32)->i32{return $x;}
+#[unsafe]#
+func main()->i32{
+    val owner:res=std::mem::alloc<i32>(1);
+    $owner=42;
+    val take=std::lambda_once(function_get(consume),std::tuple!(owner));
+    return take()-42;
+}"#;
+    check(source, None);
+    check(
+        &source.replace("return take()", "take();return take()"),
+        Some("Use of a moved value"),
+    );
+}
 #[test]
 fn anonymous_functions() {
     check(
@@ -150,7 +169,7 @@ func main()->i32{
         val square=(a:i32)->i32{return a*a;};
         return square(x);
     };
-    var linear=std::lambda(
+    val linear=std::lambda(
         (a:i32,b:i32,x:i32)->i32{return a*x+b;},
         std::tuple!(2,3)
     );
@@ -234,11 +253,11 @@ import std::meta;
 func main()->i32{
     val inner=std::lambda((a:i32,b:i32,c:i32)->i32{return a+b+c;},std::tuple!(10));
     val middle=std::lambda(inner,std::tuple!(12));
-    var outer=std::lambda(middle,std::tuple!(20));
+    val outer=std::lambda(middle,std::tuple!(20));
     if outer()!=42{return 1;}
     val add=std::lambda((a:i32,b:i32)->i32{return a+b;},std::tuple!(10));
-    var apply=std::lambda(
-        (var f:std::Lambda<func(i32,i32)->i32,std::meta::Tuple<i32>>,x:i32)->i32{return f(x);},
+    val apply=std::lambda(
+        (f:std::Lambda<func(i32,i32)->i32,std::meta::Tuple<i32>>,x:i32)->i32{return f(x);},
         std::tuple!(add)
     );
     return apply(32)-42;
@@ -257,7 +276,7 @@ api Answer::func answer($self,args:std::meta::Args)->i32{return 42;}
 "#;
     check(
         &format!(
-            "{source}func main()->i32{{var f=std::lambda(Answer{{}},std::tuple!(1));return f(true)-42;}}"
+            "{source}func main()->i32{{val f=std::lambda(Answer{{}},std::tuple!(1));return f(true)-42;}}"
         ),
         None,
     );
@@ -279,14 +298,43 @@ api Offset::func add($self,a:i32)->i32{return self->n+a;}
 func bump(x:$mut i32){$x+=1;}
 func add(a:i32,b:i32)->i32{return a+b;}
 func main()->i32{
-    var x=std::lambda(function_get(add),std::tuple!(40));
-    var y=std::lambda(function_get(add),std::tuple!(21,21));
-    var z=std::lambda(Offset{40},std::tuple!());
-    var inc=std::lambda(function_get(bump),std::tuple!());
+    val x=std::lambda(function_get(add),std::tuple!(40));
+    val y=std::lambda(function_get(add),std::tuple!(21,21));
+    val z=std::lambda(Offset{40},std::tuple!());
+    val inc=std::lambda(function_get(bump),std::tuple!());
     var n=1;
     inc(@mut n);
     if z(n)!=42{return 1;}
     return x(n)-y();
+}"#,
+        None,
+    );
+}
+
+#[test]
+fn callable_receiver_modes() {
+    check(
+        r#"import std;
+export unit Counter {pub n:i32;}
+#[operator(CallMut)]#
+api Counter::func next($mut self,step:i32)->i32{self->n+=step;return self->n;}
+export unit Finish {pub n:i32;}
+#[operator(CallOnce)]#
+api Finish::func finish(self,x:i32)->i32{return self.n+x;}
+func main()->i32{
+    val add=std::lambda((x:i32,y:i32)->i32{return x+y;},std::tuple!(10));
+    if add(2)!=12{return 1;}
+    var a=std::lambda_mut(add,std::tuple!(2));
+    if a()!=12{return 2;}
+    var c=std::lambda_mut(Counter{5},std::tuple!(2));
+    if c()!=7{return 3;}
+    if c()!=9{return 4;}
+    val last=std::lambda_once(c,std::tuple!());
+    if last()!=11{return 5;}
+    val finish=std::lambda_once(Finish{40},std::tuple!(2));
+    if finish()!=42{return 6;}
+    val once=std::lambda_once((n:i32)->i32{return n;},std::tuple!(42));
+    return once()-42;
 }"#,
         None,
     );

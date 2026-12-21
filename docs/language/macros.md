@@ -207,7 +207,7 @@ func main() -> i32 {
 
 ### 可调用对象的签名
 
-`std::meta::return_of<F>` 取得返回类型，`std::meta::args_of<F>` 取得参数类型序列，可用在 Tuple 或函数指针参数列表里。签名来自函数指针或 Unit 的 `#[operator(Call)]#` 方法，不包含接收者。两项查询只提取类型，不用于重建生命周期契约。
+`std::meta::return_of<F>` 取得返回类型，`std::meta::args_of<F>` 取得参数类型序列，可用在 Tuple 或函数指针参数列表里。签名来自函数指针或 Unit 的 `Call`、`CallMut` 或 `CallOnce` 方法，不包含接收者。两项查询只提取类型，不用于重建生命周期契约。
 
 ```mml
 import std::meta;
@@ -233,13 +233,21 @@ func main() -> i32 {
 
 ### 手动绑定参数
 
-`std::lambda(f, tuple)` 将回调和前置参数保存在 `std::Lambda` 中。每次调用先传入 Tuple 的字段，再传入现场实参。调用需要可变绑定，捕获字段遵循普通移动和借用规则。
+`std::lambda(f, tuple)` 将回调和前置参数保存在 `std::Lambda` 中。每次调用先传入 Tuple 的字段，再传入现场实参。绑定字段遵循普通移动和借用规则。
+
+| 构造函数 | 返回类型 | 回调约束 | 调用方式 |
+|---|---|---|---|
+| `std::lambda` | `std::Lambda` | `std::Callable` | 共享借用，可用 `val` 重复调用 |
+| `std::lambda_mut` | `std::LambdaMut` | `std::CallableMut` | 独占借用，用 `var` 保存可变状态 |
+| `std::lambda_once` | `std::LambdaOnce` | `std::CallableOnce` | 按值传入，可移动绑定的资源 |
+
+`CallOnce` 遵循普通的按值传参规则。绑定了资源时，调用会移走资源，再次使用原值会报错。整个对象可复制时，每次调用可以使用一份副本。
 
 ```mml
 import std;
 
 func main() -> i32 {
-    var plus_two = std::lambda(
+    val plus_two = std::lambda(
         (a: i32, b: i32) -> i32 { return a + b; },
         std::tuple!(2)
     );

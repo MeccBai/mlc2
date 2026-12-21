@@ -442,25 +442,32 @@ impl InterfaceSymbol {
                 name_span,
             );
         }
-        if let Some(operator) = attributes.iter().find_map(|attribute| match attribute {
+        let mut operators = attributes.iter().filter_map(|attribute| match attribute {
             FuncAttribute::Operator(operator) => Some(operator),
             _ => None,
-        }) && !config.is_poisoned()
+        });
+        if let Some(operator) = operators.next()
+            && !config.is_poisoned()
         {
-            exported = attribute::validate::operator(
-                config,
-                symbols,
-                owner,
-                &params[..params.len() - environment],
-                ret_type,
-                operator,
-                public,
-                prototype.receiver.present()
-                    && (!prototype.receiver.owned()
-                        || matches!(operator, mlc_syntax::operators::Operator::Call)),
-                prototype.receiver.mutable(),
-                name_span,
-            );
+            if operators.next().is_some() {
+                attribute::invalid_operator(
+                    config,
+                    name_span,
+                    "a method can implement only one operator",
+                );
+            } else {
+                exported = attribute::validate::operator(
+                    config,
+                    symbols,
+                    owner,
+                    &params[..params.len() - environment],
+                    ret_type,
+                    operator,
+                    public,
+                    prototype.receiver,
+                    name_span,
+                );
+            }
         }
         let name = if owner.is_empty() {
             name

@@ -210,8 +210,6 @@ pub(crate) fn is_call_bound(requirement: &crate::ast::generic::Constraints) -> b
     use crate::ast::generic::{Constraints, GenericTypeRequire};
     matches!(
         requirement,
-        Constraints::Type(GenericTypeRequire::Operator(
-            mlc_syntax::operators::Operator::Call
-        ))
+        Constraints::Type(GenericTypeRequire::Operator(op)) if op.is_call()
     )
 }

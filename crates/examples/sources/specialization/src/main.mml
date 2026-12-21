@@ -14,7 +14,7 @@ func main() -> i32 {
     val sale = Offer<i32, Discount::Percent> { 20, 30 };
 
     // std::lambda returns a std::Lambda with price bound to the first argument.
-    var after = std::lambda(
+    val after = std::lambda(
         (base: i32, saving: i32) -> i32 { return base - saving; },
         std::tuple!(price)
     );

@@ -290,12 +290,20 @@ func main() -> i32 {
 
 ### 括号重载
 
-`#[operator(Call)]#` 让 Unit 的实例可以像函数一样调用。每个 Unit 只能绑定一个公开方法。方法名自定，参数数量、泛型、尾部 `env` 参数和返回类型沿用普通方法的规则。
+Unit 可以像函数一样调用。每个 Unit 只能从下表中选择一种运算符，绑定一个公开方法。
+
+| 运算符 | 接收者 | 满足的标准库约束 |
+|---|---|---|
+| `Call` | `$self` | `Callable`、`CallableMut`、`CallableOnce` |
+| `CallMut` | `$mut self` | `CallableMut`、`CallableOnce` |
+| `CallOnce` | `self` 或 `mut self` | `CallableOnce` |
+
+方法名自定，参数数量、泛型、尾部 `env` 参数和返回类型沿用普通方法的规则。
 
 ```rust
 unit Counter { pub count: i32; }
 
-#[operator(Call)]#
+#[operator(CallMut)]#
 pub Counter::func next($mut self) -> i32 {
     self->count += 1;
     return self->count;
@@ -310,7 +318,7 @@ func main() -> i32 {
 
 这里的 `counter()` 等价于 `counter.next()`。用 `$self` 共享借用，用 `$mut self` 独占借用，用 `self` 按值传入。返回引用遵循方法签名上的生命周期契约。
 
-`generic_operator<Call>` 接受绑定了该运算符的 Unit 和函数指针。实例化时检查具体调用的参数和返回类型。可调用的字段、数组元素和其他调用的结果也能直接写成 `obj.callback(x)`、`callbacks[i](x)`、`factory()(x)`。
+`generic_operator<Call>`、`generic_operator<CallMut>` 和 `generic_operator<CallOnce>` 按上表检查。函数指针满足全部三种约束。实例化时检查具体调用的参数和返回类型。可调用的字段、数组元素和其他调用的结果也能直接写成 `obj.callback(x)`、`callbacks[i](x)`、`factory()(x)`。
 
 ### 解引用与箭头访问
 
@@ -820,7 +828,7 @@ import std;
 
 func main() -> i32 {
     val scale = 2;
-    var linear = std::lambda(
+    val linear = std::lambda(
         (a: i32, b: i32, x: i32) -> i32 { return a * x + b; },
         std::tuple!(scale, 3)
     );
