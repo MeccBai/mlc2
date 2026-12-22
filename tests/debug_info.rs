@@ -5,7 +5,7 @@ use std::{
     path::Path,
     process::{Command, Output},
 };
-const SOURCE: &str = "import std;\nfunc<T> id(x:T)->T{return x;}\nfunc value()->i32{return 3;}\nfunc add(a:i32,b:i32)->i32{return a+b;}\nfunc main()->i32{\nvar a=id(1);\nvar b=id(1.5);\nvar c=a |> add(value());\nstd::println!(\"{}\",c);\nreturn c-4+flow();\n}\nfunc flow()->i32{\nvar x=0;\nwhile(x<2){x=x+1;}\nfor i in std::range(cast<u64>(0),cast<u64>(2)){x=x+cast<i32>(i);}\nif(x==3){return 0;}\nreturn 1;\n}\n";
+const SOURCE: &str = "import std;\nfunc<T> id(x:T)->T{return x;}\nfunc value()->i32{return 3;}\nfunc add(a:i32,b:i32)->i32{return a+b;}\nfunc main()->i32{\nvar a=id(1);\nvar b=id(1.5);\nvar c=a | add(value());\nstd::println!(\"{}\",c);\nreturn c-4+flow();\n}\nfunc flow()->i32{\nvar x=0;\nwhile(x<2){x=x+1;}\nfor i in std::range(cast<u64>(0),cast<u64>(2)){x=x+cast<i32>(i);}\nif(x==3){return 0;}\nreturn 1;\n}\n";
 fn invoke(root: &Path, args: &[&str]) -> Output {
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root)
@@ -177,7 +177,7 @@ fn project_mode_pdb_and_cache_are_consistent() {
 fn lldb_steps_into_shared_generic_sources_and_skips_pipeline_stages() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
-    fs::write(root.path().join("main.mml"), "import std; func<T> id(x:T)->T {\n    return x;\n}\nfunc value()->i32 { return 3; }\nfunc add(a:i32,b:i32)->i32 { return a+b; }\nfunc main()->i32 {\n    var a=id(1);\n    var b=id(1.5);\n    var c=a |> add(value());\n    var d=add(c,0);\n    std::println!(\"{}\",d);\n    return d-4;\n}\n").unwrap();
+    fs::write(root.path().join("main.mml"), "import std; func<T> id(x:T)->T {\n    return x;\n}\nfunc value()->i32 { return 3; }\nfunc add(a:i32,b:i32)->i32 { return a+b; }\nfunc main()->i32 {\n    var a=id(1);\n    var b=id(1.5);\n    var c=a | add(value());\n    var d=add(c,0);\n    std::println!(\"{}\",d);\n    return d-4;\n}\n").unwrap();
     invoke(
         root.path(),
         &[
@@ -259,10 +259,10 @@ func twice(x:i32)->i32 {return x*2;}
 func consume(x:i32) {}
 #[unsafe]# func main()->i32 {
     val callback=function_get(twice);
-    var a={callback,3} |> function_call;
-    var p=Pair{a,4,5} |> identity;
-    a |> consume;
-    const_c_str("%d\n") |> c_std::io::printf(p.x+p.y+p.z);
+    var a={callback,3} | function_call;
+    var p=Pair{a,4,5} | identity;
+    a | consume;
+    const_c_str("%d\n") | c_std::io::printf(p.x+p.y+p.z);
     return p.x+p.y+p.z-15;
 }
 "#,

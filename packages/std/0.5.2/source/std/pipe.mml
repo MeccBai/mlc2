@@ -19,7 +19,7 @@ import std::utils;
 export using _ = std::collection::iter::Lazy;
 using _ = {std::utils::Option, std::utils::None, std::utils::CallableMut, std::meta::Tuple};
 
-export unit Map<I, F, T> {
+export unit Map<I, F:CallableMut, T> {
     pub using Item = std::meta::return_of<F>;
     source: I;
     callback: F;

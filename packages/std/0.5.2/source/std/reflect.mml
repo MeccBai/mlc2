@@ -33,7 +33,7 @@ export macro<T> func dump!($self) {
     static for member in std::meta::members_of<T>() {
         {
             member.type,std::fmt::Display
-        } |> std::meta::require_ref_check |> std::meta::assert;
+        } | std::meta::require_ref_check | std::meta::assert;
 
         std::fmt::print!("{}:{} ",
             std::meta::str(member.name),
@@ -60,7 +60,7 @@ export macro<T> func format!($self) -> std::base::String {
 
         {
             member.type,std::fmt::Display
-        } |> std::meta::require_ref_check |> std::meta::assert;
+        } | std::meta::require_ref_check | std::meta::assert;
 
         format_str.concat(std::fmt::format!("{}:{} ",
             std::meta::str(member.name),

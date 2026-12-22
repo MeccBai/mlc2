@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn lowers_pipe_to_free_function_call() {
-    let source = "func main() { var result = {1, 2} |> std::sum(3); }";
+    let source = "func main() { var result = {1, 2} | std::sum(3); }";
     let module = parse_ok(source);
     let TempGlobalStmt::Func(function) = &module[0].0 else {
         panic!("expected a function");
@@ -28,8 +28,16 @@ fn lowers_pipe_to_free_function_call() {
 }
 
 #[test]
+fn pipe_is_contextual_and_distinct_from_logical_or() {
+    parse_ok("union U=i32|bool; func f(a:bool,b:bool){val result=a||b|first|second;}");
+    let old = "func f(){val result=1 |> first;}";
+    let lexed = tokenize(old).unwrap();
+    assert!(!parse(&lexed.tokens, old.len()).1.is_empty());
+}
+
+#[test]
 fn rejects_member_function_pipeline() {
-    let source = "func main() { x |> object.f(a); }";
+    let source = "func main() { x | object.f(a); }";
     let lexed = tokenize(source).unwrap();
     let (_, errors) = parse(&lexed.tokens, source.len());
     assert!(!errors.is_empty());

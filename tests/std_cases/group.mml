@@ -38,7 +38,7 @@ func main() -> i32 {
     val left = std::vec!(1, 2);
     var right = std::vec!(10, 20, 30);
     std::pipe::group!(left.iter(), right.iter_mut())
-        |> std::pipe::for_each((row: std::meta::Tuple<$i32, $mut i32>) {
+        | std::pipe::for_each((row: std::meta::Tuple<$i32, $mut i32>) {
             val n = $row._0;
             $row._1 += n;
         });
@@ -54,9 +54,9 @@ func main() -> i32 {
     }
     if $b.at(0) != 111 { return 1; }
     val f = (n:u64) -> i32 { return cast<i32>(n) + 7; };
-    val mapped = std::range(0, 3) |> std::pipe::map(f);
+    val mapped = std::range(0, 3) | std::pipe::map(f);
     val rows = std::pipe::group!(std::range(0, 3), std::range(5, 7), std::range(10, 20), mapped)
-        |> std::Vec::from_iter;
+        | std::Vec::from_iter;
     if rows.len() != 2 { return 2; }
     val last = rows.at(1);
     if last->_0 != 1 || last->_1 != 6 || last->_2 != 11 || last->_3 != 8 { return 3; }

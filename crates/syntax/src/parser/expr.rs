@@ -513,7 +513,7 @@ where
             .map_with(|target, extra| (target, extra.span()));
 
         logical_or.foldl_with(
-            keyword(Token::Pipe).ignore_then(pipe_target).repeated(),
+            operator(Token::Pipe).ignore_then(pipe_target).repeated(),
             |input, ((callee, explicit_args), callee_span), extra| {
                 let mut args = match input {
                     (

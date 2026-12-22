@@ -201,19 +201,19 @@ fn functions_and_generic_instances_use_definition_ranges() {
 
 #[test]
 fn pipeline_calls_retain_each_lowered_expression_range() {
-    let source = "func id(x:i32)->i32{return x;}func main(){var result=1 |> id |> id;}";
+    let source = "func id(x:i32)->i32{return x;}func main(){var result=1 | id | id;}";
     let ast = valid(source);
     let expression = &declaration(&ast, "result").1.source;
     assert_eq!(
         &source[operand_span(expression).into_range()],
-        "1 |> id |> id"
+        "1 | id | id"
     );
     let OperandSource::Call { values: outer, .. } = expression else {
         panic!()
     };
     assert_eq!(
         &source[operand_span(&outer[0].source).into_range()],
-        "1 |> id"
+        "1 | id"
     );
     let OperandSource::Call { values: inner, .. } = &outer[0].source else {
         panic!()

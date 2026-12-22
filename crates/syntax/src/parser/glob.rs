@@ -171,7 +171,7 @@ where
             operator(Token::Assign)
                 .ignore_then(
                     type_parser()
-                        .separated_by(operator(Token::UnionBar))
+                        .separated_by(operator(Token::Pipe))
                         .at_least(2)
                         .collect::<Vec<_>>(),
                 )

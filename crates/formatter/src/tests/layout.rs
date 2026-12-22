@@ -54,16 +54,16 @@ fn generics_use_ast_roles_without_changing_comparisons() {
 
 #[test]
 fn short_initializers_and_arrays_remain_inline() {
-    let output = stable("func main(){var p=One{1,2,3};var a=[1,2,3];{1,2,3}|>one;}");
+    let output = stable("func main(){var p=One{1,2,3};var a=[1,2,3];{1,2,3}|one;}");
     assert!(output.contains("One {1, 2, 3};"), "{output}");
     assert!(output.contains("[1, 2, 3]"), "{output}");
-    assert!(output.contains("{1, 2, 3} |> one;"), "{output}");
+    assert!(output.contains("{1, 2, 3} | one;"), "{output}");
 }
 
 #[test]
 fn initializers_pack_complete_elements_and_keep_nested_call_attached() {
     let output = stable(
-        "func main(){add(One{aaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbb,cccccccccccccccccc,dddddddddddddddddd});var a=[aaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbb,cccccccccccccccccc,dddddddddddddddddd];{aaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbb,cccccccccccccccccc,dddddddddddddddddd}|>one;}",
+        "func main(){add(One{aaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbb,cccccccccccccccccc,dddddddddddddddddd});var a=[aaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbb,cccccccccccccccccc,dddddddddddddddddd];{aaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbb,cccccccccccccccccc,dddddddddddddddddd}|one;}",
     );
     assert!(
         output.contains(
@@ -77,7 +77,7 @@ fn initializers_pack_complete_elements_and_keep_nested_call_attached() {
         ),
         "{output}"
     );
-    assert!(output.contains("\n    {\n        aaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbb,\n        cccccccccccccccccc, dddddddddddddddddd\n    } |> one;"), "{output}");
+    assert!(output.contains("\n    {\n        aaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbb,\n        cccccccccccccccccc, dddddddddddddddddd\n    } | one;"), "{output}");
 }
 
 #[test]
@@ -170,14 +170,14 @@ fn long_expressions_and_conditions_break_before_operators() {
 #[test]
 fn long_access_chains_and_pipelines_break_before_the_separator() {
     let output = stable(
-        "func f(){var x=extended_receiver_name.field_name().other_field();var y=extended_receiver_name |> first_operation |> second_operation;}",
+        "func f(){var x=extended_receiver_name.field_name().other_field();var y=extended_receiver_name | first_operation | second_operation;}",
     );
     assert!(
         output.contains("extended_receiver_name.field_name()\n        .other_field()"),
         "{output}"
     );
     assert!(
-        output.contains("extended_receiver_name |> first_operation\n        |> second_operation"),
+        output.contains("extended_receiver_name | first_operation\n        | second_operation"),
         "{output}"
     );
 }

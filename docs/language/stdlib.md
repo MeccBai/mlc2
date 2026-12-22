@@ -28,10 +28,10 @@ using _ = {std::pipe::chain, std::pipe::map, std::pipe::first};
 func main() -> i32 {
     val square = (x:u64) -> u64 { return x * x; };
     val values = std::range(1, 3)
-        |> chain(std::range(3, 100))
-        |> map(square)
-        |> first(3)
-        |> std::Vec::from_iter;
+        | chain(std::range(3, 100))
+        | map(square)
+        | first(3)
+        | std::Vec::from_iter;
     std::reflect::dump_items(values.iter());
     return 0;
 }

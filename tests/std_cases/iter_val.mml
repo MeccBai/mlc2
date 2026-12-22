@@ -31,7 +31,7 @@ func main() -> i32 {
     if total != 54 { return 4; }
     val a = std::vec!(1,2,3);
     val b = std::vec!(4,5);
-    val pairs = a.iter_val() |> std::pipe::zip(b.iter_val()) |> std::Vec::from_iter;
+    val pairs = a.iter_val() | std::pipe::zip(b.iter_val()) | std::Vec::from_iter;
     if pairs.len() != 2 || pairs.at(1)->_0 != 2 || pairs.at(1)->_1 != 5 { return 5; }
     var seq = std::range(0, 3);
     if seq.get_value() != 0 { return 6; }

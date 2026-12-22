@@ -53,8 +53,8 @@ func main() -> i32 {
     val a = std::vec!(1, 2, 3);
     val b = std::vec!(4, 5);
     val pairs = a.iter_val()
-        |> std::pipe::zip(b.iter_val())
-        |> std::Vec::from_iter;
+        | std::pipe::zip(b.iter_val())
+        | std::Vec::from_iter;
     return pairs.at(1)->_1 - 5;
 }
 ```
@@ -73,7 +73,7 @@ func main() -> i32 {
     val a = std::vec!(1, 2, 3);
     val b = std::vec!(4, 5);
     val rows = std::pipe::group!(a.iter_val(), b.iter_val(), std::range(10, 20))
-        |> std::Vec::from_iter;
+        | std::Vec::from_iter;
     val last = rows.at(1);
     // 两行，最后一行是 (2, 5, 11)
     return last->_0 + last->_1 - 7;

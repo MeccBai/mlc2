@@ -46,8 +46,6 @@ pub enum Token {
     #[token("#")]
     Hash,
     #[token("|")]
-    UnionBar,
-    #[token("|>")]
     Pipe,
     #[token("::")]
     ColonColon,
@@ -212,7 +210,7 @@ impl Token {
                 | Token::AddressOf
                 | Token::Dereference
                 | Token::Association
-                | Token::UnionBar
+                | Token::Pipe
                 | Token::Question
                 | Token::Arrow
                 | Token::Dot

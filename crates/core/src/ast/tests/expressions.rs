@@ -67,11 +67,11 @@ valid_case!(
 );
 valid_case!(
     pipeline_free_function,
-    "func identity(x:i32) -> i32 { return x; } func main() { var value = 1 |> identity |> identity; }"
+    "func identity(x:i32) -> i32 { return x; } func main() { var value = 1 | identity | identity; }"
 );
 valid_case!(
     pipeline_argument_group,
-    "func add(a:i32,b:i32) -> i32 { return a + b; } func main() { var value = {1,2} |> add; }"
+    "func add(a:i32,b:i32) -> i32 { return a + b; } func main() { var value = {1,2} | add; }"
 );
 
 semantic_case!(unknown_variable, "func main() { var a = missing; }");
@@ -115,7 +115,7 @@ semantic_case!(
 
 syntax_case!(
     member_pipeline_is_forbidden,
-    "func main() { var a = 1 |> object.method(); }"
+    "func main() { var a = 1 | object.method(); }"
 );
 syntax_case!(
     empty_index_is_forbidden,

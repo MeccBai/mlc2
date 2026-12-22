@@ -32,7 +32,7 @@ valid_case!(
 );
 valid_case!(
     pipeline_fixed_arguments_are_checked,
-    "func add(a:i32,b:i32) -> i32 { return a + b; } func main() { var a = {1,2} |> add; }"
+    "func add(a:i32,b:i32) -> i32 { return a + b; } func main() { var a = {1,2} | add; }"
 );
 valid_case!(
     generic_variadic_fixed_prefix,
@@ -65,11 +65,11 @@ semantic_case!(
 );
 semantic_case!(
     pipeline_argument_count_is_checked,
-    "func run(a:i32,b:i32) {} func main() { 1 |> run; }"
+    "func run(a:i32,b:i32) {} func main() { 1 | run; }"
 );
 semantic_case!(
     pipeline_argument_type_is_checked,
-    "func run(a:i32) {} func main() { true |> run; }"
+    "func run(a:i32) {} func main() { true | run; }"
 );
 semantic_case!(
     generic_call_argument_count_is_checked,

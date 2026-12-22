@@ -194,7 +194,7 @@ cast<T>(value) 表示主动转换，不按目标数值范围拒绝输入；它�
 | 相等比较        | ==、!=                                                    |
 | 短路与          | &&                                                        |
 | 短路或          | \|\|                                                      |
-| 管道            | \|>                                                       |
+| 管道            | \|                                                       |
 
 同级二元运算左结合，括号改变结合次序。比较返回 bool，&& / || 保持短路求值。
 
@@ -515,6 +515,7 @@ func main() -> i32 {
 
 ## 12. 管道
 
+表达式中的 `|` 表示管道，优先级低于逻辑或 `||`。在 Union 声明中，`|` 分隔候选类型。
 管道是普通调用的语法糖，不创建独立的运行时对象。
 单值置于显式参数之前；无类型 {...} 会拆成多个调用参数。可以连续连接。
 
@@ -522,9 +523,9 @@ func main() -> i32 {
 func add(a:i32,b:i32) -> i32 { return a + b; }
 func twice(value:i32) -> i32 { return value * 2; }
 func main() -> i32 {
-    var a = 3 |> twice;
-    var b = 3 |> add(4);
-    var c = {2,5} |> add |> twice;
+    var a = 3 | twice;
+    var b = 3 | add(4);
+    var c = {2,5} | add | twice;
     return a + b + c;
 }
 ```
@@ -546,10 +547,10 @@ func main() -> i32 {
     val twice = (n:u64) -> u64 { return n * 2; };
     val large = (n:$u64) -> bool { return $n > 10; };
     val items = std::range(0, 100)
-        |> map(twice)
-        |> filter(large)
-        |> first(5)
-        |> std::Vec::from_iter;
+        | map(twice)
+        | filter(large)
+        | first(5)
+        | std::Vec::from_iter;
     // 12, 14, 16, 18, 20
     return cast<i32>($items.at(0)) - 12;
 }
@@ -577,11 +578,11 @@ func main() -> i32 {
 | `fold(initial, combine)` | 从初值开始，逐项计算 `combine(acc, item)`，累积类型可以和元素不同 | 初值 |
 | `reduce(combine)` | 用第一项作初值，返回 `Option<T>` | `None` |
 
-例如 `std::range(3, 6) |> std::pipe::enumerate |> std::HashMap::from_iter` 用索引 0、1、2 作键，值依次为 3、4、5。无额外参数的管道阶段可以直接写函数名。
+例如 `std::range(3, 6) | std::pipe::enumerate | std::HashMap::from_iter` 用索引 0、1、2 作键，值依次为 3、4、5。无额外参数的管道阶段可以直接写函数名。
 
 同时组合两个或更多迭代器可以用 [`std::pipe::group!`](collections-extra.md#多路分组)。每行得到一个扁平的 Tuple，长度由最短的输入决定。
 
-`map` 和 `filter` 接受可重复调用的函数、Lambda 和实现 `CallableMut` 的对象。`Vec::from_iter` 按顺序保存元素，`HashMap::from_iter` 只接受二元 Tuple，重复键保留最后一个值。例如 `keys |> std::pipe::zip(values) |> std::HashMap::from_iter`。用字面量建表请使用 `std::hash_map!`，旧的 `std::map!` 别名已移除。
+`map` 和 `filter` 接受可重复调用的函数、Lambda 和实现 `CallableMut` 的对象。`Vec::from_iter` 按顺序保存元素，`HashMap::from_iter` 只接受二元 Tuple，重复键保留最后一个值。例如 `keys | std::pipe::zip(values) | std::HashMap::from_iter`。用字面量建表请使用 `std::hash_map!`，旧的 `std::map!` 别名已移除。
 
 自定义迭代器只需要提供公开的 `next($mut self) -> std::Option<T>` 即可满足 `std::pipe::Lazy<T>`。手动调用 `next()` 时用 `var` 绑定迭代器。`range` 按值产出 `u64`，`v.iter()` 产出 `$T`，`v.iter_mut()` 产出 `$mut T`，已有的借用规则仍然适用。如果容器可以直接消费，使用 `v.iter_val()` 按值移出元素。要在保留原容器时复制数字，可以先用 `map` 解引用。`for` 仍遵循原有的迭代接口。
 
@@ -1715,7 +1716,7 @@ pub func ordinary() {}
 // Unit 字段通过 self->value；基础类型 self 可用 $self
 self.value
 // 不允许成员管道
-value |> value.method()
+value | value.method()
 // 使用 function_get(ordinary)
 var pointer = ordinary;
 // Union 本体不能按值匹配，右侧必须是 Ref

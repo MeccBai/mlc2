@@ -1,4 +1,4 @@
-// Run from an empty working directory with the std 0.5.1 packages prepared.
+// Run from an empty working directory with the std 0.5.2 packages prepared.
 import std::fs;
 import std::base;
 import std::collection::vec;
