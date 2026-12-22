@@ -125,7 +125,7 @@ fn nested_argument_reads_and_unwrap() {
         v.push($v.get(0).unwrap());
         val o = v.get_mut(0);
         $o.unwrap() = 4;
-        val r = std::Result<i32,i32>{std::Success<i32>{7}};
+        val r = std::Result<i32,i32>{7};
         return r.unwrap() + $v.get(0).unwrap() - 11;
     "#,
         None,

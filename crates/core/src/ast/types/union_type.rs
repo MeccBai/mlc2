@@ -5,6 +5,7 @@ use crate::parser::out::Span;
 /// 专属 Variant 语义；声明、泛型和符号注册复用 Unit 的容器。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnionType {
+    pub propagate: bool,
     pub candidates: Vec<TypeIndex>,
 }
 

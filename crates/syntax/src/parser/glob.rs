@@ -35,6 +35,7 @@ enum RawItem {
         members: Vec<TempUnitMember>,
         macro_units: Vec<Spanned<TempPath>>,
         is_union: bool,
+        propagate: bool,
     },
     Using(Vec<(Spanned<String>, Spanned<TempType>)>),
     Generic {
@@ -43,6 +44,7 @@ enum RawItem {
         requirements: Vec<Spanned<TempConstraints>>,
     },
     Enum {
+        propagate: bool,
         name: Spanned<String>,
         variants: Vec<(
             Vec<String>,
@@ -131,6 +133,7 @@ where
             members: members.unwrap_or_default(),
             macro_units,
             is_union: false,
+            propagate: false,
         });
 
     let union = keyword(Token::Union)
@@ -141,28 +144,37 @@ where
                 .at_least(1)
                 .allow_trailing()
                 .collect::<Vec<_>>()
-                .delimited_by(keyword(Token::LeftBracket), keyword(Token::RightBracket)),
+                .delimited_by(keyword(Token::LeftBracket), keyword(Token::RightBracket))
+                .map(|v| (v, false))
+                .or(operator(Token::Assign)
+                    .ignore_then(type_parser())
+                    .then_ignore(operator(Token::Question))
+                    .then(type_parser())
+                    .map(|(a, b)| (vec![a, b], true))),
         )
         .then_ignore(keyword(Token::Semicolon))
-        .map(|((name, generics), candidates)| RawItem::Unit {
-            resource: None,
-            macro_units: vec![],
-            name,
-            generics,
-            primary: false,
-            is_union: true,
-            members: candidates
-                .into_iter()
-                .enumerate()
-                .map(|(index, ty)| TempUnitMember {
-                    attributes: Vec::new(),
-                    name: format!("$variant{index}"),
-                    name_span: ty.1,
-                    ty,
-                    public: false,
-                })
-                .collect(),
-        });
+        .map(
+            |((name, generics), (candidates, propagate))| RawItem::Unit {
+                resource: None,
+                macro_units: vec![],
+                name,
+                generics,
+                primary: false,
+                is_union: true,
+                propagate,
+                members: candidates
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, ty)| TempUnitMember {
+                        attributes: Vec::new(),
+                        name: format!("$variant{index}"),
+                        name_span: ty.1,
+                        ty,
+                        public: false,
+                    })
+                    .collect(),
+            },
+        );
 
     // Keep the final identifier's span for diagnostics and editor navigation.
     let inferred_alias = super::split::ident()
@@ -206,6 +218,15 @@ where
     let function = function_parser().map(RawItem::Function);
     let interface = interface_parser().map(RawItem::Interface);
 
+    let variant = super::split::custom_attributes()
+        .then(
+            spanned_ident().then(
+                super::expr::expression_parser()
+                    .delimited_by(keyword(Token::LParen), keyword(Token::RParen))
+                    .or_not(),
+            ),
+        )
+        .boxed();
     let enum_ = keyword(Token::Enum)
         .ignore_then(spanned_ident())
         .then(
@@ -214,22 +235,23 @@ where
                 .or_not(),
         )
         .then(
-            super::split::custom_attributes()
-                .then(
-                    spanned_ident().then(
-                        super::expr::expression_parser()
-                            .delimited_by(keyword(Token::LParen), keyword(Token::RParen))
-                            .or_not(),
-                    ),
-                )
+            variant
+                .clone()
                 .separated_by(operator(Token::Comma))
                 .at_least(1)
                 .allow_trailing()
                 .collect::<Vec<_>>()
-                .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace)),
+                .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace))
+                .then_ignore(keyword(Token::Semicolon).or_not())
+                .map(|v| (v, false))
+                .or(operator(Token::Assign)
+                    .ignore_then(variant.clone())
+                    .then_ignore(operator(Token::Question))
+                    .then(variant)
+                    .then_ignore(keyword(Token::Semicolon))
+                    .map(|(a, b)| (vec![a, b], true))),
         )
-        .then_ignore(keyword(Token::Semicolon).or_not())
-        .try_map(|((name, underlying), variants), span| {
+        .try_map(|((name, underlying), (variants, propagate)), span| {
             if underlying.is_some() && variants.iter().any(|(_, (_, value))| value.is_none()) {
                 return Err(Rich::custom(
                     span,
@@ -237,6 +259,7 @@ where
                 ));
             }
             Ok(RawItem::Enum {
+                propagate,
                 name,
                 underlying,
                 variants,
@@ -435,11 +458,13 @@ where
                     members,
                     macro_units,
                     is_union,
+                    propagate,
                 } => TempGlobalStmt::Unit(TempUnit {
                     primary,
                     resource,
                     macro_units,
                     is_union,
+                    propagate,
                     visibility,
                     name,
                     name_span,
@@ -478,10 +503,12 @@ where
                     attributes,
                 }),
                 RawItem::Enum {
+                    propagate,
                     name: (name, name_span),
                     variants,
                     underlying,
                 } => TempGlobalStmt::Enum(TempEnum {
+                    propagate,
                     visibility,
                     name,
                     name_span,

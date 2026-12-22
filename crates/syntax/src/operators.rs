@@ -43,6 +43,7 @@ pub enum Operator {
     Call,
     CallMut,
     CallOnce,
+    ConditionalReturn,
 }
 
 impl Operator {

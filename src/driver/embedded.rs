@@ -186,7 +186,7 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &ProjectFile) -> Result<i32, 
         if mode == BuildMode::Release {
             command
                 .args(["--lto-O3", "--lto-CGO3"])
-                .arg("--lto-newpm-passes=lto<O3>,cgscc(inline),function(instcombine,simplifycfg),globaldce")
+                .arg("--lto-newpm-passes=lto<O3>,cgscc(inline),function(instcombine<max-iterations=8>,simplifycfg),globaldce")
                 .arg(format!("--plugin-opt=mcpu={cpu}"));
         }
         invoke(

@@ -775,7 +775,7 @@ func main() -> i32 {
 ```mml
 func take(result: std::Result<std::String, i32>) -> std::String {
     match (p = result) {
-        std::Success => { return p.value; },
+        std::String => { return p; },
         std::Failure => { return std::String::new(); }
     }
 }
@@ -835,6 +835,31 @@ func main() -> i32 {
     return linear(10) - 23;
 }
 ```
+
+### 错误传播与后缀 `?`
+
+用 `= 左侧 ? 右侧;` 声明支持传播的二元 Union 或 Enum。左侧表示继续，右侧表示提前返回。普通的方括号 Union 和花括号 Enum 即使只有两个变体也不能使用 `?`。传播标记由声明语法生成，不能手写属性开启。
+
+```mml
+import std;
+
+union Input = i32 ? std::Failure<str>;
+enum Status(i32) = Ready(7) ? Failed(9);
+
+func positive(input: Input) -> std::Result<bool, str> {
+    val n = input?;
+    return std::Result{n > 0};
+}
+
+func check_status(s: Status) -> Status {
+    val ready = s?;
+    return ready;
+}
+```
+
+`input?` 只求值一次，按消费匹配的规则取出载荷。成功时得到 `i32`，失败时将原来的 `std::Failure<str>` 移入返回容器并立即返回。两个 Union 可以有不同的名称和成功类型，失败类型必须完全一致，不做数值提升。Enum 则要求当前函数返回同一 Enum，成功时表达式的值仍为该 Enum。
+
+标准库的 `Result<T, E>` 定义为 `T ? Failure<E>`，`Option<T>` 定义为 `T ? None`。从 0.5.1 起，成功值直接写作 `std::Result{value}`，消费匹配时使用 `T` 分支。对返回这两种容器的调用写 `read()?` 即可取得成功值，无需再调用 `unwrap()`。
 
 ## 17. 控制流与作用域
 

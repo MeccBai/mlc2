@@ -17,6 +17,7 @@ pub(super) struct Hints<'a> {
     pub roles: HashMap<usize, Style>,
     pub wraps: Vec<Wrap>,
     pub lines: Vec<usize>,
+    pub postfix: Vec<usize>,
     pub headers: Vec<(usize, usize)>,
 }
 
@@ -27,6 +28,7 @@ impl<'a> Hints<'a> {
             roles: HashMap::new(),
             wraps: Vec::new(),
             lines: Vec::new(),
+            postfix: Vec::new(),
             headers: Vec::new(),
         };
         for (item, span) in module {
@@ -75,6 +77,7 @@ impl<'a> Hints<'a> {
                         }
                     }
                     if unit.is_union
+                        && !unit.propagate
                         && let Some(first) = unit.members.first()
                     {
                         this.before(first.ty.1.start, Token::LeftBracket, Style::Members);
@@ -430,6 +433,13 @@ impl<'a> Hints<'a> {
                 for arg in args {
                     self.expr(arg);
                 }
+            }
+            TempExpr::Unary {
+                op: mlc_syntax::operators::Operator::ConditionalReturn,
+                value,
+            } => {
+                self.expr(value);
+                self.postfix.push(self.index(span.end) - 1);
             }
             TempExpr::Group(inner) | TempExpr::Unary { value: inner, .. } => self.expr(inner),
             TempExpr::Binary { operands, .. } => {

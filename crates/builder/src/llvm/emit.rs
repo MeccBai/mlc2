@@ -92,7 +92,9 @@ pub(super) fn object(
             let options = LLVMCreatePassBuilderOptions();
             let passes = match pipeline {
                 Pipeline::FullLto => c"lto-pre-link<O3>",
-                Pipeline::PostLto => c"cgscc(inline),function(instcombine,simplifycfg),globaldce",
+                Pipeline::PostLto => {
+                    c"cgscc(inline),function(instcombine<max-iterations=8>,simplifycfg),globaldce"
+                }
                 Pipeline::O3 => c"default<O3>",
                 Pipeline::Native => unreachable!(),
             };

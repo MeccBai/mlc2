@@ -86,6 +86,7 @@ impl Parser {
             macro_units: vec![],
             resource: None,
             is_union: false,
+            propagate: false,
             visibility: TempVisibility::Export,
             name,
             name_span,

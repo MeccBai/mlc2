@@ -10,6 +10,7 @@ use super::{
 };
 
 enum Postfix {
+    ConditionalReturn,
     Call(Vec<Spanned<Expr>>),
     Member(bool, Spanned<String>, Vec<Spanned<super::TypeExpr>>),
     MacroMember(bool, Box<Spanned<Expr>>),
@@ -355,9 +356,19 @@ where
             .map(Postfix::Index);
 
         let postfix = atom.foldl_with(
-            choice((call, member, index)).repeated(),
+            choice((
+                call,
+                member,
+                index,
+                operator(Token::Question).map(|_| Postfix::ConditionalReturn),
+            ))
+            .repeated(),
             |base, postfix, extra| {
                 let expr = match postfix {
+                    Postfix::ConditionalReturn => Expr::Unary {
+                        op: Operator::ConditionalReturn,
+                        value: Box::new(base),
+                    },
                     Postfix::Call(args) => Expr::Call {
                         callee: TempCallee::Expr(Box::new(base)),
                         args,

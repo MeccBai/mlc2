@@ -383,6 +383,22 @@ pub(super) fn parse(
                     ty: underlying,
                 })
             };
+            if enumeration.propagate
+                && enumeration
+                    .values
+                    .first()
+                    .is_some_and(|ok| ok.matches_pattern(&value))
+            {
+                config.submit_error(
+                    crate::diagnostic::error::CompileError::IllegalUse(
+                        crate::diagnostic::error::IllegalUseError::ControlValue {
+                            reason: "Propagation enum values must be distinct".into(),
+                        },
+                    ),
+                    *span,
+                );
+                break;
+            }
             enumeration.values.push(value);
             symbols
                 .local_mut()

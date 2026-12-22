@@ -3,6 +3,7 @@ use crate::parser::out::{Span, TempEnum};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnumType {
+    pub propagate: bool,
     pub name: String,
     pub exported: bool,
     pub variants: Vec<String>,
@@ -19,6 +20,7 @@ impl EnumType {
         let name_span = prototype.name_span;
         (
             Self {
+                propagate: prototype.propagate,
                 name: config.symbol_name(&prototype.name),
                 exported: prototype.visibility == crate::parser::out::TempVisibility::Export,
                 underlying,

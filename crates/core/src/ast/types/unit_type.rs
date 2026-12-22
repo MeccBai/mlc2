@@ -69,6 +69,7 @@ impl UnitType {
             const_generics: vec![],
             const_members: vec![],
             variant: prototype.is_union.then(|| super::UnionType {
+                propagate: prototype.propagate,
                 candidates: Vec::new(),
             }),
             deconstruct: None,
@@ -453,7 +454,8 @@ impl UnitType {
             resource: self.resource.as_ref().map(|p| p.declaration.clone().into()),
             const_generics: vec![],
             const_members: vec![],
-            variant: self.variant.as_ref().map(|_| super::UnionType {
+            variant: self.variant.as_ref().map(|v| super::UnionType {
+                propagate: v.propagate,
                 candidates: new_members
                     .iter()
                     .map(|member| member.member_type)

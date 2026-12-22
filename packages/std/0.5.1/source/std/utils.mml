@@ -163,15 +163,6 @@ export macro func<T:Addable> sum!(
 
 
 doc {
-    summary: "Successful result payload.",
-    generics @1: "Payload type.",
-    member @1: "Successful value.",
-}
-export unit Success<T> {
-    pub value: T;
-};
-
-doc {
     summary: "Failed result payload.",
     generics @1: "Error type.",
     member @1: "Error value.",
@@ -187,7 +178,7 @@ doc {
     variant @1: "Successful result.",
     variant @2: "Failed result.",
 }
-export union Result<T, U> [Success<T>, Failure<U>];
+export union Result<T, E> = T ? Failure<E>;
 
 doc {
     summary: "Empty value used by Option.",
@@ -200,7 +191,7 @@ doc {
     variant @1: "Present value.",
     variant @2: "Absent value.",
 }
-export union Option<T> [T, None];
+export union Option<T> = T ? None;
 
 #[os(windows), arch(x86_64)]#
 #[unsafe]#
@@ -224,8 +215,8 @@ doc {
 }
 api Result<T,U>::func unwrap('self) -> 'T {
     match value = self {
-        Success => {
-            return value.value;
+        T => {
+            return value;
         },
         _ => {
             report_unwrap_failure(std::builtin::source_location());

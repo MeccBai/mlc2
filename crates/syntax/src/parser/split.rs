@@ -118,6 +118,12 @@ where
         .delimited_by(keyword(Token::AttributeStart), keyword(Token::AttributeEnd))
         // Keep the parsed group so backtracking cannot hide this diagnostic.
         .validate(|items, extra, emitter| {
+            if items.iter().any(|item| item == "propagate" || item.starts_with("propagate(")) {
+                emitter.emit(Rich::custom(
+                    extra.span(),
+                    "The propagation marker is internal. Declare a union or enum with `= Success ? Failure;`",
+                ));
+            }
             if items
                 .iter()
                 .any(|item| item == "ffi" || item.starts_with("ffi("))

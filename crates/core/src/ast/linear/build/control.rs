@@ -3,6 +3,9 @@ use crate::ast::statement::{Binding, MatchPattern, ResultSlot, Statement};
 use crate::parser::out::{TempScope, TempStmt};
 use std::sync::Arc;
 
+mod propagation;
+pub(super) use propagation::conditional_return;
+
 // Only the final statement of a value-producing scope contributes a result.
 fn mark_tail(scope: &mut TempScope) {
     if let Some((last, _)) = scope.statements.last_mut() {

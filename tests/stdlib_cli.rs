@@ -996,7 +996,7 @@ pub Point::func get(self)->i32{return self.x;}
 pub Point::func bumped(mut self)->Point{self.x+=10;return self;}
 func main()->i32{var a=Point{1};a.inc();val b=a.bumped(); return b.get()+a.read()-14;}"#,
         r#"import std;
-func make()->std::Result<std::String,i32>{return std::Result{std::Success{std::String::from("moved")}};}
+func make()->std::Result<std::String,i32>{return std::Result{std::String::from("moved")};}
 func main()->i32{var r=make();var a=r.unwrap();std::println!("{}",a);return 0;}"#,
     ] {
         let (_, result) = compile(source, true);
@@ -1011,9 +1011,9 @@ fn result_alias_resolves_through_std() {
 import std;
 unit Err { pub code:i32; };
 func main()->i32 {
-    val value = std::Result<i32,Err>{std::Success<i32>{42}};
+    val value = std::Result<i32,Err>{42};
     match (payload = @value) {
-        std::Success => { return payload->value - 42; },
+        i32 => { return $payload - 42; },
         std::Failure => { return payload->error.code; }
     }
     return 1;

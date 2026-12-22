@@ -43,6 +43,9 @@ pub(super) fn plan(source: &str, lexed: &Lexed, module: &TempModule) -> Vec<Acti
     let mut groups: Vec<Group> = Vec::new();
     let mut stack: Vec<usize> = Vec::new();
     let mut actions = vec![Action::default(); lexed.tokens.len()];
+    for index in hints.postfix.drain(..) {
+        actions[index].tight_before = true;
+    }
     for (index, (token, _)) in lexed.tokens.iter().enumerate() {
         let token = kind(token);
         let style = match token {

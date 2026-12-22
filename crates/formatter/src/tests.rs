@@ -3,6 +3,14 @@ mod layout;
 mod separation;
 
 #[test]
+fn question_mark_separates_variants_but_attaches_to_operands() {
+    let text = stable("union A=i32?str;enum S=Ok?Err;func f(a:A)->A{return A{a ? + 1};}");
+    for part in ["i32 ? str", "Ok ? Err", "a? + 1"] {
+        assert!(text.contains(part), "{text}");
+    }
+}
+
+#[test]
 fn preserves_lifetime_markers() {
     let text = stable("Point::func get('$self,a:$'$i32)->'$i32;");
     for part in ["'$self", "$'$i32", "-> '$i32"] {

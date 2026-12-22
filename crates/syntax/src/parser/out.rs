@@ -118,6 +118,8 @@ pub struct TempUnit {
     pub macro_units: Vec<Spanned<TempPath>>,
     #[serde(default)]
     pub is_union: bool,
+    #[serde(default)]
+    pub propagate: bool,
     pub visibility: TempVisibility,
     pub name: String,
     pub name_span: Span,
@@ -165,6 +167,8 @@ impl TempUnit {
                 "Unit template"
             } else if self.resource.is_some() {
                 "Resource"
+            } else if self.propagate {
+                "Propagation union"
             } else if self.is_union {
                 "Union"
             } else {
@@ -293,6 +297,8 @@ impl TempGeneric {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempEnum {
+    #[serde(default)]
+    pub propagate: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variant_attributes: Vec<Vec<String>>,
     pub visibility: TempVisibility,
@@ -309,7 +315,12 @@ pub struct TempEnum {
 impl TempEnum {
     pub fn dump(&self) -> String {
         format!(
-            "Enum: {}\n    Visibility: {:?}\n    Variants: {:?}\n    Attributes: {:?}",
+            "{}: {}\n    Visibility: {:?}\n    Variants: {:?}\n    Attributes: {:?}",
+            if self.propagate {
+                "Propagation enum"
+            } else {
+                "Enum"
+            },
             self.name,
             self.visibility,
             self.variants

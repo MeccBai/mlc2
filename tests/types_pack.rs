@@ -29,6 +29,148 @@ fn check(source: &str, error: Option<&str>) {
     assert!(status.success(), "{status}");
 }
 #[test]
+fn propagation_moves_payloads_across_distinct_containers() {
+    check(
+        r#"
+import std;
+union Input = i32 ? str;
+union Output = bool ? str;
+enum Status(i32) = Ready(7) ? Failed(9);
+func convert(x:Input)->Output {
+    val n = x?;
+    return Output{n == 42};
+}
+func status(s:Status)->Status {
+    val v = s?;
+    if v.value()!=7 {return Status::Failed;}
+    return Status::Ready;
+}
+func lookup(x:'std::Option<$i32>)->'std::Option<$i32> {
+    val p = x?;
+    return std::Option{p};
+}
+func change(x:std::Result<i32,i32>)->std::Result<bool,i32> {
+    return std::Result{x? == 42};
+}
+func main()->i32 {
+    val good = convert(Input{42});
+    match b = good {
+        bool => {if !b {return 1;}},
+        _ => {return 2;}
+    }
+    val bad = convert(Input{"err"});
+    match err = bad {
+        str => {if str::len(err)!=3 {return 3;}},
+        _ => {return 4;}
+    }
+    if status(Status::Ready).value()!=7 {return 5;}
+    if status(Status::Failed).value()!=9 {return 6;}
+    val values = std::vec!(42);
+    val p = lookup(values.get(0)).unwrap();
+    if $p!=42 {return 7;}
+    val missing = lookup(values.get(1));
+    match stored = missing {
+        $i32 => {return $stored;},
+        std::None => {}
+    }
+    if !change(std::Result{42}).unwrap() {return 8;}
+    val failed = change(std::Result{std::Failure{17}});
+    match e = failed {
+        std::Failure => {return e.error - 17;},
+        _ => {return 9;}
+    }
+}
+"#,
+        None,
+    );
+}
+
+#[test]
+fn propagation_moves_owned_values_and_preserves_short_circuits() {
+    check(
+        r#"
+import std;
+func payload(ok:bool)->std::Result<std::String,std::String> {
+    if ok {return std::Result{std::String::from("ok")};}
+    return std::Result{std::Failure{std::String::from("error")}};
+}
+func length_of(ok:bool)->std::Result<u64,std::String> {
+    val text=payload(ok)?;
+    return std::Result{text.len()};
+}
+func main()->i32 {
+    if length_of(true).unwrap()!=2 {return 1;}
+    val failed=length_of(false);
+    match v = failed {
+        std::Failure => {if v.error.len()!=5 {return 2;}},
+        _ => {return 3;}
+    }
+    return 0;
+}
+"#,
+        None,
+    );
+    check(
+        r#"
+union Flag = bool ? i32;
+func next(n:$mut i32)->Flag {
+    $n+=1;
+    return Flag{true};
+}
+func guarded(ready:bool)->Flag {
+    var n=0;
+    val active=ready && next(@mut n)?;
+    return Flag{active == ready && n == if ready {1} else {0}};
+}
+func main()->i32 {
+    val yes=guarded(true);
+    val no=guarded(false);
+    match a=yes {bool=>{if !a {return 1;}},_=>{return 2;}}
+    match b=no {bool=>{if !b {return 3;}},_=>{return 4;}}
+    return 0;
+}
+"#,
+        None,
+    );
+}
+
+#[test]
+fn propagation_requires_explicit_declarations_and_exact_failure_types() {
+    for (source, error) in [
+        (
+            "union A [i32,str]; func f(x:A)->A {return A{x?};}",
+            "requires a union or enum",
+        ),
+        (
+            "union A=i32?str; union B [i32,str]; func f(x:A)->B {return B{x?};}",
+            "propagation union",
+        ),
+        (
+            "union A=bool?i32; union B=bool?i64; func f(x:A)->B {return B{x?};}",
+            "must exactly match",
+        ),
+        (
+            "enum A {Ok,Err}; func f(x:A)->A {return x?;}",
+            "requires a union or enum",
+        ),
+        (
+            "enum A=Ok?Err; enum B=Ok?Err; func f(x:A)->B {val v=x?;return B::Ok;}",
+            "same enum",
+        ),
+        ("enum A(i32)=Ok(1)?Err(1);", "must be distinct"),
+        (
+            "#[propagate]# enum A {Ok,Err};",
+            "propagation marker is internal",
+        ),
+    ] {
+        check(
+            &format!("{source} func main()->i32 {{return 0;}}"),
+            Some(error),
+        );
+    }
+}
+
+#[test]
 fn type_packs() {
     check(
         r#"

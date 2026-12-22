@@ -22,6 +22,7 @@ fn unconstrained_generic_is_kept_and_can_be_instantiated() {
         macro_units: vec![],
         resource: None,
         is_union: false,
+        propagate: false,
         visibility: TempVisibility::Private,
         name: name.clone(),
         name_span: span,

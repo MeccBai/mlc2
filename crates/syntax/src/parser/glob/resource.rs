@@ -135,6 +135,7 @@ attributes: Vec::new(),
                 generics,
                 macro_units: vec![],
                 is_union: false,
+            propagate:false,
             })
         }).boxed()
 }

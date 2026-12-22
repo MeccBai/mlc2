@@ -73,6 +73,7 @@ fn record_padding_is_part_of_array_stride_and_union_storage() {
         .types
         .insert("bytes".into(), CompileType::List(ListType::new(byte, 25)));
     let variant = UnionType {
+        propagate: false,
         candidates: vec![record, bytes],
     }
     .layout(&symbols);

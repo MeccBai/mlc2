@@ -231,6 +231,7 @@ impl BuiltinModule {
         if let Some((name, variants)) = enumeration {
             declarations.push((
                 TempGlobalStmt::Enum(out::TempEnum {
+                    propagate: false,
                     variant_attributes: vec![],
                     visibility: TempVisibility::Export,
                     name: name.into(),

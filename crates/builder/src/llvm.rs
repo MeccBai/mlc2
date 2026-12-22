@@ -8,7 +8,7 @@ mod target;
 pub use config::BackendConfig;
 pub use error::{BackendError, DiagnosticLine, DiagnosticSeverity, LinkDiagnostic};
 /// Cache identity for the IR and machine-code optimization pipeline.
-pub const OPTIMIZATION_PIPELINE: &str = "llvm-o3-release-full-lto-late-inline-v3";
+pub const OPTIMIZATION_PIPELINE: &str = "llvm-o3-release-full-lto-late-inline-v4";
 use llvm_sys::target_machine::*;
 use mlc_manifest as manifest;
 use std::{
