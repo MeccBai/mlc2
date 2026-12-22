@@ -1,0 +1,128 @@
+import std::collection::iter;
+import std::meta;
+import std::utils;
+
+export using _ = std::collection::iter::Lazy;
+using _ = {std::utils::Option, std::utils::None, std::utils::CallableMut, std::meta::Tuple};
+
+export unit Map<I, F, T> {
+    source: I;
+    callback: F;
+}
+
+doc {
+    summary: "Transform each element when it is requested.",
+}
+export func<I:Lazy<T>, F:CallableMut, T> map(source: I, callback: F) -> Map<I, F, T> {
+    return Map<I, F, T>::new(source, callback);
+}
+
+Map<I, F, T>::func new(source: I, callback: F) -> Map<I, F, T> {
+    return Map<I, F, T>{source, callback};
+}
+
+api Map<I, F, T>::func<I:Lazy<T>, F:CallableMut> next($mut self) -> Option<std::meta::return_of<F>> {
+    val item = self->source.next()?;
+    return Option{(self->callback)(item)};
+}
+
+export unit Filter<I, F, T> {
+    source: I;
+    predicate: F;
+}
+
+doc {
+    summary: "Keep elements for which the predicate returns true.",
+}
+export func<I:Lazy<T>, F:CallableMut, T> filter(source: I, predicate: F) -> Filter<I, F, T> {
+    return Filter<I, F, T>::new(source, predicate);
+}
+
+Filter<I, F, T>::func new(source: I, predicate: F) -> Filter<I, F, T> {
+    return Filter<I, F, T>{source, predicate};
+}
+
+api Filter<I, F, T>::func<I:Lazy<T>, F:CallableMut> next($mut self) -> Option<T> {
+    while true {
+        val item = self->source.next()?;
+        if (self->predicate)(@item) {
+            return Option{item};
+        }
+    }
+}
+
+export unit Skip<I, T> {
+    source: I;
+    remaining: u64;
+}
+
+doc {
+    summary: "Discard the first count elements on demand.",
+}
+export func<I:Lazy<T>, T> skip(source: I, count: u64) -> Skip<I, T> {
+    return Skip<I, T>::new(source, count);
+}
+
+Skip<I, T>::func new(source: I, count: u64) -> Skip<I, T> {
+    return Skip<I, T>{source, count};
+}
+
+api Skip<I, T>::func<I:Lazy<T>> next($mut self) -> Option<T> {
+    while self->remaining > 0 {
+        self->source.next()?;
+        self->remaining -= 1;
+    }
+    return self->source.next();
+}
+
+export unit First<I, T> {
+    source: I;
+    remaining: u64;
+}
+
+doc {
+    summary: "Yield at most count elements without pulling another one.",
+}
+export func<I:Lazy<T>, T> first(source: I, count: u64) -> First<I, T> {
+    return First<I, T>::new(source, count);
+}
+
+First<I, T>::func new(source: I, count: u64) -> First<I, T> {
+    return First<I, T>{source, count};
+}
+
+api First<I, T>::func<I:Lazy<T>> next($mut self) -> Option<T> {
+    if self->remaining == 0 {
+        return Option{None{}};
+    }
+    self->remaining -= 1;
+    return self->source.next();
+}
+
+export unit Zip<I, J, A, B> {
+    left: I;
+    right: J;
+    done: bool;
+}
+
+doc {
+    summary: "Pair elements in order until either input ends.",
+}
+export func<I:Lazy<A>, J:Lazy<B>, A, B> zip(left: I, right: J) -> Zip<I, J, A, B> {
+    return Zip<I, J, A, B>::new(left, right);
+}
+
+Zip<I, J, A, B>::func new(left: I, right: J) -> Zip<I, J, A, B> {
+    return Zip<I, J, A, B>{left, right, false};
+}
+
+api Zip<I, J, A, B>::func<I:Lazy<A>, J:Lazy<B>> next($mut self) -> Option<Tuple<A, B>> {
+    if self->done {
+        return Option{None{}};
+    }
+    self->done = true;
+    val a = self->left.next()?;
+    val b = self->right.next()?;
+    self->done = false;
+    return Option{Tuple<A, B>{a, b}};
+}

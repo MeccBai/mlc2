@@ -53,7 +53,6 @@ export using _ = {
     std::collection::Hashable,
     std::collection::hash_map::hash_map,
 };
-export using map = std::collection::hash_map::hash_map;
 export import std::rc;
 export using _ = {
     std::rc::Rc,

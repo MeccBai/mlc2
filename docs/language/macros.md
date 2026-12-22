@@ -110,13 +110,13 @@ func main() -> i32 {
 
 ## 创建哈希表
 
-`std::hash_map!` 和简写 `std::map!` 按参数顺序插入 `std::Pair<K,V>`。重复的键保留最后一个值。空表需要显式指定键和值的类型。
+`std::hash_map!` 按参数顺序插入 `std::Pair<K,V>`。重复的键保留最后一个值。空表需要显式指定键和值的类型。
 
 ```mml
 import std;
 
 func main() -> i32 {
-    var labels = std::map!({1,"first"}, {1,"last"});
+    var labels = std::hash_map!({1,"first"}, {1,"last"});
     var names = std::hash_map!<i64,str>({1,"one"}, {2,"two"});
     var counts = std::hash_map!<i32,i32>();
     counts.insert(1, 3);

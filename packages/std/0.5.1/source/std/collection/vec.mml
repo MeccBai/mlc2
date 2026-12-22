@@ -3,6 +3,7 @@ import std::base;
 import std::mem;
 import std::meta;
 import std::utils;
+import std::collection::iter;
 
 doc {
     summary: "An owning growable sequence of elements.",
@@ -22,6 +23,17 @@ export Vec<T>::func new() -> Vec<T> {
     return Vec::new_with_cap(cast<u64>(1));
 }
 
+
+export Vec<T>::func<I:std::collection::iter::Lazy<T>> from_iter(var source: 'I) -> 'Vec<T> {
+    var result = Vec<T>::new();
+    while true {
+        match item = source.next() {
+            T => { result.push(item); },
+            std::utils::None => { break; }
+        }
+    }
+    return result;
+}
 
 doc {
     summary: "Create an empty vector with room for at least the requested element count.",
@@ -209,6 +221,24 @@ export unit<T> VecIterMut {
     index: u64;
     length: u64;
 };
+
+api VecIter<T>::func next($mut self) -> std::utils::Option<$T> {
+    if self->index >= self->length {
+        return std::utils::Option{std::utils::None{}};
+    }
+    val index = self->index;
+    self->index += 1;
+    return std::utils::Option{@self->data[index]};
+}
+
+api VecIterMut<T>::func next($mut self) -> std::utils::Option<$mut T> {
+    if self->index >= self->length {
+        return std::utils::Option{std::utils::None{}};
+    }
+    val index = self->index;
+    self->index += 1;
+    return std::utils::Option{@mut self->data[index]};
+}
 
 VecIter<T>::func new(data: '$T, length: u64) -> 'VecIter<T> {
     return VecIter {data, 0, length};

@@ -86,11 +86,34 @@ impl RefType {
         arena: &(impl types::TypeLookup + ?Sized),
         params: &HashMap<GenericIndex, TypeIndex>,
     ) -> String {
+        if let types::CompileType::Generic(id) = arena.get_type(self.base).unqualified(arena)
+            && let Some(&child) = params.get(id)
+        {
+            return self.substitute_base(child, arena).format(arena);
+        }
         self.decorate(SymbolName::reference(
             &self.base.generic_instance_name(arena, params),
             self.level,
             self.mut_base,
         ))
+    }
+
+    // Match make_ref when substitution turns $T into a reference to a
+    // reference. Different access modes must keep distinct layers.
+    fn substitute_base(&self, child: TypeIndex, arena: &(impl types::TypeLookup + ?Sized)) -> Self {
+        let mut result = Self {
+            base: child,
+            ..*self
+        };
+        if !self.ownership
+            && let Ref(inner) = arena.get_type(child)
+            && !inner.ownership
+            && inner.mut_base == self.mut_base
+        {
+            result.base = inner.base;
+            result.level += inner.level;
+        }
+        result
     }
 
     pub fn instantiation(
@@ -104,10 +127,7 @@ impl RefType {
         let child = self
             .base
             .instantiation(config, params, symbols, actives, span)?;
-        let instance = RefType {
-            base: child,
-            ..self
-        };
+        let instance = self.substitute_base(child, symbols);
 
         let name = instance.format(symbols);
         let ident = get_ident(&name);

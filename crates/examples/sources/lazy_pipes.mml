@@ -1,0 +1,33 @@
+// lazy-pipes: Pull only the first three matching values and pair them with keys.
+// Run: mlc run lazy_pipes.mml
+// Expected output: first=14 last=18 count=3
+import std;
+import std::pipe;
+
+using _ = {
+    std::pipe::map,
+    std::pipe::filter,
+    std::pipe::skip,
+    std::pipe::first,
+    std::pipe::zip
+};
+
+func main() -> i32 {
+    val twice = (n:u64) -> u64 { return n * 2; };
+    val large = (n:$u64) -> bool { return $n > 10; };
+
+    val items = std::range(0, 100)
+        |> map(twice)
+        |> filter(large)
+        |> skip(1)
+        |> first(3)
+        |> std::Vec::from_iter;
+
+    val table = std::range(0, 100)
+        |> zip(items.iter())
+        |> std::HashMap::from_iter;
+
+    val last = $$table.get(cast<u64>(2)).unwrap();
+    std::println!("first={} last={} count={}", $items.at(0), last, table.len());
+    return 0;
+}

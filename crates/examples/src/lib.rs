@@ -100,6 +100,13 @@ pub const EXAMPLES: &[Example] = &[
         "result=14\n"
     ),
     example!(
+        "lazy-pipes",
+        "Lazy mapping, filtering, limiting and zipping into containers",
+        "lazy_pipes",
+        "Functions and generics",
+        "first=14 last=18 count=3\n"
+    ),
+    example!(
         "function-pointers",
         "Function pointers and callback parameters",
         "function_pointers",

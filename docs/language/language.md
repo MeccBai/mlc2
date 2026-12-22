@@ -533,6 +533,42 @@ func main() -> i32 {
 目标语法为普通路径，可写 module::function；不支持 obj.method 目标。
 当前管道没有独立的显式泛型实参语法，可由普通函数调用的泛型推断处理。
 
+### 惰性管道
+
+导入 `std::pipe` 后，可以通过 `using` 直接使用各个操作。构造管道只保存输入和回调，调用 `next()` 或交给容器的 `from_iter` 才开始取值。
+
+```mml
+import std;
+import std::pipe;
+using _ = {std::pipe::map, std::pipe::filter, std::pipe::first};
+
+func main() -> i32 {
+    val twice = (n:u64) -> u64 { return n * 2; };
+    val large = (n:$u64) -> bool { return $n > 10; };
+    val items = std::range(0, 100)
+        |> map(twice)
+        |> filter(large)
+        |> first(5)
+        |> std::Vec::from_iter;
+    // 12, 14, 16, 18, 20
+    return cast<i32>($items.at(0)) - 12;
+}
+```
+
+| 管道操作 | 每次请求一个元素时的行为 |
+|---|---|
+| `map(f)` | 将上游的 `T` 传给回调，产出回调的返回值。 |
+| `filter(f)` | 把 `$T` 传给谓词，直到找到满足条件的元素，原样交出该元素。 |
+| `skip(n)` | 首次请求时跳过前 `n` 项。 |
+| `first(n)` | 最多交出 `n` 项。数量为零时不访问上游。 |
+| `zip(other)` | 先从左侧取值，再从右侧取值，返回 `std::meta::Tuple<A,B>`。任一侧耗尽即停止。右侧先耗尽时，左侧可能多取一项。 |
+
+`map` 和 `filter` 接受可重复调用的函数、Lambda 和实现 `CallableMut` 的对象。`Vec::from_iter` 按顺序保存元素，`HashMap::from_iter` 只接受二元 Tuple，重复键保留最后一个值。例如 `keys |> std::pipe::zip(values) |> std::HashMap::from_iter`。用字面量建表请使用 `std::hash_map!`，旧的 `std::map!` 别名已移除。
+
+自定义迭代器只需要提供公开的 `next($mut self) -> std::Option<T>` 即可满足 `std::pipe::Lazy<T>`。手动调用 `next()` 时用 `var` 绑定迭代器。`range` 按值产出 `u64`，`v.iter()` 产出 `$T`，`v.iter_mut()` 产出 `$mut T`，已有的借用规则仍然适用。若想把引用复制成值，可先用 `map` 解引用。`for` 仍遵循原有的迭代接口。
+
+运行 `mlc example lazy-pipes -o lazy-pipes` 可生成完整示例。
+
 ## 13. 泛型与约束
 
 有明确的期望类型时，可以保留类型名，省略能唯一确定的泛型实参。函数返回类型、变量声明、赋值目标和已知形参都能提供期望类型。它会继续传给嵌套的字段和数组元素。

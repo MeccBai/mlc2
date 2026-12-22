@@ -3,6 +3,7 @@ import std::builtin;
 import std::mem;
 import std::meta;
 import std::utils;
+import std::collection::iter;
 
 doc {
     summary: "Equal keys must return the same hash. Distinct keys may collide.",
@@ -77,6 +78,17 @@ export unit<K:Hashable,V> HashMap : std::meta::Unsafe {
 
 export HashMap<K,V>::func new() -> HashMap<K,V> {
     return HashMap::new_with_cap(4);
+}
+
+export HashMap<K,V>::func<I:std::collection::iter::Lazy<std::meta::Tuple<K,V>>> from_iter(var source: 'I) -> 'HashMap<K,V> {
+    var result = HashMap<K,V>::new();
+    while true {
+        match item = source.next() {
+            std::meta::Tuple<K,V> => { result.insert(item._0, item._1); },
+            std::utils::None => { break; }
+        }
+    }
+    return result;
 }
 
 export HashMap<K,V>::func new_with_cap(capacity:u64) -> HashMap<K,V> {

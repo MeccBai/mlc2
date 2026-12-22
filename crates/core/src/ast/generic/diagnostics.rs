@@ -18,11 +18,35 @@ impl GenericIndex {
     pub(crate) fn check_and_submit(
         self,
         param: TypeIndex,
-        symbols: &dyn Resolution,
+        symbols: &mut dyn Resolution,
         config: &mut Config,
         span: Span,
     ) -> bool {
-        self.check_resolved(param, symbols, config, span, |_| None)
+        self.resolve_implementations(param, symbols, config, span)
+            .is_some()
+    }
+    pub(crate) fn resolve_implementations(
+        self,
+        param: TypeIndex,
+        symbols: &mut dyn Resolution,
+        config: &mut Config,
+        span: Span,
+    ) -> Option<HashMap<String, crate::ast::arena::InterfaceIndex>> {
+        let mut implementations = HashMap::new();
+        for rule in symbols.get_generic(self).requires.clone() {
+            if let Constraints::Interface(method) = rule
+                && let Some(index) = method.implementation(config, param, symbols, span)
+            {
+                implementations.insert(method.name, index);
+            }
+            if config.is_poisoned() {
+                return None;
+            }
+        }
+        self.check_resolved(param, symbols, config, span, |name| {
+            implementations.get(name).copied()
+        })
+        .then_some(implementations)
     }
     pub(crate) fn check_resolved(
         self,

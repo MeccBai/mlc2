@@ -376,49 +376,9 @@ fn build(
                 ),
             );
         }
-        let mut implementations = HashMap::new();
-        // Resolve template implementations before structural constraint checking.
-        for rule in s.get_generic(contract.requirement).requires.clone() {
-            if let Constraints::Interface(m) = rule
-                && let Some((index, generic)) =
-                    super::symbols::resolver::associated_candidate(concrete, &m.name, s)
-            {
-                if !generic {
-                    implementations.insert(m.name, index);
-                    continue;
-                }
-                let symbol = s.get_interface(index, true).clone();
-                let bindings = crate::infer::associated_bindings(
-                    config,
-                    &symbol,
-                    concrete,
-                    m.params.iter().map(|p| p.0),
-                    *at,
-                    s,
-                )
-                .ok()?;
-                let instance = index.instantiate_with_consts(
-                    config,
-                    &bindings,
-                    Default::default(),
-                    s,
-                    None,
-                    *at,
-                );
-                if instance.is_empty() || config.is_poisoned() {
-                    return None;
-                }
-                implementations.insert(m.name, instance);
-            }
-        }
-        if !contract
+        let implementations = contract
             .requirement
-            .check_resolved(concrete, s, config, *at, |name| {
-                implementations.get(name).copied()
-            })
-        {
-            return None;
-        }
+            .resolve_implementations(concrete, s, config, *at)?;
         let mut methods = vec![];
         for rule in &s.get_generic(contract.requirement).requires {
             if let Constraints::Interface(m) = rule

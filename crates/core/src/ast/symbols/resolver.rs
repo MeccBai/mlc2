@@ -64,7 +64,12 @@ pub(in crate::ast) fn bound_accessible(
             context.type_bindings().iter().any(|(parameter, ty)| {
                 owner.type_check(false, ty, symbols)
                     && context.generic_parameter(parameter).is_some_and(|index| {
-                        symbols.get_generic(index).requires.iter().any(&satisfies)
+                        let bound = symbols.get_generic(index);
+                        let definition = bound
+                            .application
+                            .as_ref()
+                            .map_or(bound, |(template, _)| symbols.get_generic(*template));
+                        definition.requires.iter().any(&satisfies)
                     })
             })
         })

@@ -1,6 +1,52 @@
 use super::*;
 use crate::ast::function::{InstantiationActives, instantiate::InstanceIndex};
 
+impl InterfaceRequire {
+    /// Resolve a structural method against its concrete owner. A method on a
+    /// template may not have a regular symbol until its first use.
+    pub(crate) fn implementation(
+        &self,
+        config: &mut Config,
+        owner: TypeIndex,
+        symbols: &mut dyn Resolution,
+        span: Span,
+    ) -> Option<crate::ast::arena::InterfaceIndex> {
+        let owner = owner.unqualified_index(symbols);
+        let (index, generic) =
+            crate::ast::symbols::resolver::associated_candidate(owner, &self.name, symbols)?;
+        if !generic {
+            return Some(index);
+        }
+        let method = symbols.get_interface(index, true).clone();
+        let bindings = crate::infer::associated_bindings(
+            config,
+            &method,
+            owner,
+            self.params.iter().map(|p| p.0),
+            span,
+            symbols,
+        )
+        .ok()?;
+        if !method.const_generics.is_empty()
+            || method
+                .generic_map
+                .values()
+                .any(|key| !bindings.contains_key(key))
+        {
+            return None;
+        }
+        let instance = index.instantiate_with_consts(
+            config,
+            &bindings,
+            Default::default(),
+            symbols,
+            None,
+            span,
+        );
+        (!instance.is_empty() && !config.is_poisoned()).then_some(instance)
+    }
+}
+
 impl GenericIndex {
     pub(crate) fn check_bound(
         self,

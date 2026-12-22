@@ -117,16 +117,28 @@ pub(crate) fn infer(
             if a.same_template(&b) || both_tuple {
                 return sequence(&a.arguments, &b.arguments, bindings, names, symbols);
             }
-            Err(mismatch(expected, found, symbols))
+            Err(mismatch(expected, found, names, symbols))
         }
         _ if expected.type_check(false, &found, symbols) => Ok(()),
-        _ => Err(mismatch(expected, found, symbols)),
+        _ => Err(mismatch(expected, found, names, symbols)),
     }
 }
 
-fn mismatch(expected: TypeIndex, found: TypeIndex, symbols: &dyn Resolution) -> IllegalUseError {
+fn mismatch(
+    expected: TypeIndex,
+    found: TypeIndex,
+    names: &HashMap<String, GenericIndex>,
+    symbols: &dyn Resolution,
+) -> IllegalUseError {
+    let mut expected = expected.format(symbols);
+    for (name, &id) in names {
+        expected = expected.replace(
+            &crate::ast::symbol_name::SymbolName::generic_type(id),
+            name.rsplit("::").next().unwrap(),
+        );
+    }
     IllegalUseError::TypeMismatched {
-        expected: expected.format(symbols),
+        expected,
         found: found.format(symbols),
     }
 }

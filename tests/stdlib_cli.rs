@@ -191,6 +191,135 @@ fn success(result: &Output) {
 }
 
 #[test]
+fn lazy_pipe_consumption() {
+    for source in [
+        r#"
+import std;
+import std::pipe;
+import std::builtin;
+using _ = {std::pipe::map,std::pipe::skip,std::pipe::first,std::pipe::zip};
+func main()->i32 {
+    val guard = (x:u64)->u64 {
+        if x>=3 {std::builtin::abort();}
+        return x;
+    };
+    val empty = std::range(10, 20) |> map(guard) |> first(0) |> std::Vec::from_iter;
+    val limited = std::range(0, 20) |> map(guard) |> skip(1) |> first(2) |> std::Vec::from_iter;
+    val skipped = std::range(0, 2) |> skip(20) |> std::Vec::from_iter;
+    if empty.len()!=0 || skipped.len()!=0 || limited.len()!=2 {return 1;}
+    val repeated = std::range(0, 3) |> map((x:u64)->u64{return x%2;}) |> zip(std::range(10,20)) |> std::HashMap::from_iter;
+    if repeated.len()!=2 || $repeated.get(cast<u64>(0)).unwrap()!=12 {return 2;}
+    return 0;
+}
+"#,
+        r#"
+import std;
+import std::pipe;
+using _ = {std::pipe::map, std::pipe::filter, std::pipe::first};
+func main()->i32 {
+    val f=std::lambda((n:u64,x:u64)->u64{return x*n;},std::tuple!(cast<u64>(2)));
+    val result=std::range(1,20) |> map(f) |> filter((x:$u64)->bool{return $x>6;}) |> first(3) |> std::Vec::from_iter;
+    if result.len()!=3 {return 1;}
+    return cast<i32>($result.at(2))-12;
+}
+"#,
+        r#"
+import std;
+import std::pipe;
+export unit Counter {pub n:u64;}
+#[operator(CallMut)]#
+api Counter::func apply($mut self,x:u64)->u64 {
+    self->n+=1;
+    return self->n+x;
+}
+func main()->i32 {
+    val it=std::range(0,10) |> std::pipe::map(Counter{0}) |> std::pipe::first(3) |> std::Vec::from_iter;
+    return cast<i32>($it.at(2))-5;
+}
+"#,
+    ] {
+        success(&compile(source, true).1);
+    }
+}
+
+#[test]
+fn lazy_pipe_references_and_custom_iterators() {
+    for source in [
+        r#"
+import std;
+import std::pipe;
+func main()->i32 {
+    val v=std::vec!(1,2,3,4);
+    val odds=v.iter() |> std::pipe::filter((x:$$i32)->bool{return $$x%2==1;}) |> std::Vec::from_iter;
+    return $$odds.at(1)-3;
+}
+"#,
+        r#"
+import std;
+import std::pipe;
+func main()->i32 {
+    var v=std::vec!(10,20,30);
+    var it=v.iter_mut() |> std::pipe::first(2);
+    $it.next().unwrap() += 1;
+    $it.next().unwrap() += 2;
+    val out=v.iter() |> std::pipe::map((x:$i32)->i32{return $x*2;}) |> std::Vec::from_iter;
+    return $out.at(0)+$out.at(1)-66;
+}
+"#,
+        r#"
+import std;
+import std::pipe;
+export unit Countdown {pub n:i32;}
+api Countdown::func next($mut self)->std::Option<i32>{
+ if self->n==0 {return std::Option{std::None{}};}
+ self->n-=1;
+ return std::Option{self->n};
+}
+func main()->i32 {
+ val a=Countdown{5} |> std::pipe::first(2) |> std::Vec::from_iter;
+ return $a.at(1)-3;
+}
+"#,
+        r#"
+import std;
+import std::pipe;
+func main()->i32 {
+ val v = std::vec!(10,20);
+ val table = std::range(0, 10) |> std::pipe::zip(v.iter()) |> std::HashMap::from_iter;
+ return $$table.get(cast<u64>(1)).unwrap()-20;
+}
+"#,
+    ] {
+        success(&compile(source, true).1);
+    }
+}
+
+
+#[test]
+fn lazy_pipe_example() {
+    let source = include_str!("../crates/examples/sources/lazy_pipes.mml");
+    for flags in [&[][..], &["--release"][..]] {
+        let (_, output) = compile_with_flags(source, true, flags);
+        success(&output);
+        assert_eq!(String::from_utf8_lossy(&output.stdout).lines().last(), Some("first=14 last=18 count=3"));
+    }
+}
+
+#[test]
+fn lazy_pipe_rejects_pairs_and_removed_map_alias() {
+    let (_, output) = compile(r#"import std;
+import std::pipe;
+func main()->i32 {
+    val table=std::range(0,2) |> std::pipe::map((x:u64)->std::Pair<u64,u64>{return std::Pair{x,x};}) |> std::HashMap::from_iter;
+    return 0;
+}"#, false);
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && err.contains("Tuple<K,V>") && !err.contains("ArenaIndex"), "{err}");
+    let (_, output) = compile("import std; func main()->i32 { val x = std::map!({1,2}); return 0; }", false);
+    assert!(!output.status.success());
+}
+
+#[test]
 fn integer_literal_bases_share_evaluation_and_type_inference() {
     let (_, result) = compile(
         r#"
@@ -1538,7 +1667,7 @@ func main()->i32 {
     }
     if (m.len()!=100 || read(m.get(9))!=10 || !m.contains_key(99)) {return 2;}
     if (fingerprint(Key{0})!=7) {return 7;}
-    var collisions = std::map!(std::Pair<Key,i32>{Key{1},11},std::Pair<Key,i32>{Key{2},22});
+    var collisions = std::hash_map!(std::Pair<Key,i32>{Key{1},11},std::Pair<Key,i32>{Key{2},22});
     collisions.insert(Key{1},33);
     if (collisions.len()!=2 || read(collisions.get(Key{2}))!=22) {return 3;}
     $collisions.get_mut(Key{1}).unwrap() += 1;
@@ -1546,14 +1675,14 @@ func main()->i32 {
     var words = std::HashMap<std::String,i32>::new();
     words.insert(std::String::from("hello"),5);
     if (read(words.get(std::String::from("hello")))!=5) {return 5;}
-    var labels = std::map!({1,"first"}, {1,"last"});
+    var labels = std::hash_map!({1,"first"}, {1,"last"});
     var typed = std::hash_map!<i64,str>({1,"one"}, std::Pair{2,"two"});
-    var inferred = std::map!(std::Pair{1,"hello"});
+    var inferred = std::hash_map!(std::Pair{1,"hello"});
     if (typed.len()!=2 || inferred.len()!=1 || !str::eq($typed.get(2).unwrap(),"two")) {return 8;}
     val standalone = std::Pair{42,"answer"};
     if (standalone.key!=42 || !str::eq(standalone.value,"answer")) {return 9;}
     if (labels.len()!=1 || !str::eq($labels.get(1).unwrap(),"last")) {return 6;}
-    var other = std::map!<i32,i32>();
+    var other = std::hash_map!<i32,i32>();
     return cast<i32>(other.len());
 }
 "#;
@@ -1585,11 +1714,11 @@ fn hash_map_rejects_keys_missing_equality_or_hash() {
 #[test]
 fn hash_map_inference_rejects_incomplete_or_conflicting_types() {
     for expr in [
-        "std::map!()",
-        "std::map!({1,2},{2,true})",
-        "std::map!({1,2},{true,3})",
-        "std::map!<i32,str>({1,2})",
-        "std::map!({1})",
+        "std::hash_map!()",
+        "std::hash_map!({1,2},{2,true})",
+        "std::hash_map!({1,2},{true,3})",
+        "std::hash_map!<i32,str>({1,2})",
+        "std::hash_map!({1})",
         "Private{1}",
     ] {
         let source = format!(
