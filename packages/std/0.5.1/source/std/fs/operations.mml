@@ -16,14 +16,14 @@ func rename_path(old_path:$i8, new_path:$i8) -> bool {
 
 export func rename(from:str, to:str) -> Result<bool,Error> {
     if !std::fs::path::valid(from) || !std::fs::path::valid(to) {
-        return Result{Failure{Error::InvalidPath}};
+        return Failure{Error::InvalidPath};
     }
     val old_path = std::base::String::from(from);
     val new_path = std::base::String::from(to);
     if !rename_path(old_path.as_ptr(),new_path.as_ptr()) {
-        return Result{Failure{Error::Rename}};
+        return Failure{Error::Rename};
     }
-    return Result{true};
+    return true;
 }
 
 #[os(windows)]#
@@ -39,10 +39,10 @@ func unlink_path(path:$i8) -> bool {
 }
 
 export func remove_file(path:str) -> Result<bool,Error> {
-    if !std::fs::path::valid(path) { return Result{Failure{Error::InvalidPath}}; }
+    if !std::fs::path::valid(path) { return Failure{Error::InvalidPath}; }
     val native = std::base::String::from(path);
-    if !unlink_path(native.as_ptr()) { return Result{Failure{Error::Remove}}; }
-    return Result{true};
+    if !unlink_path(native.as_ptr()) { return Failure{Error::Remove}; }
+    return true;
 }
 
 #[os(windows)]#
@@ -77,15 +77,15 @@ func remove_directory(path:$i8) -> bool {
 }
 
 export func create_dir(path:str) -> Result<bool,Error> {
-    if !std::fs::path::valid(path) { return Result{Failure{Error::InvalidPath}}; }
+    if !std::fs::path::valid(path) { return Failure{Error::InvalidPath}; }
     val native = std::base::String::from(path);
-    if !create_directory(native.as_ptr()) { return Result{Failure{Error::Directory}}; }
-    return Result{true};
+    if !create_directory(native.as_ptr()) { return Failure{Error::Directory}; }
+    return true;
 }
 
 export func remove_dir(path:str) -> Result<bool,Error> {
-    if !std::fs::path::valid(path) { return Result{Failure{Error::InvalidPath}}; }
+    if !std::fs::path::valid(path) { return Failure{Error::InvalidPath}; }
     val native = std::base::String::from(path);
-    if !remove_directory(native.as_ptr()) { return Result{Failure{Error::Directory}}; }
-    return Result{true};
+    if !remove_directory(native.as_ptr()) { return Failure{Error::Directory}; }
+    return true;
 }

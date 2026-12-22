@@ -910,6 +910,7 @@ fn argument_with_constant(
     );
     if !contextual_todo
         && !(literal && actual.is_empty())
+        && !matches!(symbols.get_type(target).unqualified(symbols), CompileType::Unit(u) if u.variant.is_some())
         && !crate::infer::numeric::accepts_argument(actual, target, literal, symbols)
     {
         return Err(illegal(

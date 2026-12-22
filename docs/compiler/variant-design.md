@@ -8,6 +8,8 @@
 通过独立 UnionType 元数据保留候选及 tag 语义，不向语言暴露合成字段。
 Union 可定义 interface；不允许 C ABI。
 
+显式构造和有期望类型的隐式注入共用直接候选匹配。EIR 在准备赋值或实参时生成带 tag 的 Union 操作数，载荷沿用普通所有权转移规则。嵌套 Union 保持各自的 tag。
+
 LLVM 布局为 i32 tag + 最大候选尺寸的内联 payload，按最大候选对齐并保留 padding。
 运行时只存储一个候选，不同时分配全部候选。match 降为 tag switch，
 分支引用指向同一 payload 存储，但拥有具体的静态类型。

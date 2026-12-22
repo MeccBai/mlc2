@@ -116,8 +116,8 @@ pub RcRef<T>::func acquired(block:'$mut RcBlock<T>) -> 'RcRef<T> {
 }
 
 api Rc<T>::func try_get($self) -> Option<RcRef<T>> {
-    if !reserve_rc_read(self->block) { return Option{None{}}; }
-    return Option{RcRef<T>::acquired(self->block)};
+    if !reserve_rc_read(self->block) { return None{}; }
+    return RcRef<T>::acquired(self->block);
 }
 
 api Rc<T>::func get($self) -> RcRef<T> {
@@ -153,8 +153,8 @@ pub RcRefMut<T>::func acquired(block:'$mut RcBlock<T>) -> 'RcRefMut<T> {
 }
 
 api Rc<T>::func try_get_mut($self) -> Option<RcRefMut<T>> {
-    if !reserve_rc_write(self->block) { return Option{None{}}; }
-    return Option{RcRefMut<T>::acquired(self->block)};
+    if !reserve_rc_write(self->block) { return None{}; }
+    return RcRefMut<T>::acquired(self->block);
 }
 
 api Rc<T>::func get_mut($self) -> RcRefMut<T> {
@@ -257,8 +257,8 @@ pub ArcRef<T>::func acquired(block:'$mut ArcBlock<T>) -> 'ArcRef<T> {
 }
 
 api Arc<T>::func try_get($self) -> Option<ArcRef<T>> {
-    if !reserve_arc_read(self->block) { return Option{None{}}; }
-    return Option{ArcRef<T>::acquired(self->block)};
+    if !reserve_arc_read(self->block) { return None{}; }
+    return ArcRef<T>::acquired(self->block);
 }
 
 api Arc<T>::func get($self) -> ArcRef<T> {
@@ -291,8 +291,8 @@ pub ArcRefMut<T>::func acquired(block:'$mut ArcBlock<T>) -> 'ArcRefMut<T> {
 }
 
 api Arc<T>::func try_get_mut($self) -> Option<ArcRefMut<T>> {
-    if !reserve_arc_write(self->block) { return Option{None{}}; }
-    return Option{ArcRefMut<T>::acquired(self->block)};
+    if !reserve_arc_write(self->block) { return None{}; }
+    return ArcRefMut<T>::acquired(self->block);
 }
 
 api Arc<T>::func get_mut($self) -> ArcRefMut<T> {

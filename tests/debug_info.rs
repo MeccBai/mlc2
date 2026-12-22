@@ -581,7 +581,7 @@ fn union_fixture() -> tempfile::TempDir {
     fs::write(root.path().join("config.toml"), "").unwrap();
     fs::write(
         root.path().join("main.mml"),
-        "unit Pair { pub x:i64; pub y:i32; };\nunion Choice [i32, Pair];\nfunc main()->i32 {\n    var choice = Choice{42};\n    choice = Choice{Pair{99,7}};\n    return 0;\n}\n",
+        "unit Pair { pub x:i64; pub y:i32; };\nunion Choice = i32 | Pair;\nfunc main()->i32 {\n    var choice = Choice{42};\n    choice = Choice{Pair{99,7}};\n    return 0;\n}\n",
     ).unwrap();
     root
 }

@@ -33,7 +33,7 @@ fn explicit_function_addresses_and_indirect_calls_are_checked() {
         "func noop(){}func main(){var p:func()=function_get(noop);function_call(p);}",
         "func id(x:i32)->i32{return x;}func make()->func(i32)->i32{return function_get(id);}func main()->i32{var p=make();return function_call(p,42);}",
         "unit<T> Holder{pub f:func(T)->T;}func id(x:i32)->i32{return x;}func<T> apply(f:func(T)->T,x:T)->T{return function_call(f,x);}func main()->i32{var h=Holder<i32>{function_get(id)};return apply(h.f,42);}",
-        "func id(x:i32)->i32{return x;}union F[func(i32)->i32,i32];func main()->i32{var x=F{function_get(id)};match(y=@x){func(i32)->i32=>{return function_call($y,42);},i32=>{return $y;}}}",
+        "func id(x:i32)->i32{return x;}union F = func(i32)->i32 | i32;func main()->i32{var x=F{function_get(id)};match(y=@x){func(i32)->i32=>{return function_call($y,42);},i32=>{return $y;}}}",
         "func max(a:i32,b:i32)->i32 { return a; } func main()->i32 { var p = function_get(max); return function_call(p,1,2); }",
         "func<T> max(a:T,b:T)->T { return a; } func main()->u32 { var p = function_get<u32>(max); return function_call(p,cast<u32>(1),cast<u32>(2)); }",
         "func a(x:i32)->i32{return x;} func b(x:i32)->i32{return x;} func main(){var p=function_get(a);p=function_get(b);function_call(p,1);}",

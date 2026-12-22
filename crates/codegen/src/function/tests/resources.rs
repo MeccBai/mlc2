@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn moving_a_resource_union_clears_its_original_slot() {
     let ir = emit(
-        "union Value[i32,res $mut i32]; func take(x:Value)->Value { return x; }",
+        "union Value = i32 | res $mut i32; func take(x:Value)->Value { return x; }",
         "move-union-zero",
     );
     let (load, slot) = ir

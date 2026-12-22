@@ -35,6 +35,14 @@ func main() -> i32 {
         triple.std::meta::replace(field.name)
     });
     if total != 6 { return 5; }
+    val left = std::vec!(1, 2);
+    var right = std::vec!(10, 20, 30);
+    std::pipe::group!(left.iter(), right.iter_mut())
+        |> std::pipe::for_each((row: std::meta::Tuple<$i32, $mut i32>) {
+            val n = $row._0;
+            $row._1 += n;
+        });
+    if $right.at(0) != 11 || $right.at(1) != 22 || $right.at(2) != 30 { return 6; }
     val a = std::vec!(1, 2, 3);
     var b = std::vec!(10, 20);
     val c = std::vec!(100, 200, 300);

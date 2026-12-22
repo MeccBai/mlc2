@@ -198,7 +198,7 @@ unit Box<T> { pub value:T; }
 doc { param @0: "self", param @1: "pick", returns: "result" }
 pub Box<i32>::func get($self, pick:i32)->i32 { return pick; }
 doc { variant @2: "box" }
-union Either[i32, Box<i32>];
+union Either = i32 | Box<i32>;
 "#;
         let lexed = tokenize(source).unwrap();
         let (module, docs, errors) = parse_with_docs(&lexed.tokens, source.len());
@@ -223,7 +223,7 @@ union Either[i32, Box<i32>];
             r#"doc { param @2: "missing" } func f(x:i32) {}"#,
             r#"doc { returns: "unspecified" } func f() {}"#,
             r#"doc { summary: "first", summary: "second" } unit A {}"#,
-            r#"doc { member @1: "wrong" } union A[i32];"#,
+            r#"doc { member @1: "wrong" } union A = i32 | bool;"#,
             r#"doc { summary: "unsupported" } import foo;"#,
             r#"doc { summary: "\q" } func f() {}"#,
             r#"doc { summary: "dangling" }"#,

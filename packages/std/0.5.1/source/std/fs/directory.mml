@@ -61,8 +61,8 @@ func scan(path:str, entries:$mut Vec<String>) -> bool {
 
 #[os(windows,linux)]#
 export func read_dir(path:str) -> Result<Vec<String>,Error> {
-    if !std::fs::path::valid(path) { return Result{Failure{Error::InvalidPath}}; }
+    if !std::fs::path::valid(path) { return Failure{Error::InvalidPath}; }
     var entries = Vec<String>::new();
-    if !scan(path,@mut entries) { return Result{Failure{Error::Directory}}; }
-    return Result{entries};
+    if !scan(path,@mut entries) { return Failure{Error::Directory}; }
+    return entries;
 }

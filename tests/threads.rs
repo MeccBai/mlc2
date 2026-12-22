@@ -240,7 +240,7 @@ fn atomic_members_follow_ordinary_visibility_and_access_rules() {
     check(
         r#"
         #[atomic]# unit Empty {};
-        #[atomic]# union Choice[i32, str];
+        #[atomic]# union Choice = i32 | str;
         #[atomic]# unit<const N:u64> Buffer { pub data:[i32:N]; };
         #[atomic]# unit<T> Pair { pub label:T; value:i32; };
         pub Pair<T>::func set($mut self, n:i32) { self->value=n; }
@@ -275,7 +275,7 @@ fn atomic_storage_is_checked_only_by_integer_intrinsics() {
     "#,
         None,
     );
-    for declaration in ["unit X {};", "unit X {pub n:f32;};", "union X[i32,str];"] {
+    for declaration in ["unit X {};", "unit X {pub n:f32;};", "union X = i32 | str;"] {
         check(
             &format!(
                 "import std::atomic; #[atomic]# {declaration} func read(x:$X){{std::atomic::load(x,std::atomic::Order::Acquire);}} func main(){{}}"

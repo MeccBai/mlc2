@@ -343,7 +343,7 @@ fn aggregate(
 }
 
 // Narrow only by the written constructor, never by instantiating alternatives.
-fn union_target(
+pub(super) fn union_target(
     config: &Config,
     expr: &TempExpr,
     candidates: &[TypeIndex],
@@ -408,27 +408,44 @@ fn union(
             "Union construction requires a candidate value",
         ));
     }
-    let source = symbols
-        .get_type(child.ty)
-        .without_immutability(symbols)
-        .format(symbols);
-    let (index, candidate) = candidates
-        .iter()
-        .copied()
-        .enumerate()
-        .find(|(_, candidate)| {
-            symbols
-                .get_type(*candidate)
-                .without_immutability(symbols)
-                .format(symbols)
-                == source
-        })
-        .ok_or_else(|| {
-            invalid(
-                config,
-                "Initializer type is not a union candidate; use an explicit cast if necessary",
-            )
-        })?;
+    let (index, candidate) = candidate_for(child.ty, candidates, symbols).ok_or_else(|| {
+        invalid(
+            config,
+            "Initializer type is not a union candidate; use an explicit cast if necessary",
+        )
+    })?;
+    wrap_candidate(
+        config, owner, index, candidate, child, child_span, span, symbols,
+    )
+}
+
+// Compare only the direct members. Numeric promotion and reference weakening
+// must never select a different tag or trigger recursive injection.
+fn candidate_for(
+    actual: TypeIndex,
+    candidates: &[TypeIndex],
+    symbols: &dyn Resolution,
+) -> Option<(usize, TypeIndex)> {
+    if actual.is_empty() {
+        return None;
+    }
+    let source = symbols.get_type(actual).without_immutability(symbols);
+    candidates.iter().copied().enumerate().find(|(_, id)| {
+        let ty = symbols.get_type(*id).without_immutability(symbols);
+        std::ptr::eq(source, ty) || source.format(symbols) == ty.format(symbols)
+    })
+}
+
+fn wrap_candidate(
+    config: &mut Config,
+    owner: TypeIndex,
+    index: usize,
+    candidate: TypeIndex,
+    child: ResolvedOperand,
+    child_span: Span,
+    span: Span,
+    symbols: &dyn Resolution,
+) -> Result<ResolvedOperand, EirError> {
     let (payload, _) = prepare(config, child, candidate, child_span, symbols)?;
     crate::ast::semantic::value(config, symbols, span, owner, "variable", None);
     let mut operand = ResolvedOperand::value(
@@ -566,6 +583,24 @@ pub(in crate::ast) fn prepare(
     span: Span,
     symbols: &dyn Resolution,
 ) -> Result<(OperandInput, Option<ConstantValue>), EirError> {
+    if !target.is_empty()
+        && !value.ty.is_empty()
+        && let CompileType::Unit(unit) = symbols.get_type(target).unqualified(symbols)
+        && let Some(variant) = &unit.variant
+        && target.unqualified_index(symbols) != value.ty.unqualified_index(symbols)
+        && let Some((index, candidate)) = candidate_for(value.ty, &variant.candidates, symbols)
+    {
+        value = wrap_candidate(
+            config,
+            target.unqualified_index(symbols),
+            index,
+            candidate,
+            value,
+            span,
+            span,
+            symbols,
+        )?;
+    }
     let actual = value.ty;
     let mut constant = value.constant.take();
     let bound = value.is_binding_reference();

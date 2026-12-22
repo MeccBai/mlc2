@@ -79,14 +79,14 @@ api LinkedList<T>::func push_back($mut self, value:T) {
 
 api LinkedList<T>::func pop_front($mut self) -> Option<T> {
     val node = self->head;
-    if node == 0 { return Option{None{}}; }
+    if node == 0 { return None{}; }
     val index = node - 1;
     self->head = self->links[index];
     if self->head == 0 { self->tail = 0; }
     self->links[index] = self->free;
     self->free = node;
     self->length -= 1;
-    return Option{self->items[index]};
+    return self->items[index];
 }
 
 api LinkedList<T>::func pop_back($mut self) -> Option<T> {
@@ -101,17 +101,17 @@ api LinkedList<T>::func pop_back($mut self) -> Option<T> {
     self->links[index] = self->free;
     self->free = index + 1;
     self->length -= 1;
-    return Option{self->items[index]};
+    return self->items[index];
 }
 
 api LinkedList<T>::func front('$self) -> 'Option<$T> {
-    if self->head == 0 { return Option{None{}}; }
-    return Option{@self->items[self->head - 1]};
+    if self->head == 0 { return None{}; }
+    return @self->items[self->head - 1];
 }
 
 api LinkedList<T>::func back('$self) -> 'Option<$T> {
-    if self->tail == 0 { return Option{None{}}; }
-    return Option{@self->items[self->tail - 1]};
+    if self->tail == 0 { return None{}; }
+    return @self->items[self->tail - 1];
 }
 
 export unit<T> LinkedListIter {
@@ -138,10 +138,10 @@ api LinkedListIter<T>::func to_next($mut self) {
 }
 
 api LinkedListIter<T>::func next($mut self) -> std::utils::Option<$T> {
-    if !self->has_next() { return std::utils::Option{std::utils::None{}}; }
+    if !self->has_next() { return std::utils::None{}; }
     val index = self->current - 1;
     self->to_next();
-    return std::utils::Option{@self->items[index]};
+    return @self->items[index];
 }
 
 api LinkedListIter<T>::func get_ref($self) -> $T {
@@ -193,8 +193,8 @@ api LinkedListIterMut<T>::func get_mut($mut self) -> $mut T {
 }
 
 api LinkedListIterMut<T>::func next($mut self) -> std::utils::Option<$mut T> {
-    if !self->has_next() { return std::utils::Option{std::utils::None{}}; }
+    if !self->has_next() { return std::utils::None{}; }
     val index = self->index - 1;
     self->to_next();
-    return std::utils::Option{@mut self->data[index]};
+    return @mut self->data[index];
 }

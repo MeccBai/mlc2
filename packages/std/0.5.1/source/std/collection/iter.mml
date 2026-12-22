@@ -115,11 +115,11 @@ api RangeIter::func get_value($mut self) -> u64 {
 api RangeIter::func next($mut self) -> std::utils::Option<u64> {
     if self->taken { std::builtin::abort(); }
     if !self->has_next() {
-        return std::utils::Option{std::utils::None{}};
+        return std::utils::None{};
     }
     val item = self->current;
     self->to_next();
-    return std::utils::Option{item};
+    return item;
 }
 
 // Both linked and ring-backed queues own their unconsumed tail.

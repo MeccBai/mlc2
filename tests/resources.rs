@@ -175,7 +175,7 @@ fn owned_match_drops_only_the_active_payload_once() {
 resource File:i32 {null=-1;deconstruct=close(self);}
 #[unsafe]# func close(fd:i32)->i32{c_std::io::putchar(48+fd);return 0;}
 unit Holder{pub file:res<File>;};
-union Choice[Holder,bool];
+union Choice = Holder | bool;
 func make(n:i32)->Choice{var h:res<File> = n;return Choice{Holder{h}};}
 pub Choice::func take(self)->Holder{match(p=self){Holder=>{return p;},bool=>{var h:res<File> = -1;return Holder{h};}}}
 func main()->i32{

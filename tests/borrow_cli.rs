@@ -118,6 +118,27 @@ fn mutable_option_and_loop_match() {
 }
 
 #[test]
+fn union_match_tracks_only_payloads_that_carry_references() {
+    compile(
+        r#"
+        val nested:std::Option<std::Result<i32,str>> = std::Result{42};
+        val scalar:std::Result<i32,$i32> = 7;
+        return nested.unwrap().unwrap() + scalar.unwrap() - 49;
+        "#,
+        None,
+    );
+    compile(
+        r#"
+        match item = v.get(0) {
+            $i32 => { v.push(2); return $item; },
+            _ => { return 0; }
+        }
+        "#,
+        Some("Access conflicts with a live borrow"),
+    );
+}
+
+#[test]
 fn nested_argument_reads_and_unwrap() {
     compile(
         r#"

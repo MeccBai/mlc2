@@ -83,12 +83,10 @@ fn initializers_pack_complete_elements_and_keep_nested_call_attached() {
 #[test]
 fn union_members_attributes_and_trailing_punctuation() {
     let output = stable(
-        "#[first]# #[second]# union<T,E> Result[Success<T>,Failed<E>,]; unit P{a:i32;b:i32;}; func main(){f(1,2,);var p=One{1,2,};}",
+        "#[first]# #[second]# union<T,E> Result = Success<T> | Failed<E>; unit P{a:i32;b:i32;}; func main(){f(1,2,);var p=One{1,2,};}",
     );
     assert!(
-        output.starts_with(
-            "#[first]#\n#[second]#\nunion<T, E> Result[\n    Success<T>,\n    Failed<E>,\n];"
-        ),
+        output.starts_with("#[first]#\n#[second]#\nunion<T, E> Result = Success<T> | Failed<E>;"),
         "{output}"
     );
     assert!(output.contains("f(1, 2,);"), "{output}");
@@ -147,12 +145,9 @@ fn macro_precheck_and_enum_payload_calls_use_list_layout() {
 }
 
 #[test]
-fn union_candidates_use_their_own_bracket_after_suffix_generics() {
-    let output = stable("union U<const N:[i32:2]>[[i32:2], bool];");
-    assert!(
-        output.contains("[\n    [i32: 2],\n    bool\n];"),
-        "{output}"
-    );
+fn union_array_candidate_after_suffix_generics() {
+    let output = stable("union U<const N:[i32:2]> = [i32:2] | bool;");
+    assert!(output.contains(" = [i32: 2] | bool;"), "{output}");
 }
 
 #[test]

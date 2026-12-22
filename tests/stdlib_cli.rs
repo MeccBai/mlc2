@@ -37,7 +37,7 @@ fn control_values_evaluate_in_order() {
         r#"
 unit Good { pub value:i32; };
 unit Bad { pub error:i32; };
-union Answer[Good,Bad];
+union Answer = Good | Bad;
 func difference(a:i32,b:i32)->i32 { return a-b; }
 func choose(x:i32)->i64 {
     return if x<0 { return 0; } else if x==0 { 1 } else { x };
@@ -1212,7 +1212,7 @@ import std;
 unit A { pub items:std::Vec<B>; };
 unit B { pub n:i32; };
 unit Node { pub kids:std::Vec<Node>; };
-union JsonValue [i32, std::Vec<JsonValue>];
+union JsonValue = i32 | std::Vec<JsonValue>;
 func main()->i32 {
     var children = std::Vec<JsonValue>::new();
     children.push(JsonValue{42});
@@ -1239,7 +1239,7 @@ fn match_payload_used_in_format_is_not_unused() {
     let (_, result) = compile(
         r#"
 import std;
-union Instruction [i32, bool];
+union Instruction = i32 | bool;
 func main()->i32 {
     val instr = Instruction{42};
     match (payload = @instr) {

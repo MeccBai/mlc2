@@ -45,6 +45,8 @@ pub enum Token {
     AttributeArgs,
     #[token("#")]
     Hash,
+    #[token("|")]
+    UnionBar,
     #[token("|>")]
     Pipe,
     #[token("::")]
@@ -210,6 +212,7 @@ impl Token {
                 | Token::AddressOf
                 | Token::Dereference
                 | Token::Association
+                | Token::UnionBar
                 | Token::Question
                 | Token::Arrow
                 | Token::Dot

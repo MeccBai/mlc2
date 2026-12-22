@@ -51,7 +51,7 @@ api HashSetIter<T>::func has_next($self) -> bool { return self->items.has_next()
 api HashSetIter<T>::func to_next($mut self) { self->items.to_next(); }
 api HashSetIter<T>::func next($mut self) -> std::utils::Option<$T> {
     val pair = self->items.next()?;
-    return std::utils::Option{@pair->key};
+    return @pair->key;
 }
 
 api HashSetIter<T>::func get_ref($self) -> $T { return @self->items.get_ref()->key; }
@@ -82,5 +82,5 @@ api HashSetIterVal<T>::func get_value($mut self) -> T {
 
 api HashSetIterVal<T>::func next($mut self) -> std::utils::Option<T> {
     val item = self->source.next()?;
-    return std::utils::Option{item.key};
+    return item.key;
 }

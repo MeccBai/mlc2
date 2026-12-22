@@ -5,9 +5,9 @@ import std;
 
 func divide(n: i32, d: i32) -> std::Result<i32, i32> {
     return if d == 0 {
-        std::Result{std::Failure{1}}
+        std::Failure{1}
     } else {
-        std::Result{n / d}
+        n / d
     };
 }
 
@@ -15,7 +15,7 @@ func divide(n: i32, d: i32) -> std::Result<i32, i32> {
 // A different success type can propagate the same Failure<i32>.
 func is_positive(n: i32, d: i32) -> std::Result<bool, i32> {
     val quotient = divide(n, d)?;
-    return std::Result{quotient > 0};
+    return quotient > 0;
 }
 
 func main() -> i32 {

@@ -21,7 +21,7 @@ api Enumerate<I,T>::func<I:Lazy<T>> next($mut self) -> Option<std::meta::Tuple<u
     val item = self->source.next()?;
     val index = self->index;
     self->index += 1;
-    return Option{std::meta::Tuple<u64,T>{index, item}};
+    return std::meta::Tuple<u64,T>{index, item};
 }
 
 export unit Chain<I,J,T> {
@@ -42,7 +42,7 @@ Chain<I,J,T>::func new(left:I, right:J) -> Chain<I,J,T> {
 api Chain<I,J,T>::func<I:Lazy<T>,J:Lazy<T>> next($mut self) -> Option<T> {
     if self->in_left {
         match item = self->left.next() {
-            T => { return Option{item}; },
+            T => { return item; },
             None => { self->in_left = false; }
         }
     }
@@ -60,7 +60,7 @@ export func<I:Lazy<J>,J:Lazy<T>,T> flatten(source:I) -> Flatten<I,J,T> {
 }
 
 Flatten<I,J,T>::func new(source:I) -> Flatten<I,J,T> {
-    return Flatten<I,J,T>{source, Option<J>{None{}}};
+    return Flatten<I,J,T>{source, None{}};
 }
 
 api Flatten<I,J,T>::func<I:Lazy<J>,J:Lazy<T>> next($mut self) -> Option<T> {
@@ -68,13 +68,13 @@ api Flatten<I,J,T>::func<I:Lazy<J>,J:Lazy<T>> next($mut self) -> Option<T> {
         match inner = @mut self->inner {
             J => {
                 match item = inner->next() {
-                    T => { return Option{item}; },
+                    T => { return item; },
                     None => {}
                 }
             },
             None => {}
         }
         val next_inner = self->source.next()?;
-        self->inner = Option<J>{next_inner};
+        self->inner = next_inner;
     }
 }

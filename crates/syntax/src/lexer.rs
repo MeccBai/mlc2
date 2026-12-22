@@ -111,7 +111,7 @@ pub fn tokenize(source: &str) -> Result<Lexed, TokenError> {
             span: range.clone(),
             context: source[range.clone()].to_owned(),
             reason: match &source[range.clone()] {
-                "&" | "|" | "^" | "~" => Some(
+                "&" | "^" | "~" => Some(
                     "Bitwise operator syntax is not supported. Use std::bit functions for bit operations and separate match arms for alternatives",
                 ),
                 _ => None,

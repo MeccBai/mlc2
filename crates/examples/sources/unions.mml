@@ -13,13 +13,10 @@ unit Failed {
     pub code: i32;
 };
 
-union<T> Result[
-    Success<T>,
-    Failed
-];
+union<T> Result = Success<T> | Failed;
 
 func main() -> i32 {
-    var result = Result<i32> {Success {42}};
+    val result: Result<i32> = Success{42};
     match value = @result {
         Success => {
             println!("value={}", value -> value);

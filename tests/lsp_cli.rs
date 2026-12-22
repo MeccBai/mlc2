@@ -105,7 +105,7 @@ fn position(text: &str, name: &str) -> Value {
 fn saved_source_provides_hover_hints_definition_and_tokens() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");
-    fs::write(root.path().join("types.mml"),"export unit Pair{pub value:i32;};export enum Color{Red,Blue};export union Number[i32,f64];export func add(left:i32,right:i32)->i32{return left+right;}").unwrap();
+    fs::write(root.path().join("types.mml"),"export unit Pair{pub value:i32;};export enum Color{Red,Blue};export union Number = i32 | f64;export func add(left:i32,right:i32)->i32{return left+right;}").unwrap();
     let text = "import types;\nfunc main()->i32 {\n var pair:types::Pair=types::Pair{1};\n var color:types::Color=types::Color::Red;\n var n:types::Number=types::Number{1};\n var answer=types::add(20,22);\n return answer;\n}";
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
@@ -560,7 +560,7 @@ fn semantic_tokens_distinguish_declarations_parameters_and_using_aliases() {
         .map(|i| format!("using Link{i}=Link{};", i + 1))
         .collect();
     let text = &format!(
-        "{chain}using Link70=Point;unit Point{{pub x:i32;}};enum Color{{Red,Blue}};union Number[i32,f64];using P=Point;using callback=distance;func distance(point:P)->i32{{return point.x;}}func<T> identity(item:T)->T{{return item;}}func main()->i32{{var p=P{{1}};return callback(p);}}"
+        "{chain}using Link70=Point;unit Point{{pub x:i32;}};enum Color{{Red,Blue}};union Number = i32 | f64;using P=Point;using callback=distance;func distance(point:P)->i32{{return point.x;}}func<T> identity(item:T)->T{{return item;}}func main()->i32{{var p=P{{1}};return callback(p);}}"
     );
     fs::write(&path, text).unwrap();
     let uri = uri(&path);

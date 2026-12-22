@@ -23,9 +23,9 @@ export Channel<T>::func new() -> Channel<T> {
 api Channel<T>::func send($self, value:T) -> Option<T> {
     var guard = self->state.get();
     var state = guard.get_mut();
-    if state->closed { return Option{value}; }
+    if state->closed { return value; }
     state->queue.push_back(value);
-    return Option{None{}};
+    return None{};
 }
 
 // Wait for an item or for a closed channel to drain.

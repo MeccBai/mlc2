@@ -9,7 +9,7 @@ enum Mode(i32) {
     Active(9)
 };
 
-union Choice [i32, Mode];
+union Choice = i32 | Mode;
 
 unit Settings {
     pub mode: Mode;

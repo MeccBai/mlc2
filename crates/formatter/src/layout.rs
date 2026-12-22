@@ -11,7 +11,6 @@ use crate::wrap::WIDTH;
 pub(super) enum Style {
     Block,
     Arm,
-    Members,
     Vertical,
     Packed,
     Inline,
@@ -148,7 +147,7 @@ pub(super) fn plan(source: &str, lexed: &Lexed, module: &TempModule) -> Vec<Acti
             && items.len() == 1
             && child_multiline;
         let expanded = match style {
-            Style::Block | Style::Members => true,
+            Style::Block => true,
             Style::Inline => false,
             Style::Arm => {
                 comment_break

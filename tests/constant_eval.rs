@@ -537,7 +537,7 @@ fn pointer_const_calls_are_rejected_outside_const_functions() {
         "export const func bad(p:$i32)->i32{return $p;}// main.mml\nimport provider;\nfunc main(){var n=1;var result=provider::bad(@n);}",
         "export unit Box{pub p:$i32;};export const func bad(x:Box)->i32{return 0;}// main.mml\nimport provider;\nfunc main(){var n=1;var result=provider::bad(provider::Box{@n});}",
         "export unit Box<T>{pub value:T;};export const func bad(x:[Box<$i32>:2])->i32{return 0;}// main.mml\nimport provider;\nfunc main(){var n=1;var result=provider::bad([provider::Box<$i32>{@n},provider::Box<$i32>{@n}]);}",
-        "export union Input[i32,$i32];export const func bad(x:Input)->i32{return 0;}// main.mml\nimport provider;\nfunc main(){var result=provider::bad(provider::Input{1});}",
+        "export union Input = i32 | $i32;export const func bad(x:Input)->i32{return 0;}// main.mml\nimport provider;\nfunc main(){var result=provider::bad(provider::Input{1});}",
         "export const func<T> bad(x:T)->i32{return 0;}// main.mml\nimport provider;\nfunc main(){var n=1;var result=provider::bad<$i32>(@n);}",
     ] {
         let (_, output) = compile(source, HOST);

@@ -176,18 +176,18 @@ api HashMap<K,V>::func contains_key($self, key:K) -> bool {
 api HashMap<K,V>::func get('$self, key:K) -> 'std::utils::Option<$V> {
     val i = self->slot(@key);
     return if self->slots[i] != 0 {
-        std::utils::Option{@self->entries[self->slots[i] - 1].value}
+        @self->entries[self->slots[i] - 1].value
     } else {
-        std::utils::Option{std::utils::None{}}
+        std::utils::None{}
     };
 }
 
 api HashMap<K,V>::func get_mut('$mut self, key:K) -> 'std::utils::Option<$mut V> {
     val i = self->slot(@key);
     return if self->slots[i] != 0 {
-        std::utils::Option{@mut self->entries[self->slots[i] - 1].value}
+        @mut self->entries[self->slots[i] - 1].value
     } else {
-        std::utils::Option{std::utils::None{}}
+        std::utils::None{}
     };
 }
 
@@ -206,7 +206,7 @@ export macro func<K:Hashable,V> hash_map!(pairs:std::meta::Pack<Pair<K,V>>) -> H
 api HashMap<K,V>::func remove($mut self, key:K) -> std::utils::Option<V> {
     var hole = self->slot(@key);
     if self->slots[hole] == 0 {
-        return std::utils::Option{std::utils::None{}};
+        return std::utils::None{};
     }
     val index = self->slots[hole] - 1;
 
@@ -235,7 +235,7 @@ api HashMap<K,V>::func remove($mut self, key:K) -> std::utils::Option<V> {
         self->entries[index] = take_entry(@mut self->entries[self->length]);
         self->slots[last] = index + 1;
     }
-    return std::utils::Option{removed.value};
+    return removed.value;
 }
 
 export unit<K:Hashable,V> HashMapIter {
@@ -256,10 +256,10 @@ api HashMapIter<K,V>::func to_next($mut self) {
 }
 
 api HashMapIter<K,V>::func next($mut self) -> std::utils::Option<$Pair<K,V>> {
-    if !self->has_next() { return std::utils::Option{std::utils::None{}}; }
+    if !self->has_next() { return std::utils::None{}; }
     val index = self->index;
     self->to_next();
-    return std::utils::Option{@self->entries[index]};
+    return @self->entries[index];
 }
 
 api HashMapIter<K,V>::func get_ref($self) -> $Pair<K,V> {
@@ -312,10 +312,10 @@ api HashMapIterVal<K,V>::func to_next($mut self) {
 
 api HashMapIterVal<K,V>::func next($mut self) -> std::utils::Option<Pair<K,V>> {
     if self->taken { std::builtin::abort(); }
-    if !self->has_next() { return std::utils::Option{std::utils::None{}}; }
+    if !self->has_next() { return std::utils::None{}; }
     val item = self->get_value();
     self->to_next();
-    return std::utils::Option{item};
+    return item;
 }
 
 export unit<K:Hashable,V> HashMapIterMut {
@@ -352,8 +352,8 @@ api HashMapIterMut<K,V>::func get_value($mut self) -> std::meta::Tuple<$K,$mut V
 
 api HashMapIterMut<K,V>::func next($mut self) -> std::utils::Option<std::meta::Tuple<$K,$mut V>> {
     if self->taken { std::builtin::abort(); }
-    if !self->has_next() { return std::utils::Option{std::utils::None{}}; }
+    if !self->has_next() { return std::utils::None{}; }
     val index = self->index;
     self->to_next();
-    return std::utils::Option{std::meta::Tuple<$K,$mut V>{@self->entries[index].key, @mut self->entries[index].value}};
+    return std::meta::Tuple<$K,$mut V>{@self->entries[index].key, @mut self->entries[index].value};
 }

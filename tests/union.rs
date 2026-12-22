@@ -12,14 +12,14 @@ fn union_match_move_and_active_payload_cleanup_run() {
         r#"
 import std::mem;
 unit Inner { pub p:res $mut i32; };
-union Value[i32,Inner];
-union<T> Result[T,i32];
-union Pointer[res $mut i32,i32];
+union Value = i32 | Inner;
+union<T> Result = T | i32;
+union Pointer = res $mut i32 | i32;
 #[unsafe]#
 func make()->Value {
     var p:res = std::mem::alloc<i32>(1);
     p[0]=42;
-    return Value{Inner{p}};
+    return Inner{p};
 }
 func read(x:$mut Value)->i32 {
     match(y=x) {
@@ -33,12 +33,12 @@ func main()->i32 {
     if(read(@mut x)!=42){return 1;}
     var moved:res=x;
     var p:res=std::mem::alloc<i32>(1);
-    moved=Value{Inner{p}};
-    moved=Value{7};
+    moved=Inner{p};
+    moved=7;
     match(y=@mut moved){i32=>{$y=9;},Inner=>{return 2;}}
     if(read(@mut moved)!=9){return 3;}
     var q:res=std::mem::alloc<i32>(1);
-    var nested=Result<Value>{Value{Inner{q}}};
+    var nested:Result<Value> = Value{Inner{q}};
     match(y=@nested){Value=>{},i32=>{return 4;}}
     var r:res=std::mem::alloc<i32>(1);
     var specialized=Result<Inner>{Inner{r}};
@@ -46,7 +46,7 @@ func main()->i32 {
     var final_owner:res=specialized;
     var allocation:res=std::mem::alloc<i32>(1);
     allocation[0]=11;
-    var pointer=Pointer{allocation};
+    var pointer:Pointer=allocation;
     match(y=@pointer){res $mut i32=>{if(($y)[0]!=11){return 6;}},i32=>{return 7;}}
     return 0;
 }

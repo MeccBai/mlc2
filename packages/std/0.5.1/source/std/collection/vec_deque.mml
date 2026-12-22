@@ -58,28 +58,28 @@ api VecDeque<T>::func push_back($mut self, value:T) {
 }
 
 api VecDeque<T>::func pop_front($mut self) -> std::utils::Option<T> {
-    if self->length == 0 { return std::utils::Option{std::utils::None{}}; }
+    if self->length == 0 { return std::utils::None{}; }
     val index = self->head;
     self->head = wrap(index, 1, self->capacity);
     self->length -= 1;
-    return std::utils::Option{self->data[index]};
+    return self->data[index];
 }
 
 api VecDeque<T>::func pop_back($mut self) -> std::utils::Option<T> {
-    if self->length == 0 { return std::utils::Option{std::utils::None{}}; }
+    if self->length == 0 { return std::utils::None{}; }
     self->length -= 1;
-    return std::utils::Option{self->data[wrap(self->head, self->length, self->capacity)]};
+    return self->data[wrap(self->head, self->length, self->capacity)];
 }
 
 api VecDeque<T>::func get('$self, index:u64) -> 'std::utils::Option<$T> {
-    if index >= self->length { return std::utils::Option{std::utils::None{}}; }
-    return std::utils::Option{@self->data[wrap(self->head, index, self->capacity)]};
+    if index >= self->length { return std::utils::None{}; }
+    return @self->data[wrap(self->head, index, self->capacity)];
 }
 
 api VecDeque<T>::func front('$self) -> 'std::utils::Option<$T> { return self->get(0); }
 
 api VecDeque<T>::func back('$self) -> 'std::utils::Option<$T> {
-    if self->length == 0 { return std::utils::Option{std::utils::None{}}; }
+    if self->length == 0 { return std::utils::None{}; }
     return self->get(self->length - 1);
 }
 
@@ -105,10 +105,10 @@ api VecDequeIter<T>::func to_next($mut self) {
 }
 
 api VecDequeIter<T>::func next($mut self) -> std::utils::Option<$T> {
-    if !self->has_next() { return std::utils::Option{std::utils::None{}}; }
+    if !self->has_next() { return std::utils::None{}; }
     val index = self->index;
     self->to_next();
-    return std::utils::Option{@self->data[index]};
+    return @self->data[index];
 }
 
 api VecDequeIter<T>::func get_ref($self) -> $T {
@@ -177,8 +177,8 @@ api VecDequeIterMut<T>::func get_mut($mut self) -> $mut T {
 }
 
 api VecDequeIterMut<T>::func next($mut self) -> std::utils::Option<$mut T> {
-    if !self->has_next() { return std::utils::Option{std::utils::None{}}; }
+    if !self->has_next() { return std::utils::None{}; }
     val index = self->index;
     self->to_next();
-    return std::utils::Option{@mut self->data[index]};
+    return @mut self->data[index];
 }

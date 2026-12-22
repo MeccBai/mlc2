@@ -168,12 +168,13 @@ where
     let union = keyword(Token::Union)
         .ignore_then(aggregate_name)
         .then(
-            type_parser()
-                .separated_by(operator(Token::Comma))
-                .at_least(1)
-                .allow_trailing()
-                .collect::<Vec<_>>()
-                .delimited_by(keyword(Token::LeftBracket), keyword(Token::RightBracket))
+            operator(Token::Assign)
+                .ignore_then(
+                    type_parser()
+                        .separated_by(operator(Token::UnionBar))
+                        .at_least(2)
+                        .collect::<Vec<_>>(),
+                )
                 .map(|v| (v, false))
                 .or(operator(Token::Assign)
                     .ignore_then(type_parser())

@@ -7,6 +7,7 @@ export using _ = {
     std::pipe::adapters::enumerate,
     std::pipe::adapters::chain,
     std::pipe::adapters::flatten,
+    std::pipe::terminal::for_each,
     std::pipe::terminal::fold,
     std::pipe::terminal::reduce,
     std::pipe::terminal::find,
@@ -37,7 +38,7 @@ Map<I, F, T>::func new(source: I, callback: F) -> Map<I, F, T> {
 
 api Map<I, F, T>::func<I:Lazy<T>, F:CallableMut> next($mut self) -> Option<std::meta::return_of<F>> {
     val item = self->source.next()?;
-    return Option{(self->callback)(item)};
+    return (self->callback)(item);
 }
 
 export unit Filter<I, F, T> {
@@ -61,7 +62,7 @@ api Filter<I, F, T>::func<I:Lazy<T>, F:CallableMut> next($mut self) -> Option<T>
     while true {
         val item = self->source.next()?;
         if (self->predicate)(@item) {
-            return Option{item};
+            return item;
         }
     }
 }
@@ -110,7 +111,7 @@ First<I, T>::func new(source: I, count: u64) -> First<I, T> {
 
 api First<I, T>::func<I:Lazy<T>> next($mut self) -> Option<T> {
     if self->remaining == 0 {
-        return Option{None{}};
+        return None{};
     }
     self->remaining -= 1;
     return self->source.next();
@@ -144,7 +145,7 @@ func<I:Lazy<T>, T> pull(source: $mut I) -> Option<T> {
 
 api Group<I>::func<I:std::meta::Types> next($mut self) -> Option<Tuple<I::Item>> {
     if self->done {
-        return Option{None{}};
+        return None{};
     }
     self->done = true;
     val row = Tuple<I::Item>{
@@ -153,7 +154,7 @@ api Group<I>::func<I:std::meta::Types> next($mut self) -> Option<Tuple<I::Item>>
         }
     };
     self->done = false;
-    return Option{row};
+    return row;
 }
 
 export unit Zip<I, J, A, B> {
@@ -176,11 +177,11 @@ Zip<I, J, A, B>::func new(left: I, right: J) -> Zip<I, J, A, B> {
 
 api Zip<I, J, A, B>::func<I:Lazy<A>, J:Lazy<B>> next($mut self) -> Option<Tuple<A, B>> {
     if self->done {
-        return Option{None{}};
+        return None{};
     }
     self->done = true;
     val a = self->left.next()?;
     val b = self->right.next()?;
     self->done = false;
-    return Option{Tuple<A, B>{a, b}};
+    return Tuple<A, B>{a, b};
 }

@@ -2,9 +2,9 @@ use super::stable;
 
 #[test]
 fn declarations_have_exact_blank_line_counts_without_eof_padding() {
-    let output = stable("unit A{};union B[i32];generic C{};func f(){}func g(){}");
+    let output = stable("unit A{};union B = i32 | bool;generic C{};func f(){}func g(){}");
     assert!(output.contains("};\n\nunion B"), "{output}");
-    assert!(output.contains("];\n\ngeneric C"), "{output}");
+    assert!(output.contains("bool;\n\ngeneric C"), "{output}");
     assert!(output.contains("};\n\nfunc f"), "{output}");
     assert!(output.contains("}\n\n\nfunc g"), "{output}");
     assert!(output.ends_with("}\n"));

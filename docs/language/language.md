@@ -573,6 +573,7 @@ func main() -> i32 {
 | `find(predicate)` | 第一个匹配的元素，找到即停止 | `None` |
 | `any(predicate)` | 任一项满足即返回 `true` | `false` |
 | `all(predicate)` | 任一项不满足即返回 `false` | `true` |
+| `for_each(callback)` | 按顺序将每个元素 `T` 传给回调，无返回值 | 不调用回调 |
 | `fold(initial, combine)` | 从初值开始，逐项计算 `combine(acc, item)`，累积类型可以和元素不同 | 初值 |
 | `reduce(combine)` | 用第一项作初值，返回 `Option<T>` | `None` |
 
@@ -837,10 +838,10 @@ func main() -> i32 {
 ```rust
 unit<T> Success { pub value:T; };
 unit<E> Failed { pub error:E; };
-union<T,E> Result[Success<T>,Failed<E>];
+union<T,E> Result = Success<T> | Failed<E>;
 
 func main() -> i32 {
-    var result = Result<i32,i32>{Success{42}};
+    var result: Result<i32,i32> = Success{42};
     match (value = @mut result) {
         Success => {
             value->value = 43;
@@ -851,7 +852,11 @@ func main() -> i32 {
 }
 ```
 
-构造必须恰好给出一个值，精确匹配候选类型，不隐式转换来选择 tag。
+普通 Union 用 `union Value = i32 | str | bool;` 声明，至少有两个候选。支持错误传播的二选一类型使用 `union Result<T,E> = T ? E;`。两种写法都保留嵌套 Union 的独立类型。
+
+目标类型已知时，直接成员可以赋给 Union。变量初始化、重新赋值、实参、返回值、聚合字段、数组元素以及有期望类型的 `if` 和 `match` 分支都适用。缺少目标类型时，用 `Value{42}` 显式指定 Union。
+
+每次只注入一层。若 `union Outer = Value | bool;`，可以写 `val x: Outer = Value{42};`，不能写 `val x: Outer = 42;`。选择成员时不做数值提升或引用退化，`i32` 不匹配 `i64`，`$mut T` 不匹配 `$T`。取出成员仍需匹配。
 候选类型不允许重复；泛型实例化后重新检查重复。
 按值匹配 `match (p = result)` 会对右侧求值一次，按普通赋值规则复制或移动。分支中的 `p` 是载荷本身，可以直接返回。未移出的资源随分支退出而释放，`_` 分支也会释放被忽略的载荷。
 
@@ -921,7 +926,7 @@ func main() -> i32 {
 
 ### 错误传播与后缀 `?`
 
-用 `= 左侧 ? 右侧;` 声明支持传播的二元 Union 或 Enum。左侧表示继续，右侧表示提前返回。普通的方括号 Union 和花括号 Enum 即使只有两个变体也不能使用 `?`。传播标记由声明语法生成，不能手写属性开启。
+用 `= 左侧 ? 右侧;` 声明支持传播的二元 Union 或 Enum。左侧表示继续，右侧表示提前返回。用 `|` 声明的普通 Union 和花括号 Enum 即使只有两个变体也不能使用 `?`。传播标记由声明语法生成，不能手写属性开启。
 
 ```mml
 import std;
@@ -931,7 +936,7 @@ enum Status(i32) = Ready(7) ? Failed(9);
 
 func positive(input: Input) -> std::Result<bool, str> {
     val n = input?;
-    return std::Result{n > 0};
+    return n > 0;
 }
 
 func check_status(s: Status) -> Status {
@@ -942,7 +947,7 @@ func check_status(s: Status) -> Status {
 
 `input?` 只求值一次，按消费匹配的规则取出载荷。成功时得到 `i32`，失败时将原来的 `std::Failure<str>` 移入返回容器并立即返回。两个 Union 可以有不同的名称和成功类型，失败类型必须完全一致，不做数值提升。Enum 则要求当前函数返回同一 Enum，成功时表达式的值仍为该 Enum。
 
-标准库的 `Result<T, E>` 定义为 `T ? Failure<E>`，`Option<T>` 定义为 `T ? None`。从 0.5.1 起，成功值直接写作 `std::Result{value}`，消费匹配时使用 `T` 分支。对返回这两种容器的调用写 `read()?` 即可取得成功值，无需再调用 `unwrap()`。
+标准库的 `Result<T, E>` 定义为 `T ? Failure<E>`，`Option<T>` 定义为 `T ? None`。当返回类型已确定时，可以直接 `return value;` 或 `return std::Failure{error};`。消费匹配时使用 `T` 分支取得成功值。对返回这两种容器的调用写 `read()?` 即可取得成功值，无需再调用 `unwrap()`。
 
 ## 17. 控制流与作用域
 

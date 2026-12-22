@@ -7,7 +7,7 @@ export func<I:Lazy<T>,F:CallableMut,T> find(var source:I, var predicate:F) -> Op
     while true {
         val item = source.next()?;
         if predicate(@item) {
-            return Option{item};
+            return item;
         }
     }
 }
@@ -30,6 +30,15 @@ export func<I:Lazy<T>,F:CallableMut,T> all(var source:I, var predicate:F) -> boo
     }
 }
 
+export func<I:Lazy<T>,F:CallableMut,T> for_each(var source:I, var callback:F) {
+    while true {
+        match item = source.next() {
+            T => { callback(item); },
+            None => { return; }
+        }
+    }
+}
+
 export func<I:Lazy<T>,A,F:CallableMut,T> fold(var source:I, var initial:A, var combine:F) -> A {
     while true {
         match item = source.next() {
@@ -44,7 +53,7 @@ export func<I:Lazy<T>,F:CallableMut,T> reduce(var source:I, var combine:F) -> Op
     while true {
         match item = source.next() {
             T => { result = combine(result, item); },
-            None => { return Option{result}; }
+            None => { return result; }
         }
     }
 }

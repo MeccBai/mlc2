@@ -40,7 +40,7 @@ func save(path:str, text:str) -> Result<u64,Error> {
     var file = std::fs::File::create(path)?;
     val count = file.write(text)?;
     file.flush()?;
-    return Result{count};
+    return count;
 }
 ```
 

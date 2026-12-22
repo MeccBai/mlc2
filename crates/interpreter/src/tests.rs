@@ -185,7 +185,7 @@ fn matches_a_borrowed_union_and_retains_payload_mutation() {
         0,
         "test",
         r#"
-        union Box[i32,i64];
+        union Box = i32 | i64;
         func main(value:i32)->i32 {
             var item = Box{value};
             match (payload=@mut item) { i32 => { $payload += 1; }, i64 => {} }

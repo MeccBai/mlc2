@@ -785,6 +785,18 @@ pub(in crate::ast) fn resolve_as(
     if target.is_empty() || (!matches!(expr, TempExpr::Init { .. }) && target.is_generic(symbols)) {
         return resolve(config, (expr, span), symbols, context);
     }
+    let target = match symbols.get_type(target).unqualified(symbols) {
+        crate::ast::types::CompileType::Unit(unit) if unit.variant.is_some() => {
+            aggregate::union_target(
+                config,
+                &expr,
+                &unit.variant.as_ref().unwrap().candidates,
+                symbols,
+            )
+            .unwrap_or(target)
+        }
+        _ => target,
+    };
     match expr {
         TempExpr::Control(stmt) => {
             control::resolve_control(config, *stmt, span, Some(target), symbols, context)

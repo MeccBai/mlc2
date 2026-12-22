@@ -219,11 +219,11 @@ func main()->i32 {
 fn propagation_requires_explicit_declarations_and_exact_failure_types() {
     for (source, error) in [
         (
-            "union A [i32,str]; func f(x:A)->A {return A{x?};}",
+            "union A = i32 | str; func f(x:A)->A {return A{x?};}",
             "requires a union or enum",
         ),
         (
-            "union A=i32?str; union B [i32,str]; func f(x:A)->B {return B{x?};}",
+            "union A=i32?str; union B = i32 | str; func f(x:A)->B {return B{x?};}",
             "propagation union",
         ),
         (

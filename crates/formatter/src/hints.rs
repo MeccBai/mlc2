@@ -76,12 +76,6 @@ impl<'a> Hints<'a> {
                             this.ty(ty);
                         }
                     }
-                    if unit.is_union
-                        && !unit.propagate
-                        && let Some(first) = unit.members.first()
-                    {
-                        this.before(first.ty.1.start, Token::LeftBracket, Style::Members);
-                    }
                     for member in unit.members.iter().chain(&unit.aliases) {
                         this.ty(&member.ty);
                     }

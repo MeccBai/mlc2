@@ -24,13 +24,13 @@ export unit File : std::meta::Unsafe {
 
 #[unsafe]#
 File::func open_stream(path:str, mode:str) -> Result<File,Error> {
-    if !std::fs::path::valid(path) { return Result{Failure{Error::InvalidPath}}; }
+    if !std::fs::path::valid(path) { return Failure{Error::InvalidPath}; }
     val c_path = String::from(path);
     val c_mode = String::from(mode);
     val raw = std::mem::get_addr(c_std::io::fopen(c_path.as_ptr(), c_mode.as_ptr()));
-    if raw == 0 { return Result{Failure{Error::Open}}; }
+    if raw == 0 { return Failure{Error::Open}; }
     val stream:res<FileOwner,u64> = raw;
-    return Result{File{raw,stream}};
+    return File{raw,stream};
 }
 
 api File::func open(path:str) -> Result<File,Error> {
@@ -54,8 +54,8 @@ api File::func read($mut self) -> Result<String,Error> {
         val count = c_std::io::fread(@mut buffer[0],1,4096,std::mem::address<i8>(self->raw));
         if count != 0 { result.append(str::from_parts(@buffer[0],count)); }
         if count < 4096 {
-            if c_std::io::ferror(std::mem::address<i8>(self->raw)) != 0 { return Result{Failure{Error::Read}}; }
-            return Result{result};
+            if c_std::io::ferror(std::mem::address<i8>(self->raw)) != 0 { return Failure{Error::Read}; }
+            return result;
         }
     }
 }
@@ -64,15 +64,15 @@ api File::func read($mut self) -> Result<String,Error> {
 api File::func write($mut self, bytes:str) -> Result<u64,Error> {
     val size = str::len(bytes);
     if c_std::io::fwrite(str::as_ptr(bytes),1,size,std::mem::address<i8>(self->raw)) != size {
-        return Result{Failure{Error::Write}};
+        return Failure{Error::Write};
     }
-    return Result{size};
+    return size;
 }
 
 #[no_warning]#
 api File::func flush($mut self) -> Result<bool,Error> {
-    if c_std::io::fflush(std::mem::address<i8>(self->raw)) != 0 { return Result{Failure{Error::Flush}}; }
-    return Result{true};
+    if c_std::io::fflush(std::mem::address<i8>(self->raw)) != 0 { return Failure{Error::Flush}; }
+    return true;
 }
 
 export func read(path:str) -> Result<String,Error> {
@@ -84,5 +84,5 @@ export func write(path:str, bytes:str) -> Result<u64,Error> {
     var file = File::create(path)?;
     val count = file.write(bytes)?;
     file.flush()?;
-    return Result{count};
+    return count;
 }

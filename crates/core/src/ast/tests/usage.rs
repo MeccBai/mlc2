@@ -4,7 +4,7 @@ use crate::diagnostic::warning::Warning;
 #[test]
 fn unused_union_binding_is_reported_once_across_arms() {
     let ast = super::valid(
-        "union U [i32,bool]; func main(){val x=U{1}; match (p=@x) { i32=>{}, bool=>{} }}",
+        "union U = i32 | bool; func main(){val x=U{1}; match (p=@x) { i32=>{}, bool=>{} }}",
     );
     let warnings = &ast.config.warning_handle().warnings;
     assert_eq!(warnings.len(), 1);

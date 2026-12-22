@@ -101,7 +101,7 @@ import std;
 import std::meta;
 unit Sample { r:$i32; };
 enum Color { Red, Blue };
-union Choice [i32, bool];
+union Choice = i32 | bool;
 using Number = i32;
 macro<T> func verify!($self) {
     static if std::meta::is_unit<T>() {
@@ -410,7 +410,7 @@ fn options_queries_and_checked_literal_insertion() {
 import std::meta;
 enum Color { Red, Blue };
 unit Item { color: Color; };
-union Choice<T> [T, Color];
+union Choice<T> = T | Color;
 macro<T> func test!($self) -> Color {
     const variants = std::meta::variants_of<Choice<i32>>();
     std::meta::assert(variants.count == 2);
@@ -453,7 +453,7 @@ fn macro_sequences_reject_indexing_even_at_zero() {
             r#"
 import std::meta;
 enum Color {{ Red, Blue }};
-union Choice [i32, bool];
+union Choice = i32 | bool;
 macro func verify!(args:std::meta::Args) {{ const element = {sequence}[0]; }}
 func main() {{ verify!(1); }}
 "#

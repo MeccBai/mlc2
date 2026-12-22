@@ -462,7 +462,13 @@ impl Forward for Analysis<'_> {
         Ok(())
     }
     fn variant(&self, e: Expr, b: &VariableId, s: &mut State) {
-        s.store(Place::local(b), &self.trace.borrow().nodes[&e].result, true)
+        // Only the selected payload can carry loans out of a consuming match.
+        // In a borrowed match the binding itself is a reference.
+        if expr::carries(b.ty, self.symbols) {
+            s.store(Place::local(b), &self.trace.borrow().nodes[&e].result, true);
+        } else {
+            s.store(Place::local(b), &Origins::new(), true);
+        }
     }
     fn leave_variant(&self, binding: &VariableId, s: &mut State) {
         self.leave_places(s, |place| place.root == *binding);

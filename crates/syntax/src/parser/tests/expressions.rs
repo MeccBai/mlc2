@@ -293,7 +293,14 @@ fn address_of_defaults_to_immutable_and_mut_requires_keyword() {
 
 #[test]
 fn bitwise_symbols_are_rejected_even_in_match_patterns() {
-    for expression in ["1 & 2", "1 | 2", "1 ^ 2", "~1"] {
+    for source in [
+        "func main(){val n=1 | 2;}",
+        "func f(x:i32){match x {1 | 2=>{},_=>{}}}",
+    ] {
+        let lexed = tokenize(source).unwrap();
+        assert!(!parse(&lexed.tokens, source.len()).1.is_empty());
+    }
+    for expression in ["1 & 2", "1 ^ 2", "~1"] {
         assert!(tokenize(expression).is_err());
         assert!(tokenize(&format!("match(x) {{ {expression} => {{}} }}")).is_err());
     }
