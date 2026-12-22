@@ -82,7 +82,7 @@ impl<'a> Hints<'a> {
                     {
                         this.before(first.ty.1.start, Token::LeftBracket, Style::Members);
                     }
-                    for member in &unit.members {
+                    for member in unit.members.iter().chain(&unit.aliases) {
                         this.ty(&member.ty);
                     }
                 }
@@ -339,7 +339,9 @@ impl<'a> Hints<'a> {
                     self.ty(ty);
                 }
             }
-            TempType::Associated(_, inner) | TempType::Reference { inner, .. } => self.ty(inner),
+            TempType::Projection(inner, _)
+            | TempType::Associated(_, inner)
+            | TempType::Reference { inner, .. } => self.ty(inner),
             TempType::Resource { inner } => {
                 self.within(span.start, span.end, Token::LAngle, Style::Vertical);
                 self.ty(inner);

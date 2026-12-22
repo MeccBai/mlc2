@@ -578,13 +578,45 @@ func main() -> i32 {
 
 例如 `std::range(3, 6) |> std::pipe::enumerate |> std::HashMap::from_iter` 用索引 0、1、2 作键，值依次为 3、4、5。无额外参数的管道阶段可以直接写函数名。
 
+同时组合两个或更多迭代器可以用 [`std::pipe::group!`](collections-extra.md#多路分组)。每行得到一个扁平的 Tuple，长度由最短的输入决定。
+
 `map` 和 `filter` 接受可重复调用的函数、Lambda 和实现 `CallableMut` 的对象。`Vec::from_iter` 按顺序保存元素，`HashMap::from_iter` 只接受二元 Tuple，重复键保留最后一个值。例如 `keys |> std::pipe::zip(values) |> std::HashMap::from_iter`。用字面量建表请使用 `std::hash_map!`，旧的 `std::map!` 别名已移除。
 
-自定义迭代器只需要提供公开的 `next($mut self) -> std::Option<T>` 即可满足 `std::pipe::Lazy<T>`。手动调用 `next()` 时用 `var` 绑定迭代器。`range` 按值产出 `u64`，`v.iter()` 产出 `$T`，`v.iter_mut()` 产出 `$mut T`，已有的借用规则仍然适用。若想把引用复制成值，可先用 `map` 解引用。`for` 仍遵循原有的迭代接口。
+自定义迭代器只需要提供公开的 `next($mut self) -> std::Option<T>` 即可满足 `std::pipe::Lazy<T>`。手动调用 `next()` 时用 `var` 绑定迭代器。`range` 按值产出 `u64`，`v.iter()` 产出 `$T`，`v.iter_mut()` 产出 `$mut T`，已有的借用规则仍然适用。如果容器可以直接消费，使用 `v.iter_val()` 按值移出元素。要在保留原容器时复制数字，可以先用 `map` 解引用。`for` 仍遵循原有的迭代接口。
 
 运行 `mlc example lazy-pipes -o lazy-pipes` 可生成完整示例。
 
 ## 13. 泛型与约束
+
+### 关联类型
+
+在 Unit 内用 `using` 给类型命名。关联类型不占用字段位置，也不需要在构造时传值。用 `pub using` 允许其他模块通过所属类型访问它。
+
+```mml
+generic Readable {
+    using Item;
+    func read($self) -> Item;
+}
+
+export unit<T> Cell {
+    pub using Item = T;
+    pub value: Item;
+}
+
+api Cell<T>::func read($self) -> T {
+    return self->value;
+}
+
+func<I:Readable> read(cell: I) -> I::Item {
+    return cell.read();
+}
+```
+
+`Cell<i32>::Item` 就是 `i32`。满足 `Readable` 的类型必须公开 `Item`，并且 `read` 的返回类型要与它一致。即使在同一模块内，私有 `using` 也不能满足该约束。
+
+当 `I` 是 `std::meta::Types` 类型包时，`std::meta::Tuple<I::Item>` 按原顺序取每一项的关联类型。例如传入 `Cell<i32>, Cell<bool>` 会得到 `std::meta::Tuple<i32, bool>`。每一项都必须提供可访问的 `Item`。
+
+### 泛型实参推断
 
 有明确的期望类型时，可以保留类型名，省略能唯一确定的泛型实参。函数返回类型、变量声明、赋值目标和已知形参都能提供期望类型。它会继续传给嵌套的字段和数组元素。
 
@@ -618,17 +650,17 @@ func main() -> i32 {
 }
 ```
 
-约束可以声明类型参数。使用带参数的约束时显式提供类型实参，例如 `I: std::collection::iter::IterClone<T>`。
+约束可以声明类型参数。使用带参数的约束时显式提供类型实参，例如 `I: std::collection::iter::IterValue<T>`。
 
 ```mlc
 import std::collection;
 
-func<T, I: std::collection::iter::IterClone<T>> current(iter: I) -> T {
-    return iter.get_clone();
+func<T, I: std::collection::iter::IterValue<T>> current(var iter: I) -> T {
+    return iter.get_value();
 }
 ```
 
-类型实参可以引用同一参数列表中的其他参数，也可以带自己的约束。例如 `generic Reader<T: Number> { func get_clone($self) -> T; };` 会先验证 `T` 满足 `Number`，再用同一个具体类型检查接口签名。
+类型实参可以引用同一参数列表中的其他参数，也可以带自己的约束。例如 `generic Reader<T: Number> { func get_value($mut self) -> T; };` 会先验证 `T` 满足 `Number`，再用同一个具体类型检查接口签名。
 
 普通函数写 func<T,...> name，Unit / Union 支持 Name<T,...> 或 <T,...> Name 两种位置，
 但不能同时在前后各声明一份泛型参数。约束为 T:Requirement，没有约束则为 T。
@@ -962,14 +994,16 @@ func main() -> i32 {
 
 | 写法 | 对应约束 | 取值方法 | 循环变量 |
 | --- | --- | --- | --- |
-| `for e in iter` | `IterClone<T>` | `get_clone($self) -> T` | 值 |
+| `for e in iter` | `IterValue<T>` | `get_value($mut self) -> T` | 值 |
 | `for $e in iter` | `IterRef<T>` | `get_ref($self) -> $T` | 只读引用 |
 | `for $mut e in iter` | `IterMut<T>` | `get_mut($mut self) -> $mut T` | 可写引用 |
 
-`range` 返回的迭代器只提供按值取出的方式。`Vec.iter_mut()` 返回的迭代器支持三种写法。自定义迭代器要支持可写循环，必须单独实现 `get_mut($mut self)`。即使 `get_ref()` 返回可写引用，`for $e` 中的 `e` 也只能读取。
+标量区间按值迭代。`Vec.iter()` 提供共享引用，`Vec.iter_mut()` 支持只读和可写引用，`Vec.iter_val()` 消费容器并逐项移出值。按值循环不会自动克隆元素。自定义迭代器要支持可写循环，必须单独实现 `get_mut($mut self)`。即使 `get_ref()` 返回可写引用，`for $e` 中的 `e` 也只能读取。
 
 导入 `std` 后，可以用 `std::range(start, end)` 或 `std::range_step(start, end, step)` 创建 `RangeIter`。参数都是 `u64`，区间左闭右开。步长为零时区间为空。迭代器表达式只求值一次。循环绑定只在循环体内可见，`continue` 会前进到下一项。
-边界需要相符整数类型；不支持步长参数、逆向循环、C 三段式 for。
+手动使用按值游标时，`get_value()` 取走当前项，`to_next()` 推进。两次取值之间必须推进一次。标准库的按值迭代器在当前位置已取走或耗尽时调用 `get_value()` 会中止。合法的整数 0 仍然是一个元素。`next()` 一次完成取值和推进，耗尽后返回 `None`。容器差异和示例见[集合迭代](collections-extra.md#选择迭代方式)。
+
+`for` 的步长由迭代器提供。没有 C 三段式循环语法。
 break / continue 必须位于循环内；match 不会因此成为独立可 break 的循环。
 return 只能位于函数或 Interface 内。
 

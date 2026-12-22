@@ -16,6 +16,7 @@ pub(super) fn array(
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
+    let values = expand::list(config, values, symbols, context)?;
     let values = children(config, values, symbols, context)?;
     let Some((_, first)) = values.first() else {
         config.submit_error(CompileError::Resolve(ResolveError::MissingType), span);
@@ -43,6 +44,7 @@ pub(in crate::ast) fn declared_array(
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
+    let values = expand::list(config, values, symbols, context)?;
     let CompileType::List(list) = symbols.get_type(owner).unqualified(symbols) else {
         unreachable!("declared array initializer has an array type");
     };
@@ -93,6 +95,7 @@ pub(super) fn initializer(
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
+    let values = expand::list(config, values, symbols, context)?;
     let application = expected.and_then(|ty| crate::infer::application(ty, symbols));
     use crate::ast::types::unit_type::tuple;
     let template = match &target {

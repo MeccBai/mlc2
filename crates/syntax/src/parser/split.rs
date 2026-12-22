@@ -344,7 +344,15 @@ where
             .map(|(base, args)| match args {
                 Some(args) => TypeExpr::Generic { base, args },
                 None => TypeExpr::Path(base),
-            });
+            })
+            .map_with(|ty, e| (ty, e.span()))
+            .foldl(
+                operator(Token::ColonColon)
+                    .ignore_then(spanned_ident())
+                    .repeated(),
+                |owner, (name, span)| (TypeExpr::Projection(Box::new(owner), name), span),
+            )
+            .map(|(ty, _)| ty);
 
         let reference = operator(Token::Dereference)
             .then(keyword(Token::Mut).or_not())

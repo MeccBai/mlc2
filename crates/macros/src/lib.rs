@@ -556,6 +556,18 @@ impl Expander<'_> {
         if depth > 64 {
             return Err("Macro expansion exceeded 64 nested calls".into());
         }
+        // The concrete field list can depend on an instantiated type pack.
+        if let TempExpr::Control(stmt) = &mut node.0
+            && let TempStmt::MacroFor { sequence, .. } = &mut **stmt
+        {
+            if let TempExpr::Path(path) = &sequence.0
+                && let [name] = path.segments.as_slice()
+                && let Some(value) = constants.get(name)
+            {
+                *sequence = value.clone();
+            }
+            return Ok(());
+        }
         self.materialize_tuple(node, owner);
         self.mark_spread(node, owner)?;
         self.reflect_expression(node, constants, owner)?;

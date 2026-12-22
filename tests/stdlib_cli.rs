@@ -515,12 +515,28 @@ func main() -> i32 {
 }
 
 #[test]
+fn iterator_value_and_borrow_modes_are_distinct() {
+    for (body, expected) in [
+        ("val v=std::vec!(1); for e in v.iter() {}", "IterValue<T>"),
+        ("var v=std::vec!(1); for e in v.iter_mut() {}", "IterValue<T>"),
+        ("val v=std::vec!(1); val it=v.iter_val(); val n=v.len();", "moved value"),
+        ("var m=std::HashMap<i32,i32>::new(); for p in m.iter_mut() { $p._0=4; }", "not writable"),
+        ("var s=std::HashSet<i32>::new(); s.iter_mut();", "Unknown interface"),
+        ("var h=std::BinaryHeap<i32>::new(); h.iter_mut();", "Unknown interface"),
+    ] {
+        let (_, out) = compile(&format!("import std;func main(){{{body}}}"), false);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && error.contains(expected), "{body}: {error}");
+    }
+}
+
+#[test]
 fn iterator_constraints_each_accept_the_minimal_protocol() {
     for (bound, method) in [
         ("Iter", ""),
         (
-            "IterClone<i32>",
-            "pub Cursor::func get_clone($self) -> i32 { return self->item; }",
+            "IterValue<i32>",
+            "pub Cursor::func get_value($mut self) -> i32 { return self->item; }",
         ),
         (
             "IterRef<i32>",
@@ -557,18 +573,18 @@ unit Counter { pub current:i32; };
 pub Counter::func has_next($self) -> bool { return true; }
 pub Counter::func to_next($mut self) { self->current = self->current + 1; }
 pub Counter::func get_ref($self) -> $i32 { return @self->current; }
-pub Counter::func get_clone($self) -> i32 { return self->current; }
+pub Counter::func get_value($mut self) -> i32 { return self->current; }
 pub Counter::func get($self) -> i32 { return self->current; }
 unit Outer { pub counter: Counter; };
 pub Outer::func inner($self) -> Counter { return self->counter; }
-func<T, I: std::collection::iter::IterClone<T>> read(value:I) -> T { return value.get_clone(); }
+func<T, I: std::collection::iter::IterValue<T>> read(var value:I) -> T { return value.get_value(); }
 func<O: Wrapped<Counter, i32>> valid(value:O) -> i32 { var counter = value.inner(); return counter.get(); }
 func main() -> i32 { return read<i32, Counter>(Counter{42}) + valid<Outer>(Outer{Counter{1}}) - 43; }
 "#;
     success(&compile(source, true).1);
 
     for (source, message) in [
-        (source.replace("IterClone<T>", "IterMut<T>"), "get_mut"),
+        (source.replace("IterValue<T>", "IterMut<T>"), "get_mut"),
         (
             source.replace("read<i32, Counter>", "read<i64, Counter>"),
             "return type",
@@ -577,7 +593,7 @@ func main() -> i32 { return read<i32, Counter>(Counter{42}) + valid<Outer>(Outer
             source.replace("Wrapped<Counter, i32>", "Wrapped<Counter, f64>"),
             "an integer type is required",
         ),
-        (source.replace("IterClone<T>", "IterClone"), "generic"),
+        (source.replace("IterValue<T>", "IterValue"), "generic"),
         (
             "generic A<T:B<T>>; generic B<T:A<T>>; func main() {}".into(),
             "cyclic",
@@ -653,6 +669,8 @@ fn standard_library_hides_writer_and_validates_macros() {
 fn standard_library_modules_run_together() {
     for (name, source) in [
         ("pipe", include_str!("std_cases/pipe.mml")),
+        ("group", include_str!("std_cases/group.mml")),
+        ("iter_val", include_str!("std_cases/iter_val.mml")),
         ("collections", include_str!("std_cases/collections.mml")),
         ("drop", include_str!("std_cases/collection_drop.mml")),
         ("reflect", include_str!("std_cases/reflect.mml")),
@@ -669,7 +687,7 @@ fn standard_library_modules_run_together() {
                 .filter_map(|line| line.strip_prefix("drop "))
                 .collect();
             drops.sort_unstable();
-            assert_eq!(drops, ["1", "2", "3", "4", "5", "6", "7"], "{out}");
+            assert_eq!(drops, ["1", "10", "2", "3", "4", "5", "6", "7", "8", "9"], "{out}");
         }
         if name == "reflect" {
             assert!(out.ends_with("[7, 42]\n[5: 6] Mode(9)\nMode(1)[]"), "{out}");
@@ -1304,7 +1322,8 @@ func main() -> i32 {
     for $value in values.iter() {
         sum = sum + $value;
     }
-    for value in values.iter() {
+    val owned = std::vec!(11,33);
+    for value in owned.iter_val() {
         sum = sum + value;
     }
     for $value in values.iter_mut() {

@@ -39,5 +39,23 @@ func main() -> i32 {
     m.insert(9,item(7));
     val removed = m.remove(1).unwrap();
     if removed.id != 6 || m.len() != 1 { return 4; }
+    var values = std::Vec<Value>::new();
+    values.push(item(8));
+    values.push(item(9));
+    values.push(item(10));
+    for v in values.iter_val() {
+        if v.id == 8 { continue; }
+        if v.id != 9 { return 5; }
+        break;
+    }
+    for entry in m.iter_val() {
+        if entry.value.id != 7 { return 6; }
+    }
+    for value in d.iter_val() {
+        if value.id != 2 { return 7; }
+    }
+    for value in l.iter_val() {
+        if value.id != 4 { return 8; }
+    }
     return 0;
 }

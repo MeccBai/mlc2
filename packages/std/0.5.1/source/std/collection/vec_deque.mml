@@ -2,6 +2,7 @@ import std::builtin;
 import std::mem;
 import std::meta;
 import std::utils;
+import std::collection::iter;
 
 export unit<T> VecDeque : std::meta::Unsafe {
     data: res $mut T;
@@ -83,6 +84,7 @@ api VecDeque<T>::func back('$self) -> 'std::utils::Option<$T> {
 }
 
 export unit<T> VecDequeIter {
+    pub using Item = $T;
     data: $T;
     capacity: u64;
     index: u64;
@@ -133,4 +135,50 @@ func<T> transfer(target:$mut T, source:$mut T) {
 
 func<T> take_element(source:$mut T) -> T {
     return $source;
+}
+
+api VecDeque<T>::func iter_val('self) -> 'std::collection::iter::Drain<VecDeque<T>,T> {
+    return std::collection::iter::Drain<VecDeque<T>,T>::new(self);
+}
+
+export unit<T> VecDequeIterMut {
+    pub using Item = $mut T;
+    data: $mut T;
+    capacity: u64;
+    index: u64;
+    remaining: u64;
+};
+
+api VecDeque<T>::func iter_mut('$mut self) -> 'VecDequeIterMut<T> {
+    return VecDequeIterMut<T>::new(@mut self->data[0], self->capacity, self->head, self->length);
+}
+
+pub VecDequeIterMut<T>::func new(data:'$mut T, capacity:u64, index:u64, remaining:u64) -> 'VecDequeIterMut<T> {
+    return VecDequeIterMut<T>{data, capacity, index, remaining};
+}
+
+api VecDequeIterMut<T>::func has_next($self) -> bool { return self->remaining != 0; }
+
+api VecDequeIterMut<T>::func to_next($mut self) {
+    if self->remaining != 0 {
+        self->index = wrap(self->index, 1, self->capacity);
+        self->remaining -= 1;
+    }
+}
+
+api VecDequeIterMut<T>::func get_ref($self) -> $T {
+    if !self->has_next() { std::builtin::abort(); }
+    return @self->data[self->index];
+}
+
+api VecDequeIterMut<T>::func get_mut($mut self) -> $mut T {
+    if !self->has_next() { std::builtin::abort(); }
+    return @mut self->data[self->index];
+}
+
+api VecDequeIterMut<T>::func next($mut self) -> std::utils::Option<$mut T> {
+    if !self->has_next() { return std::utils::Option{std::utils::None{}}; }
+    val index = self->index;
+    self->to_next();
+    return std::utils::Option{@mut self->data[index]};
 }

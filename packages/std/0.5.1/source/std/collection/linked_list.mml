@@ -2,6 +2,7 @@ import std::builtin;
 import std::mem;
 import std::meta;
 import std::utils;
+import std::collection::iter;
 
 using _ = {std::utils::Option, std::utils::None};
 
@@ -114,6 +115,7 @@ api LinkedList<T>::func back('$self) -> 'Option<$T> {
 }
 
 export unit<T> LinkedListIter {
+    pub using Item = $T;
     items: $T;
     links: $u64;
     current: u64;
@@ -149,4 +151,50 @@ api LinkedListIter<T>::func get_ref($self) -> $T {
 
 func<T> transfer(target:$mut T, source:$mut T) {
     $target = $source;
+}
+
+api LinkedList<T>::func iter_val('self) -> 'std::collection::iter::Drain<LinkedList<T>,T> {
+    return std::collection::iter::Drain<LinkedList<T>,T>::new(self);
+}
+
+export unit<T> LinkedListIterMut {
+    pub using Item = $mut T;
+    data: $mut T;
+    links: $u64;
+    index: u64;
+    remaining: u64;
+};
+
+api LinkedList<T>::func iter_mut('$mut self) -> 'LinkedListIterMut<T> {
+    return LinkedListIterMut<T>::new(@mut self->items[0], @self->links[0], self->head, self->length);
+}
+
+pub LinkedListIterMut<T>::func new(data:'$mut T, links:'$u64, index:u64, remaining:u64) -> 'LinkedListIterMut<T> {
+    return LinkedListIterMut<T>{data, links, index, remaining};
+}
+
+api LinkedListIterMut<T>::func has_next($self) -> bool { return self->remaining != 0; }
+
+api LinkedListIterMut<T>::func to_next($mut self) {
+    if self->remaining != 0 {
+        self->index = self->links[self->index - 1];
+        self->remaining -= 1;
+    }
+}
+
+api LinkedListIterMut<T>::func get_ref($self) -> $T {
+    if !self->has_next() { std::builtin::abort(); }
+    return @self->data[self->index - 1];
+}
+
+api LinkedListIterMut<T>::func get_mut($mut self) -> $mut T {
+    if !self->has_next() { std::builtin::abort(); }
+    return @mut self->data[self->index - 1];
+}
+
+api LinkedListIterMut<T>::func next($mut self) -> std::utils::Option<$mut T> {
+    if !self->has_next() { return std::utils::Option{std::utils::None{}}; }
+    val index = self->index - 1;
+    self->to_next();
+    return std::utils::Option{@mut self->data[index]};
 }

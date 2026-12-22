@@ -39,6 +39,7 @@ api HashSet<T>::func remove($mut self, value:T) -> bool {
 }
 
 export unit<T:Hashable> HashSetIter {
+    pub using Item = $T;
     items: HashMapIter<T,bool>;
 };
 
@@ -57,4 +58,29 @@ api HashSetIter<T>::func get_ref($self) -> $T { return @self->items.get_ref()->k
 
 HashSetIter<T>::func new(items: 'HashMapIter<T,bool>) -> 'HashSetIter<T> {
     return HashSetIter{items};
+}
+
+export unit<T:Hashable> HashSetIterVal {
+    pub using Item = T;
+    source: std::collection::hash_map::HashMapIterVal<T,bool>;
+};
+
+api HashSet<T>::func iter_val('self) -> 'HashSetIterVal<T> {
+    return HashSetIterVal<T>::new(self.items.iter_val());
+}
+
+pub HashSetIterVal<T>::func new(source:'std::collection::hash_map::HashMapIterVal<T,bool>) -> 'HashSetIterVal<T> {
+    return HashSetIterVal<T>{source};
+}
+
+api HashSetIterVal<T>::func has_next($self) -> bool { return self->source.has_next(); }
+api HashSetIterVal<T>::func to_next($mut self) { self->source.to_next(); }
+api HashSetIterVal<T>::func get_value($mut self) -> T {
+    val item = self->source.get_value();
+    return item.key;
+}
+
+api HashSetIterVal<T>::func next($mut self) -> std::utils::Option<T> {
+    val item = self->source.next()?;
+    return std::utils::Option{item.key};
 }

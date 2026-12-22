@@ -1,4 +1,5 @@
 import std::utils;
+import std::collection::iter;
 import std::collection::vec_deque;
 
 using Deque = std::collection::vec_deque::VecDeque;
@@ -53,4 +54,8 @@ api BinaryHeap<T>::func pop($mut self) -> std::utils::Option<T> {
 
 api BinaryHeap<T>::func iter('$self) -> 'std::collection::vec_deque::VecDequeIter<T> {
     return self->items.iter();
+}
+
+api BinaryHeap<T>::func iter_val('self) -> 'std::collection::iter::Drain<Deque<T>,T> {
+    return self.items.iter_val();
 }

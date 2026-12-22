@@ -261,6 +261,24 @@ func main() -> i32 {
 
 `std::meta::options_of<T>()` 按声明顺序返回 Enum 的 `Values` 序列，`Options` 是同一类型的别名。每个 `Value` 含 `.type` 和 `.literal`。在 `static for value in std::meta::options_of<T>()` 的循环体里，`std::meta::replace(value.literal)` 会插入当前枚举值的表达式。
 
+函数实参、数组和聚合初始化列表支持按字段展开。用 `static for field in std::meta::members_of<T>()` 遍历，花括号内写一个表达式，末尾不加分号。`std::meta::replace(field.name)` 在成员访问位置替换为当前字段名，成员访问遵守普通可见性规则。
+
+```mml
+import std::meta;
+using _ = std::meta::Tuple;
+
+func sum(a: i32, b: i32) -> i32 { return a + b; }
+
+func main() -> i32 {
+    val pair = Tuple<i32, i32>{10, 32};
+    return sum(static for field in std::meta::members_of<Tuple<i32, i32>>() {
+        pair.std::meta::replace(field.name)
+    }) - 42;
+}
+```
+
+这里的两个实参依次是 `pair._0` 和 `pair._1`。当字段列表依赖类型包时，具体字段由实例化后的类型决定。
+
 宏序列只允许通过 `static for` 逐项展开。可以读取 `.count`，使用下标会在展开时报错。
 
 派生只能针对绑定所在模块定义的类型，导入类型的别名也遵循这一规则。可以导入其他模块定义的宏，并将它绑定到本模块的类型。

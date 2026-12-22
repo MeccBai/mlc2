@@ -29,6 +29,87 @@ fn check(source: &str, error: Option<&str>) {
     assert!(status.success(), "{status}");
 }
 #[test]
+fn associated_items() {
+    check(
+        r#"
+import std::meta;
+using _ = std::meta::Tuple;
+generic Readable { using Item; func read($self)->Item; }
+export unit<T> Cell { pub using Item=T; pub value:Item; }
+api Cell<T>::func read($self)->T {return self->value;}
+func<I:Readable> read(c:I)->I::Item {return c.read();}
+unit<I:std::meta::Types> Batch {pub using Row=Tuple<I::Item>;pub row:Row;}
+func<I:std::meta::Types> project(row:Tuple<I::Item>)->Tuple<I::Item>{return row;}
+func main()->i32 {
+    val x:Cell<i32>::Item=read(Cell<i32>{42});
+    val pair=project<Cell<i32>,Cell<bool>>(Tuple<i32,bool>{x,true});
+    val row:Batch<Cell<i32>,Cell<bool>>::Row=pair;
+    if row._1 {return row._0-42;}
+    return 1;
+}
+"#,
+        None,
+    );
+}
+
+#[test]
+fn associated_item_cross_module() {
+    check(
+        r#"
+export unit Source {pub using Item=i32; using Local=bool;}
+export unit<T> Holder {pub using Item=T;}
+export generic Reader {using Item;func read($self)->Item;}
+api Source::func read($self)->i32{return 42;}
+// main.mml
+import provider;
+func<I:provider::Reader> read(x:I)->I::Item{return x.read();}
+func main()->i32{
+    val a:provider::Source::Item=read(provider::Source{});
+    val b:provider::Holder<i32>::Item=a;
+    return b-42;
+}
+"#,
+        None,
+    );
+    check(
+        r#"
+export unit Source {using Local=bool;}
+// main.mml
+import provider;
+func main()->i32{val x:provider::Source::Local=true;return 0;}
+"#,
+        Some("private associated type"),
+    );
+}
+
+#[test]
+fn associated_item_signature_mismatch() {
+    check(
+        r#"
+generic Reader {using Item;func read($self)->Item;}
+export unit Source {pub using Item=i32;}
+api Source::func read($self)->bool{return true;}
+func<I:Reader> use_item(i:I){}
+func main()->i32{use_item(Source{});return 0;}
+"#,
+        Some("return type must be i32"),
+    );
+}
+
+#[test]
+fn associated_item_visibility() {
+    check(
+        r#"
+generic HasItem { using Item; }
+unit Hidden {using Item=i32;}
+func<I:HasItem> use_item(i:I){}
+func main()->i32{use_item(Hidden{});return 0;}
+"#,
+        Some("public associated type"),
+    );
+}
+
+#[test]
 fn propagation_moves_payloads_across_distinct_containers() {
     check(
         r#"

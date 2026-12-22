@@ -48,15 +48,15 @@ impl Statement {
         let mut calls = Vec::new();
         let mut methods = Vec::new();
         let accessor = match mode {
-            TempForBinding::Clone => ("get_clone", false),
+            TempForBinding::Value => ("get_value", true),
             TempForBinding::Ref => ("get_ref", false),
             TempForBinding::MutRef => ("get_mut", true),
         };
         let protocol = [accessor, ("has_next", false), ("to_next", true)];
         for (name, mutable_self) in protocol {
             let Some((index, generic)) = associated_candidate(owner, name, symbols) else {
-                let reason = if name == "get_clone" {
-                    "missing get_clone() -> T".into()
+                let reason = if name == "get_value" {
+                    "missing get_value($mut self) -> T".into()
                 } else {
                     format!("{name}: missing iterator method")
                 };
@@ -153,9 +153,9 @@ impl Statement {
             calls.try_into().expect("three iterator methods");
         let returned = returned.unwrap_or_else(TypeIndex::empty);
         let element_type = match mode {
-            TempForBinding::Clone if !returned.is_empty() => returned,
-            TempForBinding::Clone => {
-                return invalid_iterator(config, mode, "missing get_clone() -> T", span);
+            TempForBinding::Value if !returned.is_empty() => returned,
+            TempForBinding::Value => {
+                return invalid_iterator(config, mode, "missing get_value($mut self) -> T", span);
             }
             _ => {
                 if returned.is_empty()
@@ -260,7 +260,7 @@ fn invalid_iterator(
     span: Span,
 ) -> Statement {
     let requirement = match mode {
-        TempForBinding::Clone => "IterClone<T>",
+        TempForBinding::Value => "IterValue<T>",
         TempForBinding::Ref => "IterRef<T>",
         TempForBinding::MutRef => "IterMut<T>",
     };

@@ -121,6 +121,21 @@ pub(crate) fn resolve_slots(
             t = &inner.0;
         }
         if let TempType::Path(p) = t
+            && let [base, name] = p.segments.as_slice()
+            && let Some(owner) = ctx.and_then(|cx| cx.resolve_generic(base, s))
+            && (parameter(owner, s).is_some()
+                || matches!(s.get_type(owner), CompileType::TypePack(_)))
+        {
+            out.push(super::callable::project(
+                owner,
+                name.clone(),
+                config,
+                s,
+                arg.1,
+            )?);
+            continue;
+        }
+        if let TempType::Path(p) = t
             && let [name] = p.segments.as_slice()
             && let Some(id) = ctx.and_then(|cx| cx.resolve_generic(name, s))
         {

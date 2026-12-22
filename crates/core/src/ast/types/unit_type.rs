@@ -41,6 +41,7 @@ pub struct UnitType {
     pub deconstruct: Option<Deconstruct>,
     pub application: Option<UnitApplication>,
     pub name: String,
+    pub aliases: Vec<UnitMember>,
     pub members: Vec<UnitMember>,
     pub attributes: HashSet<UnitAttribute>,
     pub generics: Vec<String>,
@@ -76,6 +77,7 @@ impl UnitType {
             application: None,
             name: prototype.name,
             attributes: UnitAttribute::parse(config, prototype.attributes, name_span),
+            aliases: Vec::new(),
             members: Vec::new(),
             generics: Vec::new(),
             generic_map: HashMap::new(),
@@ -102,6 +104,23 @@ impl UnitType {
         this.const_generics = const_generics;
         this.generics = generics;
         this.generic_map = generic_map;
+        for alias in prototype.aliases {
+            if this.generic_map.contains_key(&alias.name) {
+                crate::ast::const_generic::invalid(
+                    config,
+                    &format!("Duplicate associated type `{}`", alias.name),
+                    alias.name_span,
+                );
+                continue;
+            }
+            if let Some(member_type) = resolve_type(config, alias.ty, symbols, Some(&this)) {
+                this.aliases.push(UnitMember {
+                    name: alias.name,
+                    member_type,
+                    public: alias.public,
+                });
+            }
+        }
         if !this.const_generics.is_empty() {
             this.const_members = prototype.members;
             return (this, name_span);
@@ -156,6 +175,7 @@ impl UnitType {
             deconstruct: None,
             application: None,
             name: String::new(),
+            aliases: Vec::new(),
             members: Vec::new(),
             attributes: HashSet::new(),
             generics: Vec::new(),
@@ -402,34 +422,40 @@ impl UnitType {
             crate::ast::function::instantiate::InstanceIndex::Type(holder_index),
         );
 
-        let new_members = if self.const_generics.is_empty() {
-            self.members
+        let mut specialize = |members: &[UnitMember]| {
+            members
                 .iter()
-                .map(|member| {
+                .cloned()
+                .map(|mut member| {
                     if member.member_type.is_generic(symbols) {
-                        let new_type = member.member_type.clone().instantiation(
+                        member.member_type = member.member_type.instantiation(
                             config,
                             params,
                             symbols,
                             Some(temp_actives),
                             span,
                         )?;
-                        Some(UnitMember {
-                            name: member.name.clone(),
-                            member_type: new_type,
-                            public: member.public,
-                        })
-                    } else {
-                        Some(member.clone())
                     }
+                    Some(member)
                 })
-                .collect::<Option<Vec<UnitMember>>>()
+                .collect::<Option<Vec<_>>>()
+        };
+        let aliases = specialize(&self.aliases);
+        let new_members = if self.const_generics.is_empty() {
+            specialize(&self.members)
         } else {
             let types = self
                 .generic_map
                 .iter()
                 .map(|(name, id)| (name.clone(), params[id]))
                 .collect::<HashMap<_, _>>();
+            let mut types = types;
+            types.extend(
+                aliases
+                    .iter()
+                    .flatten()
+                    .map(|alias| (alias.name.clone(), alias.member_type)),
+            );
             self.const_members
                 .iter()
                 .map(|member| {
@@ -443,7 +469,7 @@ impl UnitType {
                 })
                 .collect::<Option<Vec<UnitMember>>>()
         };
-        let Some(new_members) = new_members else {
+        let (Some(aliases), Some(new_members)) = (aliases, new_members) else {
             temp_actives.remove(&active_key);
             symbols.local_mut().types.forget_name(&instance_name);
             return None;
@@ -474,6 +500,7 @@ impl UnitType {
                 concrete: true,
             }),
             name: instance_name.clone(),
+            aliases,
             members: new_members,
             attributes: self.attributes.clone(),
             generics: Vec::new(),

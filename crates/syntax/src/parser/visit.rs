@@ -81,7 +81,7 @@ macro_rules! scoped {
         }
     };
 }
-scoped!(TempUnit, generics, resource, macro_units, members);
+scoped!(TempUnit, generics, resource, macro_units, aliases, members);
 scoped!(TempGeneric, parameters, requirements);
 scoped!(TempFuncSymbol, generics, params, return_type);
 scoped!(
@@ -129,6 +129,7 @@ impl Visit for TempConstraints {
     fn visit(&self, v: &mut impl Visitor) {
         match self {
             Self::Type { path, .. } => path.visit(v),
+            Self::Using(_) => {}
             Self::Interface(i) => i.visit(v),
         }
     }
@@ -172,7 +173,10 @@ impl Visit for TempType {
                 returns.visit(v);
             }
             InferredResource | MutableStr | ConstStr => {}
-            Associated(_, inner) | Resource { inner } | Reference { inner, .. } => inner.visit(v),
+            Projection(inner, _)
+            | Associated(_, inner)
+            | Resource { inner }
+            | Reference { inner, .. } => inner.visit(v),
             Array { element, .. } => element.visit(v),
             MetaArray { element, length } => {
                 element.visit(v);

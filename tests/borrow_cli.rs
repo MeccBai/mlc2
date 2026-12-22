@@ -51,8 +51,8 @@ fn compile(body: &str, expected_error: Option<&str>) {
 #[test]
 fn live_iterator_blocks_growth_until_last_use() {
     for body in [
-        "val it=v.iter(); val p=@it; v.push(2); return p->get_clone();",
-        "val it=v.iter(); v.push(2); return it.get_clone();",
+        "val it=v.iter(); val p=@it; v.push(2); return $p->get_ref();",
+        "val it=v.iter(); v.push(2); return $it.get_ref();",
         "val it=v.iter_mut(); v.push(2); return $it.get_ref();",
         "val it=v.iter(); val p=it.get_ref(); v.push(2); return $p;",
         "val o=v.get(0); v.push(2); return $o.unwrap();",
@@ -60,7 +60,7 @@ fn live_iterator_blocks_growth_until_last_use() {
         compile(body, Some("Access conflicts with a live borrow"));
     }
     compile(
-        "val it=v.iter(); val a=it.get_clone(); v.push(2); return a-1;",
+        "val it=v.iter(); val a=$it.get_ref(); v.push(2); return a-1;",
         None,
     );
 }

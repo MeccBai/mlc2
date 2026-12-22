@@ -1,0 +1,47 @@
+import std;
+import std::pipe;
+
+func main() -> i32 {
+    val values = std::vec!(0, 1, 2);
+    var total = 0;
+    for x in values.iter_val() { total += x; }
+    if total != 3 { return 1; }
+    var table = std::HashMap<i32,i32>::new();
+    table.insert(1, 10);
+    table.insert(2, 20);
+    for pair in table.iter_mut() { val key = $pair._0; $pair._1 += key; }
+    if $table.get(1).unwrap() != 11 { return 2; }
+    for pair in table.iter_val() { total += pair.value; }
+    if total != 36 { return 3; }
+    var d = std::VecDeque<i32>::new();
+    d.push_front(2);
+    d.push_front(1);
+    for $mut e in d.iter_mut() { $e += 1; }
+    for e in d.iter_val() { total += e; }
+    var l = std::LinkedList<i32>::new();
+    l.push_back(5);
+    for $mut e in l.iter_mut() { $e += 1; }
+    for e in l.iter_val() { total += e; }
+    var h = std::BinaryHeap<i32>::new();
+    h.push(2);
+    for e in h.iter_val() { total += e; }
+    var s = std::HashSet<i32>::new();
+    s.insert(5);
+    for e in s.iter_val() { total += e; }
+    if total != 54 { return 4; }
+    val a = std::vec!(1,2,3);
+    val b = std::vec!(4,5);
+    val pairs = a.iter_val() |> std::pipe::zip(b.iter_val()) |> std::Vec::from_iter;
+    if pairs.len() != 2 || pairs.at(1)->_0 != 2 || pairs.at(1)->_1 != 5 { return 5; }
+    var seq = std::range(0, 3);
+    if seq.get_value() != 0 { return 6; }
+    seq.to_next();
+    if seq.next().unwrap() != 1 { return 7; }
+    var m = std::HashMap<i32,i32>::new();
+    m.insert(8, 3);
+    var cursor = m.iter_mut();
+    val pair = cursor.next().unwrap();
+    $pair._1 = 10;
+    if $m.get(8).unwrap() != 10 { return 8; }
+    return 0;
+}

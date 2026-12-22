@@ -10,10 +10,52 @@ use std::collections::HashMap;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Projection {
+    associated: Option<String>,
     args: bool,
     bound: bool,
     types: Vec<TypeIndex>,
     allow_void: bool,
+}
+
+pub(crate) fn associated_type(
+    owner: TypeIndex,
+    name: &str,
+    s: &dyn Resolution,
+    local: Option<crate::ast::config::FileId>,
+) -> Option<TypeIndex> {
+    let CompileType::Unit(u) = s.get_type(owner).unqualified(s) else {
+        return None;
+    };
+    let file = u
+        .application
+        .as_ref()
+        .map_or(owner.unqualified_index(s).file_id(), |app| {
+            app.template.file_id()
+        });
+    u.aliases
+        .iter()
+        .find(|a| a.name == name && (a.public || Some(file) == local))
+        .map(|a| a.member_type)
+}
+
+pub(crate) fn project(
+    owner: TypeIndex,
+    name: String,
+    c: &mut Config,
+    s: &mut dyn Resolution,
+    span: Span,
+) -> Option<TypeIndex> {
+    let args = pack::parameter(owner, s).is_some()
+        || matches!(s.get_type(owner), CompileType::TypePack(_));
+    let types = pack::expand(vec![owner], s);
+    Projection {
+        associated: Some(name),
+        args,
+        bound: false,
+        types,
+        allow_void: false,
+    }
+    .resolve(c, s, span)
 }
 
 pub(crate) fn query(
@@ -43,7 +85,7 @@ pub(crate) fn query(
     Some(
         pack::resolve_list(config, args.clone(), s, ctx).and_then(|types| {
             Projection {
-                args: inputs,
+                associated:None, args: inputs,
                 bound:types.first().is_some_and(|t|matches!(s.get_type(*t).unqualified(s),CompileType::Generic(id) if s.get_generic(*id).requires.iter().any(is_call_bound))),
                 types,
                 allow_void,
@@ -89,6 +131,28 @@ impl Projection {
                     .types
                     .insert(SymbolName::generic_type(id), CompileType::Generic(id)),
             );
+        }
+        if let Some(name) = self.associated {
+            let mut results = Vec::new();
+            for owner in self.types {
+                let Some(item) = associated_type(owner, &name, s, Some(c.file_id())) else {
+                    invalid(
+                        c,
+                        &format!(
+                            "Unknown or private associated type `{}::{name}`",
+                            owner.format(s)
+                        ),
+                        span,
+                    );
+                    return None;
+                };
+                results.push(item);
+            }
+            return if self.args {
+                Some(pack::intern(results, s))
+            } else {
+                results.into_iter().next()
+            };
         }
         let Some((&owner, extra)) = self.types.split_first() else {
             invalid(c, "Expected a callable type", span);

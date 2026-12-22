@@ -1,4 +1,5 @@
 pub mod expr;
+pub mod rewrite;
 pub mod func;
 mod macro_func;
 pub use macro_func::{TempMacroBinding, TempMacroFunc, TempMacroReceiver, TempMacroUnit};
@@ -124,6 +125,8 @@ pub struct TempUnit {
     pub name: String,
     pub name_span: Span,
     pub generics: Vec<TempGenericParam>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<TempUnitMember>,
     pub members: Vec<TempUnitMember>,
     pub attributes: Vec<String>,
 }
@@ -225,6 +228,7 @@ impl TempUsing {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "data")]
 pub enum TempConstraints {
+    Using(String),
     Type {
         path: TempPath,
         argument: Option<String>,
@@ -235,6 +239,7 @@ pub enum TempConstraints {
 impl TempConstraints {
     pub fn dump(&self) -> String {
         match self {
+            Self::Using(name) => format!("using {name};"),
             Self::Type { path, argument } => format!(
                 "Type Requirement: {}\n    Argument: {:?}",
                 path.segments.join("::"),

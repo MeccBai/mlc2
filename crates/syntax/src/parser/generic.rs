@@ -33,7 +33,11 @@ where
         .then_ignore(keyword(Token::Semicolon))
         .map(|(path, argument)| GenericRequirement::Type { path, argument });
 
-    choice((interface, type_requirement))
+    let alias = keyword(Token::Using)
+        .ignore_then(spanned_ident())
+        .then_ignore(keyword(Token::Semicolon))
+        .map(|(name, _)| GenericRequirement::Using(name));
+    choice((alias, interface, type_requirement))
         .map_with(|requirement, extra| (requirement, extra.span()))
         .labelled("generic requirement")
         .boxed()

@@ -59,6 +59,7 @@ impl SymbolTable {
                 TempGlobalStmt::Unit(unit) => unit
                     .members
                     .iter()
+                    .chain(&unit.aliases)
                     .map(|v| (&v.name, v.name_span))
                     .collect(),
                 TempGlobalStmt::Enum(enumeration) => {

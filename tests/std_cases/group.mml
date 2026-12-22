@@ -1,0 +1,56 @@
+import std;
+import std::pipe;
+import std::meta;
+import std::utils;
+
+export unit Counted {
+    pub using Item = i32;
+    pub count: $mut i32;
+    pub limit: i32;
+}
+
+api Counted::func next($mut self) -> std::Option<i32> {
+    $self->count += 1;
+    if $self->count > self->limit { return std::Option{std::utils::None{}}; }
+    return std::Option{$self->count};
+}
+
+func exercise(a: $mut i32, b: $mut i32, c: $mut i32) {
+    var rows = std::pipe::group!(Counted{a,3}, Counted{b,1}, Counted{c,3});
+    rows.next();
+    rows.next();
+    rows.next();
+}
+
+func sum(a:i32, b:i32, c:i32) -> i32 { return a+b+c; }
+
+func main() -> i32 {
+    var x = 0;
+    var y = 0;
+    var z = 0;
+    exercise(@mut x, @mut y, @mut z);
+    if x != 2 || y != 2 || z != 1 { return 4; }
+    val triple = std::tuple!(1, 2, 3);
+    val total = sum(static for field in std::meta::members_of<std::meta::Tuple<i32,i32,i32>>() {
+        triple.std::meta::replace(field.name)
+    });
+    if total != 6 { return 5; }
+    val a = std::vec!(1, 2, 3);
+    var b = std::vec!(10, 20);
+    val c = std::vec!(100, 200, 300);
+    if b.len() == 2 {
+        var rows = std::pipe::group!(a.iter(), b.iter_mut(), c.iter_val());
+        val row = rows.next().unwrap();
+        val delta = $row._0 + row._2;
+        $row._1 += delta;
+    }
+    if $b.at(0) != 111 { return 1; }
+    val f = (n:u64) -> i32 { return cast<i32>(n) + 7; };
+    val mapped = std::range(0, 3) |> std::pipe::map(f);
+    val rows = std::pipe::group!(std::range(0, 3), std::range(5, 7), std::range(10, 20), mapped)
+        |> std::Vec::from_iter;
+    if rows.len() != 2 { return 2; }
+    val last = rows.at(1);
+    if last->_0 != 1 || last->_1 != 6 || last->_2 != 11 || last->_3 != 8 { return 3; }
+    return 0;
+}

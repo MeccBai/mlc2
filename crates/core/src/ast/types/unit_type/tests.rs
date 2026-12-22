@@ -18,6 +18,7 @@ fn unconstrained_generic_is_kept_and_can_be_instantiated() {
     let span = (0..1).into();
     let name = config.symbol_name("Box");
     let prototype = TempUnit {
+        aliases: vec![],
         primary: false,
         macro_units: vec![],
         resource: None,

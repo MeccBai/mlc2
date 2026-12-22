@@ -80,7 +80,11 @@ impl TypeContext for InterfaceSymbol {
 
 impl TypeContext for UnitType {
     fn resolve_generic(&self, name: &str, symbols: &mut dyn Resolution) -> Option<TypeIndex> {
-        self.generic_map.resolve_generic(name, symbols)
+        self.aliases
+            .iter()
+            .find(|a| a.name == name)
+            .map(|a| a.member_type)
+            .or_else(|| self.generic_map.resolve_generic(name, symbols))
     }
 }
 

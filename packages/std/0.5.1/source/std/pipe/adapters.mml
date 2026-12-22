@@ -4,6 +4,7 @@ using _ = {std::collection::iter::Lazy, std::utils::Option, std::utils::None};
 import std::meta;
 
 export unit Enumerate<I,T> {
+    pub using Item = std::meta::Tuple<u64,T>;
     source: I;
     index: u64;
 }
@@ -24,6 +25,7 @@ api Enumerate<I,T>::func<I:Lazy<T>> next($mut self) -> Option<std::meta::Tuple<u
 }
 
 export unit Chain<I,J,T> {
+    pub using Item = T;
     left: I;
     right: J;
     in_left: bool;
@@ -48,6 +50,7 @@ api Chain<I,J,T>::func<I:Lazy<T>,J:Lazy<T>> next($mut self) -> Option<T> {
 }
 
 export unit Flatten<I,J,T> {
+    pub using Item = T;
     source: I;
     inner: Option<J>;
 }

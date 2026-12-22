@@ -167,6 +167,7 @@ impl Writer<'_> {
                 }
                 t => format!("res<{}>", self.ty(t)),
             },
+            TempType::Projection(owner, name) => format!("{}::{name}", self.ty(&owner.0)),
             TempType::Associated(slot, inner) => {
                 format!("{}{}", TempType::slot_prefix(*slot), self.ty(&inner.0))
             }

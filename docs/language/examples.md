@@ -72,7 +72,7 @@ mlc run swap.mml
 | 标准库 | [display](../../crates/examples/sources/display.mml) | 自定义 format 接口与 Display 约束 |
 | 标准库 | [ranges](../../crates/examples/sources/ranges.mml) | 半开区间、步长、只读引用绑定 |
 | 标准库 | [mutable-iterator](../../crates/examples/sources/mutable_iterator.mml) | 自定义迭代器、可写引用绑定 |
-| 标准库 | [iterator-constraints](../../crates/examples/sources/iterator_constraints.mml) | 带类型参数的 `IterClone<T>` 约束 |
+| 标准库 | [iterator-constraints](../../crates/examples/sources/iterator_constraints.mml) | 带类型参数的 `IterValue<T>` 约束 |
 | 标准库 | [native-str](../../crates/examples/sources/native_str.mml) | 只读字符串、可写视图、UTF-8 首字节 |
 | 标准库 | [bit-operations](../../crates/examples/sources/bit_operations.mml) | std::bit、位标志、整数类型上限 |
 | 标准库 | [option](../../crates/examples/sources/option.mml) | 处理 get 的有值和空值分支 |

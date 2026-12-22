@@ -2,6 +2,7 @@
 // Run: mlc run iterator_constraints.mml
 // Expected output: first=7
 import std;
+import std::builtin;
 
 unit Cursor {
     value: $u64;
@@ -14,10 +15,14 @@ Cursor::func new(value: '$u64) -> 'Cursor {
 
 pub Cursor::func has_next($self) -> bool { return self->pending; }
 pub Cursor::func to_next($mut self) { self->pending = false; }
-pub Cursor::func get_clone($self) -> u64 { return $(self->value); }
+pub Cursor::func get_value($mut self) -> u64 {
+    if !self->pending { std::builtin::abort(); }
+    self->pending = false;
+    return $(self->value);
+}
 
-func<T, I: std::collection::iter::IterClone<T>> first(iter: 'I) -> 'T {
-    return iter.get_clone();
+func<T, I: std::collection::iter::IterValue<T>> first(var iter: 'I) -> 'T {
+    return iter.get_value();
 }
 
 func main() -> i32 {

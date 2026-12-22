@@ -14,6 +14,7 @@ use mlc_syntax::operators::Operator;
 
 mod aggregate;
 mod atomic;
+mod expand;
 pub(in crate::ast) use aggregate::{declared_array, prepare, prepare_binding};
 mod binary;
 mod builtin;
@@ -941,6 +942,7 @@ fn resolve_call_expression(
     symbols: &mut dyn Resolution,
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
+    let args = expand::list(config, args, symbols, context)?;
     if let crate::parser::out::TempCallee::Associated { owner, name } = callee {
         return interface::associated(config, owner, &name, args, span, symbols, context);
     }

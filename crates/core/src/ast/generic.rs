@@ -273,6 +273,7 @@ impl GenericTypeRequire {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Constraints {
+    Using(String, GenericIndex),
     Interface(InterfaceRequire),
     Type(GenericTypeRequire),
 }
@@ -280,6 +281,9 @@ pub enum Constraints {
 impl Constraints {
     pub fn check(&self, param: TypeIndex, symbols: &dyn Resolution) -> bool {
         match self {
+            Constraints::Using(name, _) => {
+                super::types::callable::associated_type(param, name, symbols, None).is_some()
+            }
             Constraints::Interface(interface) => interface.check(param, symbols),
             Constraints::Type(requirement) => requirement.check(param, symbols),
         }
@@ -320,7 +324,7 @@ impl GenericRequire {
         symbols: &mut dyn Resolution,
     ) -> (Self, Span) {
         let name_span = prototype.name_span;
-        let (names, indices, types) = function::bindings::generics(
+        let (names, indices, mut types) = function::bindings::generics(
             config,
             "require",
             &prototype.name,
@@ -329,11 +333,36 @@ impl GenericRequire {
         );
         let parameters = names.iter().map(|name| indices[name]).collect();
         let mut requires = Vec::new();
+        for (temp, span) in &prototype.requirements {
+            if let TempConstraints::Using(name) = temp {
+                if types.contains_key(name) {
+                    super::const_generic::invalid(
+                        config,
+                        &format!("Duplicate associated type `{name}`"),
+                        *span,
+                    );
+                    continue;
+                }
+                let key = SymbolName::generic_param("associated", &prototype.name, name);
+                let id = symbols
+                    .local_mut()
+                    .generics
+                    .requires
+                    .insert(key.clone(), GenericRequire::empty(key));
+                let ty = symbols
+                    .local_mut()
+                    .types
+                    .insert(SymbolName::generic_type(id), CompileType::Generic(id));
+                types.insert(name.clone(), ty);
+                requires.push(Constraints::Using(name.clone(), id));
+            }
+        }
         for (temp, span) in prototype.requirements {
             if config.is_poisoned() {
                 break;
             }
             let additions = match temp {
+                TempConstraints::Using(_) => continue,
                 TempConstraints::Type { path, argument }
                     if GenericTypeRequire::builtin(&path).is_some() =>
                 {

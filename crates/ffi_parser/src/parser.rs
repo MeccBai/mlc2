@@ -82,6 +82,7 @@ impl Parser {
             return Err(self.error("Empty C structs are not supported"));
         }
         Ok(TempUnit {
+            aliases: vec![],
             primary: false,
             macro_units: vec![],
             resource: None,

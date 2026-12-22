@@ -239,6 +239,7 @@ api HashMap<K,V>::func remove($mut self, key:K) -> std::utils::Option<V> {
 }
 
 export unit<K:Hashable,V> HashMapIter {
+    pub using Item = $Pair<K,V>;
     entries: $Pair<K,V>;
     index: u64;
     length: u64;
@@ -276,4 +277,83 @@ func<T> transfer(target:$mut T, source:$mut T) {
 
 func<T> take_entry(source:$mut T) -> T {
     return $source;
+}
+
+export unit<K:Hashable,V> HashMapIterVal : std::meta::Unsafe {
+    pub using Item = Pair<K,V>;
+    data: res $mut Pair<K,V>;
+    length: u64;
+    index: u64;
+    taken: bool;
+};
+
+api HashMap<K,V>::func iter_val('self) -> 'HashMapIterVal<K,V> {
+    return HashMapIterVal<K,V>::new(self.entries, self.length);
+}
+
+pub HashMapIterVal<K,V>::func new(data:'res $mut Pair<K,V>, length:u64) -> 'HashMapIterVal<K,V> {
+    return HashMapIterVal<K,V>{data, length, 0, false};
+}
+
+api HashMapIterVal<K,V>::func has_next($self) -> bool {
+    return !self->taken && self->index < self->length;
+}
+
+api HashMapIterVal<K,V>::func get_value($mut self) -> Pair<K,V> {
+    if !self->has_next() { std::builtin::abort(); }
+    self->taken = true;
+    return take_entry(@mut self->data[self->index]);
+}
+
+api HashMapIterVal<K,V>::func to_next($mut self) {
+    if self->index < self->length { self->index += 1; }
+    self->taken = false;
+}
+
+api HashMapIterVal<K,V>::func next($mut self) -> std::utils::Option<Pair<K,V>> {
+    if self->taken { std::builtin::abort(); }
+    if !self->has_next() { return std::utils::Option{std::utils::None{}}; }
+    val item = self->get_value();
+    self->to_next();
+    return std::utils::Option{item};
+}
+
+export unit<K:Hashable,V> HashMapIterMut {
+    pub using Item = std::meta::Tuple<$K,$mut V>;
+    entries: $mut Pair<K,V>;
+    index: u64;
+    length: u64;
+    taken: bool;
+};
+
+api HashMap<K,V>::func iter_mut('$mut self) -> 'HashMapIterMut<K,V> {
+    return HashMapIterMut<K,V>::new(@mut self->entries[0], self->length);
+}
+
+pub HashMapIterMut<K,V>::func new(entries:'$mut Pair<K,V>, length:u64) -> 'HashMapIterMut<K,V> {
+    return HashMapIterMut<K,V>{entries, 0, length, false};
+}
+
+api HashMapIterMut<K,V>::func has_next($self) -> bool {
+    return !self->taken && self->index < self->length;
+}
+
+api HashMapIterMut<K,V>::func to_next($mut self) {
+    if self->index < self->length { self->index += 1; }
+    self->taken = false;
+}
+
+api HashMapIterMut<K,V>::func get_value($mut self) -> std::meta::Tuple<$K,$mut V> {
+    if !self->has_next() { std::builtin::abort(); }
+    self->taken = true;
+    val index = self->index;
+    return std::meta::Tuple<$K,$mut V>{@self->entries[index].key, @mut self->entries[index].value};
+}
+
+api HashMapIterMut<K,V>::func next($mut self) -> std::utils::Option<std::meta::Tuple<$K,$mut V>> {
+    if self->taken { std::builtin::abort(); }
+    if !self->has_next() { return std::utils::Option{std::utils::None{}}; }
+    val index = self->index;
+    self->to_next();
+    return std::utils::Option{std::meta::Tuple<$K,$mut V>{@self->entries[index].key, @mut self->entries[index].value}};
 }

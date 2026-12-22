@@ -254,7 +254,7 @@ where
             .then(scope.clone())
             .map(|(((mode, binding), iterator), scope)| Statement::For {
                 binding,
-                mode: mode.unwrap_or(TempForBinding::Clone),
+                mode: mode.unwrap_or(TempForBinding::Value),
                 iterator,
                 scope,
             });

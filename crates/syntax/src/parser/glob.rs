@@ -32,6 +32,7 @@ enum RawItem {
         resource: Option<super::out::TempResource>,
         name: Spanned<String>,
         generics: Vec<TempGenericParam>,
+        aliases: Vec<TempUnitMember>,
         members: Vec<TempUnitMember>,
         macro_units: Vec<Spanned<TempPath>>,
         is_union: bool,
@@ -90,6 +91,19 @@ where
                 public,
             },
         );
+    let alias = keyword(Token::Public)
+        .or_not()
+        .then(keyword(Token::Using).ignore_then(spanned_ident()))
+        .then_ignore(operator(Token::Assign))
+        .then(type_parser())
+        .then_ignore(keyword(Token::Semicolon))
+        .map(|((public, (name, name_span)), ty)| TempUnitMember {
+            public: public.is_some(),
+            name,
+            name_span,
+            ty,
+            attributes: vec![],
+        });
     let aggregate_name = super::split::declaration_params()
         .then(spanned_ident())
         .then(super::split::declaration_params())
@@ -117,7 +131,9 @@ where
                 .map(Option::unwrap_or_default),
         )
         .then(
-            member
+            alias
+                .map(|a| (true, a))
+                .or(member.map(|m| (false, m)))
                 .repeated()
                 .collect::<Vec<_>>()
                 .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace))
@@ -125,15 +141,28 @@ where
                 .map(Some)
                 .or(keyword(Token::Semicolon).to(None)),
         )
-        .map(|(((name, generics), macro_units), members)| RawItem::Unit {
-            primary: members.is_none(),
-            resource: None,
-            name,
-            generics,
-            members: members.unwrap_or_default(),
-            macro_units,
-            is_union: false,
-            propagate: false,
+        .map(|(((name, generics), macro_units), members)| {
+            let primary = members.is_none();
+            let mut aliases = vec![];
+            let mut fields = vec![];
+            for (alias, item) in members.unwrap_or_default() {
+                if alias {
+                    aliases.push(item)
+                } else {
+                    fields.push(item)
+                }
+            }
+            RawItem::Unit {
+                primary,
+                aliases,
+                resource: None,
+                name,
+                generics,
+                members: fields,
+                macro_units,
+                is_union: false,
+                propagate: false,
+            }
         });
 
     let union = keyword(Token::Union)
@@ -162,6 +191,7 @@ where
                 primary: false,
                 is_union: true,
                 propagate,
+                aliases: vec![],
                 members: candidates
                     .into_iter()
                     .enumerate()
@@ -455,6 +485,7 @@ where
                     resource,
                     name: (name, name_span),
                     generics,
+                    aliases,
                     members,
                     macro_units,
                     is_union,
@@ -469,6 +500,7 @@ where
                     name,
                     name_span,
                     generics,
+                    aliases,
                     members,
                     attributes,
                 }),

@@ -86,7 +86,10 @@ pub(crate) fn check_unit(config: &mut Config, types: &dyn Resolution, unit: &Uni
         check_exported_types(
             config,
             types,
-            unit.members.iter().map(|member| member.member_type),
+            unit.members
+                .iter()
+                .chain(unit.aliases.iter().filter(|alias| alias.public))
+                .map(|member| member.member_type),
             span,
         );
     }

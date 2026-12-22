@@ -128,11 +128,10 @@ impl Expander<'_> {
             | TempType::Array { element: inner, .. } => {
                 self.expand_array_lengths(inner, constants, owner)?
             }
-            TempType::Generic { base, args } => {
+            TempType::Generic { args, .. } => {
                 if let Some((name, MacroArgs::Variadic { types, .. })) = &self.pack
                     && let [(TempType::Path(arg), _)] = args.as_slice()
                     && arg.segments.as_slice() == [name.as_str()]
-                    && self.meta_path(owner, base, "Tuple")
                 {
                     *args = types.to_vec();
                 }

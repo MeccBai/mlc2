@@ -121,7 +121,7 @@ where
                     return Err(Rich::custom(ty.1, "Resource pattern must use its parameter as T, $T or $mut T"));
                 }
             }
-            Ok(RawItem::Unit {
+            Ok(RawItem::Unit { aliases: vec![],
                 primary:false,
                 resource: Some(TempResource { ffi, no_send, null, release, arguments: arguments.unwrap_or_default() }),
                 members: vec![TempUnitMember {

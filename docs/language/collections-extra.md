@@ -34,3 +34,70 @@ func main() -> i32 {
     return sum - 30;
 }
 ```
+
+## 选择迭代方式
+
+| 容器 | `iter()` | `iter_mut()` | `iter_val()` |
+| --- | --- | --- | --- |
+| Vec、VecDeque、LinkedList | `$T` | `$mut T` | `T` |
+| HashMap | `$Pair<K,V>` | `Tuple<$K,$mut V>` | `Pair<K,V>` |
+| HashSet、BinaryHeap | `$T` | 不提供 | `T` |
+
+前两列借用容器，最后一列消费容器。按值迭代中途退出时，迭代器析构会清理未移出的元素。堆的迭代按内部层序进行，按优先级取值请反复调用 `pop()`。
+
+```mml
+import std;
+import std::pipe;
+
+func main() -> i32 {
+    val a = std::vec!(1, 2, 3);
+    val b = std::vec!(4, 5);
+    val pairs = a.iter_val()
+        |> std::pipe::zip(b.iter_val())
+        |> std::Vec::from_iter;
+    return pairs.at(1)->_1 - 5;
+}
+```
+
+上例得到两个拥有值的二元 Tuple。两侧均已被消费。换成 `a.iter()` 和 `b.iter()` 时，Tuple 保存的是元素引用。
+
+### 多路分组
+
+`std::pipe::group!` 接收至少两个迭代器。每次调用 `next()` 从左向右各取一个元素，组成一行。第一个返回 `None` 的输入会结束分组，右边的输入在这一轮不会被读取，左边已经取出的元素不会回退。之后再调用 `next()` 也不会读取输入。
+
+```mml
+import std;
+import std::pipe;
+
+func main() -> i32 {
+    val a = std::vec!(1, 2, 3);
+    val b = std::vec!(4, 5);
+    val rows = std::pipe::group!(a.iter_val(), b.iter_val(), std::range(10, 20))
+        |> std::Vec::from_iter;
+    val last = rows.at(1);
+    // 两行，最后一行是 (2, 5, 11)
+    return last->_0 + last->_1 - 7;
+}
+```
+
+每个输入决定自己那一列的类型。`iter()` 保留只读引用，`iter_mut()` 保留可写引用，`iter_val()` 移动元素。自定义迭代器需要声明 `pub using Item = T;` 并满足 `Lazy<T>`。在同一行里读其他字段再写可变引用时，可以先把计算结果保存到局部变量，再写入。
+
+### 哈希表可变迭代
+
+哈希表的可变迭代按值交出一对引用，循环绑定直接写 `for pair`。键保持只读，避免改变哈希值而破坏查找。先读出键，再通过第二个字段修改值。
+
+```mml
+import std;
+
+func main() -> i32 {
+    var table = std::HashMap<i32,i32>::new();
+    table.insert(2, 10);
+    for pair in table.iter_mut() {
+        val key = $pair._0;
+        $pair._1 += key;
+    }
+    return $table.get(2).unwrap() - 12;
+}
+```
+
+手动使用游标时，`get_value()` 之后调用 `to_next()` 再取下一项。使用 `next()` 时无需手动推进。自定义迭代器的签名要求见[循环协议](language.md)。

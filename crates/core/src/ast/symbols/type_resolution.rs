@@ -90,6 +90,10 @@ pub(crate) fn resolve_type(
         return None;
     }
     match temp {
+        TempType::Projection(owner, name) => {
+            let owner = resolve_type(config, *owner, symbols, bindings)?;
+            crate::ast::types::callable::project(owner, name, config, symbols, span)
+        }
         TempType::Associated(_, inner) => {
             resolve_type_with_bindings(config, *inner, symbols, bindings)
         }
@@ -182,6 +186,33 @@ pub(crate) fn resolve_type(
             )
         }
         TempType::Path(path) => {
+            if let [prefix @ .., name] = path.segments.as_slice()
+                && !prefix.is_empty()
+            {
+                let base = SymbolName::path(prefix);
+                if let Some(owner) = bindings
+                    .resolve_generic(&base, symbols)
+                    .or_else(|| symbols.named_type(config, &base))
+                {
+                    if pack::parameter(owner, symbols).is_some()
+                        || matches!(symbols.get_type(owner), CompileType::TypePack(_))
+                    {
+                        crate::ast::const_generic::invalid(
+                            config,
+                            "A projected Types pack must be expanded in a type list",
+                            span,
+                        );
+                        return None;
+                    }
+                    return crate::ast::types::callable::project(
+                        owner,
+                        name.clone(),
+                        config,
+                        symbols,
+                        span,
+                    );
+                }
+            }
             let path = SymbolName::path(&path.segments);
             if policy {
                 if let Some(id) = symbols.named_type(config, &path)

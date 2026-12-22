@@ -7,7 +7,7 @@ func main() -> i32 {
     var values = std::vec!(20);
     val cursor = values.iter();
     // Growing the vector before this read would invalidate the iterator.
-    val first = cursor.get_clone();
+    val first = $cursor.get_ref();
     values.push(22);
     std::println!("first={} length={}", first, values.len());
     return 0;

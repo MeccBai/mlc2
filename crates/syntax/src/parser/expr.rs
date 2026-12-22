@@ -145,8 +145,38 @@ where
             })
             .map_with(|expr, extra| (expr, extra.span()));
 
-        let list = nested
-            .clone()
+        // Reuse the statement loop shape, with one yielded expression per element.
+        let expansion = keyword(Token::Static)
+            .ignore_then(keyword(Token::For))
+            .ignore_then(spanned_ident())
+            .then_ignore(keyword(Token::In))
+            .then(nested.clone())
+            .then(
+                nested
+                    .clone()
+                    .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace)),
+            )
+            .map_with(|((binding, sequence), body), e| {
+                use super::out::{TempScope, TempStmt};
+                let span = e.span();
+                let scope = TempScope {
+                    origin: None,
+                    statements: vec![(TempStmt::Yield(body), span)],
+                };
+                (
+                    Expr::Control(Box::new(TempStmt::MacroFor {
+                        binding,
+                        sequence,
+                        scope,
+                    })),
+                    span,
+                )
+            })
+            .boxed();
+
+        let list = expansion
+            .or(nested.clone())
+            .boxed()
             .separated_by(operator(Token::Comma))
             .allow_trailing()
             .collect::<Vec<_>>();

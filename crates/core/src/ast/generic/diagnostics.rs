@@ -32,6 +32,45 @@ impl GenericIndex {
         config: &mut Config,
         span: Span,
     ) -> Option<HashMap<String, crate::ast::arena::InterfaceIndex>> {
+        let mut bindings = HashMap::new();
+        for rule in &symbols.get_generic(self).requires {
+            if let Constraints::Using(name, id) = rule {
+                let Some(ty) =
+                    crate::ast::types::callable::associated_type(param, name, symbols, None)
+                else {
+                    crate::ast::const_generic::invalid(
+                        config,
+                        &format!(
+                            "Type `{}` requires public associated type `{name}`",
+                            param.format(symbols)
+                        ),
+                        span,
+                    );
+                    return None;
+                };
+                bindings.insert(*id, ty);
+            }
+        }
+        if !bindings.is_empty() {
+            let mut requirement = symbols.get_generic(self).clone();
+            requirement
+                .requires
+                .retain(|rule| !matches!(rule, Constraints::Using(..)));
+            requirement.substitute_interfaces(
+                config,
+                &bindings,
+                symbols,
+                &Default::default(),
+                span,
+            )?;
+            let key = format!("$associated:{self:?}:{param:?}");
+            let instance = symbols
+                .local_mut()
+                .generics
+                .requires
+                .insert_instance(key, requirement);
+            return instance.resolve_implementations(param, symbols, config, span);
+        }
         let mut implementations = HashMap::new();
         for rule in symbols.get_generic(self).requires.clone() {
             if let Constraints::Interface(method) = rule
@@ -86,6 +125,10 @@ impl GenericIndex {
         let generic = symbols.get_generic(self);
         for constraint in &generic.requires {
             let (rule, reason) = match constraint {
+                Constraints::Using(name, _) if !constraint.check(param, symbols) => (
+                    format!("using {name}"),
+                    "a public associated type is required".into(),
+                ),
                 Constraints::Type(rule) if !rule.check(param, symbols) => {
                     let (name, reason) = match rule {
                         GenericTypeRequire::Operator(op) => (

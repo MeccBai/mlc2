@@ -124,6 +124,12 @@ pub(crate) struct Evaluator<'a> {
 impl Evaluator<'_> {
     fn test_type(&self, operation: &str, ty: &TempType) -> Result<bool, String> {
         let kind = match ty {
+            TempType::Projection(..) => {
+                return Err(format!(
+                    "Associated type {} requires type resolution before std::meta::{operation}",
+                    ty.dump()
+                ));
+            }
             TempType::Associated(_, inner) => return self.test_type(operation, &inner.0),
             TempType::Resource { inner }
                 if !matches!(inner.0, TempType::Reference { .. })

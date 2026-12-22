@@ -64,6 +64,7 @@ pub enum TempType {
         inner: Box<Spanned<TempType>>,
         mutable: bool,
     },
+    Projection(Box<Spanned<TempType>>, String),
     Associated(u32, Box<Spanned<TempType>>),
 }
 
@@ -128,6 +129,7 @@ impl TempType {
                 format!("[{}:{}]", element.0.dump(), length.0.dump())
             }
             Self::Path(path) => path.segments.join("::"),
+            Self::Projection(owner, name) => format!("{}::{name}", owner.0.dump()),
             Self::Generic { base, args } => format!(
                 "{}<{}>",
                 base.segments.join("::"),

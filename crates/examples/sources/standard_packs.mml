@@ -7,10 +7,10 @@ func main() -> i32 {
     val data = std::vec!(3, 5, 7);
     // An empty pack has no first element from which to infer its type.
     var copy = std::vec!<i32>();
-    for value in data.iter() {
+    val total = std::sum!($data[0], $data[1], $data[2]);
+    for value in data.iter_val() {
         copy.push(value);
     }
-    val total = std::sum!($data[0], $data[1], $data[2]);
     std::println!("sum={} length={}", total, copy.len());
     return 0;
 }

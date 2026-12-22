@@ -1,6 +1,29 @@
 use super::*;
 use crate::ast::function::{InstantiationActives, instantiate::InstanceIndex};
 
+impl GenericRequire {
+    pub(super) fn substitute_interfaces(
+        &mut self,
+        config: &mut Config,
+        bindings: &HashMap<GenericIndex, TypeIndex>,
+        symbols: &mut dyn Resolution,
+        actives: &InstantiationActives,
+        span: Span,
+    ) -> Option<()> {
+        for rule in &mut self.requires {
+            if let Constraints::Interface(interface) = rule {
+                for (ty, _) in &mut interface.params {
+                    *ty = ty.instantiation(config, bindings, symbols, Some(actives), span)?;
+                }
+                if let Some(ty) = &mut interface.ret_type {
+                    *ty = ty.instantiation(config, bindings, symbols, Some(actives), span)?;
+                }
+            }
+        }
+        Some(())
+    }
+}
+
 impl InterfaceRequire {
     /// Resolve a structural method against its concrete owner. A method on a
     /// template may not have a regular symbol until its first use.
@@ -155,7 +178,7 @@ impl GenericIndex {
         };
         actives.insert(key.clone(), InstanceIndex::Requirement(self));
         let result = (|| {
-            let bindings = template
+            let mut bindings = template
                 .parameters
                 .iter()
                 .copied()
@@ -168,17 +191,17 @@ impl GenericIndex {
             }
             let mut instance = GenericRequire::empty(name.clone());
             instance.requires = template.requires;
-            for rule in &mut instance.requires {
-                if let Constraints::Interface(interface) = rule {
-                    for (param, _) in &mut interface.params {
-                        *param =
-                            param.instantiation(config, &bindings, symbols, Some(actives), span)?;
-                    }
-                    if let Some(ty) = &mut interface.ret_type {
-                        *ty = ty.instantiation(config, &bindings, symbols, Some(actives), span)?;
-                    }
+            // Explicit arguments are known before the concrete implementer is selected.
+            for rule in &instance.requires {
+                if let Constraints::Using(_, id) = rule {
+                    let ty = symbols
+                        .local_mut()
+                        .types
+                        .insert(SymbolName::generic_type(*id), CompileType::Generic(*id));
+                    bindings.insert(*id, ty);
                 }
             }
+            instance.substitute_interfaces(config, &bindings, symbols, actives, span)?;
             Some(
                 symbols
                     .local_mut()

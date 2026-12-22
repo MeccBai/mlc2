@@ -1,4 +1,5 @@
 import std::utils;
+import std::builtin;
 
 doc {
     summary: "Pull one element or return None when exhausted.",
@@ -39,19 +40,21 @@ doc {
     summary: "Constraint for iterators that return the current element by value.",
     generics @1: "Element type.",
 }
-export generic IterClone<T> {
+export generic IterValue<T> {
     func has_next($self) -> bool;
     func to_next($mut self);
-    func get_clone('$self) -> 'T;
+    func get_value('$mut self) -> 'T;
 };
 
 doc {
     summary: "An iterator over an ascending half-open range of unsigned integers.",
 }
 export unit RangeIter {
+    pub using Item = u64;
     end: u64;
     step: u64;
     current: u64;
+    taken: bool;
 };
 
 doc {
@@ -76,7 +79,7 @@ export func range_step(start: u64, end: u64, step: u64) -> RangeIter {
 }
 
 RangeIter::func new(start: u64, end: u64, step: u64) -> RangeIter {
-    return RangeIter {end, step, start};
+    return RangeIter {end, step, start, false};
 }
 
 doc {
@@ -84,13 +87,14 @@ doc {
     returns: "True when the step is nonzero and the current value is below the upper bound.",
 }
 api RangeIter::func has_next($self) -> bool {
-    return self->step != 0 && self->current < self->end;
+    return !self->taken && self->step != 0 && self->current < self->end;
 }
 
 doc {
     summary: "Advance by one step, stopping at the exclusive upper bound.",
 }
 api RangeIter::func to_next($mut self) {
+    self->taken = false;
     if self->current >= self->end || self->step >= self->end - self->current {
         self->current = self->end;
     } else {
@@ -102,15 +106,54 @@ doc {
     summary: "Read the current value.",
     returns: "The current unsigned integer.",
 }
-api RangeIter::func get_clone($self) -> u64 {
+api RangeIter::func get_value($mut self) -> u64 {
+    if !self->has_next() { std::builtin::abort(); }
+    self->taken = true;
     return self->current;
 }
 
 api RangeIter::func next($mut self) -> std::utils::Option<u64> {
+    if self->taken { std::builtin::abort(); }
     if !self->has_next() {
         return std::utils::Option{std::utils::None{}};
     }
     val item = self->current;
     self->to_next();
     return std::utils::Option{item};
+}
+
+// Both linked and ring-backed queues own their unconsumed tail.
+export generic Front<T> {
+    func is_empty($self) -> bool;
+    func pop_front($mut self) -> std::utils::Option<T>;
+};
+
+export unit<I:Front<T>,T> Drain {
+    pub using Item = T;
+    source: I;
+    taken: bool;
+};
+
+export Drain<I,T>::func new(source:'I) -> 'Drain<I,T> {
+    return Drain<I,T>{source, false};
+}
+
+api Drain<I,T>::func<I:Front<T>> has_next($self) -> bool {
+    return !self->taken && !self->source.is_empty();
+}
+
+api Drain<I,T>::func<I:Front<T>> get_value($mut self) -> T {
+    if !self->has_next() { std::builtin::abort(); }
+    self->taken = true;
+    return self->source.pop_front().unwrap();
+}
+
+api Drain<I,T>::func<I:Front<T>> to_next($mut self) {
+    if !self->taken { self->source.pop_front(); }
+    self->taken = false;
+}
+
+api Drain<I,T>::func<I:Front<T>> next($mut self) -> std::utils::Option<T> {
+    if self->taken { std::builtin::abort(); }
+    return self->source.pop_front();
 }
