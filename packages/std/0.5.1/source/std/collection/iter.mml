@@ -49,9 +49,9 @@ doc {
     summary: "An iterator over an ascending half-open range of unsigned integers.",
 }
 export unit RangeIter {
-    current: u64;
     end: u64;
     step: u64;
+    current: u64;
 };
 
 doc {
@@ -76,7 +76,7 @@ export func range_step(start: u64, end: u64, step: u64) -> RangeIter {
 }
 
 RangeIter::func new(start: u64, end: u64, step: u64) -> RangeIter {
-    return RangeIter {start, end, step};
+    return RangeIter {end, step, start};
 }
 
 doc {
