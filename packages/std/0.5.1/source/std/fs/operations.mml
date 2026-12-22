@@ -1,0 +1,91 @@
+import c_std::io;
+import std::base;
+import std::utils;
+import std::fs::path;
+#[os(windows)]#
+import system::win_fs;
+#[os(linux,macos)]#
+import system::posix_fs;
+
+using _ = {std::utils::Result, std::utils::Failure, std::fs::path::Error};
+
+#[unsafe]#
+func rename_path(old_path:$i8, new_path:$i8) -> bool {
+    return c_std::io::rename(old_path,new_path) == 0;
+}
+
+export func rename(from:str, to:str) -> Result<bool,Error> {
+    if !std::fs::path::valid(from) || !std::fs::path::valid(to) {
+        return Result{Failure{Error::InvalidPath}};
+    }
+    val old_path = std::base::String::from(from);
+    val new_path = std::base::String::from(to);
+    if !rename_path(old_path.as_ptr(),new_path.as_ptr()) {
+        return Result{Failure{Error::Rename}};
+    }
+    return Result{true};
+}
+
+#[os(windows)]#
+#[unsafe]#
+func unlink_path(path:$i8) -> bool {
+    return system::win_fs::DeleteFileA(path) != 0;
+}
+
+#[os(linux,macos)]#
+#[unsafe]#
+func unlink_path(path:$i8) -> bool {
+    return system::posix_fs::unlink(path) == 0;
+}
+
+export func remove_file(path:str) -> Result<bool,Error> {
+    if !std::fs::path::valid(path) { return Result{Failure{Error::InvalidPath}}; }
+    val native = std::base::String::from(path);
+    if !unlink_path(native.as_ptr()) { return Result{Failure{Error::Remove}}; }
+    return Result{true};
+}
+
+#[os(windows)]#
+#[unsafe]#
+func create_directory(path:$i8) -> bool {
+    return system::win_fs::CreateDirectoryA(path,0) != 0;
+}
+
+#[os(linux)]#
+#[unsafe]#
+func create_directory(path:$i8) -> bool {
+    // 0777, with the process umask applied by the OS.
+    return system::posix_fs::mkdir(path,511) == 0;
+}
+
+#[os(macos)]#
+#[unsafe]#
+func create_directory(path:$i8) -> bool {
+    return system::posix_fs::mkdir(path,cast<u16>(511)) == 0;
+}
+
+#[os(windows)]#
+#[unsafe]#
+func remove_directory(path:$i8) -> bool {
+    return system::win_fs::RemoveDirectoryA(path) != 0;
+}
+
+#[os(linux,macos)]#
+#[unsafe]#
+func remove_directory(path:$i8) -> bool {
+    return system::posix_fs::rmdir(path) == 0;
+}
+
+export func create_dir(path:str) -> Result<bool,Error> {
+    if !std::fs::path::valid(path) { return Result{Failure{Error::InvalidPath}}; }
+    val native = std::base::String::from(path);
+    if !create_directory(native.as_ptr()) { return Result{Failure{Error::Directory}}; }
+    return Result{true};
+}
+
+export func remove_dir(path:str) -> Result<bool,Error> {
+    if !std::fs::path::valid(path) { return Result{Failure{Error::InvalidPath}}; }
+    val native = std::base::String::from(path);
+    if !remove_directory(native.as_ptr()) { return Result{Failure{Error::Directory}}; }
+    return Result{true};
+}

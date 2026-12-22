@@ -1,6 +1,24 @@
 import std::meta;
 import std::fmt;
 import std::base;
+export import std::reflect::items;
+export using _ = {std::reflect::items::ItemIter, std::reflect::items::format_items, std::reflect::items::dump_items};
+
+doc {
+    summary: "Print an enum as its type and underlying value.",
+}
+export macro<T> func dump_enum!($self) {
+    const name = std::meta::type_name<T>();
+    std::fmt::print!("{}({})", name, ($self).value());
+}
+
+doc {
+    summary: "Format an enum as its type and underlying value.",
+}
+export macro<T> func format_enum!($self) -> std::base::String {
+    const name = std::meta::type_name<T>();
+    return std::fmt::format!("{}({})", name, ($self).value());
+}
 
 doc {
     summary: "Generate an interface that prints the type name and each member using Display.",

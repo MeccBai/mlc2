@@ -535,7 +535,7 @@ func main() -> i32 {
 
 ### 惰性管道
 
-导入 `std::pipe` 后，可以通过 `using` 直接使用各个操作。构造管道只保存输入和回调，调用 `next()` 或交给容器的 `from_iter` 才开始取值。
+导入 `std::pipe` 后，可以通过 `using` 直接使用各个操作。构造管道只保存输入和回调，调用 `next()`、执行终端操作或交给容器的 `from_iter` 时开始取值。
 
 ```mml
 import std;
@@ -562,6 +562,21 @@ func main() -> i32 {
 | `skip(n)` | 首次请求时跳过前 `n` 项。 |
 | `first(n)` | 最多交出 `n` 项。数量为零时不访问上游。 |
 | `zip(other)` | 先从左侧取值，再从右侧取值，返回 `std::meta::Tuple<A,B>`。任一侧耗尽即停止。右侧先耗尽时，左侧可能多取一项。 |
+| `enumerate` | 从 0 开始，产出 `Tuple<u64,T>`，只为实际产出的元素编号。 |
+| `chain(other)` | 先用完左侧，再取右侧。两侧产出的元素类型必须一致。 |
+| `flatten` | 逐个取出内层的惰性迭代器，依次产出它们的元素，跳过空迭代器。 |
+
+下列终端操作直接消费管道。谓词接收 `$T`，如果元素类型已经是引用，谓词收到的就是引用的引用。
+
+| 操作 | 返回值 | 空输入 |
+| --- | --- | --- |
+| `find(predicate)` | 第一个匹配的元素，找到即停止 | `None` |
+| `any(predicate)` | 任一项满足即返回 `true` | `false` |
+| `all(predicate)` | 任一项不满足即返回 `false` | `true` |
+| `fold(initial, combine)` | 从初值开始，逐项计算 `combine(acc, item)`，累积类型可以和元素不同 | 初值 |
+| `reduce(combine)` | 用第一项作初值，返回 `Option<T>` | `None` |
+
+例如 `std::range(3, 6) |> std::pipe::enumerate |> std::HashMap::from_iter` 用索引 0、1、2 作键，值依次为 3、4、5。无额外参数的管道阶段可以直接写函数名。
 
 `map` 和 `filter` 接受可重复调用的函数、Lambda 和实现 `CallableMut` 的对象。`Vec::from_iter` 按顺序保存元素，`HashMap::from_iter` 只接受二元 Tuple，重复键保留最后一个值。例如 `keys |> std::pipe::zip(values) |> std::HashMap::from_iter`。用字面量建表请使用 `std::hash_map!`，旧的 `std::map!` 别名已移除。
 
@@ -1127,6 +1142,8 @@ func main() -> i32 {
 给可变方法传参时，可以先读取接收者并算出独立的值，例如 `v.push(v.len())`。如果参数本身仍借用接收者，例如 `s.append(s.view())`，调用时就会发生冲突。通过地址或 FFI 构造引用时，还需自行遵守[独占借用约定](cli.md#独占借用)。
 
 #### 返回引用的槽位契约
+
+来源摘要（Source Summary）描述返回值可能借用哪些输入。调用者据此判断哪些输入仍然被借用。槽位编号不表示时间长短，也不规定析构顺序。
 
 函数签名中完全没有 `'` 时，调用方把每个输入引用都视为每个返回引用的可能来源。即使函数体只返回第一个参数，第二个参数的借用也会持续到结果的最后一次使用。要缩小这个范围，可以在类型前加 `'`。
 

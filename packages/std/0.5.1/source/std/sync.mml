@@ -1,0 +1,12 @@
+export import std::sync::rw_lock;
+export import std::sync::once;
+export import std::sync::channel;
+export import std::sync::barrier;
+export using _ = {
+    std::sync::rw_lock::RwLock,
+    std::sync::rw_lock::ReadGuard,
+    std::sync::rw_lock::WriteGuard,
+    std::sync::once::Once,
+    std::sync::channel::Channel,
+    std::sync::barrier::Barrier,
+};

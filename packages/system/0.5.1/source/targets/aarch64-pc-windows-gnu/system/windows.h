@@ -9,3 +9,7 @@ void ReleaseSRWLockExclusive(uint64_t *lock);
 uint32_t TlsAlloc(void);
 int32_t TlsSetValue(uint32_t key, uint64_t value);
 uint64_t TlsGetValue(uint32_t key);
+
+void AcquireSRWLockShared(uint64_t *lock);
+void ReleaseSRWLockShared(uint64_t *lock);
+void Sleep(uint32_t milliseconds);

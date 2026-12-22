@@ -11,6 +11,12 @@ MLC is a statically typed language for native and embedded development. The comp
 1. **The standard library follows the same rules as user code.** A small set of compiler capabilities is exposed through explicit built-in symbols. The standard library implements formatting and reflection-based derivation with ordinary macros available to user code.
 2. **Compose more behavior from a small set of orthogonal primitives.** Each mechanism has a distinct purpose. Pipelines lower to function calls, generic constraints compose, and type-bound macros use the shared macro system to generate interface implementations.
 3. **Make semantics explicit and keep the mechanisms small.** Source code expresses visibility, mutable borrowing, and ownership transfer. The compiler handles type inference, generic instantiation, and automatic destruction.
+4. **Check what is known at compile time.** Format macros validate the pattern and argument count at the call site.
+5. **Keep runtime requirements explicit.** The language core supports targets without an operating system or a default heap. Libraries that allocate or use system services depend on the target providing those facilities.
+
+A formatting macro inspects an argument pack, a stateful callback stores explicit captures in a tuple, and a lazy adapter implements `next()` over another source. Users can combine these same primitives in their own modules.
+
+[Design decisions](docs/design.md) · [Standard library guide](docs/language/stdlib.md)
 
 ## How the design shapes the language
 

@@ -1,5 +1,6 @@
 export unit FormatPlan<const Positions: u64, const Escapes: u64> {
     pub positions: [u64: Positions];
+    pub kinds: [u8: Positions];
     pub escapes: [u64: Escapes];
     pub escape_count: u64;
     pub valid: bool;
@@ -11,6 +12,7 @@ export const func<const Positions: u64, const Escapes: u64> scan_format(pattern:
     val data = str::as_ptr(pattern);
     val length = str::len(pattern);
     var holes = [u64: Positions]{};
+    var kinds = [u8: Positions]{};
     var escaped = [u64: Escapes]{};
     var index: u64 = 0;
     var count: u64 = 0;
@@ -20,19 +22,33 @@ export const func<const Positions: u64, const Escapes: u64> scan_format(pattern:
         if byte == cast<i8>("{".first_byte()) || byte == cast<i8>("}".first_byte()) {
             index += 1;
             if index >= length {
-                return FormatPlan{holes, escaped, escape_count, false, false, count};
+                return FormatPlan{holes, kinds, escaped, escape_count, false, false, count};
             }
             val next = data[index];
-            if byte == cast<i8>("{".first_byte()) && next == cast<i8>("}".first_byte()) {
+            if byte == cast<i8>("{".first_byte()) && (next == cast<i8>("}".first_byte()) || next == cast<i8>(":".first_byte())) {
+                val start = index - 1;
+                var kind:u8 = 0;
+                if next == cast<i8>(":".first_byte()) {
+                    if length - index < 3 || data[index + 2] != cast<i8>("}".first_byte()) {
+                        return FormatPlan{holes, kinds, escaped, escape_count, false, false, count};
+                    }
+                    kind = cast<u8>(data[index + 1]);
+                    if kind != "x".first_byte() && kind != "X".first_byte() &&
+                       kind != "b".first_byte() && kind != "o".first_byte() {
+                        return FormatPlan{holes, kinds, escaped, escape_count, false, false, count};
+                    }
+                    index += 2;
+                }
                 // Count every placeholder, even if the position buffer is full.
                 // A malformed brace later in the pattern takes precedence.
                 if count < Positions {
-                    holes[count] = index - 1;
+                    holes[count] = start;
+                    kinds[count] = kind;
                 }
                 count += 1;
             } else {
                 if byte != next {
-                    return FormatPlan{holes, escaped, escape_count, false, false, count};
+                    return FormatPlan{holes, kinds, escaped, escape_count, false, false, count};
                 }
                 escaped[escape_count] = index - 1;
                 escape_count += 1;
@@ -40,5 +56,5 @@ export const func<const Positions: u64, const Escapes: u64> scan_format(pattern:
         }
         index += 1;
     }
-    return FormatPlan{holes, escaped, escape_count, count == Positions, true, count};
+    return FormatPlan{holes, kinds, escaped, escape_count, count == Positions, true, count};
 }

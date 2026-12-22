@@ -1,0 +1,82 @@
+import std::sync;
+import std::thread;
+import std::mutex;
+import std::utils;
+
+using _ = {std::sync::RwLock, std::sync::Barrier, std::sync::Once, std::sync::Channel, std::mutex::Mutex};
+
+unit WorkerInput {
+    pub lock:$RwLock<i32>;
+    pub barrier:$Barrier;
+    pub once:$Once;
+    pub calls:$Mutex<i32>;
+    pub channel:$Channel<i32>;
+};
+
+func record(calls:$Mutex<i32>) {
+    var guard = calls->get();
+    val counter = guard.get_mut();
+    $counter += 1;
+}
+
+func read_value(lock:$RwLock<i32>) -> i32 {
+    val read_guard = lock->read();
+    return $read_guard.get_ref();
+}
+
+func add_value(lock:$RwLock<i32>) {
+    var guard = lock->write();
+    val data = guard.get_mut();
+    $data += 1;
+}
+
+func worker(input:WorkerInput) -> i32 {
+    val first = input.barrier->wait();
+    input.once->call_once(function_get(record), input.calls);
+    add_value(input.lock);
+    val second = input.barrier->wait();
+    input.channel->send(read_value(input.lock));
+    return (if first { 1 } else { 0 }) + (if second { 1 } else { 0 });
+}
+
+func recv(channel:$Channel<i32>) -> i32 {
+    match item = channel->recv() {
+        i32 => { return item; },
+        std::utils::None => { return -1; }
+    }
+}
+
+func overlap_reader(lock:$RwLock<i32>) -> i32 {
+    return read_value(lock);
+}
+
+func overlapping_reads(lock:$RwLock<i32>) -> bool {
+    val guard = lock->read();
+    var reader = std::thread::spawn(function_get(overlap_reader), lock);
+    return reader.join() == $guard.get_ref();
+}
+
+func main() -> i32 {
+    val lock = RwLock<i32>::new(40);
+    if !overlapping_reads(@lock) { return 1; }
+    val barrier = Barrier::new(2);
+    val once = Once::new();
+    val calls = Mutex<i32>::new(0);
+    val channel = Channel<i32>::new();
+    var a = std::thread::spawn(function_get(worker), WorkerInput{@lock, @barrier, @once, @calls, @channel});
+    var b = std::thread::spawn(function_get(worker), WorkerInput{@lock, @barrier, @once, @calls, @channel});
+    val recvd_first = recv(@channel);
+    val recvd_second = recv(@channel);
+    if a.join() + b.join() != 2 { return 3; }
+    if recvd_first != 42 || recvd_second != 42 { return 2; }
+    val held_calls = calls.get();
+    if !once.is_completed() || $held_calls.get_ref() != 1 { return 4; }
+    channel.send(10);
+    channel.send(20);
+    channel.close();
+    if recv(@channel) != 10 || recv(@channel) != 20 || recv(@channel) != -1 { return 5; }
+    match unsent = channel.send(30) {
+        i32 => { return unsent - 30; },
+        std::utils::None => { return 6; }
+    }
+}

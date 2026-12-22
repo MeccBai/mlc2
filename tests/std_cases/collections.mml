@@ -1,0 +1,81 @@
+import std;
+import std::collection;
+
+func main() -> i32 {
+    var d = std::collection::VecDeque<i32>::new_with_cap(2);
+    d.push_back(10);
+    d.push_back(20);
+    if d.pop_front().unwrap() != 10 { return 1; }
+    d.push_back(30);
+    d.push_front(15);
+    var di = d.iter();
+    if $di.get_ref() != 15 { return 2; }
+    di.to_next();
+    if $di.get_ref() != 20 { return 3; }
+    di.to_next();
+    if $di.get_ref() != 30 { return 4; }
+    di.to_next();
+    if di.has_next() { return 5; }
+    if d.pop_back().unwrap() != 30 { return 6; }
+
+    var h = std::collection::BinaryHeap<i32>::new();
+    h.push(1);
+    h.push(4);
+    h.push(3);
+    h.push(4);
+    if $h.peek().unwrap() != 4 { return 7; }
+    if h.pop().unwrap() != 4 { return 8; }
+    if h.pop().unwrap() != 4 { return 9; }
+    if h.pop().unwrap() != 3 { return 10; }
+    if h.pop().unwrap() != 1 || !h.is_empty() { return 11; }
+
+    var s = std::collection::HashSet<i32>::new();
+    if !s.insert(0) || !s.insert(8) || !s.insert(16) || s.insert(8) { return 12; }
+    if !s.remove(0) || s.contains(0) || !s.contains(8) || !s.contains(16) { return 13; }
+    var si = s.iter();
+    var sum:i32 = 0;
+    while si.has_next() {
+        sum += $si.get_ref();
+        si.to_next();
+    }
+    if sum != 24 { return 14; }
+
+    var l = std::collection::LinkedList<i32>::new();
+    l.push_back(2);
+    l.push_front(1);
+    l.push_back(3);
+    if $l.front().unwrap() != 1 || $l.back().unwrap() != 3 { return 15; }
+    if l.pop_front().unwrap() != 1 { return 16; }
+    var li = l.iter();
+    if $li.get_ref() != 2 { return 17; }
+    li.to_next();
+    if $li.get_ref() != 3 { return 18; }
+    li.to_next();
+    if li.has_next() { return 19; }
+    if l.pop_back().unwrap() != 3 || l.pop_back().unwrap() != 2 || !l.is_empty() { return 20; }
+    l.push_front(4);
+    if l.pop_front().unwrap() != 4 || !l.is_empty() { return 21; }
+
+    var i:i32 = 0;
+    while i < 32 {
+        s.insert(i * 64);
+        i += 1;
+    }
+    i = 0;
+    while i < 32 {
+        if !s.remove(i * 64) { return 22; }
+        if i < 31 && !s.contains((i + 1) * 64) { return 23; }
+        i += 1;
+    }
+    if s.len() != 2 { return 24; }
+
+    var keys = s.iter();
+    val first = $keys.next().unwrap();
+    if first + $keys.next().unwrap() != 24 { return 30; }
+    var queue = d.iter();
+    if $queue.next().unwrap() != 15 { return 31; }
+    l.push_back(77);
+    var nodes = l.iter();
+    if $nodes.next().unwrap() != $l.front().unwrap() { return 32; }
+    return 0;
+}

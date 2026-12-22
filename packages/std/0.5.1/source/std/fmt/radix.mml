@@ -1,0 +1,62 @@
+import std::base;
+
+using _ = std::base::String;
+
+// Keep the magnitude unsigned so the minimum signed value fits.
+export unit IntegerParts {
+    pub magnitude:u64;
+    pub negative:bool;
+};
+
+func signed_parts(value:i64) -> IntegerParts {
+    if value < 0 {
+        return IntegerParts{cast<u64>(-(value + 1)) + 1, true};
+    }
+    return IntegerParts{cast<u64>(value), false};
+}
+
+export func integer_string(value:u64, negative:bool, kind:u8) -> String {
+    val radix:u64 = if kind == "b".first_byte() { 2 }
+                    else if kind == "o".first_byte() { 8 }
+                    else if kind == 0 { 10 }
+                    else { 16 };
+    val alphabet = if kind == "X".first_byte() { "0123456789ABCDEF" }
+                   else { "0123456789abcdef" };
+    val digits = str::as_ptr(alphabet);
+    var bytes:[i8:65] = "";
+    var offset:u64 = 65;
+    var remaining = value;
+    while true {
+        val quotient = remaining / radix;
+        offset -= 1;
+        bytes[offset] = digits[remaining - quotient * radix];
+        remaining = quotient;
+        if remaining == 0 { break; }
+    }
+    if negative {
+        offset -= 1;
+        bytes[offset] = cast<i8>("-".first_byte());
+    }
+    return String::from(str::from_parts(@bytes[offset], 65 - offset));
+}
+
+export func decimal(value:u64, negative:bool) -> String {
+    return integer_string(value, negative, cast<u8>(0));
+}
+
+export func signed(value:i64) -> String {
+    val parts = signed_parts(value);
+    return decimal(parts.magnitude, parts.negative);
+}
+
+export func unsigned(value:u64) -> String {
+    return decimal(value, false);
+}
+api i8::func integer_parts($self) -> IntegerParts { return signed_parts(cast<i64>($self)); }
+api i16::func integer_parts($self) -> IntegerParts { return signed_parts(cast<i64>($self)); }
+api i32::func integer_parts($self) -> IntegerParts { return signed_parts(cast<i64>($self)); }
+api i64::func integer_parts($self) -> IntegerParts { return signed_parts(cast<i64>($self)); }
+api u8::func integer_parts($self) -> IntegerParts { return IntegerParts{cast<u64>($self), false}; }
+api u16::func integer_parts($self) -> IntegerParts { return IntegerParts{cast<u64>($self), false}; }
+api u32::func integer_parts($self) -> IntegerParts { return IntegerParts{cast<u64>($self), false}; }
+api u64::func integer_parts($self) -> IntegerParts { return IntegerParts{cast<u64>($self), false}; }

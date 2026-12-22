@@ -1,0 +1,28 @@
+import std;
+
+export unit Label { pub value:str; };
+
+api Label::func format($self) -> std::String {
+    return std::String::from(self->value);
+}
+
+func next(value:$mut i32) -> i32 {
+    $value += 1;
+    return $value;
+}
+
+func main() -> i32 {
+    val number = 255;
+    val text = std::format!("{{{:x}}} {:X} {:b} {:o} {} {}", @number, number, 5, 9, Label{"label"}, true);
+    if !(text == std::String::from("{ff} FF 101 11 label true")) { return 1; }
+    val extremes = std::format!("{:x} {:X} {:b}", i64::min(), u64::max(), 0);
+    if !(extremes == std::String::from("-8000000000000000 FFFFFFFFFFFFFFFF 0")) { return 2; }
+    var calls = 0;
+    val once = std::format!("{:b}", next(@mut calls));
+    if calls != 1 || !(once == std::String::from("1")) { return 3; }
+    std::print!("{:x}", 31);
+    std::println!("{:X}", 31);
+    std::eprint!("{:b}", 5);
+    std::eprintln!("{:o}", 9);
+    return 0;
+}

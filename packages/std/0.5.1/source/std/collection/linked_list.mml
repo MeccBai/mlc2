@@ -1,0 +1,152 @@
+import std::builtin;
+import std::mem;
+import std::meta;
+import std::utils;
+
+using _ = {std::utils::Option, std::utils::None};
+
+export unit<T> LinkedList : std::meta::Unsafe {
+    items: res $mut T;
+    links: res $mut u64;
+    capacity: u64;
+    used: u64;
+    head: u64;
+    tail: u64;
+    free: u64;
+    length: u64;
+};
+
+export LinkedList<T>::func new() -> LinkedList<T> {
+    var items:res = std::mem::null_alloc<T>(1);
+    var links:res = std::mem::null_alloc<u64>(1);
+    return LinkedList{items, links, 1, 0, 0, 0, 0, 0};
+}
+
+// Links encode the slot index plus one. Zero marks the end of a chain.
+LinkedList<T>::func allocate($mut self, value:T) -> u64 {
+    if self->free != 0 {
+        val node = self->free;
+        self->free = self->links[node - 1];
+        self->items[node - 1] = value;
+        self->links[node - 1] = 0;
+        return node;
+    }
+
+    if self->used == self->capacity {
+        if self->capacity > u64::max() / 2 { std::builtin::abort(); }
+        val capacity = self->capacity * 2;
+        var items:res = std::mem::null_alloc<T>(capacity);
+        var links:res = std::mem::null_alloc<u64>(capacity);
+        var i:u64 = 0;
+        while i < self->used {
+            transfer(@mut items[i], @mut self->items[i]);
+            links[i] = self->links[i];
+            i += 1;
+        }
+        self->items = items;
+        self->links = links;
+        self->capacity = capacity;
+    }
+
+    val index = self->used;
+    self->items[index] = value;
+    self->used += 1;
+    return self->used;
+}
+
+api LinkedList<T>::func len($self) -> u64 { return self->length; }
+api LinkedList<T>::func is_empty($self) -> bool { return self->length == 0; }
+
+api LinkedList<T>::func push_front($mut self, value:T) {
+    val node = self->allocate(value);
+    self->links[node - 1] = self->head;
+    if self->tail == 0 { self->tail = node; }
+    self->head = node;
+    self->length += 1;
+}
+
+api LinkedList<T>::func push_back($mut self, value:T) {
+    val node = self->allocate(value);
+    if self->tail == 0 {
+        self->head = node;
+    } else {
+        self->links[self->tail - 1] = node;
+    }
+    self->tail = node;
+    self->length += 1;
+}
+
+api LinkedList<T>::func pop_front($mut self) -> Option<T> {
+    val node = self->head;
+    if node == 0 { return Option{None{}}; }
+    val index = node - 1;
+    self->head = self->links[index];
+    if self->head == 0 { self->tail = 0; }
+    self->links[index] = self->free;
+    self->free = node;
+    self->length -= 1;
+    return Option{self->items[index]};
+}
+
+api LinkedList<T>::func pop_back($mut self) -> Option<T> {
+    if self->head == self->tail { return self->pop_front(); }
+    var previous = self->head - 1;
+    while self->links[previous] != self->tail {
+        previous = self->links[previous] - 1;
+    }
+    val index = self->tail - 1;
+    self->tail = previous + 1;
+    self->links[previous] = 0;
+    self->links[index] = self->free;
+    self->free = index + 1;
+    self->length -= 1;
+    return Option{self->items[index]};
+}
+
+api LinkedList<T>::func front('$self) -> 'Option<$T> {
+    if self->head == 0 { return Option{None{}}; }
+    return Option{@self->items[self->head - 1]};
+}
+
+api LinkedList<T>::func back('$self) -> 'Option<$T> {
+    if self->tail == 0 { return Option{None{}}; }
+    return Option{@self->items[self->tail - 1]};
+}
+
+export unit<T> LinkedListIter {
+    items: $T;
+    links: $u64;
+    current: u64;
+};
+
+LinkedListIter<T>::func new(items:'$T, links:'$u64, current:u64) -> 'LinkedListIter<T> {
+    return LinkedListIter{items, links, current};
+}
+
+api LinkedList<T>::func iter('$self) -> 'LinkedListIter<T> {
+    return LinkedListIter<T>::new(@self->items[0], @self->links[0], self->head);
+}
+
+api LinkedListIter<T>::func has_next($self) -> bool { return self->current != 0; }
+
+api LinkedListIter<T>::func to_next($mut self) {
+    if self->current != 0 {
+        self->current = self->links[self->current - 1];
+    }
+}
+
+api LinkedListIter<T>::func next($mut self) -> std::utils::Option<$T> {
+    if !self->has_next() { return std::utils::Option{std::utils::None{}}; }
+    val index = self->current - 1;
+    self->to_next();
+    return std::utils::Option{@self->items[index]};
+}
+
+api LinkedListIter<T>::func get_ref($self) -> $T {
+    if !self->has_next() { std::builtin::abort(); }
+    return @self->items[self->current - 1];
+}
+
+func<T> transfer(target:$mut T, source:$mut T) {
+    $target = $source;
+}

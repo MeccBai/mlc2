@@ -1,0 +1,24 @@
+import std;
+import std::pipe;
+using _ = {std::pipe::enumerate, std::pipe::chain, std::pipe::flatten, std::pipe::fold,
+    std::pipe::reduce, std::pipe::find, std::pipe::any, std::pipe::all, std::pipe::map};
+
+func main() -> i32 {
+    val sum = (a:u64, b:u64) -> u64 { return a + b; };
+    val large = (n:$u64) -> bool { return $n > 2; };
+    val total = std::range(0,3) |> chain(std::range(3,6)) |> fold(cast<u64>(1), sum);
+    if total != 16 { return 1; }
+    val reduced = std::range(2,5) |> reduce(sum);
+    if reduced.unwrap() != 9 { return 2; }
+    val found = std::range(0,6) |> find(large);
+    if found.unwrap() != 3 { return 3; }
+    val some = std::range(0,3) |> any(large);
+    val every = std::range(0,0) |> all(large);
+    if some || !every { return 4; }
+    val indexed = std::range(3,6) |> enumerate |> std::HashMap::from_iter;
+    if $indexed.get(cast<u64>(2)).unwrap() != 5 { return 5; }
+    val chunks = (n:u64) -> std::RangeIter { return std::range(0,n); };
+    val count = std::range(0,4) |> map(chunks) |> flatten |> fold(cast<u64>(0), sum);
+    if count != 4 { return 6; }
+    return 0;
+}

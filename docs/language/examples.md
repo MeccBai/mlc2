@@ -123,6 +123,14 @@ mlc run mutex.mml
 - 在 `shared-owners` 中，观察工作线程结束后主线程的 `Arc` 还剩几个所有者。
 - 在 `mutex` 中，每批工作同时更新件数与总价。两个线程完成后应得到 `items=200 total=600`。
 
+## 组合标准库模块
+
+`mlc example lazy-pipes -o lazy-pipes` 生成一个从数据源构造惰性管道的项目。可以尝试把 `zip` 换成 `enumerate`，直接用序号作为键。想观察结果时，导入 `std::reflect`，将 `table.iter()` 传给 `std::reflect::dump_items`。
+
+- [集合](collections-extra.md)收录不同访问模式、元素约束和遍历顺序。
+- [文件系统](fs.md)展示如何在返回 `Result` 的函数中打开、读取和自动关闭文件。
+- [线程同步](sync.md)介绍读写守卫、一次性初始化、通道关闭和屏障复用。
+
 ## 其他提示
 
 注意 `unit<T> Box` 与 `Base::func<T>` 的泛型归属不同：前者参数属于类型，
@@ -131,6 +139,6 @@ mlc run mutex.mml
 
 运行 `mlc example macros` 查看直接调用的宏源码，运行 `mlc example type-bound-macros` 查看生成接口的宏源码。完整展开规则见 [宏文档](macros.md)。语法总览见 [语言文档](language.md)。
 
-普通输出统一使用标准库宏。格式化当前只支持 `{}` 占位符，字面量花括号写成 `{{` / `}}`；
+普通输出统一使用标准库宏。通用占位符为 `{}`，整数还支持 `{:x}`、`{:X}`、`{:b}` 和 `{:o}`。字面量花括号写成 `{{` / `}}`。
 浮点数不支持精度格式串，因此关联泛型示例中的 `80.0` 输出为 `80`。
 `println!("")` 输出空行，`print!` 不自动换行。详见 [格式化说明](formatting.md)。

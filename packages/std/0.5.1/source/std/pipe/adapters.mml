@@ -1,0 +1,77 @@
+import std::collection::iter;
+import std::utils;
+using _ = {std::collection::iter::Lazy, std::utils::Option, std::utils::None};
+import std::meta;
+
+export unit Enumerate<I,T> {
+    source: I;
+    index: u64;
+}
+
+export func<I:Lazy<T>,T> enumerate(source:I) -> Enumerate<I,T> {
+    return Enumerate<I,T>::new(source);
+}
+
+Enumerate<I,T>::func new(source:I) -> Enumerate<I,T> {
+    return Enumerate<I,T>{source, 0};
+}
+
+api Enumerate<I,T>::func<I:Lazy<T>> next($mut self) -> Option<std::meta::Tuple<u64,T>> {
+    val item = self->source.next()?;
+    val index = self->index;
+    self->index += 1;
+    return Option{std::meta::Tuple<u64,T>{index, item}};
+}
+
+export unit Chain<I,J,T> {
+    left: I;
+    right: J;
+    in_left: bool;
+}
+
+export func<I:Lazy<T>,J:Lazy<T>,T> chain(left:I, right:J) -> Chain<I,J,T> {
+    return Chain<I,J,T>::new(left, right);
+}
+
+Chain<I,J,T>::func new(left:I, right:J) -> Chain<I,J,T> {
+    return Chain<I,J,T>{left, right, true};
+}
+
+api Chain<I,J,T>::func<I:Lazy<T>,J:Lazy<T>> next($mut self) -> Option<T> {
+    if self->in_left {
+        match item = self->left.next() {
+            T => { return Option{item}; },
+            None => { self->in_left = false; }
+        }
+    }
+    return self->right.next();
+}
+
+export unit Flatten<I,J,T> {
+    source: I;
+    inner: Option<J>;
+}
+
+export func<I:Lazy<J>,J:Lazy<T>,T> flatten(source:I) -> Flatten<I,J,T> {
+    return Flatten<I,J,T>::new(source);
+}
+
+Flatten<I,J,T>::func new(source:I) -> Flatten<I,J,T> {
+    return Flatten<I,J,T>{source, Option<J>{None{}}};
+}
+
+api Flatten<I,J,T>::func<I:Lazy<J>,J:Lazy<T>> next($mut self) -> Option<T> {
+    while true {
+        match inner = @mut self->inner {
+            J => {
+                match item = inner->next() {
+                    T => { return Option{item}; },
+                    None => {}
+                }
+            },
+            None => {}
+        }
+        val next_inner = self->source.next()?;
+        self->inner = Option<J>{next_inner};
+    }
+}

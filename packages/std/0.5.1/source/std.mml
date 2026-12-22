@@ -19,6 +19,10 @@ export using _ = {
 };
 export using _ = {
     std::collection::Vec,
+    std::collection::VecDeque,
+    std::collection::BinaryHeap,
+    std::collection::HashSet,
+    std::collection::LinkedList,
     std::collection::vec::vec,
 };
 export using _ = {

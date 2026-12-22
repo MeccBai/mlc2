@@ -1,0 +1,53 @@
+import std::collection::vec_deque;
+import std::mutex;
+import std::utils;
+import std::sync::wait;
+
+using _ = {std::collection::vec_deque::VecDeque, std::mutex::Mutex, std::utils::Option, std::utils::None};
+
+export unit<T> ChannelState {
+    pub queue:VecDeque<T>;
+    pub closed:bool;
+};
+
+// A shared, unbounded FIFO with explicit close.
+export unit<T> Channel {
+    state:Mutex<ChannelState<T>>;
+};
+
+export Channel<T>::func new() -> Channel<T> {
+    return Channel{Mutex<ChannelState<T>>::new(ChannelState{VecDeque<T>::new(), false})};
+}
+
+// Return ownership of the message when the channel is closed.
+api Channel<T>::func send($self, value:T) -> Option<T> {
+    var guard = self->state.get();
+    var state = guard.get_mut();
+    if state->closed { return Option{value}; }
+    state->queue.push_back(value);
+    return Option{None{}};
+}
+
+// Wait for an item or for a closed channel to drain.
+api Channel<T>::func recv($self) -> Option<T> {
+    while true {
+        anonymous {
+            var guard = self->state.get();
+            var state = guard.get_mut();
+            if state->closed || !state->queue.is_empty() {
+                return state->queue.pop_front();
+            }
+        }
+        std::sync::wait::pause();
+    }
+}
+
+api Channel<T>::func try_recv($self) -> Option<T> {
+    var guard = self->state.get();
+    return guard.get_mut()->queue.pop_front();
+}
+
+api Channel<T>::func close($self) {
+    var guard = self->state.get();
+    guard.get_mut()->closed = true;
+}

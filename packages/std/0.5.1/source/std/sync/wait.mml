@@ -1,0 +1,16 @@
+#[os(windows)]#
+import system::windows;
+#[os(linux,macos)]#
+import system::pthread;
+
+#[os(windows)]#
+#[unsafe]#
+export func pause() {
+    system::windows::Sleep(1);
+}
+
+#[os(linux,macos)]#
+#[unsafe]#
+export func pause() {
+    system::pthread::usleep(1000);
+}

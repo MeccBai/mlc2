@@ -7,3 +7,13 @@ export using _ = {
     std::collection::hash_map::Pair,
     std::collection::hash_map::Hashable,
 };
+export import std::collection::vec_deque;
+export import std::collection::binary_heap;
+export using _ = {
+    std::collection::vec_deque::VecDeque,
+    std::collection::binary_heap::BinaryHeap,
+};
+export import std::collection::hash_set;
+export using _ = std::collection::hash_set::HashSet;
+export import std::collection::linked_list;
+export using _ = std::collection::linked_list::LinkedList;

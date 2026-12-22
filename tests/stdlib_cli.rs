@@ -650,6 +650,38 @@ fn standard_library_hides_writer_and_validates_macros() {
 }
 
 #[test]
+fn standard_library_modules_run_together() {
+    for (name, source) in [
+        ("pipe", include_str!("std_cases/pipe.mml")),
+        ("collections", include_str!("std_cases/collections.mml")),
+        ("drop", include_str!("std_cases/collection_drop.mml")),
+        ("reflect", include_str!("std_cases/reflect.mml")),
+        ("fmt", include_str!("std_cases/fmt.mml")),
+        ("fs", include_str!("std_cases/fs.mml")),
+        ("sync", include_str!("std_cases/sync.mml")),
+    ] {
+        let (_, result) = compile(source, true);
+        success(&result);
+        let out = String::from_utf8_lossy(&result.stdout).replace("\r\n", "\n");
+        if name == "drop" {
+            let mut drops: Vec<_> = out
+                .lines()
+                .filter_map(|line| line.strip_prefix("drop "))
+                .collect();
+            drops.sort_unstable();
+            assert_eq!(drops, ["1", "2", "3", "4", "5", "6", "7"], "{out}");
+        }
+        if name == "reflect" {
+            assert!(out.ends_with("[7, 42]\n[5: 6] Mode(9)\nMode(1)[]"), "{out}");
+        }
+        if name == "fmt" {
+            assert!(out.ends_with("1f1F\n"), "{out}");
+            assert!(String::from_utf8_lossy(&result.stderr).contains("10111"));
+        }
+    }
+}
+
+#[test]
 fn format_macros_distinguish_malformed_patterns_and_argument_counts() {
     let syntax = "Invalid format string";
     let count = "Format argument count mismatch";
@@ -661,6 +693,8 @@ fn format_macros_distinguish_malformed_patterns_and_argument_counts() {
         (r#"var x = std::format!("{", 1)"#, syntax),
         (r#"var x = std::format!("}")"#, syntax),
         (r#"std::println!("{name}", 1)"#, syntax),
+        (r#"std::println!("{:q}", 1)"#, syntax),
+        (r#"std::print!("{:x}")"#, "expected 1, got 0"),
         (r#"std::eprintln!("{} {")"#, syntax),
     ] {
         let source = format!("import std;func main(){{{call};}}");
@@ -695,15 +729,14 @@ func main()->i32{
         false,
     );
     success(&result);
-    let ir = fs::read_to_string(
-        root.path()
-            .join("build/ll/debug")
-            .join(mlc_manifest::Target::default().triplet())
-            .join("std/fmt.ll"),
-    )
-    .unwrap();
-    assert!(!ir.contains("snprintf"), "{ir}");
-    assert!(ir.contains("_ecvt_s"), "{ir}");
+    let std_ir = root.path()
+        .join("build/ll/debug")
+        .join(mlc_manifest::Target::default().triplet())
+        .join("std");
+    let ir = fs::read_to_string(std_ir.join("fmt.ll")).unwrap();
+    let floats = fs::read_to_string(std_ir.join("fmt/float.ll")).unwrap();
+    assert!(!ir.contains("snprintf") && !floats.contains("snprintf"));
+    assert!(floats.contains("_ecvt_s"), "{floats}");
     assert!(ir.contains("fwrite"), "{ir}");
     assert!(!ir.contains("putchar"), "{ir}");
 }

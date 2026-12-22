@@ -1,4 +1,5 @@
 import std::base;
+import std::fmt::display;
 import std::builtin;
 import std::mem;
 import std::meta;
@@ -64,6 +65,13 @@ export unit<K:Hashable,V> Pair {
     pub key: K;
     pub value: V;
 };
+
+api Pair<K,V>::func<K:std::fmt::display::Display,V:std::fmt::display::Display> format($self) -> std::base::String {
+    var result = self->key.format();
+    result.append(": ");
+    result.concat(self->value.format());
+    return result;
+}
 
 doc {
     summary: "An owning map that keeps one value per distinct key.",
@@ -139,7 +147,7 @@ api HashMap<K,V>::func insert($mut self, key:K, value:V) {
         var slots:res = std::mem::null_alloc<u64>(count);
         var i:u64 = 0;
         while i < self->length {
-            entries[i] = self->entries[i];
+            transfer(@mut entries[i], @mut self->entries[i]);
             i = i + 1;
         }
         i = 0;
@@ -193,4 +201,79 @@ export macro func<K:Hashable,V> hash_map!(pairs:std::meta::Pack<Pair<K,V>>) -> H
         result.insert(pair.key, pair.value);
     }
     return result;
+}
+
+api HashMap<K,V>::func remove($mut self, key:K) -> std::utils::Option<V> {
+    var hole = self->slot(@key);
+    if self->slots[hole] == 0 {
+        return std::utils::Option{std::utils::None{}};
+    }
+    val index = self->slots[hole] - 1;
+
+    self->slots[hole] = 0;
+
+    // Reinsert the rest of the probe cluster so searches cannot stop at the hole.
+    var cursor = (hole + 1) % self->capacity;
+    while self->slots[cursor] != 0 {
+        val entry = self->slots[cursor];
+        self->slots[cursor] = 0;
+        hole = bucket(@self->entries[entry - 1].key, self->capacity);
+        while self->slots[hole] != 0 {
+            hole = (hole + 1) % self->capacity;
+        }
+        self->slots[hole] = entry;
+        cursor = (cursor + 1) % self->capacity;
+    }
+
+    var removed = take_entry(@mut self->entries[index]);
+    self->length -= 1;
+    if index != self->length {
+        var last = bucket(@self->entries[self->length].key, self->capacity);
+        while self->slots[last] != self->length + 1 {
+            last = (last + 1) % self->capacity;
+        }
+        self->entries[index] = take_entry(@mut self->entries[self->length]);
+        self->slots[last] = index + 1;
+    }
+    return std::utils::Option{removed.value};
+}
+
+export unit<K:Hashable,V> HashMapIter {
+    entries: $Pair<K,V>;
+    index: u64;
+    length: u64;
+};
+
+api HashMap<K,V>::func iter('$self) -> 'HashMapIter<K,V> {
+    return HashMapIter<K,V>::new(@self->entries[0], self->length);
+}
+
+api HashMapIter<K,V>::func has_next($self) -> bool { return self->index < self->length; }
+
+api HashMapIter<K,V>::func to_next($mut self) {
+    if self->has_next() { self->index += 1; }
+}
+
+api HashMapIter<K,V>::func next($mut self) -> std::utils::Option<$Pair<K,V>> {
+    if !self->has_next() { return std::utils::Option{std::utils::None{}}; }
+    val index = self->index;
+    self->to_next();
+    return std::utils::Option{@self->entries[index]};
+}
+
+api HashMapIter<K,V>::func get_ref($self) -> $Pair<K,V> {
+    if !self->has_next() { std::builtin::abort(); }
+    return @self->entries[self->index];
+}
+
+HashMapIter<K,V>::func new(entries: '$Pair<K,V>, length:u64) -> 'HashMapIter<K,V> {
+    return HashMapIter{entries, 0, length};
+}
+
+func<T> transfer(target:$mut T, source:$mut T) {
+    $target = $source;
+}
+
+func<T> take_entry(source:$mut T) -> T {
+    return $source;
 }

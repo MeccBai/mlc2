@@ -1,0 +1,5 @@
+import std::base;
+
+export generic Display {
+    pub func format($self) -> std::base::String;
+};

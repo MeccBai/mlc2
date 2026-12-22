@@ -1,0 +1,180 @@
+import std::mem;
+import std::builtin;
+import std::rc;
+#[os(windows)]#
+import system::windows;
+#[os(linux,macos)]#
+import system::pthread;
+
+using _ = std::rc::Arc;
+
+#[os(windows)]#
+#[unsafe]# func init(lock:$mut u64) {
+    system::windows::InitializeSRWLock(lock);
+}
+
+#[os(windows)]#
+#[unsafe]# func acquire_write(lock:$mut u64) {
+    system::windows::AcquireSRWLockExclusive(lock);
+}
+
+#[os(windows)]#
+#[unsafe]# func unlock_write(lock:$mut u64) {
+    system::windows::ReleaseSRWLockExclusive(lock);
+}
+
+#[os(windows)]#
+#[no_warning]#
+func destroy(lock:$mut u64) {}
+
+#[os(linux,macos)]#
+#[unsafe]# func init(lock:$mut u64) {
+    if system::pthread::pthread_rwlock_init(lock, 0) != 0 { std::builtin::abort(); }
+}
+
+#[os(linux,macos)]#
+#[unsafe]# func acquire_write(lock:$mut u64) {
+    if system::pthread::pthread_rwlock_wrlock(lock) != 0 { std::builtin::abort(); }
+}
+
+#[os(linux,macos)]#
+#[unsafe]# func unlock_write(lock:$mut u64) {
+    if system::pthread::pthread_rwlock_unlock(lock) != 0 { std::builtin::abort(); }
+}
+
+#[os(linux,macos)]#
+#[unsafe]# func destroy(lock:$mut u64) {
+    if system::pthread::pthread_rwlock_destroy(lock) != 0 { std::builtin::abort(); }
+}
+
+// Keep the lock and payload at a stable address until the last guard is dropped.
+export unit<T> NativeStorage {
+    pub words: [u64:32];
+    pub data: T;
+};
+
+#[unsafe]#
+pub NativeStorage<T>::func dispose($mut self) {
+    destroy(@mut self->words[0]);
+    std::mem::unsafe_delete(self);
+}
+
+func<B> dispose(block:$mut B) {
+    block->dispose();
+}
+
+export resource<B> NativeLock: $mut B {
+    null = null;
+    deconstruct = dispose<B>(self);
+}
+
+export resource WriteLease: $mut u64 {
+    null = null;
+    no_send = true;
+    deconstruct = unlock_write(self);
+}
+
+export unit<T> Storage {
+    pub block: $mut NativeStorage<T>;
+    pub lock: res<NativeLock,$mut NativeStorage<T>>;
+};
+
+
+#[os(windows)]#
+#[unsafe]# func acquire_read(lock:$mut u64) {
+    system::windows::AcquireSRWLockShared(lock);
+}
+
+#[os(windows)]#
+#[unsafe]# func unlock_read(lock:$mut u64) {
+    system::windows::ReleaseSRWLockShared(lock);
+}
+
+#[os(linux,macos)]#
+#[unsafe]# func acquire_read(lock:$mut u64) {
+    if system::pthread::pthread_rwlock_rdlock(lock) != 0 { std::builtin::abort(); }
+}
+
+#[os(linux,macos)]#
+#[unsafe]# func unlock_read(lock:$mut u64) {
+    if system::pthread::pthread_rwlock_unlock(lock) != 0 { std::builtin::abort(); }
+}
+
+export resource ReadLease: $mut u64 {
+    null = null;
+    no_send = true;
+    deconstruct = unlock_read(self);
+}
+
+export unit<T> RwLock {
+    shared: Arc<Storage<T>>;
+};
+
+export unit<T> ReadGuard {
+    shared: Arc<Storage<T>>;
+    data: $T;
+    lease: res<ReadLease>;
+};
+
+export unit<T> WriteGuard {
+    shared: Arc<Storage<T>>;
+    data: $mut T;
+    lease: res<WriteLease>;
+};
+
+func<T> initialize(block:$mut NativeStorage<T>) -> $mut NativeStorage<T> {
+    init(@mut block->words[0]);
+    return block;
+}
+
+#[unsafe]#
+export RwLock<T>::func new(value:T) -> RwLock<T> {
+    // macOS rwlocks require more space than mutexes.
+    var words:[u64:32] = [0];
+    var block = std::mem::unsafe_create(NativeStorage{words, value});
+    var lock:res<NativeLock,$mut NativeStorage<T>> = initialize(block);
+    return RwLock{Arc::new(Storage{block, lock})};
+}
+
+api RwLock<T>::func read($self) -> ReadGuard<T> {
+    return ReadGuard::locked(@self->shared);
+}
+
+api RwLock<T>::func write($self) -> WriteGuard<T> {
+    return WriteGuard::locked(@self->shared);
+}
+
+pub ReadGuard<T>::func locked(shared:$Arc<Storage<T>>) -> ReadGuard<T> {
+    return ReadGuard::from_block(shared->clone(), shared->get()->block);
+}
+
+pub WriteGuard<T>::func locked(shared:$Arc<Storage<T>>) -> WriteGuard<T> {
+    return WriteGuard::from_block(shared->clone(), shared->get()->block);
+}
+
+ReadGuard<T>::func from_block(owner:'Arc<Storage<T>>, block:'$mut NativeStorage<T>) -> 'ReadGuard<T> {
+    acquire_read(@mut block->words[0]);
+    var lease:res<ReadLease> = @mut block->words[0];
+    return ReadGuard{owner, @block->data, lease};
+}
+
+WriteGuard<T>::func from_block(owner:'Arc<Storage<T>>, block:'$mut NativeStorage<T>) -> 'WriteGuard<T> {
+    acquire_write(@mut block->words[0]);
+    var lease:res<WriteLease> = @mut block->words[0];
+    return WriteGuard{owner, @mut block->data, lease};
+}
+
+#[operator(Deref)]#
+api ReadGuard<T>::func get_ref($self) -> $T {
+    return @self->data[0];
+}
+
+#[operator(Deref)]#
+api WriteGuard<T>::func get_ref($self) -> $T {
+    return @self->data[0];
+}
+
+#[operator(DerefMut)]#
+api WriteGuard<T>::func get_mut($mut self) -> $mut T {
+    return @mut self->data[0];
+}

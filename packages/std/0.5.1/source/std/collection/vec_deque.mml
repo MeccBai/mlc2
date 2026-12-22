@@ -1,0 +1,136 @@
+import std::builtin;
+import std::mem;
+import std::meta;
+import std::utils;
+
+export unit<T> VecDeque : std::meta::Unsafe {
+    data: res $mut T;
+    capacity: u64;
+    head: u64;
+    length: u64;
+};
+
+export VecDeque<T>::func new() -> VecDeque<T> {
+    return VecDeque<T>::new_with_cap(1);
+}
+
+export VecDeque<T>::func new_with_cap(capacity:u64) -> VecDeque<T> {
+    val count:u64 = if capacity == 0 { 1 } else { capacity };
+    var data:res = std::mem::null_alloc<T>(count);
+    return VecDeque{data, count, 0, 0};
+}
+
+func wrap(head:u64, offset:u64, capacity:u64) -> u64 {
+    val tail = capacity - head;
+    return if offset < tail { head + offset } else { offset - tail };
+}
+
+VecDeque<T>::func reserve_one($mut self) {
+    if self->length < self->capacity { return; }
+    if self->capacity > u64::max() / 2 { std::builtin::abort(); }
+    val count = self->capacity * 2;
+    var data:res = std::mem::null_alloc<T>(count);
+    var i:u64 = 0;
+    while i < self->length {
+        transfer(@mut data[i], @mut self->data[wrap(self->head, i, self->capacity)]);
+        i += 1;
+    }
+    self->data = data;
+    self->capacity = count;
+    self->head = 0;
+}
+
+api VecDeque<T>::func len($self) -> u64 { return self->length; }
+api VecDeque<T>::func is_empty($self) -> bool { return self->length == 0; }
+
+api VecDeque<T>::func push_front($mut self, value:T) {
+    self->reserve_one();
+    self->head = if self->head == 0 { self->capacity - 1 } else { self->head - 1 };
+    self->data[self->head] = value;
+    self->length += 1;
+}
+
+api VecDeque<T>::func push_back($mut self, value:T) {
+    self->reserve_one();
+    self->data[wrap(self->head, self->length, self->capacity)] = value;
+    self->length += 1;
+}
+
+api VecDeque<T>::func pop_front($mut self) -> std::utils::Option<T> {
+    if self->length == 0 { return std::utils::Option{std::utils::None{}}; }
+    val index = self->head;
+    self->head = wrap(index, 1, self->capacity);
+    self->length -= 1;
+    return std::utils::Option{self->data[index]};
+}
+
+api VecDeque<T>::func pop_back($mut self) -> std::utils::Option<T> {
+    if self->length == 0 { return std::utils::Option{std::utils::None{}}; }
+    self->length -= 1;
+    return std::utils::Option{self->data[wrap(self->head, self->length, self->capacity)]};
+}
+
+api VecDeque<T>::func get('$self, index:u64) -> 'std::utils::Option<$T> {
+    if index >= self->length { return std::utils::Option{std::utils::None{}}; }
+    return std::utils::Option{@self->data[wrap(self->head, index, self->capacity)]};
+}
+
+api VecDeque<T>::func front('$self) -> 'std::utils::Option<$T> { return self->get(0); }
+
+api VecDeque<T>::func back('$self) -> 'std::utils::Option<$T> {
+    if self->length == 0 { return std::utils::Option{std::utils::None{}}; }
+    return self->get(self->length - 1);
+}
+
+export unit<T> VecDequeIter {
+    data: $T;
+    capacity: u64;
+    index: u64;
+    remaining: u64;
+};
+
+api VecDeque<T>::func iter('$self) -> 'VecDequeIter<T> {
+    return VecDequeIter<T>::new(@self->data[0], self->capacity, self->head, self->length);
+}
+
+api VecDequeIter<T>::func has_next($self) -> bool { return self->remaining != 0; }
+
+api VecDequeIter<T>::func to_next($mut self) {
+    if self->remaining != 0 {
+        self->index = wrap(self->index, 1, self->capacity);
+        self->remaining -= 1;
+    }
+}
+
+api VecDequeIter<T>::func next($mut self) -> std::utils::Option<$T> {
+    if !self->has_next() { return std::utils::Option{std::utils::None{}}; }
+    val index = self->index;
+    self->to_next();
+    return std::utils::Option{@self->data[index]};
+}
+
+api VecDequeIter<T>::func get_ref($self) -> $T {
+    if !self->has_next() { std::builtin::abort(); }
+    return @self->data[self->index];
+}
+api VecDeque<T>::func swap($mut self, left:u64, right:u64) {
+    if left >= self->length || right >= self->length { std::builtin::abort(); }
+    if left == right { return; }
+    val a = wrap(self->head, left, self->capacity);
+    val b = wrap(self->head, right, self->capacity);
+    var saved = take_element(@mut self->data[a]);
+    self->data[a] = take_element(@mut self->data[b]);
+    self->data[b] = saved;
+}
+
+VecDequeIter<T>::func new(data: '$T, capacity:u64, index:u64, remaining:u64) -> 'VecDequeIter<T> {
+    return VecDequeIter{data, capacity, index, remaining};
+}
+
+func<T> transfer(target:$mut T, source:$mut T) {
+    $target = $source;
+}
+
+func<T> take_element(source:$mut T) -> T {
+    return $source;
+}

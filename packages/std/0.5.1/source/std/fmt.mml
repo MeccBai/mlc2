@@ -1,18 +1,22 @@
 import std::fmt::plan;
+export import std::fmt::radix;
+export import std::fmt::display;
+export using _ = std::fmt::display::Display;
+using _ = {std::fmt::radix::decimal, std::fmt::radix::signed, std::fmt::radix::unsigned, std::fmt::radix::integer_string};
 import std::builtin;
-import std::bit;
-import std::mem;
+import std::fmt::float;
+using _ = std::fmt::float::floating;
 import std::meta;
+import std::utils;
 import std::ctfe;
 import c_std::runtime;
-import c_std::lib;
 import c_std::io;
 import std::base;
 export using _ = std::base::String;
 
 func report_format_error(syntax_valid: bool, expected: u64, supplied: u64) {
     if !syntax_valid {
-        std::ctfe::println!("Invalid format string: use {} for a placeholder and {{ or }} for a literal brace");
+        std::ctfe::println!("Invalid format string: use {}, {:x}, {:X}, {:b}, or {:o} for a placeholder and {{ or }} for a literal brace");
         return;
     }
     val required = decimal(expected, false);
@@ -22,14 +26,6 @@ func report_format_error(syntax_valid: bool, expected: u64, supplied: u64) {
     std::ctfe::print!(", got ");
     std::ctfe::println!(actual.view());
 }
-
-
-doc {
-    summary: "Constraint for types that can produce an owned display string.",
-}
-export generic Display {
-    pub func format($self) -> String;
-};
 
 // Private implementation detail. It never enters the module export table.
 unit FormatWriter {
@@ -65,16 +61,18 @@ pub FormatWriter::func<E> append_to($mut self, end: u64, escapes: $E, count: u64
     self -> offset = end;
 }
 
+pub FormatWriter::func<K> current_kind($self, kinds:$K) -> u8 {
+    return ($kinds)[self->argument_index];
+}
 
-pub FormatWriter::func<P, E> format($mut self, fragment: String, positions: $P, escapes: $E, count: u64) {
+pub FormatWriter::func<P, E> format($mut self, fragment: String, positions: $P, escapes: $E, count: u64, kind:u8) {
     val end = ($positions)[self -> argument_index];
     self -> append_to(end, escapes, count);
     self -> output -> append(fragment.view());
-    self -> offset = end + 2;
+    val size:u64 = if kind == 0 { 2 } else { 4 };
+    self -> offset = end + size;
     self -> argument_index += 1;
 }
-
-
 
 doc {
     summary: "Format a pattern and its arguments into an owned string.",
@@ -96,277 +94,19 @@ export macro func format!(
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
         static for arg in args {
-            writer.format(std::meta::auto_call(arg, format), @plan.positions, @plan.escapes, plan.escape_count);
+            val kind = writer.current_kind(@plan.kinds);
+            static if std::meta::require_ref_check(arg, std::utils::Integer) {
+                val value = std::meta::auto_call(arg, integer_parts);
+                writer.format(integer_string(value.magnitude, value.negative, kind), @plan.positions, @plan.escapes, plan.escape_count, kind);
+            } else {
+                if kind != 0 { report_radix_type_error(); }
+                writer.format(std::meta::auto_call(arg, format), @plan.positions, @plan.escapes, plan.escape_count, kind);
+            }
         }
         writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
     }
     return output;
 }
-
-
-// Integer conversion uses a stack buffer and one division per decimal digit.
-// The unsigned magnitude also covers i64::MIN without signed negation overflow.
-func decimal(value: u64, negative: bool) -> String {
-    var bytes: [i8: 21] = "";
-    // 20 decimal digits plus a possible sign.
-    var offset: u64 = 21;
-    val end = offset;
-    var remaining = value;
-    while remaining >= 10 {
-        val quotient = remaining / 10;
-        offset = offset - 1;
-        bytes[offset] = cast<i8>(
-            remaining - quotient * 10
-        ) + cast<i8>("0".first_byte());
-        remaining = quotient;
-    }
-    offset = offset - 1;
-    bytes[offset] = cast<i8>(remaining) + cast<i8>("0".first_byte());
-    if negative {
-        offset = offset - 1;
-        bytes[offset] = cast<i8>("-".first_byte());
-    }
-    return String::from(str::from_parts(
-        @bytes[offset],
-        end - offset
-    ));
-}
-
-
-func signed(value: i64) -> String {
-    val negative = value < 0;
-    if negative {
-        // Shift toward zero before negating so i64::MIN fits in i64.
-        val magnitude = cast<u64>(-(value + 1)) + 1;
-        return decimal(magnitude, true);
-    }
-    return decimal(cast<u64>(value), false);
-}
-
-
-func unsigned(value: u64) -> String {
-    return decimal(value, false);
-}
-
-
-// Check a decimal coefficient without locale-dependent decimal punctuation.
-#[unsafe]# func roundtrips(coefficient: u64, power: i32, value: f64, single: bool) -> bool {
-    var bytes: [i8: 32] = "";
-    var first: u64 = 20;
-    var remaining = coefficient;
-    while remaining != 0 {
-        first = first - 1;
-        bytes[first] = cast<i8>(remaining % 10) + cast<i8>("0".first_byte());
-        remaining = remaining / 10;
-    }
-    bytes[20] = cast<i8>("e".first_byte());
-    var exponent = power;
-    if power < 0 {
-        bytes[21] = cast<i8>("-".first_byte());
-        exponent = 0 - power;
-    } else {
-        bytes[21] = cast<i8>("+".first_byte());
-    }
-    bytes[22] = cast<i8>(exponent / 100) + cast<i8>("0".first_byte());
-    bytes[23] = cast<i8>((exponent / 10) % 10) + cast<i8>("0".first_byte());
-    bytes[24] = cast<i8>(exponent % 10) + cast<i8>("0".first_byte());
-    var marker: i8 = 0;
-    var end = @mut marker;
-    if single {
-        return cast<f64>(c_std::lib::strtof(@bytes[first], @mut end)) == value;
-    }
-    return c_std::lib::strtod(@bytes[first], @mut end) == value;
-}
-
-#[unsafe]#
-func floating(value: f64, single: bool) -> String {
-    val representation = std::mem::address<u64>(std::mem::get_addr(@value));
-    val bits = $representation;
-    const fraction_bits: u64 = 52;
-    const exponent_bits: u64 = 11;
-    const magnitude_mask: u64 = i64::max();
-    const fraction_mask = std::bit::shl(cast<u64>(1), fraction_bits) - 1;
-    const exponent_mask = std::bit::shl(cast<u64>(1), exponent_bits) - 1;
-    val negative = std::bit::shr(bits, fraction_bits + exponent_bits) != 0;
-    val fraction = std::bit::and(bits, fraction_mask);
-    val exponent = std::bit::and(std::bit::shr(bits, fraction_bits), exponent_mask);
-    if exponent == exponent_mask {
-        if fraction != 0 {
-            return String::from(if negative { "-nan" } else { "nan" });
-        }
-        return String::from(if negative { "-inf" } else { "inf" });
-    }
-    if std::bit::and(bits, magnitude_mask) == 0 {
-        return String::from(if negative { "-0" } else { "0" });
-    }
-    var digits: [i8: 32] = "";
-    var decimal_point: i32 = 0;
-    var sign: i32 = 0;
-    if c_std::runtime::_ecvt_s(
-        @mut digits[0],
-        cast<u64>(32),
-        value,
-        17,
-        @mut decimal_point,
-        @mut sign
-    ) != 0 {
-        std::builtin::abort();
-    }
-    var count: u64 = 0;
-    while count < 17 && digits[count] != cast<i8>("\0".first_byte()) {
-        count = count + 1;
-    }
-    if count == 0 {
-        std::builtin::abort();
-    }
-    // A 17-digit seed locates the two adjacent decimal candidates at each
-    // precision. Try the nearer candidate first and verify in the original width.
-    var seed: u64 = 0;
-    var digit_index: u64 = 0;
-    while digit_index < count {
-        seed = seed * 10 + cast<u64>(digits[digit_index] - cast<i8>("0".first_byte()));
-        digit_index = digit_index + 1;
-    }
-    if seed == 0 {
-        std::builtin::abort();
-    }
-    var absolute = value;
-    if negative {
-        absolute = 0.0 - value;
-    }
-    val width = cast<i32>(count);
-    var low = 1;
-    var high = width;
-    if single && high > 9 {
-        high = 9;
-    }
-    var shortest = seed;
-    var shortest_power = decimal_point - width;
-    while low <= high {
-        val precision = (low + high) / 2;
-        var scale: u64 = 1;
-        var omitted = width - precision;
-        while omitted > 0 {
-            scale = scale * 10;
-            omitted = omitted - 1;
-        }
-        val lower = seed / scale;
-        val power = decimal_point - precision;
-        var preferred = lower;
-        var alternate = lower + 1;
-        if seed % scale * 2 >= scale {
-            preferred = lower + 1;
-            alternate = lower;
-        }
-        var candidate = preferred;
-        var found = roundtrips(candidate, power, absolute, single);
-        if !found && alternate != candidate {
-            candidate = alternate;
-            found = roundtrips(candidate, power, absolute, single);
-        }
-        if found {
-            shortest = candidate;
-            shortest_power = power;
-            high = precision - 1;
-        } else {
-            low = precision + 1;
-        }
-    }
-    while shortest % 10 == 0 {
-        shortest = shortest / 10;
-        shortest_power = shortest_power + 1;
-    }
-    count = 0;
-    var digit_count = shortest;
-    while digit_count != 0 {
-        count = count + 1;
-        digit_count = digit_count / 10;
-    }
-    var remaining_digits = count;
-    while remaining_digits != 0 {
-        remaining_digits = remaining_digits - 1;
-        digits[remaining_digits] = cast<i8>(shortest % 10) + cast<i8>("0".first_byte());
-        shortest = shortest / 10;
-    }
-    decimal_point = shortest_power + cast<i32>(count);
-    var bytes: [i8: 32] = "";
-    var length: u64 = 0;
-    if negative {
-        bytes[length] = cast<i8>("-".first_byte());
-        length = length + 1;
-    }
-    val power = decimal_point - 1;
-    if power < - 4 || power >= 17 {
-        bytes[length] = digits[0];
-        length = length + 1;
-        if count > 1 {
-            bytes[length] = cast<i8>(".".first_byte());
-            length = length + 1;
-            var i: u64 = 1;
-            while i < count {
-                bytes[length] = digits[i];
-                length = length + 1;
-                i = i + 1;
-            }
-        }
-        bytes[length] = cast<i8>("e".first_byte());
-        length = length + 1;
-        var magnitude = power;
-        if power < 0 {
-            bytes[length] = cast<i8>("-".first_byte());
-            magnitude = 0 - power;
-            length = length + 1;
-        }
-        if magnitude >= 100 {
-            bytes[length] = cast<i8>(magnitude / 100) + cast<i8>("0".first_byte());
-            length = length + 1;
-        }
-        if magnitude >= 10 {
-            bytes[length] = cast<i8>((magnitude / 10) % 10) + cast<i8>("0".first_byte());
-            length = length + 1;
-        }
-        bytes[length] = cast<i8>(magnitude % 10) + cast<i8>("0".first_byte());
-        length = length + 1;
-    } else {
-        if decimal_point <= 0 {
-            bytes[length] = cast<i8>("0".first_byte());
-            bytes[length + 1] = cast<i8>(".".first_byte());
-            length = length + 2;
-            var zeros = 0 - decimal_point;
-            while zeros > 0 {
-                bytes[length] = cast<i8>("0".first_byte());
-                length = length + 1;
-                zeros = zeros - 1;
-            }
-            var i: u64 = 0;
-            while i < count {
-                bytes[length] = digits[i];
-                length = length + 1;
-                i = i + 1;
-            }
-        } else {
-            var i: u64 = 0;
-            val point = cast<u64>(decimal_point);
-            while i < point || i < count {
-                if i == point {
-                    bytes[length] = cast<i8>(".".first_byte());
-                    length = length + 1;
-                }
-                if i < count {
-                    bytes[length] = digits[i];
-                } else {
-                    bytes[length] = cast<i8>("0".first_byte());
-                }
-                length = length + 1;
-                i = i + 1;
-            }
-        }
-    }
-    return String::from(
-        str::from_parts(@bytes[0], length)
-    );
-}
-
 
 doc {
     summary: "Format the signed decimal integer for display.",
@@ -376,7 +116,6 @@ api i8::func format($self) -> String {
     return signed(cast<i64>($self));
 }
 
-
 doc {
     summary: "Format the signed decimal integer for display.",
     returns: "An owned display string.",
@@ -384,7 +123,6 @@ doc {
 api i16::func format($self) -> String {
     return signed(cast<i64>($self));
 }
-
 
 doc {
     summary: "Format the signed decimal integer for display.",
@@ -394,7 +132,6 @@ api i32::func format($self) -> String {
     return signed(cast<i64>($self));
 }
 
-
 doc {
     summary: "Format the signed decimal integer for display.",
     returns: "An owned display string.",
@@ -402,7 +139,6 @@ doc {
 api i64::func format($self) -> String {
     return signed($self);
 }
-
 
 doc {
     summary: "Format the unsigned decimal integer for display.",
@@ -412,7 +148,6 @@ api u8::func format($self) -> String {
     return unsigned(cast<u64>($self));
 }
 
-
 doc {
     summary: "Format the unsigned decimal integer for display.",
     returns: "An owned display string.",
@@ -420,7 +155,6 @@ doc {
 api u16::func format($self) -> String {
     return unsigned(cast<u64>($self));
 }
-
 
 doc {
     summary: "Format the unsigned decimal integer for display.",
@@ -430,7 +164,6 @@ api u32::func format($self) -> String {
     return unsigned(cast<u64>($self));
 }
 
-
 doc {
     summary: "Format the unsigned decimal integer for display.",
     returns: "An owned display string.",
@@ -438,7 +171,6 @@ doc {
 api u64::func format($self) -> String {
     return unsigned($self);
 }
-
 
 doc {
     summary: "Format the floating-point number for display.",
@@ -448,7 +180,6 @@ api f32::func format($self) -> String {
     return floating(cast<f64>($self), true);
 }
 
-
 doc {
     summary: "Format the floating-point number for display.",
     returns: "An owned display string.",
@@ -456,7 +187,6 @@ doc {
 api f64::func format($self) -> String {
     return floating($self, false);
 }
-
 
 doc {
     summary: "Format the boolean value for display.",
@@ -466,7 +196,6 @@ api bool::func format($self) -> String {
     return String::from(if $self { "true" } else { "false" });
 }
 
-
 doc {
     summary: "Format the string contents for display.",
     returns: "An owned display string.",
@@ -475,14 +204,8 @@ api String::func format($self) -> String {
     return self -> clone();
 }
 
-
 // Use the same buffered CRT stream as C stdio, locking once per complete output.
 // Explicit byte counts preserve embedded NULs and percent signs.
-
-
-
-
-
 
 #[unsafe]# func write(text: str, stream_index: u32) {
     val length = str::len(text);
@@ -501,6 +224,11 @@ api String::func format($self) -> String {
         }
         offset = offset + written;
     }
+}
+
+func report_radix_type_error() {
+    write("Integer format placeholder requires an integer argument.\n", cast<u32>(2));
+    std::builtin::abort();
 }
 
 using _ = std::fmt::plan::scan_format;
@@ -524,13 +252,19 @@ export macro func print!(
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
         static for arg in args {
-            writer.format(std::meta::auto_call(arg, format), @plan.positions, @plan.escapes, plan.escape_count);
+            val kind = writer.current_kind(@plan.kinds);
+            static if std::meta::require_ref_check(arg, std::utils::Integer) {
+                val value = std::meta::auto_call(arg, integer_parts);
+                writer.format(integer_string(value.magnitude, value.negative, kind), @plan.positions, @plan.escapes, plan.escape_count, kind);
+            } else {
+                if kind != 0 { report_radix_type_error(); }
+                writer.format(std::meta::auto_call(arg, format), @plan.positions, @plan.escapes, plan.escape_count, kind);
+            }
         }
         writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
     }
     write(output.view(), cast<u32>(1));
 }
-
 
 doc {
     summary: "Write formatted output followed by a newline to stdout.",
@@ -551,14 +285,20 @@ export macro func println!(
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
         static for arg in args {
-            writer.format(std::meta::auto_call(arg, format), @plan.positions, @plan.escapes, plan.escape_count);
+            val kind = writer.current_kind(@plan.kinds);
+            static if std::meta::require_ref_check(arg, std::utils::Integer) {
+                val value = std::meta::auto_call(arg, integer_parts);
+                writer.format(integer_string(value.magnitude, value.negative, kind), @plan.positions, @plan.escapes, plan.escape_count, kind);
+            } else {
+                if kind != 0 { report_radix_type_error(); }
+                writer.format(std::meta::auto_call(arg, format), @plan.positions, @plan.escapes, plan.escape_count, kind);
+            }
         }
         writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
     }
     output.push_byte(cast<i8>("\n".first_byte()));
     write(output.view(), cast<u32>(1));
 }
-
 
 doc {
     summary: "Format the string contents for display.",
@@ -567,7 +307,6 @@ doc {
 api str::func format($self) -> String {
     return String::from($self);
 }
-
 
 doc {
     summary: "Write formatted output to stderr.",
@@ -588,7 +327,14 @@ export macro func eprint!(
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
         static for arg in args {
-            writer.format(std::meta::auto_call(arg, format), @plan.positions, @plan.escapes, plan.escape_count);
+            val kind = writer.current_kind(@plan.kinds);
+            static if std::meta::require_ref_check(arg, std::utils::Integer) {
+                val value = std::meta::auto_call(arg, integer_parts);
+                writer.format(integer_string(value.magnitude, value.negative, kind), @plan.positions, @plan.escapes, plan.escape_count, kind);
+            } else {
+                if kind != 0 { report_radix_type_error(); }
+                writer.format(std::meta::auto_call(arg, format), @plan.positions, @plan.escapes, plan.escape_count, kind);
+            }
         }
         writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
     }
@@ -614,7 +360,14 @@ export macro func eprintln!(
     anonymous {
         var writer = FormatWriter::new(pattern, @mut output);
         static for arg in args {
-            writer.format(std::meta::auto_call(arg, format), @plan.positions, @plan.escapes, plan.escape_count);
+            val kind = writer.current_kind(@plan.kinds);
+            static if std::meta::require_ref_check(arg, std::utils::Integer) {
+                val value = std::meta::auto_call(arg, integer_parts);
+                writer.format(integer_string(value.magnitude, value.negative, kind), @plan.positions, @plan.escapes, plan.escape_count, kind);
+            } else {
+                if kind != 0 { report_radix_type_error(); }
+                writer.format(std::meta::auto_call(arg, format), @plan.positions, @plan.escapes, plan.escape_count, kind);
+            }
         }
         writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
     }

@@ -1,0 +1,20 @@
+import std;
+import std::reflect;
+export enum Mode(i32) { Start(1), Done(9) };
+api Mode::func format($self) -> std::String = std::reflect::format_enum!<Mode>();
+api Mode::func dump($self) = std::reflect::dump_enum!<Mode>();
+func main() -> i32 {
+    var v = std::Vec<i32>::new();
+    v.push(7);
+    v.push(42);
+    val a = std::reflect::format_items(v.iter());
+    std::println!("{}", a.view());
+    var map = std::HashMap<i32,i32>::new();
+    map.insert(5,6);
+    std::reflect::dump_items(map.iter());
+    std::println!(" {}", Mode::Done);
+    Mode::Start.dump();
+    val empty = std::VecDeque<i32>::new();
+    std::reflect::dump_items(empty.iter());
+    return 0;
+}

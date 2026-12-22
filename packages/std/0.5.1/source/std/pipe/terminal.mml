@@ -1,0 +1,50 @@
+import std::collection::iter;
+import std::utils;
+using _ = {std::collection::iter::Lazy, std::utils::Option, std::utils::None};
+using _ = std::utils::CallableMut;
+
+export func<I:Lazy<T>,F:CallableMut,T> find(var source:I, var predicate:F) -> Option<T> {
+    while true {
+        val item = source.next()?;
+        if predicate(@item) {
+            return Option{item};
+        }
+    }
+}
+
+export func<I:Lazy<T>,F:CallableMut,T> any(var source:I, var predicate:F) -> bool {
+    while true {
+        match item = source.next() {
+            T => { if predicate(@item) { return true; } },
+            None => { return false; }
+        }
+    }
+}
+
+export func<I:Lazy<T>,F:CallableMut,T> all(var source:I, var predicate:F) -> bool {
+    while true {
+        match item = source.next() {
+            T => { if !predicate(@item) { return false; } },
+            None => { return true; }
+        }
+    }
+}
+
+export func<I:Lazy<T>,A,F:CallableMut,T> fold(var source:I, var initial:A, var combine:F) -> A {
+    while true {
+        match item = source.next() {
+            T => { initial = combine(initial, item); },
+            None => { return initial; }
+        }
+    }
+}
+
+export func<I:Lazy<T>,F:CallableMut,T> reduce(var source:I, var combine:F) -> Option<T> {
+    var result = source.next()?;
+    while true {
+        match item = source.next() {
+            T => { result = combine(result, item); },
+            None => { return Option{result}; }
+        }
+    }
+}

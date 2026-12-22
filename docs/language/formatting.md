@@ -1,36 +1,44 @@
-# Formatting and console output
-
-Import the standard library and optionally introduce local macro aliases:
+# 格式化与控制台输出
 
 ```mml
 import std;
 using _ = {std::format, std::print, std::println};
 
 func main() {
-    val message = format!("value = {}", 42);
+    val message = format!("id={:x} ready={}", 255, true);
     print!("{}", message.view());
-    println!("; ready = {}", true);
-    println!("");
+    println!(" mask={:b}", 5);
 }
 ```
 
-All five macros accept a native `str` pattern followed by values satisfying
-`std::fmt::Display`. Patterns support `{}` placeholders and `{{` / `}}` literal
-braces. Placeholder counts are checked during compilation. The pattern must
-resolve to a string literal during macro expansion. `str` is native and requires no
-standard-library import; see [Native str](str.md). Width, precision, and named
-placeholders are not implemented. See [macro functions](macros.md) for custom
-macros and argument packs.
+输出为 `id=ff ready=true mask=101`，末尾有一个换行。
 
-`format!` returns `std::String`. `print!` and `println!` write to standard output.
-`eprint!` and `eprintln!` write to standard error. The `ln` variants append a
-newline, so `println!("")` writes an empty line. The output macros return no value.
-Each argument is evaluated once and follows ordinary parameter ownership rules.
+| 宏 | 结果 |
+| --- | --- |
+| `format!` | 返回拥有文本的 `std::String` |
+| `print!`、`println!` | 写入标准输出 |
+| `eprint!`、`eprintln!` | 写入标准错误 |
 
-The compiler checks brace syntax before counting arguments. For example,
-`println!("{value}", 42)` reports an invalid format string. Use `println!("{}", 42)`
-to print the value or `println!("{{value}}")` to print the literal text `{value}`.
-For a valid pattern with the wrong number of arguments, the diagnostic includes
-both counts. For example, `format!("{} {}", 42)` expects two values and receives one.
+带 `ln` 的入口追加换行。例如 `println!("")` 输出一个空行。四个输出宏都没有返回值。
 
-Floating-point output uses general formatting with up to 17 significant digits. Negative zero is displayed as -0. Infinities and NaNs are displayed as inf, -inf, nan, or -nan.
+## 占位符
+
+第一个参数必须能在宏展开时确定为 [str](str.md) 字面量。其余参数按位置依次填入，每个实参只求值一次，所有权沿用普通参数规则。
+
+| 写法 | 输入 | 输出 |
+| --- | --- | --- |
+| `{}` | 任意支持 `std::fmt::Display` 的值 | 调用该类型的默认显示方式 |
+| `{:x}`、`{:X}` | 整数 255 | `ff`、`FF` |
+| `{:b}` | 整数 5 | `101` |
+| `{:o}` | 整数 9 | `11` |
+| `{{`、`}}` | 不消耗实参 | `{`、`}` |
+
+进制输出省略前缀。负数保留负号，例如 `std::format!("{:x}", -31)` 得到 `-1f`。可把转义与占位符相邻书写，`std::format!("{{{:x}}}", 255)` 得到 `{ff}`。
+
+浮点数使用通用格式，最多 17 位有效数字。负零显示为 `-0`。无穷和非数显示为 `inf`、`-inf`、`nan` 或 `-nan`。当前不支持指定宽度、精度或具名参数。
+
+## 诊断与自定义显示
+
+编译期先检查格式串语法，再比较占位符数与实参数。`println!("{name}", 42)` 会报告格式串无效，`format!("{} {}", 42)` 会报告期望两个实参、实际一个。非整数值使用进制占位符时，程序在运行期向标准错误输出原因并中止。
+
+自定义类型可提供公开的 `format($self) -> std::String`。也可以使用[反射展示](reflect.md)生成 Unit 或 Enum 的显示方法。定义自己的格式化宏时，参见[宏参数包与编译期检查](macros.md)。

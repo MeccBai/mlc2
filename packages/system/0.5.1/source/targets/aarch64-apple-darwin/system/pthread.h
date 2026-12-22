@@ -9,3 +9,10 @@ int32_t pthread_mutex_unlock(uint64_t *lock);
 int32_t pthread_key_create(uint64_t *key, uint64_t destructor);
 int32_t pthread_setspecific(uint64_t key, uint64_t value);
 uint64_t pthread_getspecific(uint64_t key);
+
+int32_t pthread_rwlock_init(uint64_t *lock, uint64_t attributes);
+int32_t pthread_rwlock_destroy(uint64_t *lock);
+int32_t pthread_rwlock_rdlock(uint64_t *lock);
+int32_t pthread_rwlock_wrlock(uint64_t *lock);
+int32_t pthread_rwlock_unlock(uint64_t *lock);
+int32_t usleep(uint32_t microseconds);

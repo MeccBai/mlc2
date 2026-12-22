@@ -1,0 +1,56 @@
+import std::utils;
+import std::collection::vec_deque;
+
+using Deque = std::collection::vec_deque::VecDeque;
+
+export unit<T:std::utils::Comparable> BinaryHeap {
+    items: Deque<T>;
+};
+
+export BinaryHeap<T>::func new() -> BinaryHeap<T> {
+    return BinaryHeap{Deque<T>::new()};
+}
+
+api BinaryHeap<T>::func len($self) -> u64 { return self->items.len(); }
+api BinaryHeap<T>::func is_empty($self) -> bool { return self->items.is_empty(); }
+
+api BinaryHeap<T>::func peek('$self) -> 'std::utils::Option<$T> {
+    return self->items.front();
+}
+
+api BinaryHeap<T>::func push($mut self, value:T) {
+    var index = self->items.len();
+    self->items.push_back(value);
+    while index != 0 {
+        val parent = (index - 1) / 2;
+        if !($self->items.get(index).unwrap() > $self->items.get(parent).unwrap()) { break; }
+        self->items.swap(parent, index);
+        index = parent;
+    }
+}
+
+api BinaryHeap<T>::func pop($mut self) -> std::utils::Option<T> {
+    val count = self->items.len();
+    if count < 2 { return self->items.pop_back(); }
+    self->items.swap(0, count - 1);
+    val result = self->items.pop_back();
+    val length = count - 1;
+    var index:u64 = 0;
+    while index < length / 2 {
+        var child = index * 2 + 1;
+        val right = child + 1;
+        if right < length {
+            if $self->items.get(right).unwrap() > $self->items.get(child).unwrap() {
+                child = right;
+            }
+        }
+        if !($self->items.get(child).unwrap() > $self->items.get(index).unwrap()) { break; }
+        self->items.swap(index, child);
+        index = child;
+    }
+    return result;
+}
+
+api BinaryHeap<T>::func iter('$self) -> 'std::collection::vec_deque::VecDequeIter<T> {
+    return self->items.iter();
+}

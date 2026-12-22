@@ -1,0 +1,68 @@
+import std::base;
+import std::collection;
+import std::fs::path;
+import std::utils;
+import std::mem;
+import c_std::string;
+#[os(windows)]#
+import system::win_fs;
+#[os(linux)]#
+import system::posix_fs;
+
+using _ = {std::base::String, std::collection::Vec, std::utils::Result, std::utils::Failure, std::fs::path::Error};
+
+#[unsafe]#
+func collect_name(entries:$mut Vec<String>, name:$i8) {
+    val text = str::from_parts(name,c_std::string::strlen(name));
+    if !str::eq(text,".") && !str::eq(text,"..") {
+        entries->push(String::from(text));
+    }
+}
+
+#[os(windows)]#
+#[unsafe]#
+func scan(path:str, entries:$mut Vec<String>) -> bool {
+    val native = String::from(path);
+    val attributes = system::win_fs::GetFileAttributesA(native.as_ptr());
+    if attributes == u32::max() || attributes / 16 % 2 == 0 { return false; }
+    val pattern = std::fs::path::join(path,"*");
+    val buffer:res = std::mem::alloc<i8>(320);
+    val handle = system::win_fs::FindFirstFileA(pattern.as_ptr(),@mut buffer[0]);
+    if handle == u64::max() {
+        return system::win_fs::GetLastError() == 2;
+    }
+    // WIN32_FIND_DATAA has eleven DWORD fields before cFileName.
+    collect_name(entries,@buffer[44]);
+    while system::win_fs::FindNextFileA(handle,@mut buffer[0]) != 0 {
+        collect_name(entries,@buffer[44]);
+    }
+    val status = system::win_fs::GetLastError();
+    return system::win_fs::FindClose(handle) != 0 && status == 18;
+}
+
+#[os(linux)]#
+#[unsafe]#
+func scan(path:str, entries:$mut Vec<String>) -> bool {
+    val native = String::from(path);
+    val dir = system::posix_fs::opendir(native.as_ptr());
+    if std::mem::get_addr(dir) == 0 { return false; }
+    val err = system::posix_fs::__errno_location();
+    $err = 0;
+    var entry = system::posix_fs::readdir(dir);
+    while std::mem::get_addr(entry) != 0 {
+        // Linux 64-bit dirent has two words, a two-byte length and a type byte.
+        collect_name(entries,@entry[19]);
+        $err = 0;
+        entry = system::posix_fs::readdir(dir);
+    }
+    val status = $err;
+    return system::posix_fs::closedir(dir) == 0 && status == 0;
+}
+
+#[os(windows,linux)]#
+export func read_dir(path:str) -> Result<Vec<String>,Error> {
+    if !std::fs::path::valid(path) { return Result{Failure{Error::InvalidPath}}; }
+    var entries = Vec<String>::new();
+    if !scan(path,@mut entries) { return Result{Failure{Error::Directory}}; }
+    return Result{entries};
+}

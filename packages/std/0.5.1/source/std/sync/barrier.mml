@@ -1,0 +1,44 @@
+import std::builtin;
+import std::mutex;
+import std::sync::wait;
+
+using _ = std::mutex::Mutex;
+
+export unit BarrierState {
+    pub arrived:u64;
+    pub generation:u64;
+};
+
+// A reusable rendezvous for a fixed number of participants.
+export unit Barrier {
+    count:u64;
+    state:Mutex<BarrierState>;
+};
+
+export Barrier::func new(count:u64) -> Barrier {
+    if count == 0 { std::builtin::abort(); }
+    return Barrier{count, Mutex<BarrierState>::new(BarrierState{0, 0})};
+}
+
+api Barrier::func wait($self) -> bool {
+    var generation:u64 = 0;
+    anonymous {
+        var guard = self->state.get();
+        val state = guard.get_mut();
+        generation = state->generation;
+        state->arrived += 1;
+        if state->arrived == self->count {
+            state->arrived = 0;
+            // A slow waiter may miss several complete rounds.
+            state->generation = if generation == u64::max() { 0 } else { generation + 1 };
+            return true;
+        }
+    }
+    while true {
+        anonymous {
+            val guard = self->state.get();
+            if guard.get_ref()->generation != generation { return false; }
+        }
+        std::sync::wait::pause();
+    }
+}

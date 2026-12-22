@@ -1,5 +1,17 @@
 import std::collection::iter;
 import std::meta;
+export import std::pipe::adapters;
+export import std::pipe::terminal;
+export using _ = {
+    std::pipe::adapters::enumerate,
+    std::pipe::adapters::chain,
+    std::pipe::adapters::flatten,
+    std::pipe::terminal::fold,
+    std::pipe::terminal::reduce,
+    std::pipe::terminal::find,
+    std::pipe::terminal::any,
+    std::pipe::terminal::all
+};
 import std::utils;
 
 export using _ = std::collection::iter::Lazy;

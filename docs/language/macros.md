@@ -192,7 +192,7 @@ func main() -> i32 {
 
 `std::meta::auto_call(arg, method)` 接受宏参数包或字段反射中的 `Arg`，以及一个零显式参数的实例方法名。它优先查实参原类型，找不到方法时尝试解引用一层。找到方法后按普通接口检查签名、可见性和可变性。
 
-`require_check(type, constraint)` 只检查原类型。`require_ref_check(type, constraint)` 在原类型不满足时再检查解引用一层后的类型。两者都可用在 `static if` 和 `std::meta::assert` 中。宏的约束参数包也接受单层引用适配，普通泛型约束仍严格检查。标准库格式化宏使用 `auto_call(arg, format)`。
+`require_check(type, constraint)` 只检查原类型。`require_ref_check(type, constraint)` 在原类型不满足时再检查解引用一层后的类型。两者都可用在 `static if` 和 `std::meta::assert` 中。宏的约束参数包也接受单层引用适配，普通泛型约束仍严格检查。标准库格式化宏按类型选择显示方法，普通 `Display` 参数使用 `auto_call(arg, format)`。
 
 `std::meta` 提供编译期类型谓词，可用于 `static if` 和 `std::meta::assert`。每个谓词接受显式类型参数，例如 `is_enum<T>()`，也接受反射得到的类型值，例如 `is_ref(member.type)`。
 
@@ -344,7 +344,7 @@ api Point::func format($self) -> String = std::reflect::format!<Point>();
 
 例如，只需 `import std::reflect;` 就能为具有 `i32` 字段的 `Point` 绑定 `std::reflect::dump!<Point>()`。如果 `Line` 的字段是 `Point`，还要让 `Point` 满足 `Display`。单独实现 `Point.dump()` 不会提供 `Point.format()`。
 
-上例等价于生成以下接口。字段之间没有分隔符，末尾也没有换行。需要调整输出时，在宏体中显式写入分隔符或改用 `println!`。
+本节开头手写的 `dump!` 等价于生成以下接口。字段之间没有分隔符，末尾也没有换行。需要调整输出时，在宏体中显式写入分隔符或改用 `println!`。
 
 ```text
 pub Point::func dump($self) {
@@ -356,7 +356,7 @@ pub Point::func dump($self) {
 }
 ```
 
-例如 `Point{1, 2}` 调用 `dump()` 后会输出 `Point:{x:1y:2}`。反射查询和约束检查在编译期完成，打印在调用生成方法时执行。
+例如 `Point{1, 2}` 调用 `dump()` 后会输出 `Point:{x:1y:2}`。反射查询和约束检查在编译期完成，打印在调用生成方法时执行。标准库的 `std::reflect::dump!` 会额外插入空格，显示为 `Point:{ x:1 y:2 }`。枚举派生和容器引用遍历见[反射展示](reflect.md)。
 
 ## Driver 与反射
 

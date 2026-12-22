@@ -1,0 +1,60 @@
+import std::collection::hash_map;
+import std::utils;
+
+using _ = {
+    std::collection::hash_map::Hashable,
+    std::collection::hash_map::HashMap,
+    std::collection::hash_map::HashMapIter,
+};
+
+export unit<T:Hashable> HashSet {
+    items: HashMap<T,bool>;
+};
+
+export HashSet<T>::func new() -> HashSet<T> {
+    return HashSet{HashMap<T,bool>::new()};
+}
+
+export HashSet<T>::func new_with_cap(capacity:u64) -> HashSet<T> {
+    return HashSet{HashMap<T,bool>::new_with_cap(capacity)};
+}
+
+api HashSet<T>::func len($self) -> u64 { return self->items.len(); }
+api HashSet<T>::func is_empty($self) -> bool { return self->len() == 0; }
+api HashSet<T>::func contains($self, value:T) -> bool {
+    return self->items.contains_key(value);
+}
+
+api HashSet<T>::func insert($mut self, value:T) -> bool {
+    val length = self->items.len();
+    self->items.insert(value, true);
+    return self->items.len() != length;
+}
+
+api HashSet<T>::func remove($mut self, value:T) -> bool {
+    match removed = self->items.remove(value) {
+        bool => { return true; },
+        std::utils::None => { return false; }
+    }
+}
+
+export unit<T:Hashable> HashSetIter {
+    items: HashMapIter<T,bool>;
+};
+
+api HashSet<T>::func iter('$self) -> 'HashSetIter<T> {
+    return HashSetIter<T>::new(self->items.iter());
+}
+
+api HashSetIter<T>::func has_next($self) -> bool { return self->items.has_next(); }
+api HashSetIter<T>::func to_next($mut self) { self->items.to_next(); }
+api HashSetIter<T>::func next($mut self) -> std::utils::Option<$T> {
+    val pair = self->items.next()?;
+    return std::utils::Option{@pair->key};
+}
+
+api HashSetIter<T>::func get_ref($self) -> $T { return @self->items.get_ref()->key; }
+
+HashSetIter<T>::func new(items: 'HashMapIter<T,bool>) -> 'HashSetIter<T> {
+    return HashSetIter{items};
+}

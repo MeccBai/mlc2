@@ -1,0 +1,53 @@
+// Run from an empty working directory with the std 0.5.1 packages prepared.
+import std::fs;
+import std::base;
+import std::collection::vec;
+import std::utils;
+
+using _ = {std::utils::Result, std::fs::Error};
+
+#[os(windows,linux)]#
+func check_entries(path:str) -> Result<bool,Error> {
+    val entries = std::fs::read_dir(path)?;
+    return Result{entries.len() == 1 && str::eq(entries.get(0).unwrap()->view(),"renamed.bin")};
+}
+
+#[os(macos)]#
+func check_entries(path:str) -> Result<bool,Error> {
+    return Result{true};
+}
+
+func exercise() -> Result<i32,Error> {
+    val dir = "mlc-fs-test";
+    std::fs::create_dir(dir)?;
+    val first = std::fs::path::join(dir,"initial.bin");
+    val second = std::fs::path::join(dir,"renamed.bin");
+    val count = std::fs::write(first.view(),"one")?;
+    if count != 3 { return Result{1}; }
+    anonymous {
+        var file = std::fs::File::append(first.view())?;
+        file.write(" two")?;
+    }
+    std::fs::rename(first.view(),second.view())?;
+    val actual = std::fs::read(second.view())?;
+    if !str::eq(actual.view(),"one two") { return Result{2}; }
+    val entries_match = check_entries(dir)?;
+    if !entries_match { return Result{3}; }
+    var binary = std::base::String::new();
+    var i:u64 = 0;
+    while i < 4350 {
+        binary.push_byte(cast<i8>(i % 127));
+        i += 1;
+    }
+    val written = std::fs::write(second.view(),binary.view())?;
+    val bytes = std::fs::read(second.view())?;
+    if written != binary.len() || !str::eq(bytes.view(),binary.view()) { return Result{4}; }
+    std::fs::remove_file(second.view())?;
+    std::fs::remove_dir(dir)?;
+    return Result{0};
+}
+
+func main() -> i32 {
+    val result = exercise();
+    return result.unwrap();
+}

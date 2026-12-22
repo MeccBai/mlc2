@@ -1,0 +1,19 @@
+#[os(windows,linux,macos)]#
+export import std::fs::file;
+#[os(windows,linux,macos)]#
+export using _ = {std::fs::file::File, std::fs::file::read, std::fs::file::write};
+export import std::fs::path;
+export using _ = std::fs::path::Error;
+#[os(windows,linux,macos)]#
+export import std::fs::operations;
+#[os(windows,linux,macos)]#
+export using _ = {
+    std::fs::operations::rename,
+    std::fs::operations::remove_file,
+    std::fs::operations::create_dir,
+    std::fs::operations::remove_dir,
+};
+#[os(windows,linux)]#
+export import std::fs::directory;
+#[os(windows,linux)]#
+export using _ = std::fs::directory::read_dir;

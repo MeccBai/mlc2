@@ -1,0 +1,26 @@
+import std::mutex;
+
+using _ = std::mutex::Mutex;
+
+// Serializes callers until the first callback completes.
+export unit Once {
+    done: Mutex<bool>;
+};
+
+export Once::func new() -> Once {
+    return Once{Mutex<bool>::new(false)};
+}
+
+api Once::func<T> call_once($self, callback:func(T), input:T) {
+    var guard = self->done.get();
+    var done = guard.get_mut();
+    if !$done {
+        function_call(callback, input);
+        $done = true;
+    }
+}
+
+api Once::func is_completed($self) -> bool {
+    val guard = self->done.get();
+    return $guard.get_ref();
+}

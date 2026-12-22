@@ -1,0 +1,43 @@
+import std;
+import std::collection;
+
+resource Owned: i32 {
+    null = -1;
+    deconstruct = verify(self);
+}
+
+func verify(data:i32) {
+    std::println!("drop {}", data);
+}
+
+unit Value {
+    pub marker: res<Owned>;
+    pub id: i32;
+};
+
+func item(id:i32) -> Value {
+    val marker:res<Owned> = id;
+    return Value{marker,id};
+}
+
+func main() -> i32 {
+    var d = std::collection::VecDeque<Value>::new();
+    d.push_back(item(1));
+    d.push_front(item(2));
+    val a = d.pop_back().unwrap();
+    if a.id != 1 { return 1; }
+    var l = std::collection::LinkedList<Value>::new();
+    l.push_front(item(3));
+    l.push_back(item(4));
+    val b = l.pop_front().unwrap();
+    l.push_front(item(5));
+    if b.id != 3 { return 2; }
+    val c = l.pop_front().unwrap();
+    if c.id != 5 { return 3; }
+    var m = std::HashMap<i32,Value>::new();
+    m.insert(1,item(6));
+    m.insert(9,item(7));
+    val removed = m.remove(1).unwrap();
+    if removed.id != 6 || m.len() != 1 { return 4; }
+    return 0;
+}

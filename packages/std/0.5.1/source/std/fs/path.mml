@@ -1,0 +1,35 @@
+import std::base;
+
+export enum Error {
+    InvalidPath,
+    Open,
+    Read,
+    Write,
+    Flush,
+    Rename,
+    Remove,
+    Directory,
+}
+
+export func valid(path: str) -> bool {
+    val bytes = str::as_ptr(path);
+    val size = str::len(path);
+    var i:u64 = 0;
+    while i < size {
+        if bytes[i] == 0 { return false; }
+        i += 1;
+    }
+    return size != 0;
+}
+
+// Join a directory and one relative component using the common slash separator.
+export func join(directory:str, name:str) -> std::base::String {
+    var result = std::base::String::from(directory);
+    val size = result.len();
+    if size != 0 && str::len(name) != 0 {
+        val last = str::as_ptr(directory)[size - 1];
+        if last != cast<i8>("/".first_byte()) { result.append("/"); }
+    }
+    result.append(name);
+    return result;
+}
