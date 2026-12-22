@@ -3,7 +3,7 @@ use crate::packages;
 use crate::{
     config::GlobalConfig,
     plan::ImportResolver,
-    project::{BuildMode, CtfeConfig, ProjectFile, SafeConfig, StdType},
+    project::{BuildMode, CtfeConfig, ProjectFile, SafeConfig},
 };
 use mlc_diagnostic as diagnostic;
 use std::collections::BTreeMap;
@@ -30,7 +30,6 @@ pub struct PathResolver {
     safe: crate::project::SafeProfiles,
     pub mode: BuildMode,
     pub strict: bool,
-    pub std_type: Option<StdType>,
     pub build_root: PathBuf,
     pub imports: ImportResolver,
     pub triplet: String,
@@ -143,7 +142,11 @@ impl PathResolver {
             local_drivers: BTreeMap::new(),
             project_root: project_root.to_owned(),
             package_root: packages::installation(executable),
-            requirements: selected.map(|t| t.requires.clone()).unwrap_or_default(),
+            requirements: if project.is_none() {
+                packages::default_requirements()
+            } else {
+                selected.map(|t| t.requires.clone()).unwrap_or_default()
+            },
             packages: vec![],
             toolchain_packages: vec![],
             package_identity: None,
@@ -154,11 +157,6 @@ impl PathResolver {
             safe: project.as_ref().map(|file| file.safe).unwrap_or_default(),
             mode,
             strict: selected.is_some_and(|target| target.strict),
-            std_type: selected.and_then(|target| target.std_type).or_else(|| {
-                project
-                    .as_ref()
-                    .and_then(|project| project.project.std_type)
-            }),
             build_root: output.clone(),
             imports: ImportResolver { lib_dirs },
             triplet: triplet.into(),
@@ -193,9 +191,7 @@ impl PathResolver {
     }
 
     pub fn std_mode(&self) -> crate::project::BuildMode {
-        self.std_type
-            .unwrap_or_else(|| crate::project::StdType::for_mode(self.mode))
-            .mode()
+        packages::profile(self.mode)
     }
 
     pub fn configure_output(&mut self, root: PathBuf, mode: crate::project::BuildMode) {
@@ -369,47 +365,17 @@ impl PathResolver {
             }
         }
         self.packages.clear();
+        self.toolchain_packages.clear();
         for package in registry.resolve(&self.package_root, &external, self.mode, &self.triplet)? {
             if package.requirement.kind == packages::PackageType::Driver {
                 self.drivers
                     .insert(package.requirement.name, package.library.unwrap());
+            } else if package.requirement.kind == packages::PackageType::Source
+                && packages::TOOLCHAIN.contains(&package.requirement.name.as_str())
+            {
+                self.toolchain_packages.push(package);
             } else {
                 self.packages.push(package);
-            }
-        }
-        self.toolchain_packages.clear();
-        if self.std_type == Some(crate::project::StdType::None) {
-            return Ok(());
-        }
-        for name in ["c_std", "system", "std"] {
-            if self.packages.iter().any(|p| p.requirement.name == name) {
-                continue;
-            }
-            if registry
-                .packages
-                .iter()
-                .any(|p| p.name == name && p.version == env!("CARGO_PKG_VERSION"))
-            {
-                let requirement = crate::packages::Requirement {
-                    name: name.into(),
-                    version: env!("CARGO_PKG_VERSION").into(),
-                    kind: crate::packages::PackageType::Source,
-                    link_type: None,
-                };
-                for package in registry.resolve(
-                    &self.package_root,
-                    &[requirement],
-                    self.std_mode(),
-                    &self.triplet,
-                )? {
-                    if !self
-                        .toolchain_packages
-                        .iter()
-                        .any(|p| p.requirement.name == package.requirement.name)
-                    {
-                        self.toolchain_packages.push(package);
-                    }
-                }
             }
         }
         Ok(())
@@ -569,16 +535,12 @@ impl PathResolver {
             .chain(&self.toolchain_packages)
             .find(|p| p.requirement.name == *first);
         if let Some(package) = package {
-            let permitted = self
-                .toolchain_packages
-                .iter()
-                .any(|p| p.requirement.name == *first)
-                || owner
-                    .map(|owner| {
-                        owner.requirement.name == *first
-                            || owner.package.requires.iter().any(|r| r.name == *first)
-                    })
-                    .unwrap_or_else(|| self.requirements.iter().any(|r| r.name == *first));
+            let permitted = owner
+                .map(|owner| {
+                    owner.requirement.name == *first
+                        || owner.package.requires.iter().any(|r| r.name == *first)
+                })
+                .unwrap_or_else(|| self.requirements.iter().any(|r| r.name == *first));
             if !permitted {
                 return Err(format!(
                     "Package {first} is not a direct dependency of this module"

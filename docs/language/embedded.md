@@ -28,7 +28,6 @@ Embedded = true
 Board = "Board.toml"
 Cpu = "cortex-m3"
 Triplet = "thumbv7m-none-eabi"
-Std = "None"
 
 [[Project.Targets]]
 Name = "probe"
@@ -38,7 +37,7 @@ Entry = "src/main.mml"
 
 - `Embedded`、`Triplet`、`Cpu` 和板级文件由整个项目共享。所有目标都必须是 `bin`，目标表中不能再写 `Triplet`。多个固件可以各自指定 `Entry`。
 - 自动启动支持 `thumbv7m-none-eabi` 和 `thumbv7em-none-eabi` 两种软浮点目标。请按芯片选择 CPU。
-- `Std = "None"` 用于无标准库工程。外设驱动可写成项目内模块，例如在 `src/gpio.mml` 中定义并导出函数，在入口用 `import gpio;` 引入。内建能力仍需显式导入，例如 `import std::mem;`。裸机程序不要假设存在控制台、堆或操作系统服务。
+- 无标准库目标省略 `Requires` 即可。外设驱动可写成项目内模块，例如在 `src/gpio.mml` 中定义并导出函数，在入口用 `import gpio;` 引入。内建能力仍需显式导入，例如 `import std::mem;`。裸机程序不要假设存在控制台、堆或操作系统服务。
 
 ## 复位后执行什么
 

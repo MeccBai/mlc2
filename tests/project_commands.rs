@@ -49,7 +49,7 @@ Entry = "entry.mml"
     let check = |args: &[&str], diagnostic: &str| {
         let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
             .current_dir(root.path())
-            .env("MLC", root.path())
+            .env("MLC", support::library())
             .args(args)
             .output()
             .unwrap();
@@ -94,6 +94,7 @@ Version="1.0.0"
 Name="logos"
 Entry="generator.mml"
 Type="driver"
+Requires = [{ Name="std", Version="Latest", Type="Source" }]
 "#,
     )
     .unwrap();
@@ -188,6 +189,10 @@ fn init_creates_a_valid_project_and_never_overwrites_existing_files() {
     let project = root.path().join("demo");
     let config = ProjectFile::load(&project).unwrap().unwrap();
     assert_eq!(config.project.name, "demo");
+    assert_eq!(
+        config.project.targets[0].requires,
+        mlc_builder::packages::default_requirements()
+    );
     assert_eq!(config.project.targets[0].entry, Path::new("src/main.mml"));
     assert_eq!(
         config.project.targets[0].profile,
@@ -372,6 +377,7 @@ Type="Driver"
 Name="make"
 Entry="make.mml"
 Type="driver"
+Requires = [{ Name="std", Version="Latest", Type="Source" }]
 "#,
     )
     .unwrap();

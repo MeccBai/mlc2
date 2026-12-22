@@ -20,7 +20,6 @@ pub(super) fn run(cwd: &Path, project: &Path) -> Result<i32, String> {
             linker_script: None,
             cpu: None,
             mode: None,
-            std_type: None,
             lib_dirs: None,
             lib_cache_dir: None,
             triplet: None,
@@ -30,9 +29,8 @@ pub(super) fn run(cwd: &Path, project: &Path) -> Result<i32, String> {
             targets: vec![Target {
                 strict: false,
                 public: vec![],
-                requires: vec![],
+                requires: mlc_builder::packages::default_requirements(),
                 mode: None,
-                std_type: None,
                 lib_dirs: None,
                 lib_cache_dir: None,
                 triplet: None,

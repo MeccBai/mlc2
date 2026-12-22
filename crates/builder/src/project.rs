@@ -41,31 +41,6 @@ impl BuildMode {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum StdType {
-    Debug,
-    Release,
-    #[serde(alias = "None")]
-    None,
-}
-impl StdType {
-    pub const fn for_mode(mode: BuildMode) -> Self {
-        if mode.optimized() {
-            Self::Release
-        } else {
-            Self::Debug
-        }
-    }
-    pub const fn mode(self) -> BuildMode {
-        match self {
-            Self::Debug => BuildMode::Debug,
-            Self::Release => BuildMode::Release,
-            Self::None => BuildMode::Default,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
 pub struct ProjectFile {
@@ -121,8 +96,6 @@ impl SafeProfiles {
 pub struct Project {
     #[serde(default)]
     pub mode: Option<BuildMode>,
-    #[serde(default, rename = "Std", alias = "std_type")]
-    pub std_type: Option<StdType>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub embedded: bool,
     pub startup: Option<PathBuf>,
@@ -152,8 +125,6 @@ pub struct Target {
     pub requires: Vec<crate::packages::Requirement>,
     #[serde(default)]
     pub mode: Option<BuildMode>,
-    #[serde(default, rename = "Std", alias = "std_type")]
-    pub std_type: Option<StdType>,
     #[serde(default)]
     pub lib_dirs: Option<Vec<PathBuf>>,
     #[serde(default)]

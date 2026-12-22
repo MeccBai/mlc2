@@ -192,7 +192,17 @@ Release 自动进行跨模块优化，无需设置 LTO。发布 Release 静态�
 
 构建目录按模式隔离：对象为 `build/objects/<mode>/<triplet>/`，IR 为 `build/ll/<mode>/<triplet>/`，最终产物为 `build/<mode>/main.exe`（PDB 同目录）。`-o` 替换整个 build 根目录。
 
-标准库构建模式默认随项目模式选择。可在项目或 target 设置 Std = "debug"、"release" 或 "None"，target 优先。"None" 关闭自动引入标准库。
+项目只加载目标 `Requires` 声明的包及其依赖。旧字段 `Std` 和 `std_type` 会报错。无标准库目标可以省略这些依赖，内建模块仍可显式导入。`mlc init` 默认在目标下写入以下配置，单文件构建和独立文件 LSP 使用相同的默认依赖。
+
+```toml
+Requires = [
+    { Name = "std", Version = "Latest", Type = "Source" },
+    { Name = "c_std", Version = "Latest", Type = "Source" },
+    { Name = "system", Version = "Latest", Type = "Source" },
+]
+```
+
+所有包均可用 `Latest` 选择本地已登记的最高稳定语义版本，找不到时直接报错。需要固定版本时写完整版本号。工具链源码缓存按优化模式共享，Default 和 Debug 使用 Debug，Release 和 RelWithInfo 使用 Release。
 
 通用固定宽度 C 声明可使用 `mlc symbols portable.h --triplet universal --module c_std::portable`，由 `mlc setup` 写入包内声明缓存。这不会放宽头文件语法限制；ABI 不同的接口仍必须绑定具体 triplet。新增常用 C API 的模块和限制见 [c_std](c_std.md)。
 

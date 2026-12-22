@@ -32,8 +32,6 @@ pub struct Cli {
     pub package_identity: Option<(PathBuf, String)>,
     #[arg(skip)]
     pub package_ctfe_max_time: Option<std::time::Duration>,
-    #[arg(skip)]
-    pub package_std_type: Option<mlc_builder::project::StdType>,
     /// Emit one JSON result instead of human-readable output.
     #[arg(long, global = true)]
     pub json: bool,

@@ -72,9 +72,6 @@ pub(super) fn prepare(
     if let Some(max_time) = cli.package_ctfe_max_time {
         paths.ctfe_max_time = max_time;
     }
-    if cli.package_std_type.is_some() {
-        paths.std_type = cli.package_std_type;
-    }
     paths.configure_output(output_root.clone(), mode);
     if let Some(requirements) = &cli.package_requires {
         paths.requirements = requirements.clone();

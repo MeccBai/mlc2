@@ -578,6 +578,11 @@ OutputDir = "build"
 Name = "{name}"
 Type = "bin"
 Entry = "src/main.mml"
+Requires = [
+    {{ Name = "std", Version = "Latest", Type = "Source" }},
+    {{ Name = "c_std", Version = "Latest", Type = "Source" }},
+    {{ Name = "system", Version = "Latest", Type = "Source" }},
+]
 "#
     );
     Ok(Project {

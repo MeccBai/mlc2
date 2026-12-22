@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+semver = "1"
 rayon.workspace = true
 mlc_manifest.workspace = true
 ffi_parser.workspace = true

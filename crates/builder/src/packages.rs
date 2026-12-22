@@ -1,4 +1,4 @@
-//! Installed package catalogue and exact-version target requirements.
+//! Installed package catalogue and target requirements.
 use crate::project::BuildMode;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -43,6 +43,19 @@ pub struct Requirement {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link_type: Option<LinkType>,
 }
+pub(crate) const TOOLCHAIN: [&str; 3] = ["std", "c_std", "system"];
+
+pub fn default_requirements() -> Vec<Requirement> {
+    TOOLCHAIN
+        .map(|name| Requirement {
+            name: name.into(),
+            version: "Latest".into(),
+            kind: PackageType::Source,
+            link_type: None,
+        })
+        .into()
+}
+
 impl<'de> Deserialize<'de> for Requirement {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
@@ -57,7 +70,9 @@ impl<'de> Deserialize<'de> for Requirement {
         }
         let raw = Raw::deserialize(d)?;
         component(&raw.name).map_err(serde::de::Error::custom)?;
-        version(&raw.version).map_err(serde::de::Error::custom)?;
+        if raw.version != "Latest" {
+            version(&raw.version).map_err(serde::de::Error::custom)?;
+        }
         if raw.kind != PackageType::Source && raw.link_type.is_some() {
             return Err(serde::de::Error::custom(
                 "LinkType is only valid for Type = Source; Static and Shared have fixed linkage",
@@ -310,6 +325,22 @@ impl Registry {
         } else {
             (mode, triplet)
         };
+        let mut exact;
+        let r = if r.version == "Latest" {
+            let latest = self
+                .packages
+                .iter()
+                .filter(|p| p.name == r.name)
+                .filter_map(|p| semver::Version::parse(&p.version).ok())
+                .filter(|v| v.pre.is_empty())
+                .max()
+                .ok_or_else(|| format!("No stable version installed for package {}", r.name))?;
+            exact = r.clone();
+            exact.version = latest.to_string();
+            &exact
+        } else {
+            r
+        };
         let identity = (r.version.clone(), r.kind, r.linkage());
         if let Some(previous) = versions.get(&r.name) {
             if previous != &identity {
@@ -469,6 +500,36 @@ mod tests {
             "obsolete root catalogue"
         );
     }
+    #[test]
+    fn latest_uses_numeric_order_and_resolves_to_an_exact_version() {
+        let root = tempfile::tempdir().unwrap();
+        let mut registry = Registry { packages: vec![] };
+        let req: Requirement =
+            toml::from_str("Name='lib'\nVersion='Latest'\nType='Source'").unwrap();
+        let resolve = |registry: &Registry| {
+            registry.resolve(
+                root.path(),
+                std::slice::from_ref(&req),
+                BuildMode::Debug,
+                "host",
+            )
+        };
+        assert!(resolve(&registry).is_err());
+        for version in ["1.10.0", "1.9.9"] {
+            registry.packages.push(
+                toml::from_str(&format!("Name='lib'\nVersion='{version}'\n[Source]")).unwrap(),
+            );
+            fs::create_dir_all(
+                root.path()
+                    .join("packages/lib")
+                    .join(version)
+                    .join("source"),
+            )
+            .unwrap();
+        }
+        assert_eq!(resolve(&registry).unwrap()[0].requirement.version, "1.10.0");
+    }
+
     #[test]
     fn validates_requirement_linkage() {
         let source: Requirement =

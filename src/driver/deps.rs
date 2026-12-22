@@ -143,7 +143,17 @@ impl Dependencies {
             .packages
             .iter()
             .chain(&paths.toolchain_packages)
-            .map(|p| (&p.root, &p.symbols, &p.library, &p.runtime, p.profile))
+            .map(|p| {
+                (
+                    &p.root,
+                    &p.symbols,
+                    &p.library,
+                    &p.runtime,
+                    p.profile,
+                    &p.package.requires,
+                    &p.package.public,
+                )
+            })
             .collect::<Vec<_>>();
         let roots = if let Some((root, name)) = &paths.package_identity {
             mlc_builder::packages::module_inputs(root, name, &paths.triplet)?
@@ -163,7 +173,7 @@ impl Dependencies {
             paths.ctfe_max_time,
             &paths.lib_cache,
             &paths.lib_fallback,
-            packages,
+            (&paths.requirements, packages),
         ))?;
         let path = paths.build_root.join(mlc_manifest::DEPS_FILE);
         let previous = storage::read(&path)?
@@ -202,7 +212,11 @@ impl Dependencies {
                 source,
                 w.span.clone(),
             );
-            crate::output::source_warning(paths.strict && w.project_source, diagnostic, &mut errors);
+            crate::output::source_warning(
+                paths.strict && w.project_source,
+                diagnostic,
+                &mut errors,
+            );
         }
         if !errors.is_empty() {
             return Err(mlc_diagnostic::Report::new(errors));

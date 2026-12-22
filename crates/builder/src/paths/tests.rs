@@ -88,8 +88,7 @@ fn standard_package_mode_follows_source_origin() {
         &GlobalConfig::default(),
     )
     .unwrap();
-    paths.std_type = Some(StdType::Debug);
-    paths.configure_output(project.join("out"), BuildMode::Release);
+    paths.configure_output(project.join("out"), BuildMode::Default);
     let package: packages::Package = toml::from_str(concat!(
         "Name='std'\nVersion='",
         env!("CARGO_PKG_VERSION"),
@@ -118,7 +117,7 @@ fn standard_package_mode_follows_source_origin() {
         .unwrap()
         .join("atomic.mml");
     let installed = library.canonicalize().unwrap().join("atomic.mml");
-    assert_eq!(paths.source_mode(&local), BuildMode::Release);
+    assert_eq!(paths.source_mode(&local), BuildMode::Default);
     assert_eq!(paths.source_mode(&installed), BuildMode::Debug);
     assert_eq!(
         paths.artifact_stems(&local, "std::atomic").unwrap().len(),

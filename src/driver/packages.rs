@@ -22,7 +22,6 @@ fn library_cli(
     child.command = Commands::Build { target: None };
     child.package_requires = Some(requires);
     child.package_ctfe_max_time = Some(paths.ctfe_max_time);
-    child.package_std_type = paths.std_type;
     child.package_identity = Some((source_root.to_owned(), name.into()));
     child.output = Some(output);
     child.triplet = Some(paths.triplet.clone());

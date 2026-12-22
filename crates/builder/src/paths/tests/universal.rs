@@ -69,6 +69,7 @@ fn obsolete_installation_directories_are_not_searched() {
     )
     .unwrap();
     paths.package_root = root.path().to_owned();
+    paths.requirements.clear();
     paths.resolve_packages().unwrap();
     let error = BuildPlan::discover_with_paths(&root.path().join("main.mml"), &paths)
         .unwrap_err()
@@ -115,6 +116,7 @@ fn package_declarations_use_portable_inputs_and_target_overrides() {
     )
     .unwrap();
     paths.package_root = root.path().to_owned();
+    paths.requirements.retain(|r| r.name == "c_std");
     paths.resolve_packages().unwrap();
     fs::write(
         root.path().join("main.mml"),

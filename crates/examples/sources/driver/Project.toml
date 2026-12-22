@@ -7,6 +7,11 @@ OutputDir = "build"
 Name = "app"
 Type = "bin"
 Entry = "main.mml"
+Requires = [
+    { Name = "std", Version = "Latest", Type = "Source" },
+    { Name = "c_std", Version = "Latest", Type = "Source" },
+    { Name = "system", Version = "Latest", Type = "Source" },
+]
 
 [[Project.Targets.Requires]]
 Name = "names"
@@ -17,3 +22,8 @@ Version = "1.0.0"
 Name = "names"
 Type = "driver"
 Entry = "names.mml"
+Requires = [
+    { Name = "std", Version = "Latest", Type = "Source" },
+    { Name = "c_std", Version = "Latest", Type = "Source" },
+    { Name = "system", Version = "Latest", Type = "Source" },
+]

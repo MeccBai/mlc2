@@ -36,7 +36,7 @@ fn modes_share_only_the_selected_package_std_variant() {
     )
     .unwrap();
     fs::write(root.join("config.toml"), "").unwrap();
-    let project = "[Project]\nName='layout'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='app'\nEntry='main.mml'\nType='bin'\n";
+    let project = "[Project]\nName='layout'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='app'\nEntry='main.mml'\nType='bin'\nRequires=[{Name='std',Version='Latest',Type='Source'}]\n";
     fs::write(root.join("Project.toml"), project).unwrap();
     let mut stamps = std::collections::HashMap::new();
     for (mode, std_mode) in [
@@ -78,25 +78,10 @@ fn modes_share_only_the_selected_package_std_variant() {
             assert_eq!(previous, stamp);
         }
     }
-    fs::write(
-        root.join("Project.toml"),
-        project.replace("OutputDir='build'", "OutputDir='build'\nstd_type='release'"),
-    )
-    .unwrap();
-    invoke(
-        root,
-        &["build", "app", "--debug", "--config", "config.toml"],
-    );
-    let release = root
-        .join("packages/std")
-        .join(version)
-        .join("source/.compiled/objects/release")
-        .join(triplet)
-        .join("std.obj");
-    assert_eq!(
-        fs::metadata(release).unwrap().modified().unwrap(),
-        stamps["release"]
-    );
+    for key in ["Std", "std_type"] {
+        let invalid = format!("{project}{key}='release'\n");
+        assert!(toml::from_str::<mlc_builder::project::ProjectFile>(&invalid).is_err());
+    }
     assert!(!root.join("lib").exists());
     assert!(!root.join("objects").exists());
 }

@@ -718,6 +718,7 @@ dependencies = [
  "mlc_syntax",
  "rayon",
  "rmp-serde",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",
