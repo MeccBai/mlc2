@@ -1,7 +1,7 @@
 use super::*;
 use mlc_builder::{plan::TargetIndex, project::SafeConfig, timing::Timer};
 use mlc_codegen::{CodegenConfig, IrGenerator, func::SymbolIr};
-use mlc_core::ast::{Function, linear::Callable};
+use mlc_semantic::ast::{Function, linear::Callable};
 
 #[derive(Clone, Copy)]
 pub(super) struct OutputPlan<'a> {
@@ -63,7 +63,7 @@ impl OutputPlan<'_> {
             .filter_map(|target| {
                 let name = match &target.input {
                     TargetInput::Source { .. } => {
-                        Some(mlc_core::ast::symbol_name::SymbolName::module_initializer(
+                        Some(mlc_semantic::ast::symbol_name::SymbolName::module_initializer(
                             &target.module_name,
                         ))
                     }

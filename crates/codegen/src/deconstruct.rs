@@ -7,6 +7,7 @@ use crate::ast::{
     symbols::PackageSymbolTable,
     types::{CompileType, UnitType, unit_type::resource::DropAction},
 };
+use mlc_semantic::ast::ops::*;
 mod policy;
 #[path = "deconstruct/resource.rs"]
 mod resource;
@@ -125,7 +126,7 @@ impl IrGenerator {
     /// Emit an addressable release callback for a concrete owner.
     pub(super) fn release_thunk(
         &mut self,
-        adapter: mlc_core::ast::linear::ReleaseAdapter,
+        adapter: mlc_semantic::ast::linear::ReleaseAdapter,
         name: &IrValue,
         package: &PackageSymbolTable,
     ) {
@@ -138,7 +139,7 @@ impl IrGenerator {
         .unwrap();
         let mut next = 1;
         let slot = if let Some(count_field) = adapter.count_field {
-            let bits = crate::ast::types::TypeLookup::target_layout(package).ptr_size * 8;
+            let bits = mlc_type::Lookup::target_layout(package).ptr_size * 8;
             writeln!(
                 self.auxiliary_ir,
                 "  %r1 = alloca {{ ptr, i{bits} }}

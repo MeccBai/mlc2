@@ -1,6 +1,6 @@
 use super::*;
 use crate::instruction::{Condition, Operator};
-use mlc_core::ast::types::TypeLookup;
+use mlc_type::Lookup;
 
 impl IrGenerator {
     pub(super) fn drop_resource_elements(

@@ -1,13 +1,14 @@
 //! Resolved facts that are part of the public contract but absent from syntax.
 use super::{GlobalSignatures, Purity, semantic_hash};
-use mlc_core::ast::{config::FileId, linear::ConstantData, symbols::PackageSymbolTable};
+use mlc_semantic::ast::ops::*;
+use mlc_semantic::ast::{config::FileId, linear::ConstantData, symbols::PackageSymbolTable};
 use serde::{Deserialize, Serialize};
 
 /// Flattened into Symbols to retain the existing artifact keys and hash inputs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct InterfaceSummary {
-    pub using_table: mlc_core::ast::symbols::UsingTable,
+    pub using_table: mlc_semantic::ast::symbols::UsingTable,
     pub purity: Purity,
     pub ctfe_eligibility: std::collections::BTreeMap<String, bool>,
     pub global_signatures: GlobalSignatures,

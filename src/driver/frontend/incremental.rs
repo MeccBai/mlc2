@@ -4,7 +4,7 @@ use mlc_builder::{
     artifacts::{self, DependencyHash, Manifest, content_hash, semantic_hash},
     plan::{BuildPlan, TargetInput},
 };
-use mlc_core::ast::symbol_name::SymbolName;
+use mlc_semantic::ast::symbol_name::SymbolName;
 use mlc_diagnostic::Diagnostic;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -168,12 +168,12 @@ impl Session {
 
     pub fn restore_summary(
         &self,
-        package: &mut mlc_core::ast::symbols::PackageSymbolTable,
+        package: &mut mlc_semantic::ast::symbols::PackageSymbolTable,
         id: usize,
     ) {
         self.state.files[id]
             .summary
-            .install(package, mlc_core::ast::config::FileId::from_target(id));
+            .install(package, mlc_semantic::ast::config::FileId::from_target(id));
     }
 
     pub fn record_summary(&mut self, id: usize, summary: artifacts::InterfaceSummary) {
@@ -319,7 +319,7 @@ impl Session {
         )
     }
 
-    pub fn record(&mut self, id: usize, ast: &mlc_core::ast::AbstractSyntaxTree) {
+    pub fn record(&mut self, id: usize, ast: &mlc_semantic::ast::AbstractSyntaxTree) {
         if self.path.is_none() {
             return;
         }

@@ -1,7 +1,7 @@
 //! Host ABI bridges. Requests contain offsets, never process pointers.
 use super::*;
 use mlc_codegen::func::ParameterMode;
-use mlc_core::ast::{arena::FuncIndex, linear::ConstantData};
+use mlc_semantic::ast::{arena::FuncIndex, linear::ConstantData};
 use std::fmt::Write;
 
 #[derive(Clone, Serialize, Deserialize)]

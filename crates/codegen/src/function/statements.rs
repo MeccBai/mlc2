@@ -1,6 +1,7 @@
 use super::*;
 use crate::ast::types::{CompileType, base_type::DataType};
 use crate::instruction::Cast;
+use mlc_semantic::ast::ops::*;
 
 impl FunctionGenerator<'_> {
     pub(super) fn statements(&mut self, statements: &[Stmt]) {
@@ -76,7 +77,7 @@ impl FunctionGenerator<'_> {
             }
             Stmt::Evaluate(expression) => {
                 // A discarded call still owns its result, even without a binding.
-                use mlc_core::ast::linear::ExprResult;
+                use mlc_semantic::ast::linear::ExprResult;
                 if let ExprResult::TypedValue(result) = self.expressions.result(*expression)
                     && result.ty.has_res(self.package)
                 {

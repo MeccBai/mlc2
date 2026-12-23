@@ -34,7 +34,7 @@ struct Expander<'a> {
     guard_divide: bool,
     source: Option<&'a crate::ast::config::Config>,
     strings: &'a super::memory::StringPool,
-    current_span: mlc_core::parser::out::Span,
+    current_span: mlc_semantic::parser::out::Span,
     next: usize,
     borrowed_temporaries: Vec<(TypeIndex, usize)>,
     symbols: &'a PackageSymbolTable,
@@ -62,8 +62,8 @@ impl Destination<'_> {
 impl IrGenerator {
     pub(super) fn emit_expression_range(
         start: usize,
-        body: &mlc_core::ast::linear::LinearBody,
-        range: mlc_core::ast::linear::Expr,
+        body: &mlc_semantic::ast::linear::LinearBody,
+        range: mlc_semantic::ast::linear::Expr,
         symbols: &PackageSymbolTable,
         bindings: &ExpressionBindings,
         strings: &super::memory::StringPool,
@@ -260,7 +260,7 @@ pub(super) fn scalar_literal(
         }
         LlvmType::Ptr => {
             let address: u128 = constant.value.parse().unwrap_or_else(|_| invalid());
-            let bits = mlc_core::ast::types::TypeLookup::target_layout(symbols).ptr_size * 8;
+            let bits = mlc_type::Lookup::target_layout(symbols).ptr_size * 8;
             IrValue::Val(format!("inttoptr (i{bits} {address} to ptr)"))
         }
         _ => {

@@ -103,7 +103,7 @@ impl IrGenerator {
             }
             if name == "__mlc_write_stderr" {
                 if self.remember_symbol(name.clone()) {
-                    let bits = crate::ast::types::TypeLookup::target_layout(package).ptr_size * 8;
+                    let bits = mlc_type::Lookup::target_layout(package).ptr_size * 8;
                     let (write, count_bits, result_bits) = if self.coff {
                         ("_write", 32, 32)
                     } else {
@@ -132,7 +132,7 @@ impl IrGenerator {
             }
             if let Some(template) = RUNTIME_DECLARATIONS.get(name.as_str()) {
                 if self.remember_symbol(name.clone()) {
-                    let bits = crate::ast::types::TypeLookup::target_layout(package).ptr_size * 8;
+                    let bits = mlc_type::Lookup::target_layout(package).ptr_size * 8;
                     let declaration = template.replace("{bits}", &bits.to_string());
                     let start = self.defines.len();
                     writeln!(self.defines, "{declaration}").expect("String write");

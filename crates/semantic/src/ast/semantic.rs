@@ -1,0 +1,211 @@
+//! Optional source index, collected before folding discards name references.
+use super::{
+    TypeIndex,
+    config::{FileId, SemanticRecorder},
+    symbols::Resolution,
+    types::{CompileType, TypeLookup},
+};
+use crate::ast::ops::*;
+use crate::ast::symbols::SymbolLookup;
+use crate::parser::out::Span;
+use std::sync::{Arc, Mutex};
+
+#[derive(Debug, Clone, Default)]
+pub struct SemanticIndex(Arc<Mutex<Vec<Occurrence>>>);
+
+impl PartialEq for SemanticIndex {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.snapshot() == other.snapshot()
+    }
+}
+impl Eq for SemanticIndex {}
+
+impl SemanticIndex {
+    pub fn snapshot(&self) -> Vec<Occurrence> {
+        self.0.lock().unwrap().clone()
+    }
+    pub(crate) fn push(&self, occurrence: Occurrence) {
+        self.0.lock().unwrap().push(occurrence);
+    }
+    pub(crate) fn append(&self, body: Self) {
+        let mut entries = std::mem::take(&mut *body.0.lock().unwrap());
+        self.0.lock().unwrap().append(&mut entries);
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Occurrence {
+    pub symbol: Option<String>,
+    pub span: Span,
+    pub ty: String,
+    pub kind: &'static str,
+    pub definition: Option<(FileId, Span)>,
+    pub parameters: Vec<(Span, String)>,
+}
+pub fn type_occurrence(
+    config: &dyn SemanticRecorder,
+    span: Span,
+    ty: TypeIndex,
+    symbols: &dyn SymbolLookup,
+) {
+    let Some(index) = config.semantic_index() else {
+        return;
+    };
+    if ty.is_empty() {
+        return;
+    }
+    let declaration = ty.unqualified_index(symbols);
+    let t = symbols.get_type(declaration);
+    let (kind, name) = match t {
+        CompileType::Unit(u) => (
+            if u.variant.is_some() { "type" } else { "class" },
+            Some(u.name.as_str()),
+        ),
+        CompileType::Enum(e) => ("enum", Some(e.name.as_str())),
+        _ => ("type", None),
+    };
+    let definition = name
+        .and_then(|name| {
+            symbols
+                .symbols_in(declaration.file_id())
+                .declaration_span(name.split('<').next().unwrap_or(name))
+        })
+        .map(|s| (declaration.file_id(), s));
+    index.push(Occurrence {
+        symbol: None,
+        span,
+        ty: display_type(ty, symbols),
+        kind,
+        definition,
+        parameters: vec![],
+    });
+}
+
+pub(super) fn value(
+    config: &dyn SemanticRecorder,
+    symbols: &dyn SymbolLookup,
+    span: crate::parser::out::Span,
+    ty: TypeIndex,
+    kind: &'static str,
+    declaration: Option<crate::parser::out::Span>,
+) {
+    if let Some(semantic) = config.semantic_index() {
+        semantic.push(Occurrence {
+            symbol: None,
+            span,
+            ty: display_type(ty, symbols),
+            kind,
+            definition: declaration.map(|span| (config.file_id(), span)),
+            parameters: vec![],
+        });
+    }
+}
+
+pub(super) fn property(
+    config: &dyn SemanticRecorder,
+    symbols: &dyn SymbolLookup,
+    span: Span,
+    name: &str,
+    projection: super::operand::Projection,
+) {
+    if let Some(semantic) = config.semantic_index() {
+        let CompileType::Unit(unit) = symbols.get_type(projection.owner).unqualified(symbols)
+        else {
+            unreachable!("checked property belongs to a unit");
+        };
+        semantic.push(Occurrence {
+            symbol: Some(format!("{}::{name}", unit.name)),
+            span,
+            ty: display_type(projection.ty, symbols),
+            kind: "property",
+            definition: None,
+            parameters: vec![],
+        });
+    }
+}
+
+/// Source-facing names omit module qualifiers; internal identity remains unchanged.
+pub fn short_name(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\0' {
+            continue;
+        }
+        if c.is_alphanumeric() || c == '_' {
+            let mut word = String::from(c);
+            while chars
+                .peek()
+                .is_some_and(|c| c.is_alphanumeric() || *c == '_')
+            {
+                word.push(chars.next().unwrap());
+            }
+            loop {
+                let mut look = chars.clone();
+                if look.next() != Some(':')
+                    || look.next() != Some(':')
+                    || !look
+                        .peek()
+                        .is_some_and(|c| c.is_alphanumeric() || *c == '_')
+                {
+                    break;
+                }
+                chars = look;
+                word.clear();
+                while chars
+                    .peek()
+                    .is_some_and(|c| c.is_alphanumeric() || *c == '_')
+                {
+                    word.push(chars.next().unwrap());
+                }
+            }
+            out.push_str(&word);
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+pub fn display_type(ty: TypeIndex, symbols: &(impl TypeLookup + ?Sized)) -> String {
+    if ty.is_empty() {
+        return "void".into();
+    }
+    short_name(
+        &symbols
+            .get_type(ty)
+            .without_immutability(symbols)
+            .format(symbols),
+    )
+}
+pub fn function_signature(
+    name: &str,
+    constant: bool,
+    generics: &[String],
+    params: &[(TypeIndex, String)],
+    returns: Option<TypeIndex>,
+    symbols: &(impl TypeLookup + ?Sized),
+) -> String {
+    let parameters = params
+        .iter()
+        .map(|(ty, name)| {
+            if name == "..." {
+                "...".into()
+            } else {
+                format!("{name}: {}", display_type(*ty, symbols))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let generic = if generics.is_empty() {
+        String::new()
+    } else {
+        format!("<{}>", generics.join(", "))
+    };
+    let returns = returns
+        .map(|ty| format!(" -> {}", display_type(ty, symbols)))
+        .unwrap_or_default();
+    format!(
+        "{}func {}{generic}({parameters}){returns}",
+        if constant { "const " } else { "" },
+        short_name(name)
+    )
+}

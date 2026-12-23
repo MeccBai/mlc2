@@ -163,3 +163,15 @@ impl Instruction {
         }
     }
 }
+
+pub mod capability;
+pub mod constraints;
+pub mod evaluate;
+pub mod flow;
+pub mod interface;
+pub mod predicate;
+pub mod proof;
+pub mod scopes;
+pub mod solver;
+pub mod specialize;
+pub mod verify;

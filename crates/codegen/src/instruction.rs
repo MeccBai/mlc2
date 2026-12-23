@@ -112,10 +112,10 @@ pub enum Cast {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DebugEvent {
-    Scope(Option<mlc_core::parser::out::Span>),
+    Scope(Option<mlc_semantic::parser::out::Span>),
     FunctionExit,
     Variable {
-        binding: mlc_core::ast::linear::VariableId,
+        binding: mlc_semantic::ast::linear::VariableId,
         value: TypedValue,
         address: bool,
         argument: Option<usize>,
@@ -125,14 +125,14 @@ pub enum DebugEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Instruction {
     Atomic {
-        op: mlc_core::ast::builtins::AtomicInstruction,
+        op: mlc_semantic::ast::builtins::AtomicInstruction,
         target: Option<usize>,
         bits: u32,
         pointer: IrValue,
         values: Vec<IrValue>,
     },
     Location {
-        span: mlc_core::parser::out::Span,
+        span: mlc_semantic::parser::out::Span,
         step_into: bool,
     },
     Debug(DebugEvent),
@@ -281,7 +281,7 @@ impl InstructionBuffer {
     pub fn write_with_locations(
         &self,
         output: &mut String,
-        locations: &mut Vec<(usize, mlc_core::parser::out::Span, bool)>,
+        locations: &mut Vec<(usize, mlc_semantic::parser::out::Span, bool)>,
         debug_events: &mut Vec<(usize, DebugEvent)>,
     ) {
         let mut current = None;

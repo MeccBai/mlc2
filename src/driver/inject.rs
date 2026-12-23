@@ -195,7 +195,7 @@ struct Invocation<'a> {
     module: &'a TempModule,
     source: &'a str,
     owner: &'a str,
-    usings: &'a mlc_core::ast::symbols::UsingTable,
+    usings: &'a mlc_semantic::ast::symbols::UsingTable,
     paths: &'a PathResolver,
 }
 impl Invocation<'_> {

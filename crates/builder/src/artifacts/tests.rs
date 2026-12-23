@@ -37,7 +37,7 @@ fn syntax_paths_distinguish_external_types_from_text_and_shadowed_aliases() {
 #[test]
 fn alias_hash_tracks_terminal_public_dependencies_only() {
     let table = |module: &TempModule| {
-        mlc_core::ast::symbols::UsingExpander::module(
+        mlc_semantic::ast::symbols::UsingExpander::module(
             "m",
             module.iter().map(|(item, _)| item),
             |_| None,

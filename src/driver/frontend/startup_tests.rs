@@ -1,6 +1,6 @@
 use super::*;
 use mlc_builder::plan::ImportResolver;
-use mlc_core::ast::symbol_name::SymbolName;
+use mlc_semantic::ast::symbol_name::SymbolName;
 
 #[test]
 fn static_initializers_follow_dependencies_and_run_only_once() {

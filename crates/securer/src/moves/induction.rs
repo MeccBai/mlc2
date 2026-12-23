@@ -1,6 +1,6 @@
 //! Prove that a simple loop indexes a different element on each iteration.
 
-use mlc_core::ast::{
+use mlc_semantic::ast::{
     TypeIndex,
     linear::{Expr, ExprInst, ExprResult, LinearBody, Stmt, TempId, VariableId},
     types::TypeLookup,
@@ -124,7 +124,7 @@ fn result_type(result: &ExprResult) -> Option<TypeIndex> {
         ExprResult::Variable { id, .. } | ExprResult::Global { id, .. } => Some(id.ty),
         ExprResult::Const { literal, .. }
         | ExprResult::ConstantData {
-            value: mlc_core::ast::linear::ConstantData::Scalar(literal),
+            value: mlc_semantic::ast::linear::ConstantData::Scalar(literal),
             ..
         } => Some(literal.ty),
         ExprResult::TypedPlace(id) | ExprResult::TypedValue(id) => Some(id.ty),

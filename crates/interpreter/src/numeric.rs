@@ -1,10 +1,11 @@
 use crate::{EvalError, Interpreter, Value};
-use mlc_core::ast::{
+use mlc_eval::scalar::{Number, float_bits, float_text, wrap};
+use mlc_semantic::ast::ops::*;
+use mlc_semantic::ast::{
     TypeIndex,
     operand::ConstValue,
     types::{BaseType, CompileType, base_type::DataType},
 };
-use mlc_core::constant_eval::scalar::{Number, float_bits, float_text, wrap};
 use mlc_syntax::operators::Operator;
 
 impl Interpreter<'_> {
@@ -113,9 +114,14 @@ impl Interpreter<'_> {
         let right = right.scalar_value()?;
         let base = self.scalar_type(left.ty)?;
         if op.is_comparison() && base.data_type() != DataType::Boolean {
-            let result = left
-                .compare_numeric(op, &right, base, self.scalar_type(right.ty)?)
-                .ok_or(EvalError::Invalid("invalid numeric comparison"))?;
+            let result = mlc_eval::compare_numeric(
+                &left.value,
+                op,
+                &right.value,
+                base,
+                self.scalar_type(right.ty)?,
+            )
+            .ok_or(EvalError::Invalid("invalid numeric comparison"))?;
             return Ok(self.boolean(result));
         }
         if base.data_type() == DataType::Float {
@@ -128,15 +134,14 @@ impl Interpreter<'_> {
                 float_value(
                     left.ty,
                     base,
-                    mlc_core::constant_eval::float_operation(op, a as f32, b as f32)
+                    mlc_eval::float_operation(op, a as f32, b as f32)
                         .map_err(EvalError::Unsupported)? as f64,
                 )
             } else {
                 float_value(
                     left.ty,
                     base,
-                    mlc_core::constant_eval::float_operation(op, a, b)
-                        .map_err(EvalError::Unsupported)?,
+                    mlc_eval::float_operation(op, a, b).map_err(EvalError::Unsupported)?,
                 )
             };
         }
@@ -147,8 +152,7 @@ impl Interpreter<'_> {
         }
         let result = match op {
             Add | Subtract | Multiply | Divide | Remainder => {
-                mlc_core::constant_eval::checked_integer(op, a, b, base)
-                    .map_err(EvalError::Undefined)?
+                mlc_eval::checked_integer(op, a, b, base).map_err(EvalError::Undefined)?
             }
             BitAnd => a & b,
             BitOr => a | b,

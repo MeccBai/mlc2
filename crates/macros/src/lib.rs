@@ -1,6 +1,6 @@
 //! Macro expansion is a syntax-to-syntax phase, before runtime semantic analysis.
-use mlc_core::ast::builtins::BuiltinModule;
-use mlc_core::ast::symbols::UsingTable;
+use mlc_semantic::ast::builtins::BuiltinModule;
+use mlc_semantic::ast::symbols::UsingTable;
 use mlc_syntax::{lexer::LineTable, parser::out::*};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;

@@ -2,7 +2,7 @@
 mod evaluation;
 mod reachability;
 use crate::project::SafeConfig;
-use mlc_core::ast::{Function, config::FileId, symbols::PackageSymbolTable};
+use mlc_semantic::ast::{Function, config::FileId, symbols::PackageSymbolTable};
 use mlc_diagnostic::{Diagnostic, Report};
 pub use reachability::{is_instance, reachable};
 use std::{path::Path, sync::Arc};
@@ -38,7 +38,7 @@ pub fn prepare_function(
     }
 }
 
-fn apply_guards(body: &mut mlc_core::ast::linear::LinearBody, file: FileId, safe: SafeConfig) {
+fn apply_guards(body: &mut mlc_semantic::ast::linear::LinearBody, file: FileId, safe: SafeConfig) {
     body.guard_divide = safe.divide;
     body.source_file = Some(file);
     if safe.array_bounds {

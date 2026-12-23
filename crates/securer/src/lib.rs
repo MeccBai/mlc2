@@ -5,7 +5,7 @@ pub use moves::borrow::carries;
 
 use std::fmt;
 
-use mlc_core::ast::{
+use mlc_semantic::ast::{
     linear::{ExprInst, GlobalInitializers, Intrinsic, LinearBody},
     types::{CompileType, TypeLookup},
 };
@@ -93,7 +93,10 @@ impl fmt::Display for SafetyError {
 
 impl std::error::Error for SafetyError {}
 
-pub fn check(body: &LinearBody, symbols: &dyn TypeLookup) -> Result<(), SafetyError> {
+pub fn check(
+    body: &LinearBody,
+    symbols: &dyn mlc_semantic::ast::linear::CallLookup,
+) -> Result<(), SafetyError> {
     check_array_indices(body, symbols)?;
     moves::check(body, symbols)?;
     moves::borrow::check(body, symbols)

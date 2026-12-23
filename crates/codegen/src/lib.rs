@@ -4,9 +4,10 @@ pub use func::SymbolIr;
 
 #[cfg(test)]
 pub use mlc_builder::llvm;
-pub use mlc_core::ast;
+pub use mlc_semantic::ast;
 pub use mlc_syntax::{lexer, parser};
 
+use mlc_type::VariantLayout;
 use std::collections::HashSet;
 
 use crate::ast::arena::TypeIndex;
@@ -18,7 +19,7 @@ use crate::ast::{
 
 pub mod func;
 pub mod value;
-use mlc_core::ast::types;
+use mlc_semantic::ast::types;
 pub use value::LlvmValue;
 mod debug;
 mod deconstruct;

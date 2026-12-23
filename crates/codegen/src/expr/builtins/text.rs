@@ -4,11 +4,11 @@ use crate::instruction::Condition;
 impl Expander<'_> {
     pub(super) fn str_operation(
         &mut self,
-        op: mlc_core::ast::linear::Intrinsic,
+        op: mlc_semantic::ast::linear::Intrinsic,
         args: impl Iterator<Item = Lowered>,
     ) -> Lowered {
         use crate::memory::string_ops::{STR_AT, STR_EQ, STR_VIEW};
-        use mlc_core::ast::linear::Intrinsic;
+        use mlc_semantic::ast::linear::Intrinsic;
         let (name, ty) = match op {
             Intrinsic::StrEq => (STR_EQ, LlvmType::Int(1)),
             Intrinsic::StrAt => (STR_AT, LlvmType::Int(8)),

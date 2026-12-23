@@ -9,7 +9,8 @@ use super::{
 };
 use crate::ast::{Function, arena::TypeIndex, symbols::PackageSymbolTable};
 use crate::func::SymbolIr;
-use mlc_core::{
+use mlc_semantic::ast::ops::*;
+use mlc_semantic::{
     ast::linear::{Expr, Stmt, VariableId},
     parser::out::Span,
 };
@@ -46,7 +47,7 @@ struct LoopTarget {
 
 pub struct FunctionGenerator<'a> {
     package: &'a PackageSymbolTable,
-    expressions: &'a mlc_core::ast::linear::LinearBody,
+    expressions: &'a mlc_semantic::ast::linear::LinearBody,
     strings: super::memory::StringPool,
     abi: LlvmFunc,
     next_reg: usize,
@@ -81,7 +82,7 @@ impl<'a> FunctionGenerator<'a> {
 
     pub(super) fn lower(
         function: &'a Function,
-        eir: &'a mlc_core::ast::linear::LinearBody,
+        eir: &'a mlc_semantic::ast::linear::LinearBody,
         package: &'a PackageSymbolTable,
         debug: bool,
         strings: &super::memory::StringPool,
@@ -127,7 +128,7 @@ impl<'a> FunctionGenerator<'a> {
     fn generate_parts(
         mut abi: LlvmFunc,
         params: &[(TypeIndex, String)],
-        eir: &'a mlc_core::ast::linear::LinearBody,
+        eir: &'a mlc_semantic::ast::linear::LinearBody,
         package: &'a PackageSymbolTable,
         debug: bool,
         strings: &super::memory::StringPool,
@@ -157,7 +158,7 @@ impl<'a> FunctionGenerator<'a> {
     fn new(
         abi: LlvmFunc,
         package: &'a PackageSymbolTable,
-        expressions: &'a mlc_core::ast::linear::LinearBody,
+        expressions: &'a mlc_semantic::ast::linear::LinearBody,
     ) -> Self {
         Self {
             next_reg: abi.parameters().count(),

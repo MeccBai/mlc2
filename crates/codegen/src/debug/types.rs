@@ -3,8 +3,10 @@ use crate::ast::{
     Function, TypeIndex,
     linear::ConstantData,
     symbols::PackageSymbolTable,
-    types::{CompileType, TypeLookup, base_type::DataType},
+    types::{CompileType, base_type::DataType},
 };
+use mlc_semantic::ast::ops::*;
+use mlc_type::{Lookup, VariantLayout};
 
 impl DebugInfoBuilder {
     pub(super) fn debug_type(

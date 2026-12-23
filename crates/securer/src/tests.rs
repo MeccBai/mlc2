@@ -1,5 +1,5 @@
 use super::*;
-use mlc_core::ast::{
+use mlc_semantic::ast::{
     AbstractSyntaxTree, Config, Function, TypeIndex, config::FileId, symbols::PackageSymbolTable,
 };
 use mlc_diagnostic::{error::ErrorHandle, warning::WarningHandle};
@@ -19,7 +19,7 @@ fn analyze(source: &str) -> Result<LinearBody, SafetyError> {
     let mut ast = AbstractSyntaxTree::new(config, module.unwrap(), Default::default());
     let mut symbols = PackageSymbolTable::new();
     if source.contains("import std::mem;") {
-        let builtin = mlc_core::ast::builtins::BuiltinModule::Mem;
+        let builtin = mlc_semantic::ast::builtins::BuiltinModule::Mem;
         let mut config = Config::new(
             FileId::from_target(1),
             vec![],
@@ -28,7 +28,7 @@ fn analyze(source: &str) -> Result<LinearBody, SafetyError> {
             ErrorHandle::new(builtin.name().into()),
             WarningHandle::new(builtin.name().into()),
         );
-        config.builtin_module = Some(builtin);
+        config.set_builtin_module(Some(builtin));
         AbstractSyntaxTree::new(config, builtin.declarations(), Default::default())
             .export(&mut symbols);
         symbols.set_imports(FileId::from_target(0), [FileId::from_target(1)]);
@@ -140,7 +140,7 @@ fn reference_returns_follow_the_returned_value() {
 
 #[test]
 fn global_initializers_cannot_move_from_global_storage() {
-    use mlc_core::ast::linear::{ExprResult, OperandInput, OperandSource, Transfer, VariableId};
+    use mlc_semantic::ast::linear::{ExprResult, OperandInput, OperandSource, Transfer, VariableId};
 
     let span = (0..1).into();
     let ty = TypeIndex::empty();
@@ -167,14 +167,14 @@ fn global_initializers_cannot_move_from_global_storage() {
         initializers
             .body
             .statements_mut()
-            .push(mlc_core::ast::linear::Stmt::Assign {
+            .push(mlc_semantic::ast::linear::Stmt::Assign {
                 left: target,
                 right: source,
                 target_type: ty,
             });
     }
     assert_eq!(
-        check_globals(&initializers, &mlc_core::ast::SymbolTable::new())
+        check_globals(&initializers, &mlc_semantic::ast::SymbolTable::new())
             .unwrap_err()
             .kind,
         SafetyErrorKind::MoveGlobal

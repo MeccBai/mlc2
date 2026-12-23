@@ -1,6 +1,7 @@
 use super::*;
 use crate::ast::types::unit_type::resource::Policy;
 use crate::instruction::Condition;
+use mlc_semantic::ast::ops::*;
 
 impl IrGenerator {
     // The policy wrapper has exactly one field, at offset zero.

@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, HashMap};
 
-use mlc_core::ast::linear::{
+use mlc_semantic::ast::linear::{
     Callee, ConstantData, Expr, ExprInst, ExprResult, GlobalInitializers, Intrinsic, LinearBody,
     Stmt, TempId, VariableId,
 };
-use mlc_core::ast::types::TypeLookup;
+use mlc_semantic::ast::types::TypeLookup;
 use mlc_syntax::parser::out::Span;
 
 pub(super) mod borrow;

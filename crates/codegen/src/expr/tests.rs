@@ -2,7 +2,7 @@ use super::*;
 use crate::ast::{config::FileId, types::base_type::DataType};
 use crate::func::SymbolIr;
 use crate::instruction::{InstructionBuffer, Operator};
-use mlc_core::ast::linear::{
+use mlc_semantic::ast::linear::{
     Callee, ExprResult, LinearBody, OperandInput, OperandSource, VariableId,
 };
 use mlc_syntax::operators::Operator as AstOp;

@@ -384,7 +384,7 @@ fn numbered_literals_and_hashed_initializers_link_across_modules() {
             assert_eq!(*name, format!(".mlc.str.{id}"));
         }
         assert!(
-            ir.contains(&mlc_core::ast::symbol_name::SymbolName::module_initializer(
+            ir.contains(&mlc_semantic::ast::symbol_name::SymbolName::module_initializer(
                 module
             )),
             "{ir}"

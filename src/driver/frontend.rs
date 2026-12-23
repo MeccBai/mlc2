@@ -6,7 +6,7 @@ use mlc_builder::{
     project::TargetKind,
 };
 use mlc_codegen::instruction::LlvmType;
-use mlc_core::ast::{AbstractSyntaxTree, config::FileId, symbols::PackageSymbolTable};
+use mlc_semantic::ast::{AbstractSyntaxTree, config::FileId, symbols::PackageSymbolTable};
 use std::collections::HashMap;
 #[cfg(test)]
 mod eir_tests;
@@ -132,7 +132,7 @@ pub fn generate_with_module_configs(
         },
         host_services(),
     ));
-    let _constant_executor = mlc_core::constant_eval::install(executor.clone());
+    let _constant_executor = mlc_semantic::constant_eval::install(executor.clone());
     timing.mark("ctfe_setup");
     let mut pipeline = Pipeline::new(plan, target_layout, Mode::Compile);
     for id in &plan.order {

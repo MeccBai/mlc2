@@ -1,6 +1,6 @@
 //! Compile-time values used by reflection macros.
 use super::*;
-use mlc_core::ast::types::MacroType;
+use mlc_semantic::ast::types::MacroType;
 use std::rc::Rc;
 
 #[derive(Clone)]

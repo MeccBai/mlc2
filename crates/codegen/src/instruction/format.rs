@@ -1,5 +1,5 @@
 use super::*;
-use mlc_core::ast::builtins::Order;
+use mlc_semantic::ast::builtins::Order;
 
 fn ordering(order: Order) -> &'static str {
     match order {
@@ -199,7 +199,7 @@ impl fmt::Display for Instruction {
                 pointer,
                 values,
             } => {
-                use mlc_core::ast::builtins::AtomicInstruction::*;
+                use mlc_semantic::ast::builtins::AtomicInstruction::*;
                 let align = bits / 8;
                 if let Store(order) = *op {
                     return write!(

@@ -1,4 +1,5 @@
 use super::*;
+use mlc_semantic::ast::ops::*;
 
 impl Expander<'_> {
     pub(super) fn emit_union(

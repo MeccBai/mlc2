@@ -319,7 +319,7 @@ fn large_return_then_receiver_then_explicit_parameters() {
         span: (0..0).into(),
         name: "Owner::method".into(),
         public: true,
-        receiver: mlc_core::parser::out::ReceiverKind::Exclusive,
+        receiver: mlc_semantic::parser::out::ReceiverKind::Exclusive,
         exported: false,
         owner: large,
         receiver_type: Some(receiver_type),

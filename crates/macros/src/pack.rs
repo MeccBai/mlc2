@@ -1,5 +1,5 @@
 use super::*;
-use mlc_core::ast::types::MacroType;
+use mlc_semantic::ast::types::MacroType;
 
 #[derive(Clone)]
 pub(super) enum Pack {

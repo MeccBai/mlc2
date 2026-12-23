@@ -1,5 +1,5 @@
 use super::*;
-use mlc_core::ast::builtins::is_macro_symbol;
+use mlc_semantic::ast::builtins::is_macro_symbol;
 
 // Resolve at the definition site, before Pack parsing and argument substitution.
 pub(super) fn normalize(

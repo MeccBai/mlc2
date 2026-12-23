@@ -1,0 +1,11 @@
+[package]
+name = "mlc_eval"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mlc_type.workspace = true
+mlc_syntax.workspace = true
+mlc_eir.workspace = true
+mlc_builtin.workspace = true
+mlc_diagnostic.workspace = true

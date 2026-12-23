@@ -1,4 +1,5 @@
-use mlc_core::ast::{
+use mlc_semantic::ast::ops::*;
+use mlc_semantic::ast::{
     TypeIndex,
     builtins::Builtin,
     linear::{Callee, ExprInst, ExprResult, Init, Intrinsic},
@@ -17,7 +18,7 @@ impl Execution<'_, '_> {
         frame: &mut Frame,
         instruction: &ExprInst,
     ) -> Result<Option<usize>, EvalError> {
-        use ExprInst::*;
+        use mlc_eir::ExprInst::*;
         let (dst, value) = match instruction {
             Intrinsic {
                 dst,
@@ -260,7 +261,7 @@ impl Execution<'_, '_> {
         args: Vec<Value>,
         ty: Option<TypeIndex>,
     ) -> Result<Value, EvalError> {
-        use Intrinsic::*;
+        use mlc_eir::Intrinsic::*;
         let mut args = args.into_iter();
         match op {
             Atomic { .. } => Err(EvalError::Invalid("concurrency requires runtime execution")),
@@ -287,7 +288,7 @@ impl Execution<'_, '_> {
                         Ok(Value::scalar(ty, value.len().to_string()))
                     }
                     StrFirstByte => {
-                        let byte = mlc_core::constant_eval::scalar::first_byte(&value);
+                        let byte = mlc_eval::scalar::first_byte(&value);
                         Ok(Value::scalar(required_type(ty)?, byte.to_string()))
                     }
                     StrPtr => Ok(Value::StringPointer(value)),
@@ -321,10 +322,9 @@ impl Execution<'_, '_> {
                     return Ok(Value::scalar(required_type(ty)?, byte.to_string()));
                 }
                 let length = index()?;
-                let view = mlc_core::constant_eval::scalar::string_view(&text, start, length)
-                    .ok_or(EvalError::Undefined(
-                        "string view is outside valid UTF-8 boundaries",
-                    ))?;
+                let view = mlc_eval::scalar::string_view(&text, start, length).ok_or(
+                    EvalError::Undefined("string view is outside valid UTF-8 boundaries"),
+                )?;
                 Ok(Value::String(view.into()))
             }
             StrFromParts => {

@@ -7,7 +7,7 @@ use mlc_builder::{
     paths::PathResolver,
     plan::{BuildPlan, TargetInput},
 };
-use mlc_core::{
+use mlc_semantic::{
     ast::{
         config::FileId,
         semantic::{Occurrence, SemanticIndex},
@@ -422,7 +422,7 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
             paths.mode.optimized(),
             |config| {
                 config.set_source_lines(file.lexed.lines.clone());
-                config.semantic = Some(index.clone());
+                config.set_semantic_index(Some(index.clone()));
             },
         );
         indexes.insert(id.0, index);
@@ -826,7 +826,7 @@ impl Snapshot {
                             })
                             .and_then(|(_, p)| p.ty.as_ref())
                             .map(|(_, span)| {
-                                mlc_core::ast::semantic::short_name(
+                                mlc_semantic::ast::semantic::short_name(
                                     &file.text[span.start..span.end],
                                 )
                             })
@@ -1064,7 +1064,7 @@ fn source_signature(symbol: &TempFuncSymbol, text: &str) -> String {
             .map(|(ty, span)| {
                 text.get(span.start..span.end)
                     .filter(|source| !source.is_empty())
-                    .map(mlc_core::ast::semantic::short_name)
+                    .map(mlc_semantic::ast::semantic::short_name)
                     .unwrap_or_else(|| ty.dump())
             })
             .unwrap_or_else(|| "?".into())

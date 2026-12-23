@@ -39,7 +39,7 @@ pub enum TargetInput {
         lines: mlc_syntax::lexer::LineTable,
     },
     Declaration(Box<Artifact>),
-    Builtin(mlc_core::ast::builtins::BuiltinModule),
+    Builtin(mlc_semantic::ast::builtins::BuiltinModule),
 }
 
 impl TargetInput {
@@ -54,11 +54,11 @@ impl TargetInput {
         )
     }
 
-    pub fn configure_builtins(&self, config: &mut mlc_core::ast::config::Config) {
-        config.builtin_module = match self {
+    pub fn configure_builtins(&self, config: &mut mlc_semantic::ast::config::Config) {
+        config.set_builtin_module(match self {
             Self::Builtin(module) => Some(*module),
             _ => None,
-        };
+        });
     }
 }
 
@@ -70,7 +70,7 @@ pub struct Target {
     pub file: PathBuf,
     pub module_name: String,
     pub input: TargetInput,
-    pub usings: mlc_core::ast::symbols::UsingTable,
+    pub usings: mlc_semantic::ast::symbols::UsingTable,
     /// Encoded host implementation prepared independently of target codegen.
     pub ctfe: Option<PathBuf>,
     pub imports: HashMap<Vec<String>, TargetIndex>,

@@ -1,5 +1,5 @@
 //! Bounded execution of checked EIR with constant inputs.
-use mlc_core::ast::{
+use mlc_semantic::ast::{
     AbstractSyntaxTree, Function, TypeIndex,
     attribute::FuncAttribute,
     linear::{Callable, Callee, ConstantData, Expr, LinearBody},
@@ -19,7 +19,7 @@ const CALL_LIMIT: usize = 64;
 
 pub struct Interpreter<'a> {
     module: Option<&'a AbstractSyntaxTree>,
-    file: mlc_core::ast::config::FileId,
+    file: mlc_semantic::ast::config::FileId,
     symbols: &'a PackageSymbolTable,
 }
 
@@ -61,7 +61,7 @@ impl<'a> Interpreter<'a> {
 
     /// Evaluate standalone expressions without access to any callable bodies.
     pub fn for_constants(
-        file: mlc_core::ast::config::FileId,
+        file: mlc_semantic::ast::config::FileId,
         symbols: &'a PackageSymbolTable,
     ) -> Self {
         Self {

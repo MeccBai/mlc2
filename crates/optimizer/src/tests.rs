@@ -1,5 +1,5 @@
 use super::*;
-use mlc_core::ast::{
+use mlc_semantic::ast::{
     TypeArena, TypeIndex,
     linear::{OperandInput, OperandSource, VariableId},
     types::{CompileType, ref_type::RefType},

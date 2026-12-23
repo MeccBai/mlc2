@@ -1,6 +1,6 @@
 //! Select alias dependencies independently of the complete table kept on disk.
 use super::Symbols;
-use mlc_core::ast::symbols::UsingTable;
+use mlc_semantic::ast::symbols::UsingTable;
 use mlc_syntax::parser::out::*;
 use mlc_syntax::parser::visit::{Visit, Visitor};
 use std::collections::{HashMap, HashSet};

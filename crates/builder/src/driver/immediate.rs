@@ -1,6 +1,6 @@
 //! Driver arguments run before declaration resolution. Evaluate only literal
 //! expressions with no calls, symbols, memory accesses or implicit execution.
-use mlc_core::{
+use mlc_semantic::{
     ast::types::{BaseType, CompileType, base_type::DataType},
     constant_eval::{checked_integer, float_operation, scalar::wrap},
 };
@@ -253,10 +253,7 @@ enum Value {
 fn base(name: &str) -> Option<BaseType> {
     BaseType::base_types()
         .into_iter()
-        .find_map(|(_, ty)| match ty {
-            CompileType::Base(b) if b.name() == name => Some(b),
-            _ => None,
-        })
+        .find_map(|(_, ty)| (ty.name() == name).then_some(ty))
 }
 
 fn scalar(expr: &TempExpr, expected: &str) -> Result<Vec<u8>, String> {

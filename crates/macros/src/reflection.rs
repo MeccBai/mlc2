@@ -2,7 +2,7 @@ use super::*;
 
 #[path = "values.rs"]
 mod values;
-use mlc_core::ast::builtins::{is_meta_intrinsic, is_type_predicate};
+use mlc_semantic::ast::builtins::{is_meta_intrinsic, is_type_predicate};
 pub(super) use values::{Evaluator, MacroArgs, MacroValue};
 
 pub(super) struct Reflection {

@@ -684,13 +684,13 @@ dependencies = [
  "colored",
  "mlc_builder",
  "mlc_codegen",
- "mlc_core",
  "mlc_ctfe",
  "mlc_diagnostic",
  "mlc_examples",
  "mlc_formatter",
  "mlc_macros",
  "mlc_manifest",
+ "mlc_semantic",
  "mlc_syntax",
  "ratatui",
  "rayon",
@@ -708,13 +708,13 @@ dependencies = [
  "blake3",
  "ffi_parser",
  "llvm-sys",
- "mlc_core",
  "mlc_diagnostic",
  "mlc_interpreter",
  "mlc_macros",
  "mlc_manifest",
  "mlc_optimizer",
  "mlc_securer",
+ "mlc_semantic",
  "mlc_syntax",
  "rayon",
  "rmp-serde",
@@ -729,6 +729,7 @@ dependencies = [
 name = "mlc_builtin"
 version = "0.5.3"
 dependencies = [
+ "mlc_core",
  "mlc_syntax",
 ]
 
@@ -737,23 +738,19 @@ name = "mlc_codegen"
 version = "0.5.3"
 dependencies = [
  "mlc_builder",
- "mlc_core",
  "mlc_diagnostic",
  "mlc_manifest",
+ "mlc_semantic",
  "mlc_syntax",
+ "mlc_type",
 ]
 
 [[package]]
 name = "mlc_core"
 version = "0.5.3"
 dependencies = [
- "blake3",
- "mlc_builtin",
  "mlc_diagnostic",
- "mlc_gir",
- "mlc_manifest",
  "mlc_syntax",
- "rayon",
  "serde",
  "serde_json",
 ]
@@ -764,10 +761,11 @@ version = "0.5.3"
 dependencies = [
  "mlc_builder",
  "mlc_codegen",
- "mlc_core",
  "mlc_diagnostic",
  "mlc_host",
+ "mlc_instance",
  "mlc_manifest",
+ "mlc_semantic",
  "mlc_syntax",
  "serde",
  "stacker",
@@ -784,11 +782,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "mlc_eir"
+version = "0.5.3"
+dependencies = [
+ "mlc_core",
+ "mlc_syntax",
+]
+
+[[package]]
+name = "mlc_eval"
+version = "0.5.3"
+dependencies = [
+ "mlc_builtin",
+ "mlc_diagnostic",
+ "mlc_eir",
+ "mlc_syntax",
+ "mlc_type",
+]
+
+[[package]]
 name = "mlc_examples"
 version = "0.5.3"
 dependencies = [
  "mlc_manifest",
  "mlc_syntax",
+]
+
+[[package]]
+name = "mlc_expression"
+version = "0.5.3"
+dependencies = [
+ "mlc_builtin",
+ "mlc_core",
+ "mlc_eir",
+ "mlc_eval",
+ "mlc_syntax",
+ "mlc_type",
 ]
 
 [[package]]
@@ -803,6 +832,7 @@ dependencies = [
 name = "mlc_gir"
 version = "0.5.3"
 dependencies = [
+ "mlc_core",
  "mlc_syntax",
 ]
 
@@ -811,11 +841,21 @@ name = "mlc_host"
 version = "0.5.3"
 
 [[package]]
-name = "mlc_interpreter"
+name = "mlc_instance"
 version = "0.5.3"
 dependencies = [
  "mlc_core",
+ "rayon",
+]
+
+[[package]]
+name = "mlc_interpreter"
+version = "0.5.3"
+dependencies = [
  "mlc_diagnostic",
+ "mlc_eir",
+ "mlc_eval",
+ "mlc_semantic",
  "mlc_syntax",
 ]
 
@@ -823,7 +863,7 @@ dependencies = [
 name = "mlc_macros"
 version = "0.5.3"
 dependencies = [
- "mlc_core",
+ "mlc_semantic",
  "mlc_syntax",
  "serde_json",
 ]
@@ -836,7 +876,7 @@ version = "0.5.3"
 name = "mlc_optimizer"
 version = "0.5.3"
 dependencies = [
- "mlc_core",
+ "mlc_semantic",
  "mlc_syntax",
 ]
 
@@ -844,10 +884,41 @@ dependencies = [
 name = "mlc_securer"
 version = "0.5.3"
 dependencies = [
- "mlc_core",
  "mlc_diagnostic",
+ "mlc_eir",
+ "mlc_semantic",
  "mlc_syntax",
  "serde",
+]
+
+[[package]]
+name = "mlc_semantic"
+version = "0.5.3"
+dependencies = [
+ "blake3",
+ "mlc_builtin",
+ "mlc_core",
+ "mlc_diagnostic",
+ "mlc_eir",
+ "mlc_eval",
+ "mlc_expression",
+ "mlc_gir",
+ "mlc_instance",
+ "mlc_manifest",
+ "mlc_symbols",
+ "mlc_syntax",
+ "mlc_type",
+ "rayon",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mlc_symbols"
+version = "0.5.3"
+dependencies = [
+ "mlc_core",
+ "mlc_syntax",
 ]
 
 [[package]]
@@ -860,6 +931,14 @@ dependencies = [
  "serde_json",
  "stacker",
  "toml",
+]
+
+[[package]]
+name = "mlc_type"
+version = "0.5.3"
+dependencies = [
+ "mlc_core",
+ "mlc_syntax",
 ]
 
 [[package]]

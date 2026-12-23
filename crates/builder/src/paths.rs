@@ -548,7 +548,7 @@ impl PathResolver {
             }
             let module = segments.join("::");
             let relative = segments.iter().collect::<PathBuf>();
-            let builtin = mlc_core::ast::builtins::BuiltinModule::for_import(segments).is_some();
+            let builtin = mlc_semantic::ast::builtins::BuiltinModule::for_import(segments).is_some();
             if !owner.is_some_and(|owner| owner.requirement.name == *first)
                 && !crate::packages::is_public(&package.package.public, &module)
             {

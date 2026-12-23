@@ -1,6 +1,7 @@
+use mlc_semantic::ast::ops::*;
 use std::collections::HashMap;
 
-use mlc_core::ast::{
+use mlc_semantic::ast::{
     TypeIndex,
     linear::{Callee, ConstantData, Expr, ExprResult, LinearBody, Stmt, TempId},
     types::{CompileType, UnionType},
@@ -186,7 +187,7 @@ impl<'i, 'm> Execution<'i, 'm> {
     }
 
     fn constant_input(&mut self, ty: TypeIndex, value: &ConstantData) -> Result<Value, EvalError> {
-        use ConstantData::*;
+        use mlc_eir::ConstantData::*;
         self.step()?;
         if ty.has_res(self.interpreter.symbols) {
             return Err(EvalError::Unsupported(
@@ -215,7 +216,7 @@ impl<'i, 'm> Execution<'i, 'm> {
             (CompileType::Ref(reference), StringPointer(text))
                 if reference.level == 1
                     && !reference.mut_base
-                    && matches!(types.get_type(reference.base).unqualified(types), CompileType::Base(base) if base.bits() == 8 && base.data_type() == mlc_core::ast::types::base_type::DataType::Integer) =>
+                    && matches!(types.get_type(reference.base).unqualified(types), CompileType::Base(base) if base.bits() == 8 && base.data_type() == mlc_semantic::ast::types::base_type::DataType::Integer) =>
             {
                 Value::StringPointer(text.clone())
             }
@@ -540,7 +541,7 @@ impl<'i, 'm> Execution<'i, 'm> {
             {
                 CompileType::Base(base) => Value::scalar(
                     ty,
-                    if base.data_type() == mlc_core::ast::types::base_type::DataType::Boolean {
+                    if base.data_type() == mlc_semantic::ast::types::base_type::DataType::Boolean {
                         "false".into()
                     } else {
                         "0".into()
@@ -548,7 +549,9 @@ impl<'i, 'm> Execution<'i, 'm> {
                 ),
                 CompileType::Enum(_) => Value::scalar(ty, "0".into()),
                 CompileType::Str => Value::String(String::new()),
-                CompileType::Ref(_) => Value::Scalar(mlc_core::ast::operand::ConstValue::null()),
+                CompileType::Ref(_) => {
+                    Value::Scalar(mlc_semantic::ast::operand::ConstValue::null())
+                }
                 CompileType::List(list) => {
                     let values = (0..list.length)
                         .map(|_| self.zero(list.element_type))

@@ -7,7 +7,7 @@ mod live;
 mod routes;
 use super::*;
 
-use mlc_core::ast::{TypeIndex, types::CompileType};
+use mlc_semantic::ast::{TypeIndex, types::CompileType};
 use std::{cell::RefCell, collections::BTreeSet};
 
 /// How a returned loan reaches a caller's argument.
@@ -226,10 +226,13 @@ impl Domain for State {
 struct Analysis<'a> {
     body: &'a LinearBody,
     lifetime_check: bool,
-    symbols: &'a dyn TypeLookup,
+    symbols: &'a dyn mlc_semantic::ast::linear::CallLookup,
     trace: &'a RefCell<Trace>,
 }
-pub(crate) fn check(body: &LinearBody, symbols: &dyn TypeLookup) -> Result<(), SafetyError> {
+pub(crate) fn check(
+    body: &LinearBody,
+    symbols: &dyn mlc_semantic::ast::linear::CallLookup,
+) -> Result<(), SafetyError> {
     let contracts = body.instruction_stream().iter().any(|i| {
         contracts::creates(i, symbols)
             || matches!(i,ExprInst::Call{callee,..} if symbols.unlocks(callee))
@@ -255,7 +258,7 @@ pub(crate) fn check(body: &LinearBody, symbols: &dyn TypeLookup) -> Result<(), S
 
 fn analyze(
     body: &LinearBody,
-    symbols: &dyn TypeLookup,
+    symbols: &dyn mlc_semantic::ast::linear::CallLookup,
     checking_contract: bool,
 ) -> Result<Trace, SafetyError> {
     let mut trace = Trace {

@@ -4,7 +4,9 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-mlc_core.workspace = true
+mlc_eval.workspace = true
+mlc_eir.workspace = true
+mlc_semantic.workspace = true
 mlc_syntax.workspace = true
 
 [dev-dependencies]

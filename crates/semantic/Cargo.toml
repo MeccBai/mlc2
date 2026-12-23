@@ -1,0 +1,25 @@
+[package]
+name = "mlc_semantic"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mlc_expression.workspace = true
+
+mlc_manifest.workspace = true
+mlc_syntax.workspace = true
+mlc_gir.workspace = true
+mlc_builtin.workspace = true
+mlc_diagnostic.workspace = true
+blake3.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+mlc_type.workspace = true
+mlc_eir.workspace = true
+mlc_symbols.workspace = true
+mlc_eval.workspace = true
+mlc_instance.workspace = true
+mlc_core.workspace = true
+
+[dev-dependencies]
+rayon.workspace = true

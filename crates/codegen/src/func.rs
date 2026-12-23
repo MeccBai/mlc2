@@ -10,6 +10,7 @@ use crate::ast::{
     types::CompileType,
 };
 use mlc_manifest::ABI_DIRECT_SIZE_LIMIT;
+use mlc_semantic::ast::ops::*;
 use std::{collections::HashSet, fmt};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

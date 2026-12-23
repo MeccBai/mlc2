@@ -1,7 +1,7 @@
 use super::*;
 use crate::ast::builtins::Builtin;
 use crate::instruction::{Cast, Operator};
-use mlc_core::ast::linear::Intrinsic;
+use mlc_semantic::ast::linear::Intrinsic;
 
 mod allocation;
 mod concurrency;

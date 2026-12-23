@@ -1,4 +1,4 @@
-use mlc_core::ast::{
+use mlc_semantic::ast::{
     Function,
     attribute::FuncAttribute,
     config::FileId,

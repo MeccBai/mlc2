@@ -2,10 +2,11 @@
 //! each listed initializer once, in its chosen dependency order, before user code.
 use super::{IrGenerator, error::fail, function::FunctionGenerator, instruction::IrValue};
 use crate::ast::{config::FileId, symbol_name::SymbolName, symbols::PackageSymbolTable};
+use mlc_semantic::ast::ops::*;
 use std::{collections::HashSet, fmt::Write};
 
 use super::instruction::Instruction;
-use mlc_core::ast::{arena::TypeIndex, linear::ConstantData, types::CompileType};
+use mlc_semantic::ast::{arena::TypeIndex, linear::ConstantData, types::CompileType};
 impl IrGenerator {
     fn static_literal(
         &mut self,
@@ -66,7 +67,7 @@ impl IrGenerator {
     }
     pub(super) fn declare_globals(
         &mut self,
-        body: &mlc_core::ast::linear::LinearBody,
+        body: &mlc_semantic::ast::linear::LinearBody,
         package: &PackageSymbolTable,
     ) {
         let mut visited = HashSet::new();
@@ -94,11 +95,11 @@ impl IrGenerator {
 
     fn function_record(
         &mut self,
-        record: mlc_core::ast::linear::FunctionRecord<'_>,
+        record: mlc_semantic::ast::linear::FunctionRecord<'_>,
         dll: bool,
         package: &PackageSymbolTable,
     ) {
-        let mlc_core::ast::linear::FunctionRecord {
+        let mlc_semantic::ast::linear::FunctionRecord {
             name,
             methods,
             exported,

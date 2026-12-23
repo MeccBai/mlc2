@@ -1,5 +1,5 @@
 use super::{BuildPlan, TargetIndex, TargetInput};
-use mlc_core::ast::symbols::{UsingExpander, UsingTable};
+use mlc_semantic::ast::symbols::{UsingExpander, UsingTable};
 use mlc_diagnostic::{Diagnostic, Report, error::IllegalUseError};
 use mlc_syntax::parser::out::{TempGlobalStmt, TempVisibility};
 use std::collections::HashMap;

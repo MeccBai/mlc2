@@ -1,6 +1,7 @@
 use super::*;
 use crate::ast::linear::{Callee, Expr, ExprInst, ExprResult, Init, LinearBody};
 use crate::func::SymbolIr;
+use mlc_semantic::ast::ops::*;
 use std::collections::HashSet;
 
 mod projection;
@@ -183,7 +184,7 @@ impl Expander<'_> {
         inst: &ExprInst,
         temps: &TempTable<Lowered>,
         destination: Option<(Destination<'_>, crate::ast::linear::TempId)>,
-    ) -> (mlc_core::ast::linear::TempId, Lowered) {
+    ) -> (mlc_semantic::ast::linear::TempId, Lowered) {
         let destination_for = |dst| {
             destination
                 .filter(|(_, result)| dst == *result)

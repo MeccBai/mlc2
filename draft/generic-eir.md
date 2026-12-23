@@ -1,12 +1,12 @@
 # 泛型 EIR 与能力求解
 
-当前实现已接入新的 Generic 声明和能力求解器，标准库已迁移。普通泛型函数和方法统一绑定到 [GIR](../crates/gir/src/lib.rs)。[解释器适配器](../crates/core/src/ast/gir/body.rs) 处理参数、局部槽位、作用域、分支、循环和返回。[定义期检查器](../crates/core/src/ast/gir/verify.rs) 和实例化器共用同一份 GIR。前者在模块全局声明可用后检查表达式、调用、for 和 match，按字段记录移动，在控制流合流点和循环回边检查重复消费。后者仍负责具体 EIR、安全检查和析构。宏继续按 Syntax IR 展开。
+当前实现已接入新的 Generic 声明和能力求解器，标准库已迁移。普通泛型函数和方法统一绑定到 [GIR](../crates/gir/src/lib.rs)。[解释器适配器](../crates/semantic/src/ast/gir/body.rs) 处理参数、局部槽位、作用域、分支、循环和返回。[定义期检查器](../crates/gir/src/verify.rs)通过[语义层适配器](../crates/semantic/src/ast/gir/verify.rs) 和实例化器共用同一份 GIR。前者在模块全局声明可用后检查表达式、调用、for 和 match，按字段记录移动，在控制流合流点和循环回边检查重复消费。后者仍负责具体 EIR、安全检查和析构。宏继续按 Syntax IR 展开。
 
 当前实现仍允许类型依赖的操作留到实例化。尚未形成完整的符号化 EIR。对类型包展开、宏生成的表达式以及尚未求出的复杂返回类型，定义期检查器不猜测具体签名。
 
 ## 要解决的问题
 
-[能力求解器](../crates/core/src/ast/capability.rs) 在声明时计算各分支保证的方法和可能的方法，实例化时对实际类型验证原始表达式。反向推断只使用保证成立的接口签名。能力声明中的名字在定义模块解析，方法可见性按使用该约束的模板所在模块检查。目标是让定义阶段完成可复用的语义分析，即使模板从未实例化，也能发现未定义名称和缺失的能力要求。
+[能力求解器](../crates/gir/src/solver.rs) 在声明时计算各分支保证的方法和可能的方法，实例化时由 GIR 的[具体求值器](../crates/gir/src/evaluate.rs)对实际类型验证原始表达式。反向推断只使用保证成立的接口签名。能力声明中的名字在定义模块解析，方法可见性按使用该约束的模板所在模块检查。目标是让定义阶段完成可复用的语义分析，即使模板从未实例化，也能发现未定义名称和缺失的能力要求。
 
 最难的地方是区分两种依赖。调用某个方法需要先证明方法存在，调用哪个实现可以等到实例化。反射宏甚至要等到知道具体类型，才能确定会产生哪些调用。希望找到一套规则同时覆盖普通泛型、类型包、宏反射和模板特化。
 
@@ -191,4 +191,4 @@ Call 系列通过 interface 和运算符签名表达。`env` 按普通输入参�
 
 还需确定 .mg 的模板表示、跨包符号重绑定、缓存失效、诊断位置和警告去重。性能收益尚未实测，应分别衡量未使用模板的前置检查成本和重复实例化节省的时间。
 
-相关入口包括 [实例函数体](../crates/core/src/ast/function/instantiate/body.rs)、[EIR](../crates/core/src/ast/linear.rs)、[约束匹配](../crates/core/src/ast/generic/diagnostics.rs) 和 [模板存储](../crates/builder/src/artifacts/templates.rs)。
+相关入口包括 [实例函数体](../crates/semantic/src/ast/function/instantiate/body.rs)、[EIR](../crates/semantic/src/ast/linear.rs)、[约束匹配](../crates/semantic/src/ast/constraints.rs) 和 [模板存储](../crates/builder/src/artifacts/templates.rs)。

@@ -1,0 +1,8 @@
+[package]
+name = "mlc_type"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mlc_core.workspace = true
+mlc_syntax.workspace = true

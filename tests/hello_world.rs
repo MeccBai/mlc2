@@ -10,7 +10,7 @@ use mlc_builder::{
     plan::{BuildPlan, TargetInput},
 };
 use mlc_codegen::IrGenerator;
-use mlc_core::{
+use mlc_semantic::{
     ast::{
         AbstractSyntaxTree,
         config::{Config, FileId},

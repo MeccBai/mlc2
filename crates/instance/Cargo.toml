@@ -1,0 +1,8 @@
+[package]
+name = "mlc_instance"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mlc_core.workspace = true
+rayon.workspace = true

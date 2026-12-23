@@ -1,15 +1,11 @@
-use mlc_core::ast::types;
+use mlc_semantic::ast::types;
+use mlc_type::CompileType::{Base, Enum, List, Ref, Unit};
 
 use crate::{
     ast::{
         arena::TypeIndex,
         symbols::PackageSymbolTable,
-        types::{
-            BaseType,
-            CompileType::{Base, Enum, List, Ref, Unit},
-            EnumType, ListType, UnitType,
-            base_type::DataType,
-        },
+        types::{BaseType, EnumType, ListType, UnitType, base_type::DataType},
     },
     error::{fail, unsupported},
     instruction::LlvmType,
@@ -63,9 +59,7 @@ impl IrGenerator {
             Enum(enumeration) => Self::enum_lowering(enumeration, symbols),
             Ref(ref_ty) if ref_ty.ownership => LlvmType::Struct(vec![
                 LlvmType::Ptr,
-                LlvmType::Int(
-                    (mlc_core::ast::types::TypeLookup::target_layout(symbols).ptr_size * 8) as u32,
-                ),
+                LlvmType::Int((mlc_type::Lookup::target_layout(symbols).ptr_size * 8) as u32),
             ]),
             Ref(_) => LlvmType::Ptr,
             types::CompileType::Function(_) => LlvmType::Ptr,

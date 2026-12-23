@@ -114,12 +114,12 @@ impl IrCompiler {
         }
     }
 
-    pub fn target_layout(&self) -> mlc_core::ast::config::TargetLayout {
+    pub fn target_layout(&self) -> mlc_semantic::ast::config::TargetLayout {
         unsafe {
             let data = llvm_sys::target_machine::LLVMCreateTargetDataLayout(self.machine);
             let context = llvm_sys::core::LLVMContextCreate();
             let pointer = llvm_sys::core::LLVMPointerTypeInContext(context, 0);
-            let layout = mlc_core::ast::config::TargetLayout {
+            let layout = mlc_semantic::ast::config::TargetLayout {
                 ptr_size: llvm_sys::target::LLVMPointerSize(data) as usize,
                 ptr_align: llvm_sys::target::LLVMABIAlignmentOfType(data, pointer) as usize,
             };

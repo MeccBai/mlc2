@@ -81,7 +81,7 @@ pub struct Manifest {
 // are still protected by the bundle's file hash, not its dependency hash.
 pub(crate) fn template_hash(
     module: &TempModule,
-    table: &mlc_core::ast::symbols::UsingTable,
+    table: &mlc_semantic::ast::symbols::UsingTable,
 ) -> Result<String, String> {
     use mlc_syntax::parser::out::TempGlobalStmt;
     let items = module
@@ -111,7 +111,7 @@ impl Manifest {
 
     pub fn source_interface(
         module: &TempModule,
-        usings: &mlc_core::ast::symbols::UsingTable,
+        usings: &mlc_semantic::ast::symbols::UsingTable,
         dependencies: BTreeMap<String, DependencyHash>,
         global_init: Option<String>,
     ) -> Result<Self, String> {
@@ -129,7 +129,7 @@ impl Manifest {
     /// Hash exactly the template payload that the worker will publish.
     pub(crate) fn source_artifacts(
         module: &TempModule,
-        usings: &mlc_core::ast::symbols::UsingTable,
+        usings: &mlc_semantic::ast::symbols::UsingTable,
         dependencies: BTreeMap<String, DependencyHash>,
         global_init: Option<String>,
         source_file: String,

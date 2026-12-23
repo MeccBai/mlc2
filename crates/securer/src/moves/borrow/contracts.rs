@@ -1,7 +1,7 @@
 //! Completion is an obligation of the individual binding. A missing entry
 //! means there is no outstanding obligation, including after a successful join.
 use super::*;
-use mlc_core::ast::linear::Init;
+use mlc_semantic::ast::linear::Init;
 
 pub(super) fn creates(inst: &ExprInst, symbols: &dyn TypeLookup) -> bool {
     match inst {
@@ -99,5 +99,5 @@ pub(super) fn copies_atomic(value: &ExprResult, symbols: &dyn TypeLookup) -> boo
         ExprResult::TypedPlace(t) | ExprResult::TypedValue(t) => t.ty,
         _ => return false,
     };
-    mlc_core::ast::types::contains_atomic(ty, symbols)
+    mlc_semantic::ast::types::contains_atomic(ty, symbols)
 }

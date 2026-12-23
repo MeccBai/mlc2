@@ -1,0 +1,12 @@
+[package]
+name = "mlc_expression"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mlc_core.workspace = true
+mlc_eir.workspace = true
+mlc_syntax.workspace = true
+mlc_eval.workspace = true
+mlc_type.workspace = true
+mlc_builtin.workspace = true

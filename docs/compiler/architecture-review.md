@@ -15,19 +15,19 @@
 | 维护入口 | 使用方与边界 |
 | --- | --- |
 | [前端 Pipeline](../../crates/builder/src/frontend.rs) | CLI、LSP、CTFE 共用模块加载、宏展开、声明发布、摘要安装、语义分析、返回来源推导、强制检查与实例收集。调用方决定诊断、缓存、布局及是否执行常量调用 |
-| [EIR visitor](../../crates/core/src/ast/linear/visitor.rs) 和[操作数枚举](../../crates/core/src/ast/linear/operands.rs) | 统一结构遍历。间接调用的函数指针也是操作数。优化器自行决定控制流、存活性和指令删除 |
-| [Callable 和 CallGraph](../../crates/core/src/ast/linear/call_graph.rs) | 函数与 Interface 以索引标识。Pure 沿实际调用反向传播，间接调用视为 Impure。可达性还保留取地址函数。借用来源分析按返回类型筛选实例，CTFE 保留自己的调用链诊断 |
-| [资源析构](../../crates/core/src/ast/types/unit_type/resource.rs) | Pure、可达性和 LLVM 降低共用释放策略、聚合字段与联合体分支。静态分析保守枚举可能的释放，运行时只释放活跃分支 |
-| [数值转换](../../crates/core/src/infer/numeric.rs) 和[标量求值](../../crates/core/src/constant_eval/scalar.rs) | 推断器判断各上下文允许的提升和常量表示范围。常量初值与 EIR 解释器共用标量转换、位模式、字符串首字节和切片边界 |
-| [内建表](../../crates/builtin/src/table.rs) 和[调用检查](../../crates/core/src/ast/linear/build/call.rs) | 内建表声明每项操作的 unsafe 需求。外部 FFI 函数由属性提供身份，两者使用同一调用方权限检查 |
+| [EIR visitor](../../crates/eir/src/visitor.rs) 和[操作数枚举](../../crates/core/src/ir/operands.rs) | 统一结构遍历。间接调用的函数指针也是操作数。优化器自行决定控制流、存活性和指令删除 |
+| [Callable](../../crates/semantic/src/ast/linear/call_graph.rs) 和 [CallGraph](../../crates/eir/src/graph.rs) | 函数与 Interface 以索引标识。Pure 沿实际调用反向传播，间接调用视为 Impure。可达性还保留取地址函数。借用来源分析按返回类型筛选实例，CTFE 保留自己的调用链诊断 |
+| [资源析构](../../crates/semantic/src/ast/types/unit_type/resource.rs) | Pure、可达性和 LLVM 降低共用释放策略、聚合字段与联合体分支。静态分析保守枚举可能的释放，运行时只释放活跃分支 |
+| [数值转换](../../crates/type/src/infer/numeric.rs) 和[标量求值](../../crates/type/src/scalar.rs) | 推断器判断各上下文允许的提升和常量表示范围。常量初值与 EIR 解释器共用标量转换、位模式、字符串首字节和切片边界 |
+| [内建表](../../crates/builtin/src/table.rs) 和[调用检查](../../crates/semantic/src/ast/linear/build/call.rs) | 内建表声明每项操作的 unsafe 需求。外部 FFI 函数由属性提供身份，两者使用同一调用方权限检查 |
 
 ## 四类规则的维护入口
 
 | 职责 | 入口 | 调用方提供的信息 |
 |---|---|---|
-| 推断 | [infer](../../crates/core/src/infer.rs)、[calls](../../crates/core/src/infer/calls.rs)、[numeric](../../crates/core/src/infer/numeric.rs) | 操作数、接收者、签名、显式绑定与源码位置。推断器负责绑定一致性、缺失参数和数值类型选择 |
-| 符号 | [Resolution](../../crates/core/src/ast/symbols/resolution.rs)、[resolver](../../crates/core/src/ast/symbols/resolver.rs) | 当前作用域、名称、接收者类型。单文件和跨文件按同一顺序查询。已经解析的索引可以直接读取 |
-| 求值 | [constant_eval](../../crates/core/src/constant_eval.rs)、[算术规则](../../crates/core/src/constant_eval/arithmetic.rs)、[EIR 折叠](../../crates/builder/src/eir/evaluation.rs) | 语义分析提供常量表达式，普通算术和数值比较共用规则。需要执行的常量调用经 Executor 交给宿主 CTFE。可选优化只将允许折叠的 EIR 交给解释器，失败时保留指令 |
+| 推断 | [infer](../../crates/type/src/infer.rs)、[calls](../../crates/type/src/infer/calls.rs)、[numeric](../../crates/type/src/infer/numeric.rs) | 操作数、接收者、签名、显式绑定与源码位置。推断器负责绑定一致性、缺失参数和数值类型选择 |
+| 符号 | [能力接口](../../crates/semantic/src/ast/symbols/resolution.rs)、[路径查找](../../crates/symbols/src/path.rs)、[接口查找](../../crates/symbols/src/interface.rs) | 当前作用域、名称、接收者类型。单文件和跨文件按同一顺序查询。已经解析的索引可以直接读取 |
+| 求值 | [constant_eval](../../crates/semantic/src/constant_eval.rs)、[算术规则](../../crates/eval/src/arithmetic.rs)、[EIR 折叠](../../crates/builder/src/eir/evaluation.rs) | 语义分析提供常量表达式，普通算术和数值比较共用规则。需要执行的常量调用经 Executor 交给宿主 CTFE。可选优化只将允许折叠的 EIR 交给解释器，失败时保留指令 |
 | 模块来源 | [plan/paths](../../crates/builder/src/plan/paths.rs) | 项目目录、导入文件、逻辑模块路径和配置。扫描器消费解析结果并维护依赖图。增量校验复用同一搜索入口和候选目录 |
 
 修改规则时应在对应入口增加测试。类型兼容性仍由类型自身定义，EIR 构建负责生成指令，模块搜索不决定符号访问权限。各阶段通过已解析的索引交换结果。
@@ -64,7 +64,7 @@ LSP 共用解析、符号和检查机制，跳过原生 CTFE 执行与目标代�
 
 ## 类型布局与传输
 
-[Core 布局计算器](../../crates/core/src/ast/types/layout.rs)从当前符号环境取得 `TargetLayout`，按字节计算类型大小、对齐、数组步长和聚合字段偏移。普通编译传入目标布局，CTFE 传入宿主布局。类型限定符保留在类型身份中，底层存储布局相同。引用只计算自身的存储，避免递归展开所指类型。
+[类型布局计算器](../../crates/type/src/layout.rs)从当前符号环境取得 `TargetLayout`，按字节计算类型大小、对齐、数组步长和聚合字段偏移。普通编译传入目标布局，CTFE 传入宿主布局。类型限定符保留在类型身份中，底层存储布局相同。引用只计算自身的存储，避免递归展开所指类型。
 
 单元按声明顺序排列字段，尾部填充计入数组步长。联合的标签和载荷分别对齐。字符串的长度字段是 `u64`，资源的第二个字段使用指针宽度。LLVM 调试信息和 CTFE 都使用这些偏移。CTFE 的数组描述只记录长度、步长和一份元素描述，传输槽的对齐仍由 Worker 协议规定。
 
@@ -75,8 +75,8 @@ C 头文件在类型注册之前检查声明大小。这个入口和 Core 共用
 | 编号 | 变更及边界 | 关键实现 |
 | --- | --- | --- |
 | A1、C1 | 先插入或标记保护，再优化。删除历史 CheckNonZero 指令链 | [EIR 流程](../../crates/builder/src/eir.rs) |
-| A2、C2 | 检查指针输入与结果，移除地址序列化。CTFE 尺寸查询与执行统一使用宿主布局 | [边界检查](../../crates/core/src/ast/function/constant.rs)、[传输布局](../../crates/ctfe/src/layout.rs)、[尺寸查询](../../crates/core/src/ast/linear/build/builtin.rs) |
-| A3 | 仅允许 global const 导出。记录常量与导出函数的 Pure 摘要，全局资源保持程序级生命周期 | [全局声明](../../crates/core/src/ast/module/global_initializer.rs)、[移动检查](../../crates/securer/src/moves.rs)、[接口摘要](../../src/driver/frontend/incremental.rs) |
+| A2、C2 | 检查指针输入与结果，移除地址序列化。CTFE 尺寸查询与执行统一使用宿主布局 | [边界检查](../../crates/semantic/src/ast/function/constant.rs)、[传输布局](../../crates/ctfe/src/layout.rs)、[尺寸查询](../../crates/semantic/src/ast/linear/build/builtin.rs) |
+| A3 | 仅允许 global const 导出。记录常量与导出函数的 Pure 摘要，全局资源保持程序级生命周期 | [全局声明](../../crates/semantic/src/ast/module/global_initializer.rs)、[移动检查](../../crates/securer/src/moves.rs)、[接口摘要](../../src/driver/frontend/incremental.rs) |
 | A4 | 定义模块提供全局存储。实例通过 external global 引用它，汇入补充 LLVM 模块 | [全局 IR](../../crates/codegen/src/globals.rs)、[实例输出](../../src/driver/frontend.rs) |
 | A5 | 优化模式下统一遍历普通函数与实例的直接调用和取地址引用，保留外部入口、初始化、资源析构与实例依赖 | [可达性](../../crates/builder/src/eir/reachability.rs) |
 | A6、A7 | 项目缓存损坏按未命中处理。安装包声明损坏终止构建并提示显式 setup | [缓存](../../crates/builder/src/artifacts/cache.rs)、[扫描](../../crates/builder/src/plan/scan.rs) |
@@ -84,11 +84,11 @@ C 头文件在类型注册之前检查声明大小。这个入口和 Core 共用
 | A9 | 优化阶段调用解释器折叠受限的纯整数和布尔表达式。失败时保留原表达式 | [折叠入口](../../crates/builder/src/eir.rs)、[解释器](../../crates/interpreter/src/lib.rs) |
 | B1 | BuildPlan 携带已验证的声明产物，前端、LSP、调度器复用同一份内容 | [输入类型](../../crates/builder/src/plan.rs) |
 | B3、B4 | 统一内建身份装配和双向名称映射，独立注册 crate | [注册表](../../crates/builtin/src/lib.rs)、[内建函数表](../../crates/builtin/src/table.rs) |
-| B5、C3 | 泛型函数和方法共享实例化环境与键构造。拆小嵌套调用解析栈帧 | [实例化](../../crates/core/src/ast/function/instantiate.rs)、[回归用例](../../tests/borrow_cli.rs) |
+| B5、C3 | 泛型函数和方法共享实例化环境与键构造。拆小嵌套调用解析栈帧 | [实例化](../../crates/semantic/src/ast/function/instantiate.rs)、[回归用例](../../tests/borrow_cli.rs) |
 
 ## 内建能力的扩展路线
 
-`mlc_core → mlc_builtin → mlc_syntax`。新 crate 只直接依赖语法层。内建名称、模块声明、参数数量、文档与操作标识放在这里。Core 保留依赖类型解析和 EIR 的检查，Codegen 负责目标操作。原 Core 路径继续转导出，已有消费方可逐步迁移。
+`mlc_semantic → mlc_builtin → mlc_syntax`。新 crate 只直接依赖语法层。内建名称、模块声明、参数数量、文档与操作标识放在这里。Core 保留依赖类型解析和 EIR 的检查，Codegen 负责目标操作。原 Core 路径继续转导出，已有消费方可逐步迁移。
 
 新增能力时先确认普通库能否表达。确需原语时，分别验证内建模块命中、项目同名覆盖、参数诊断、优化前后语义和编辑器可见性。若注册表继续扩大，优先在 crate 内按模块拆表，保持唯一的入口。
 

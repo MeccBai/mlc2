@@ -1,6 +1,7 @@
 use super::*;
 use crate::memory;
-use mlc_core::ast::linear::ConstantData;
+use mlc_semantic::ast::linear::ConstantData;
+use mlc_semantic::ast::ops::*;
 
 impl Expander<'_> {
     pub(super) fn emit_constant_data(&mut self, value: &ConstantData) -> Lowered {
@@ -10,7 +11,7 @@ impl Expander<'_> {
             ConstantData::StringPointer(value) => {
                 let text = self.string(value, None);
                 return self.emit_intrinsic(
-                    mlc_core::ast::linear::Intrinsic::StrPtr,
+                    mlc_semantic::ast::linear::Intrinsic::StrPtr,
                     std::iter::once(text),
                 );
             }

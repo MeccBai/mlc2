@@ -3,9 +3,9 @@ use super::*;
 pub(super) fn constant_data(
     ty: TypeIndex,
     value: &Value,
-    symbols: &dyn Resolution,
-) -> Result<mlc_core::ast::linear::ConstantData, String> {
-    use mlc_core::ast::linear::ConstantData;
+    symbols: &dyn SymbolLookup,
+) -> Result<mlc_semantic::ast::linear::ConstantData, String> {
+    use mlc_semantic::ast::linear::ConstantData;
     // The worker result was verified against the complete signature on entry.
     // Enum storage follows its underlying type, including non-scalar payloads.
     Ok(match symbols.get_type(ty).unqualified(symbols) {

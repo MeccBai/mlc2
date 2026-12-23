@@ -4,7 +4,7 @@ use mlc_builder::{
     schedule::{self, BuildOptions, CompileOutput, CompileRequest, NodeResult},
 };
 use mlc_codegen::IrGenerator;
-use mlc_core::ast::{
+use mlc_semantic::ast::{
     AbstractSyntaxTree,
     config::{Config, FileId},
     symbols::PackageSymbolTable,
@@ -108,7 +108,7 @@ fn semantic_error_is_a_node_result_and_publishes_no_manifest() {
 
 #[test]
 fn package_backed_cross_file_ast_and_generic_instances_emit_valid_llvm_object() {
-    use mlc_core::ast::Function;
+    use mlc_semantic::ast::Function;
     let mut package = PackageSymbolTable::new();
     let mut asts = Vec::new();
     for (id, module, source) in [
@@ -143,7 +143,7 @@ fn package_backed_cross_file_ast_and_generic_instances_emit_valid_llvm_object() 
         ast.analysis(&mut package);
         assert!(!ast.config.is_poisoned(), "{:?}", ast.config.error_handle());
         if id == 1 {
-            use mlc_core::ast::linear::{Callee, ExprInst, Stmt};
+            use mlc_semantic::ast::linear::{Callee, ExprInst, Stmt};
             let body = ast.body[0].eir().unwrap();
             let Some(Stmt::Return(Some(result))) = body.statements().last() else {
                 panic!("expected a value return");

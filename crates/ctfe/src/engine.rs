@@ -2,7 +2,7 @@
 //! argument encoding, dependency discovery and interpretation of result bytes.
 use super::{HOST, HOST_ABI, HostServices, Options, cache, host, platform, worker};
 use mlc_builder::artifacts::{content_hash, semantic_hash};
-use mlc_core::ast::symbols::active::{Active, Claim};
+use mlc_instance::active::{Active, Claim};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,

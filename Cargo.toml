@@ -27,8 +27,15 @@ members = [
     ".",
     "crates/manifest",
     "crates/syntax",
+    "crates/type",
+    "crates/eir",
+    "crates/expression",
     "crates/gir",
     "crates/builtin",
+    "crates/symbols",
+    "crates/instance",
+    "crates/eval",
+    "crates/semantic",
     "crates/core",
     "crates/diagnostic",
     "crates/macros",
@@ -53,8 +60,15 @@ edition = "2024"
 rayon = "1.12"
 mlc_manifest = { path = "crates/manifest" }
 mlc_syntax = { path = "crates/syntax" }
+mlc_type = { path = "crates/type" }
+mlc_expression = { path = "crates/expression" }
+mlc_eir = { path = "crates/eir" }
 mlc_gir = { path = "crates/gir" }
 mlc_builtin = { path = "crates/builtin" }
+mlc_instance = { path = "crates/instance" }
+mlc_symbols = { path = "crates/symbols" }
+mlc_eval = { path = "crates/eval" }
+mlc_semantic = { path = "crates/semantic" }
 mlc_core = { path = "crates/core" }
 mlc_diagnostic = { path = "crates/diagnostic" }
 mlc_macros = { path = "crates/macros" }
@@ -88,7 +102,7 @@ serde.workspace = true
 serde_json.workspace = true
 mlc_formatter.workspace = true
 mlc_syntax.workspace = true
-mlc_core.workspace = true
+mlc_semantic.workspace = true
 mlc_diagnostic.workspace = true
 mlc_macros.workspace = true
 mlc_ctfe.workspace = true

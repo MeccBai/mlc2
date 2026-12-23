@@ -1,6 +1,7 @@
 //! Optimization passes over checked EIR.
 
-use mlc_core::ast::{
+use mlc_semantic::ast::ops::*;
+use mlc_semantic::ast::{
     linear::{
         Expr, ExprInst, ExprResult, Intrinsic, LinearBody, Stmt, TempId, visitor::visit_expressions,
     },

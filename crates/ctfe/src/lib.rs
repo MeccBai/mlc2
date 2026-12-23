@@ -16,14 +16,14 @@ use mlc_builder::{
     plan::{BuildPlan, TargetIndex, TargetInput},
 };
 use mlc_codegen::{IrGenerator, func::SymbolIr, instruction::IrValue};
-use mlc_core::ast::{
+use mlc_semantic::ast::{
     self, AbstractSyntaxTree, TypeIndex,
     config::Config,
     operand::ConstValue,
-    symbols::{PackageSymbolTable, Resolution},
+    symbols::{PackageSymbolTable, SymbolLookup},
     types::{CompileType, TypeLookup, base_type::DataType},
 };
-use mlc_core::constant_eval::CtfeInstance;
+use mlc_semantic::constant_eval::CtfeInstance;
 use mlc_syntax::parser::out::*;
 use serde::{Deserialize, Serialize};
 mod result;
@@ -132,13 +132,13 @@ impl Executor {
         )
     }
 }
-impl mlc_core::constant_eval::Executor for Executor {
+impl mlc_semantic::constant_eval::Executor<mlc_semantic::ast::linear::CompilerModel> for Executor {
     fn ctfe_call(
         &self,
-        call: mlc_core::constant_eval::CtfeCall<'_>,
-        symbols: &dyn Resolution,
+        call: mlc_semantic::constant_eval::CtfeCall<'_>,
+        symbols: &dyn SymbolLookup,
         config: &mut Config,
-    ) -> Result<Option<mlc_core::ast::linear::ConstantData>, String> {
+    ) -> Result<Option<mlc_semantic::ast::linear::ConstantData>, String> {
         let owner = call.function.file_id().target_index();
         let caller = config.file_id().target_index();
         let active_key = (std::thread::current().id(), owner);

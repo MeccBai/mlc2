@@ -1,7 +1,7 @@
 use super::paths::ResolvedModule;
 use super::*;
 use crate::paths::PathResolver;
-use mlc_core::ast::builtins::BuiltinModule;
+use mlc_semantic::ast::builtins::BuiltinModule;
 use mlc_syntax::parser::out::TempGlobalStmt;
 use std::{collections::HashMap, fs};
 

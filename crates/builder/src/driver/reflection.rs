@@ -1,6 +1,6 @@
 //! Encode a declaration from the frozen, target-filtered Syntax IR. Fields
 //! follow std::reflection in declaration order, without any native pointers.
-use mlc_core::ast::symbols::UsingTable;
+use mlc_semantic::ast::symbols::UsingTable;
 use mlc_syntax::{
     ValueType,
     lexer::tokenize,

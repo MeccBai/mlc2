@@ -5,6 +5,7 @@ use crate::{
     error::fail,
     instruction::{Instruction, TypedValue},
 };
+use mlc_semantic::ast::ops::*;
 
 struct Adapter {
     next: usize,

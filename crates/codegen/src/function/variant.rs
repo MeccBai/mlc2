@@ -1,5 +1,6 @@
 use super::*;
-use mlc_core::ast::linear::VariableId;
+use mlc_semantic::ast::linear::VariableId;
+use mlc_semantic::ast::ops::*;
 
 impl FunctionGenerator<'_> {
     fn bind_match_guards(&mut self, guards: &[(TypeIndex, usize)]) {
@@ -99,7 +100,7 @@ impl FunctionGenerator<'_> {
                 .iter()
                 .zip(&labels)
                 .map(|((index, _, _), label)| {
-                    let tag = mlc_core::ast::types::UnionType::tag_for_index(*index);
+                    let tag = mlc_semantic::ast::types::UnionType::tag_for_index(*index);
                     (IrValue::Integer(tag), label.clone())
                 })
                 .collect(),

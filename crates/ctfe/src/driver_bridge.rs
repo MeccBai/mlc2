@@ -178,7 +178,7 @@ function_call(sink,context,output.source.as_ptr(),output.source.len());
 /// Match the shared worker ABI. The callback arguments exist only while the
 /// worker owns the input buffer and the generated adapter owns the Code value.
 pub(super) fn emit(
-    id: mlc_core::ast::arena::FuncIndex,
+    id: mlc_semantic::ast::arena::FuncIndex,
     package: &super::PackageSymbolTable,
     ir: &mut String,
 ) -> Result<(), String> {

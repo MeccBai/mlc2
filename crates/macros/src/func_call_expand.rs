@@ -230,7 +230,7 @@ impl Expander<'_> {
         let type_text = |ty: &Option<Spanned<TempType>>| {
             ty.as_ref()
                 .map(|(_, span)| match &self.plan.targets[def.owner].input {
-                    TargetInput::Source { text, .. } => mlc_core::ast::semantic::short_name(
+                    TargetInput::Source { text, .. } => mlc_semantic::ast::semantic::short_name(
                         text.get(span.start..span.end).unwrap_or("?"),
                     ),
                     _ => "?".into(),

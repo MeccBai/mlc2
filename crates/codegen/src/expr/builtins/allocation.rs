@@ -1,5 +1,6 @@
 use super::*;
 use crate::instruction::Condition;
+use mlc_semantic::ast::ops::*;
 
 impl Expander<'_> {
     pub(super) fn emit_create(
@@ -19,8 +20,7 @@ impl Expander<'_> {
                 }
             })
             .collect::<Vec<_>>();
-        let bits =
-            (mlc_core::ast::types::TypeLookup::target_layout(self.symbols).ptr_size * 8) as u32;
+        let bits = (mlc_type::Lookup::target_layout(self.symbols).ptr_size * 8) as u32;
         let mut one = self.emit_wide_integer(1, bits);
         code.append(&mut one.value.code);
         one.value.code = code;
@@ -62,8 +62,7 @@ impl Expander<'_> {
         if raw {
             // Restore the single-element owner so the normal recursive drop path runs.
             let pointer = self.load(&mut value);
-            let bits =
-                (mlc_core::ast::types::TypeLookup::target_layout(self.symbols).ptr_size * 8) as u32;
+            let bits = (mlc_type::Lookup::target_layout(self.symbols).ptr_size * 8) as u32;
             value = self
                 .pack_resource(value.code, bits, pointer, IrValue::Integer(1))
                 .value;
@@ -98,8 +97,7 @@ impl Expander<'_> {
     ) -> Lowered {
         let operand = self.load(&mut input.value);
         let size = element.layout(self.symbols.arenas()).stride();
-        let bits =
-            (mlc_core::ast::types::TypeLookup::target_layout(self.symbols).ptr_size * 8) as u32;
+        let bits = (mlc_type::Lookup::target_layout(self.symbols).ptr_size * 8) as u32;
         let maximum = (1u128 << bits) - 1;
         let (count, overflow) = self.allocation_count(&mut input, operand, bits, maximum);
         // Invalid sizes and allocation failures terminate without unwinding.

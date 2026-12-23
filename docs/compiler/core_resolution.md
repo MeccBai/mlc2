@@ -1,8 +1,20 @@
-# Core 跨文件解析
+# 符号查询与跨文件解析
 
 `PackageSymbolTable` 管理全部文件 arena、Config 和导出索引。
-`ResolveScope` 只管理名字查询权限：当前文件和直接导入的文件 id。
+`ResolveScope` 记录当前文件、直接导入、宏的词法环境与定义处解析状态。
 `TypeContext` 保持原有职责，仅管理当前声明或函数的泛型绑定。
+
+## 数据与解析上下文
+
+[共享索引](../../crates/core/src/index.rs) 以文件、槽位和标记类型区分身份。函数和方法的索引沿用相同的存储格式，但 Rust 类型不同。索引不需要引用完整声明。`FileId::TYPES` 保留给基础类型。[ArenaStore](../../crates/symbols/src/store.rs) 依据索引中的文件号路由查询，单个文件负责查找槽位。
+
+函数和方法共用 [mlc_core 的签名定义](../../crates/core/src/signature.rs)。声明绑定由语义层完成，实例表直接使用签名中的索引和常量。类型兼容性和布局计算归 [mlc_type](../../crates/type/src/operations.rs)。
+
+[符号访问](../../crates/semantic/src/ast/symbols/resolution.rs) 按操作划分。只读查询接受 `dyn SymbolLookup`，写入通过 `SymbolStorage`，需要切换作用域或请求实例时使用 `dyn Resolution`。跨文件操作使用 `FileView` 和 `FileEdit`。例如宏体在定义文件中解析名字，展开产生的局部记录仍写入调用文件。
+
+[Config](../../crates/semantic/src/ast/config.rs) 用 `Arc<SessionConfig>` 共享文件、目标布局和构建模式。各 worker 独立维护诊断、语义索引、求值状态和分析状态。配置写入采用写时复制，已有 worker 保留原来的快照。
+
+[StatementContext](../../crates/semantic/src/ast/symbols/frame.rs) 保存函数内的作用域。绑定查询、环境参数和控制流分别通过 `BindingLookup`、`EnvironmentLookup` 和 `FlowContext` 访问。只读使用 `StatementView`，建立子作用域或修改绑定使用 `StatementScope`。`StatementBuilder` 构建 [共享语句](../../crates/core/src/statement.rs)，后续由 EIR 降低流程消费。
 
 ## 声明冻结与实例存储
 
@@ -15,11 +27,11 @@
 
 ## 并行解析和实例抢占
 
-依赖模块按计划顺序分析。全局绑定准备好后，[函数体调度器](../../crates/core/src/ast/module/analysis.rs) 将同一模块的普通函数和方法交给构建共享的 Rayon 线程池。并发任务数取线程池大小和待处理函数体数量的较小值。每个任务从原子游标领取工作，取得首个函数体后才创建解析视图。解析期间嵌套的宿主编译留在当前线程，避免持有实例所有权时窃取依赖该实例的任务。
+依赖模块按计划顺序分析。全局绑定准备好后，[函数体调度器](../../crates/instance/src/schedule.rs) 将同一模块的普通函数和方法交给构建共享的 Rayon 线程池。并发任务数取线程池大小和待处理函数体数量的较小值。每个任务从原子游标领取工作，取得首个函数体后才创建解析视图。解析期间嵌套的宿主编译留在当前线程，避免持有实例所有权时窃取依赖该实例的任务。
 
-每个 worker 独立维护解析作用域、局部绑定和递归链，每个函数体独立收集诊断和语义索引。声明、导出索引、已发布的动态签名和类型驻留池通过 `Arc` 共享。动态区按名称分配稳定索引，通过 `OnceLock` 发布。读取已发布的槽位无需持有分配锁。Unit 构造期间的占位仅创建它的 worker 可见。
+[语义层的批次适配器](../../crates/semantic/src/ast/symbols/workers.rs) 负责具体符号表的快照、提交与回退。每个 worker 独立维护解析作用域、局部绑定和递归链，每个函数体独立收集诊断和语义索引。声明、导出索引、已发布的动态签名和类型驻留池通过 `Arc` 共享。动态区按名称分配稳定索引，通过 `OnceLock` 发布。读取已发布的槽位无需持有分配锁。Unit 构造期间的占位仅创建它的 worker 可见。
 
-[实例抢占表](../../crates/core/src/ast/symbols/workers.rs) 以当前存储文件和结构化实例键为身份。首次请求者生成实例。函数和方法在签名就绪后立即通知等待方，调用方可以使用索引继续生成 EIR。Unit 与泛型约束等到完整结果就绪。所有者未提交就退出时，等待方会收到失败通知。等待图发现尚无可用身份的环时，编译器放弃本轮增量，恢复类型池并沿单线程递归链重新分析。
+[实例抢占表](../../crates/semantic/src/ast/symbols/workers.rs) 以当前存储文件和结构化实例键为身份。首次请求者生成实例。函数和方法在签名就绪后立即通知等待方，调用方可以使用索引继续生成 EIR。Unit 与泛型约束等到完整结果就绪。所有者未提交就退出时，等待方会收到失败通知。等待图发现尚无可用身份的环时，编译器放弃本轮增量，恢复类型池并沿单线程递归链重新分析。
 
 本模块的任务结束后合并新增实例，按原函数体顺序合并诊断，再统一进行资格分析、返回来源推导和安全检查。宿主 CTFE 使用相同的解析路径，执行器按线程安装，LLVM 目标机由各线程独占。
 
@@ -49,8 +61,24 @@ let mut symbols = package.resolve_context(config.file_id());
 let ty = resolve_type(&mut config, temp_type, &mut symbols, type_context);
 ```
 
-解析接口接受 `Resolution`，既可以使用这个 package 视图，也兼容原来的
-单文件 `SymbolTable`。现有 AST 类型结构和 index 字段没有改变。
+## 解析接口的职责
+
+单文件 `SymbolTable` 和跨文件 `ResolveContext` 共享[一组能力接口](../../crates/semantic/src/ast/symbols/resolution.rs)。调用方按实际需要选择最小接口。
+
+| 接口 | 适用操作 |
+|---|---|
+| `TypeLookup` | 读取已知类型、模板和目标布局 |
+| `TypeStorage` | 创建引用、限定类型或类型包，写入类型池 |
+| `SymbolLookup` | 只读查找名称、签名、作用域、接口和导入关系，也能按索引读取类型 |
+| `InferenceContext` | 组合 `SymbolLookup` 和 `TypeStorage`，用于泛型结构匹配和运算符推断 |
+| `SymbolStorage` | 在推断环境上增加本地符号表写入，声明冻结规则仍然有效 |
+| `ScopeControl` | 切换宏、文件或定义处环境，并恢复先前的作用域 |
+| `InstanceProvider` | 显式请求实例或通知实例就绪 |
+| `Resolution` | 组合 `SymbolStorage`、`ScopeControl` 和 `InstanceProvider`，用于可能触发实例化的完整语义分析 |
+
+[路径查询](../../crates/symbols/src/path.rs) 与[接口查找](../../crates/symbols/src/interface.rs) 只读取查询环境。未命中时由语义层决定是否报错、尝试其他语义或显式请求实例。[实例表](../../crates/instance/src/tables.rs) 先复用当前文件已有的实例身份，再向共享抢占表提交请求。
+
+[作用域切换](../../crates/symbols/src/scope.rs) 将宏定义处的名称查询环境和调用处存储分开。进入另一个文件会同时切换查找与存储。嵌套切换结束后，按相反顺序恢复各次切换保存的完整作用域。
 
 ## 搜索与取数据
 
@@ -65,7 +93,7 @@ let ty = resolve_type(&mut config, temp_type, &mut symbols, type_context);
 
 ### using 展开表
 
-依赖图构建完成后，[BuildPlan](../../crates/builder/src/plan/using.rs) 按拓扑顺序为每个模块准备一张 [UsingTable](../../crates/core/src/ast/symbols/using.rs)。`UsingExpander` 沿本地别名链查找，记录当前路径以检查环，找到终点后一次填充整条路径。跨模块只查询已导入模块发布的导出别名。已知上游的最终目标后，无需在每次查找时重新走完整条链。
+依赖图构建完成后，[BuildPlan](../../crates/builder/src/plan/using.rs) 按拓扑顺序为每个模块准备一张 [UsingTable](../../crates/symbols/src/using.rs)。`UsingExpander` 沿本地别名链查找，记录当前路径以检查环，找到终点后一次填充整条路径。跨模块只查询已导入模块发布的导出别名。已知上游的最终目标后，无需在每次查找时重新走完整条链。
 
 例如 `leaf` 导出 `Base = Point`，`mid` 声明 `using Local = leaf::Base` 和 `export using Public = Local`。`mid.sym` 的 `Symbols.UsingTable` 同时保存 `mid::Local` 和 `mid::Public`，两者都指向 `leaf::Point`。仅导入 `mid` 的文件可以使用 `mid::Public`，不能直接使用 `mid::Local` 或 `leaf::Point`。
 
@@ -92,7 +120,7 @@ let ty = resolve_type(&mut config, temp_type, &mut symbols, type_context);
 开始实例化后，使用定义文件的 Config、名字空间和 import 范围解析参数、
 类型与 body，因此导出模板可以使用自己的私有 helper 和内部类型。
 
-泛型 `const func` 额外使用[定义处解析](../../crates/core/src/ast/symbols/owner.rs)（`definition_site`）。进入模板所属模块的作用域后，先检查实参包含的具名类型能否在定义处解析。可见的转导出与别名遵循普通符号搜索规则。约束和函数体中的关联接口查询只使用定义处可见的实现，不回退到调用方提供的方法。退出实例化后恢复原查询范围。
+泛型 `const func` 额外使用[定义处解析](../../crates/semantic/src/ast/symbols/owner.rs)（`definition_site`）。进入模板所属模块的作用域后，先检查实参包含的具名类型能否在定义处解析。可见的转导出与别名遵循普通符号搜索规则。约束和函数体中的关联接口查询只使用定义处可见的实现，不回退到调用方提供的方法。退出实例化后恢复原查询范围。
 
 实例及 body 存入定义文件的原始 arena。多个调用方按模板类别和索引、
 有序类型索引及带类型的常量值复用实例。递归登记和已完成缓存共用

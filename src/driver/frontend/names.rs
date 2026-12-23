@@ -1,6 +1,6 @@
 //! Linkage naming is a lowering concern; semantic arena keys remain unchanged.
 use mlc_builder::plan::BuildPlan;
-use mlc_core::ast::{attribute::FuncAttribute, config::FileId, symbols::PackageSymbolTable};
+use mlc_semantic::ast::{attribute::FuncAttribute, config::FileId, symbols::PackageSymbolTable};
 
 pub(super) fn qualify(
     package: &mut PackageSymbolTable,

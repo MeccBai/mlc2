@@ -2,7 +2,7 @@
 //! and cache policy. All exports must precede body analysis.
 use crate::eir;
 use crate::plan::{BuildPlan, TargetIndex, TargetInput};
-use mlc_core::ast::{
+use mlc_semantic::ast::{
     AbstractSyntaxTree, Function,
     config::{Config, FileId, TargetLayout},
     linear::Callable,
@@ -93,8 +93,8 @@ impl<'a> Pipeline<'a> {
             WarningHandle::new(file),
         );
         config.set_target_layout(self.layout);
-        config.ctfe_worker = package.ctfe_worker;
-        config.release_build = release;
+        config.set_ctfe_worker(package.ctfe_worker);
+        config.set_release_build(release);
         target.input.configure_builtins(&mut config);
         if let TargetInput::Source { lines, .. } = &target.input {
             config.set_source_lines(lines.clone());

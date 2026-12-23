@@ -1,6 +1,6 @@
 # 源码到 AST 的端到端测试
 
-入口：`../../crates/core/src/ast/tests.rs`。所有用例从普通源码字符串开始，依次经过
+入口：`../../crates/semantic/src/ast/tests.rs`。所有用例从普通源码字符串开始，依次经过
 lexer、Chumsky parser、`AbstractSyntaxTree::new` 和 `analysis(&mut package)`，
 不手工组装 Temp AST 或符号表。new 只持有分组后的 Temp 数据，analysis 才进行语义分析。
 
@@ -22,8 +22,8 @@ entry 持有唯一的 PackageSymbolTable，各翻译单元始终在其中登记 
 core 不负责读取 import 文件；builder 的 BuildPlan 递归发现源码和声明文件，
 由顶层 driver 在同一个 package 中执行多文件 export/analysis 并登记导入范围。
 
-项目已拆为 workspace。前端测试属于 mlc_core library 的内部 `#[cfg(test)]` 模块，
-使用 `cargo test -p mlc_core` 独立运行，不依赖 LLVM；它们不是根目录 `tests/` 独立测试 crate。
+项目已拆为 workspace。前端测试属于 mlc_semantic library 的内部 `#[cfg(test)]` 模块，
+使用 `cargo test -p mlc_semantic` 独立运行，不依赖 LLVM；它们不是根目录 `tests/` 独立测试 crate。
 
 ```powershell
 cargo test ast::tests

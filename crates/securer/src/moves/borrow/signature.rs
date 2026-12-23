@@ -1,6 +1,6 @@
 //! Compile a signature's slot edges without inspecting the callee body.
 use super::*;
-use mlc_core::ast::contract::Contract;
+use mlc_semantic::ast::contract::Contract;
 
 // A compressed $T may also end in a distinct qualified reference type.
 pub(super) fn stored_depth(mut ty: TypeIndex, s: &dyn TypeLookup) -> usize {

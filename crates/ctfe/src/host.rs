@@ -2,7 +2,7 @@
 //! object starts from the actual instance and links ordinary helpers by module.
 use super::*;
 use mlc_builder::artifacts::{self, content_hash};
-use mlc_core::ast::linear::Callable;
+use mlc_semantic::ast::linear::Callable;
 use std::collections::HashSet;
 
 #[derive(Serialize, Deserialize)]
@@ -318,7 +318,7 @@ impl Executor {
         let owner = self.plan.entry.0;
         self.driver = Some(name.to_owned());
         let executor = Arc::new(self);
-        let _guard = mlc_core::constant_eval::install(executor.clone());
+        let _guard = mlc_semantic::constant_eval::install(executor.clone());
         let key = executor.key(owner, None)?;
         let library = executor.engine.library(&key)?;
         let module = executor.object(owner, None)?;

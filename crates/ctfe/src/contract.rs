@@ -1,6 +1,6 @@
 //! A portable call contract. Only the host bridge knows ABI sizes and offsets.
 use super::*;
-use mlc_core::ast::function::FuncSymbol;
+use mlc_semantic::ast::function::FuncSymbol;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(super) struct Signature {

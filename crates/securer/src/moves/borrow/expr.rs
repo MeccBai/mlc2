@@ -1,5 +1,5 @@
 use super::*;
-use mlc_core::ast::linear::Init;
+use mlc_semantic::ast::linear::Init;
 
 #[derive(Clone, Default)]
 pub(super) struct Value {
@@ -13,7 +13,7 @@ pub(super) struct Value {
     pub(super) fresh: bool,
 }
 struct Eval<'a> {
-    symbols: &'a dyn TypeLookup,
+    symbols: &'a dyn mlc_semantic::ast::linear::CallLookup,
     state: &'a mut State,
     trace: &'a mut Trace,
     node: Node,
@@ -319,8 +319,11 @@ impl Eval<'_> {
 
 /// Aggregates and owned pointers introduce storage. A plain pointer
 /// returned by a call keeps its existing provenance.
-fn temporary_owner(inst: &ExprInst, symbols: &dyn TypeLookup) -> Option<(TypeIndex, Span)> {
-    use ExprInst::*;
+fn temporary_owner(
+    inst: &ExprInst,
+    symbols: &dyn mlc_semantic::ast::linear::CallLookup,
+) -> Option<(TypeIndex, Span)> {
+    use mlc_eir::ExprInst::*;
     let (ty, span) = match inst {
         Call {
             result_type: Some(ty),
@@ -349,7 +352,7 @@ fn temporary_owner(inst: &ExprInst, symbols: &dyn TypeLookup) -> Option<(TypeInd
     }
 }
 
-pub use mlc_core::ast::contract::carries;
+pub use mlc_semantic::ast::contract::carries;
 impl Analysis<'_> {
     pub(super) fn eval(
         &self,
@@ -357,7 +360,7 @@ impl Analysis<'_> {
         state: &mut State,
         place: bool,
     ) -> Result<Option<Value>, SafetyError> {
-        use ExprInst::*;
+        use mlc_eir::ExprInst::*;
         let body = self.body;
         let fallback = body.span(e);
         let prev = std::mem::replace(

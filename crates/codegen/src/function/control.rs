@@ -1,6 +1,6 @@
 use super::*;
 use crate::instruction::{Condition, FloatCondition};
-use mlc_core::ast::linear::{ConstantData, ExprResult};
+use mlc_semantic::ast::linear::{ConstantData, ExprResult};
 
 impl FunctionGenerator<'_> {
     pub(super) fn if_statement(

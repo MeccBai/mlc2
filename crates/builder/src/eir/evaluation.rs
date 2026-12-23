@@ -1,13 +1,13 @@
 //! Eligibility and dispatch for optional EIR folding. Required constants are handled by Core.
-use mlc_core::ast::{config::FileId, symbols::PackageSymbolTable};
+use mlc_semantic::ast::{config::FileId, symbols::PackageSymbolTable};
 // A deliberately small whitelist avoids folding observable effects and any operation
 // whose traps or representation are target-specific.
 pub(super) fn fold_constants(
-    body: &mut mlc_core::ast::linear::LinearBody,
+    body: &mut mlc_semantic::ast::linear::LinearBody,
     file: FileId,
     package: &PackageSymbolTable,
 ) {
-    use mlc_core::ast::{
+    use mlc_semantic::ast::{
         linear::{ConstantData, ExprInst, ExprResult},
         types::{CompileType, base_type::DataType},
     };

@@ -9,7 +9,7 @@ impl Expander<'_> {
             || self.plan.targets[owner].visible_imports.iter().any(|id| {
                 matches!(
                     self.plan.targets[*id].input,
-                    TargetInput::Builtin(mlc_core::ast::builtins::BuiltinModule::Meta)
+                    TargetInput::Builtin(mlc_semantic::ast::builtins::BuiltinModule::Meta)
                 )
             })
     }
@@ -69,7 +69,7 @@ impl Expander<'_> {
                             let mut methods = HashSet::new();
                             let mut bindings = Vec::new();
                             for (path, location) in &unit.macro_units {
-                                if path.segments == mlc_core::ast::builtins::UNSAFE_MARKER {
+                                if path.segments == mlc_semantic::ast::builtins::UNSAFE_MARKER {
                                     if unsafe_marker {
                                         self.issue(
                                             *id,

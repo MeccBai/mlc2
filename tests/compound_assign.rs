@@ -83,6 +83,8 @@ fn arithmetic_and_places_run_with_single_target_evaluation() {
     fs::write(
         root.path().join("main.mml"),
         r#"
+import std::meta;
+generic Integer(T) = std::meta::is_integer(T);
 unit Pair { pub value:i32; }
 #[operator(Add)]#
 pub Pair::func add($self, other:$Pair, env extra:i32)->Pair {
@@ -91,7 +93,7 @@ pub Pair::func add($self, other:$Pair, env extra:i32)->Pair {
 func index(count:$mut i32)->i32 { $count += 1; return 0; }
 func change(p:$mut i32)->i32 { $p=100; return 2; }
 func change_pair(p:$mut Pair)->Pair { $p=Pair{100}; return Pair{2}; }
-func<T> add(p:$mut T,value:T) { $p += value; }
+func<T:Integer> add(p:$mut T,value:T) { $p += value; }
 func reversed(a:$[i32:5])->[i32:5] { return [($a)[4],($a)[3],($a)[2],($a)[1],($a)[0]]; }
 func main()->i32 {
     var x=20;
