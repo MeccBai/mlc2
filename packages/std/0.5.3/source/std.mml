@@ -27,6 +27,8 @@ export using _ = {
 };
 export using _ = {
     std::utils::Callable,
+    std::utils::Copy,
+    std::utils::Send,
     std::utils::CallableMut,
     std::utils::CallableOnce,
     std::utils::Lambda,

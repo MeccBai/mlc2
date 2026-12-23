@@ -3,7 +3,7 @@ use crate::ast::{
     arena::{ArenaStore, FuncIndex, GenericIndex, InterfaceIndex, TypeIndex},
     config::{Config, FileId},
     function::{FuncSymbol, InterfaceSymbol},
-    generic::{GenericRequire, UnitIndex},
+    generic::{GenericParameter, UnitIndex},
     types::{CompileType, UnitType},
 };
 
@@ -294,11 +294,11 @@ impl PackageSymbolTable {
             file.interfaces.get(index)
         }
     }
-    pub fn get_generic(&self, index: GenericIndex) -> &GenericRequire {
+    pub fn get_generic(&self, index: GenericIndex) -> &GenericParameter {
         self.file(index.file_id())
             .expect("registered generic arena")
             .generics
-            .requires
+            .parameters
             .get(index)
     }
 

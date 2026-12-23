@@ -372,7 +372,9 @@ pub(super) fn value(
     context: Option<&StatementContext>,
 ) -> Result<ResolvedOperand, EirError> {
     if let Some((index, generic)) = overload::call_target(callee.ty, symbols) {
-        if !overload::call_accessible(callee.ty, index, generic, config, symbols, context) {
+        if !crate::ast::symbols::resolver::interface_accessible(
+            config, symbols, index, generic, false,
+        ) {
             return Err(illegal(
                 config,
                 IllegalUseError::MemberAccessViolation,
@@ -480,28 +482,13 @@ pub(in crate::ast) fn check_send(
     symbols: &dyn Resolution,
     mut pending: Vec<(TypeIndex, Span)>,
 ) -> Result<(), EirError> {
-    let mut seen = std::collections::HashSet::new();
     while let Some((ty, span)) = pending.pop() {
-        if ty.is_empty() || !seen.insert(ty) {
-            continue;
-        }
-        match symbols.get_type(ty).unqualified(symbols) {
-            CompileType::Ref(r) => pending.push((r.base, span)),
-            CompileType::List(l) => pending.push((l.element_type, span)),
-            CompileType::Unit(u) => {
-                if u.resource
-                    .as_ref()
-                    .is_some_and(|policy| policy.declaration.no_send)
-                {
-                    return Err(illegal(
-                        config,
-                        IllegalUseError::ThreadLocalValue { name: u.format() },
-                        span,
-                    ));
-                }
-                pending.extend(u.members.iter().map(|m| (m.member_type, span)));
-            }
-            _ => {}
+        if let Some(name) = ty.non_send_resource(symbols) {
+            return Err(illegal(
+                config,
+                IllegalUseError::ThreadLocalValue { name },
+                span,
+            ));
         }
     }
     Ok(())

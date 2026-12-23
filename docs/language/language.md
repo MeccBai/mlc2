@@ -691,11 +691,42 @@ func main() -> i32 {
 | 内置约束                   | 含义           |
 |----------------------------|----------------|
 | generic_is_int;  | 整数类型       |
+| generic_is_copy; | 类型不拥有资源，标准库约束为 `std::Copy` |
+| generic_is_send; | 类型及其引用可达的内容不含 `no_send` 资源，标准库约束为 `std::Send` |
 | generic_is_float;    | 浮点类型       |
 | generic_is_signed;   | 有符号数值类型 |
 | generic_min_bits<N>; | 最小位宽       |
 | generic_max_bits<N>; | 最大位宽       |
 | generic_operator<Tag>; | 类型支持指定的运算符 |
+
+### 关联类型断言
+
+`generic_assert` 只能写在 Generic 声明中。左侧是待检查的类型，右侧写 Generic 时要求满足该约束，写类型时要求两者完全相同。类型相等检查保留 `val`、引用可变性和资源策略，不做数值提升或引用退化。
+
+```mml
+import std;
+
+generic Readable {
+    using Item;
+    generic_assert(Self::Item, std::Copy);
+    func read($self) -> Self::Item;
+}
+
+generic SameItem<T> {
+    generic_assert(Self::Item, T::Item);
+}
+
+export unit Counter {
+    pub using Item = i32;
+    pub value: i32;
+}
+
+api Counter::func read($self) -> i32 { return self->value; }
+```
+
+`Self` 指正在接受约束检查的类型。声明 `using Item;` 后，签名中的 `Item` 与 `Self::Item` 等价。断言中直接写 `Self::Item`、`T::Item` 或更深的路径也会要求对应的公开关联类型存在。同模块的私有别名不能满足要求。
+
+`std::Copy` 递归检查按值持有的资源。普通引用（包括 `$mut T`）本身不拥有资源，因此满足该约束，使用时仍须遵守借用规则。`std::Send` 与跨线程检查使用同一规则，会沿引用继续检查。`res` 只有在自身策略或内部成员禁止跨线程传递时才会导致 `Send` 检查失败。
 
 运算符标签与 `#[operator(Tag)]#` 共用，支持 `Add`、`Sub`、`Mul`、`Div`、`Mod`、`Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`、`Index`、`IndexMut`、`Deref` 和 `DerefMut`。算术和比较约束针对同类型操作数。整数和浮点数支持算术和比较，布尔和枚举支持相等、不等。数组支持两种下标操作，引用只有在指向可写数据时才满足 `IndexMut`。Unit 必须有唯一对应的重载，调用处仍检查可见性和 `env`。多个约束可以组合。
 

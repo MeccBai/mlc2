@@ -2,7 +2,7 @@
 use super::{CompileType, TypeContext, pack};
 use crate::ast::{
     Config, GenericIndex, TypeIndex, builtins::Builtin, const_generic::invalid,
-    function::InstantiationActives, generic::GenericRequire, symbol_name::SymbolName,
+    function::InstantiationActives, generic::GenericParameter, symbol_name::SymbolName,
     symbols::Resolution,
 };
 use crate::parser::out::{Span, Spanned, TempType};
@@ -12,7 +12,6 @@ use std::collections::HashMap;
 pub(crate) struct Projection {
     associated: Option<String>,
     args: bool,
-    bound: bool,
     types: Vec<TypeIndex>,
     allow_void: bool,
 }
@@ -51,7 +50,6 @@ pub(crate) fn project(
     Projection {
         associated: Some(name),
         args,
-        bound: false,
         types,
         allow_void: false,
     }
@@ -85,8 +83,8 @@ pub(crate) fn query(
     Some(
         pack::resolve_list(config, args.clone(), s, ctx).and_then(|types| {
             Projection {
-                associated:None, args: inputs,
-                bound:types.first().is_some_and(|t|matches!(s.get_type(*t).unqualified(s),CompileType::Generic(id) if s.get_generic(*id).requires.iter().any(is_call_bound))),
+                associated: None,
+                args: inputs,
                 types,
                 allow_void,
             }
@@ -122,10 +120,14 @@ impl Projection {
     fn resolve(self, c: &mut Config, s: &mut dyn Resolution, span: Span) -> Option<TypeIndex> {
         if self.types.iter().any(|t| t.is_generic(s)) {
             let key = format!("$projection:{self:?}");
-            let mut req = GenericRequire::empty(key.clone());
-            req.type_pack = self.args;
-            req.projection = Some(self);
-            let id = s.local_mut().generics.requires.insert_instance(key, req);
+            let mut parameter = GenericParameter::empty(key.clone());
+            parameter.type_pack = self.args;
+            parameter.projection = Some(self);
+            let id = s
+                .local_mut()
+                .generics
+                .parameters
+                .insert_instance(key, parameter);
             return Some(
                 s.local_mut()
                     .types
@@ -177,11 +179,7 @@ impl Projection {
                 );
                 return None;
             };
-            if !crate::ast::symbols::resolver::interface_accessible(c, s, index, generic, false)
-                && !(self.bound
-                    && s.get_interface(index, generic).public
-                    && s.get_interface(index, generic).exported)
-            {
+            if !crate::ast::symbols::resolver::interface_accessible(c, s, index, generic, false) {
                 invalid(c, "Call operator is not accessible", span);
                 return None;
             }
@@ -234,7 +232,7 @@ impl Projection {
             let active = InstantiationActives::default();
             for name in required {
                 let id = method.generic_map[name];
-                if !id.check_bound(map[&id], &map, c, s, &active, span) {
+                if !id.check_argument(map[&id], c, s, span) {
                     return None;
                 }
             }
@@ -269,11 +267,4 @@ impl Projection {
             Some(ret.unwrap_or_else(TypeIndex::empty))
         }
     }
-}
-pub(crate) fn is_call_bound(requirement: &crate::ast::generic::Constraints) -> bool {
-    use crate::ast::generic::{Constraints, GenericTypeRequire};
-    matches!(
-        requirement,
-        Constraints::Type(GenericTypeRequire::Operator(op)) if op.is_call()
-    )
 }

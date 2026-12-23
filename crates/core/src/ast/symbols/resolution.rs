@@ -8,10 +8,10 @@ use crate::ast::{
     arena::{FuncIndex, GenericIndex, InterfaceIndex},
     config::{Config, FileId},
     function::{FuncSymbol, InterfaceSymbol},
-    generic::{GenericRequire, UnitIndex},
+    generic::{GenericParameter, UnitIndex},
     types::{CompileType, TypeLookup, TypeStorage, UnitType},
 };
-use crate::parser::out::{TempPath, TempScope};
+use crate::parser::out::TempPath;
 use std::collections::HashSet;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,20 +100,8 @@ pub trait Resolution: TypeStorage {
     fn get_generic_unit(&self, index: UnitIndex) -> &UnitType {
         self.table(index.file_id()).generics.units.get(index)
     }
-    fn get_generic(&self, index: GenericIndex) -> &GenericRequire {
-        self.table(index.file_id()).generics.requires.get(index)
-    }
-    fn function_template(&self, index: FuncIndex) -> Option<TempScope> {
-        self.table(index.file_id())
-            .function_templates
-            .get(&index)
-            .cloned()
-    }
-    fn interface_template(&self, index: InterfaceIndex) -> Option<TempScope> {
-        self.table(index.file_id())
-            .interface_templates
-            .get(&index)
-            .cloned()
+    fn get_generic(&self, index: GenericIndex) -> &GenericParameter {
+        self.table(index.file_id()).generics.parameters.get(index)
     }
     fn get_base(
         &self,

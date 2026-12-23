@@ -1,4 +1,8 @@
 use super::*;
+use crate::ast::{
+    symbols::SymbolTable,
+    types::{base_type::DataType, pack},
+};
 use crate::diagnostic::{
     error::{ErrorHandle, ErrorInfo},
     warning::WarningHandle,
@@ -15,87 +19,71 @@ fn config() -> Config {
     )
 }
 
-fn path(name: &str) -> TempPath {
-    TempPath {
-        segments: name.split("::").map(str::to_owned).collect(),
-    }
+fn parameter(symbols: &mut SymbolTable, name: &str, type_pack: bool) -> GenericIndex {
+    let mut param = GenericParameter::empty(name.to_owned());
+    param.type_pack = type_pack;
+    symbols.generics.parameters.insert(name.to_owned(), param)
 }
 
 #[test]
-fn generic_requirement_errors_keep_their_original_span() {
-    let cases = [
-        (
-            "other::generic::is_integer",
-            None,
-            ConstraintError::InvalidRequirement,
-        ),
-        (
-            "generic_unknown",
-            None,
-            ConstraintError::NoRequirements,
-        ),
-        ("generic_max_bits", None, ConstraintError::NoArgument),
-        (
-            "generic_is_int",
-            Some("1"),
-            ConstraintError::InvalidArgument,
-        ),
-    ];
-    for (index, (name, argument, reason)) in cases.into_iter().enumerate() {
-        let mut config = config();
-        let span: Span = (index * 10..index * 10 + 5).into();
-        assert_eq!(
-            GenericTypeRequire::new(&mut config, (path(name), argument.map(str::to_owned)), span),
-            None
-        );
-        assert!(config.error_handle().errors.contains(&ErrorInfo::new(
-            CompileError::Resolve(ResolveError::Constraint(reason)),
-            span
-        )));
-        assert_eq!(config.error_handle().errors.len(), 1);
-    }
-}
-
-#[test]
-fn valid_generic_requirement_does_not_submit_an_error() {
+fn substitution_preserves_scalar_and_pack_identity() {
     let mut config = config();
-    let span: Span = (4..31).into();
-    assert_eq!(
-        GenericTypeRequire::new(
-            &mut config,
-            (path("generic_max_bits"), Some("16".into())),
-            span,
-        ),
-        Some(GenericTypeRequire::MaxBits(16))
-    );
+    let mut symbols = SymbolTable::new();
+    let scalar = parameter(&mut symbols, "T", false);
+    let tail = parameter(&mut symbols, "Args", true);
+    let integer = symbols.get_base(DataType::Integer, 32, true);
+    let span = (0..1).into();
+    for items in [vec![], vec![integer], vec![integer, integer]] {
+        let args = pack::intern(items, &mut symbols);
+        let map = HashMap::from([(scalar, integer), (tail, args)]);
+        assert_eq!(
+            scalar.instantiation(&mut config, &map, &mut symbols, span),
+            Some(integer)
+        );
+        assert_eq!(
+            tail.instantiation(&mut config, &map, &mut symbols, span),
+            Some(args)
+        );
+    }
     assert!(config.error_handle().errors.is_empty());
 }
 
 #[test]
-fn generic_conversion_uses_requirement_span() {
-    let mut config = config();
+fn missing_and_misshaped_arguments_keep_the_substitution_span() {
     let mut symbols = SymbolTable::new();
-    let span: Span = (12..34).into();
-    let prototype = TempGeneric {
-        parameters: vec![],
-        visibility: Default::default(),
-        name: "G".into(),
-        name_span: span,
-        requirements: vec![(
-            TempConstraints::Type {
-                path: path("generic_unknown"),
-                argument: None,
-            },
-            span,
-        )],
-        attributes: Vec::new(),
-    };
-
-    let (generic, name_span) = GenericRequire::new(&mut config, prototype, &mut symbols);
-    assert_eq!(name_span, span);
-    assert!(generic.requires.is_empty());
-    assert!(config.error_handle().errors.contains(&ErrorInfo::new(
-        CompileError::Resolve(ResolveError::Constraint(ConstraintError::NoRequirements)),
-        span,
-    )));
+    let scalar = parameter(&mut symbols, "T", false);
+    let tail = parameter(&mut symbols, "Args", true);
+    let integer = symbols.get_base(DataType::Integer, 32, true);
+    let args = pack::intern(vec![integer], &mut symbols);
+    let mismatched = HashMap::from([(tail, integer), (scalar, args)]);
+    let span = (4..12).into();
+    for (parameter, bindings, error) in [
+        (
+            scalar,
+            &HashMap::new(),
+            CompileError::Resolve(ResolveError::UnknownGeneric),
+        ),
+        (
+            tail,
+            &mismatched,
+            CompileError::IllegalUse(IllegalUseError::GenericCountMismatch),
+        ),
+        (
+            scalar,
+            &mismatched,
+            CompileError::IllegalUse(IllegalUseError::GenericCountMismatch),
+        ),
+    ] {
+        let mut config = config();
+        assert_eq!(
+            parameter.instantiation(&mut config, bindings, &mut symbols, span),
+            None
+        );
+        assert!(
+            config
+                .error_handle()
+                .errors
+                .contains(&ErrorInfo::new(error, span))
+        );
+    }
 }

@@ -80,7 +80,7 @@ fn owned_and_borrowed_receivers_have_distinct_contracts() {
         "unit P{};pub P::func take(self){}func main(){var p=P{};var r=@p;r->take();}",
     );
     invalid_semantics(
-        "generic Read{func read($self)->i32;};unit P{};pub P::func read(self)->i32{return 1;}func<T:Read> use_it(x:T){}func main(){use_it(P{});}",
+        "unit P{};pub P::func read(self)->i32{return 1;}func<T> use_it(x:$T)->i32{return x->read();}func main(){val p=P{};use_it(@p);}",
     );
     valid("union V = i32 | f64;func main(){var x=V{1};match(y=x){i32=>{var z=y+1;},f64=>{}}}");
 }

@@ -1,6 +1,6 @@
 use super::*;
 use crate::ast::symbols::resolver::{
-    associated_candidate, bound_method_accessible, interface_accessible, interface_accessible_from,
+    associated_candidate, interface_accessible, interface_accessible_from,
 };
 use crate::ast::{
     arena::InterfaceIndex,
@@ -255,9 +255,7 @@ pub(super) fn member(
         config.submit_error(CompileError::Resolve(ResolveError::UnknownInterface), span);
         return Err(EirError { span });
     };
-    if !interface_accessible(config, symbols, index, generic, is_receiver(&base, context))
-        && !bound_method_accessible(context, symbols, owner, name, index, generic)
-    {
+    if !interface_accessible(config, symbols, index, generic, is_receiver(&base, context)) {
         return Err(illegal(
             config,
             IllegalUseError::MemberAccessViolation,
@@ -314,9 +312,7 @@ pub(super) fn auto_call(
     }
     let accessible = candidate.is_some_and(|(index, generic)| {
         symbols.get_interface(index, generic).receiver.present()
-            && (interface_accessible_from(call_site, symbols, index, generic, false)
-                || argument_owner.is_none()
-                    && bound_method_accessible(context, symbols, original, name, index, generic))
+            && interface_accessible_from(call_site, symbols, index, generic, false)
     });
     if let Some(previous) = previous {
         symbols.restore_scope(previous);

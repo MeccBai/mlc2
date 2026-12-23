@@ -51,12 +51,12 @@ fn imported_generic_calls_infer_arguments_and_share_explicit_instances() {
 }
 
 #[test]
-fn definition_site_checks_types_before_resolving_bounds() {
+fn definition_site_checks_type_visibility_before_resolving_method_calls() {
     let mut package = PackageSymbolTable::new();
     let mut provider = ast(
         1,
         "provider",
-        "generic HasGet { func get($self)->i32; }; export const func<T:HasGet> read(x:T)->i32{return x.get();}",
+        "export const func<T> read(x:T)->i32{return x.get();}",
     );
     publish(&mut package, &mut provider);
     package.set_imports(FileId::new(2), [FileId::new(1)]);
@@ -98,15 +98,9 @@ fn definition_site_hides_caller_methods_and_restores_normal_resolution() {
 }
 
 #[test]
-fn generic_interface_requirement_checks_cross_file_method_visibility() {
+fn generic_body_checks_cross_file_method_visibility() {
     for (visibility, accepted) in [("api", true), ("pub", false)] {
         let mut package = PackageSymbolTable::new();
-        let mut b = ast(
-            1,
-            "b",
-            "generic HasGet { func get($self) -> i32; }; export func<T:HasGet> read(x:T) -> i32 { return x.get(); }",
-        );
-        publish(&mut package, &mut b);
         let mut c = ast(
             2,
             "c",
@@ -116,6 +110,13 @@ fn generic_interface_requirement_checks_cross_file_method_visibility() {
         );
         publish(&mut package, &mut c);
         analyze(&mut package, &mut c);
+        package.set_imports(FileId::new(1), [FileId::new(2)]);
+        let mut b = ast(
+            1,
+            "b",
+            "import c; export func<T> read(x:T) -> i32 { return x.get(); }",
+        );
+        publish(&mut package, &mut b);
         package.set_imports(FileId::new(3), [FileId::new(1), FileId::new(2)]);
         let mut a = ast(
             3,
@@ -268,13 +269,13 @@ fn imported_generic_interfaces_instantiate_their_body_in_owner_arena() {
 }
 
 #[test]
-fn imported_constraints_are_checked_using_cross_arena_types() {
-    for (argument, accepted) in [("i32>(1)", true), ("bool>(true)", false)] {
+fn imported_associated_types_are_checked_across_arenas() {
+    for (expected, accepted) in [("i32", true), ("bool", false)] {
         let mut package = PackageSymbolTable::new();
         let mut b = ast(
             1,
             "b",
-            "export generic Number { generic_is_int; };",
+            "export unit Box<T> { pub using Item = T; pub value:T; };",
         );
         publish(&mut package, &mut b);
         package.set_imports(FileId::new(2), [FileId::new(1)]);
@@ -282,7 +283,7 @@ fn imported_constraints_are_checked_using_cross_arena_types() {
             2,
             "a",
             &format!(
-                "func<T:b::Number> id(x:T) -> T {{ return x; }} func main() {{ var x = id<{argument}; }}"
+                "func<T> read(x:T) -> T::Item {{ return x.value; }} func main() {{ val x:{expected} = read(b::Box<i32>{{1}}); }}"
             ),
         );
         a.analysis(&mut package);

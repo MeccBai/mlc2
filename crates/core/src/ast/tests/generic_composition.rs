@@ -1,124 +1,60 @@
 use super::*;
-use crate::ast::generic::{Constraints, GenericTypeRequire};
-use crate::diagnostic::error::{ConstraintError, IllegalUseError, ResolveError};
+use crate::diagnostic::error::ResolveError;
 
 #[test]
-fn composition_flattens_deduplicates_and_accepts_all_operand_orders() {
-    for terms in [
-        "Integer && Signed && Wide",
-        "Integer && Wide && Signed",
-        "Signed && Integer && Wide",
-        "Signed && Wide && Integer",
-        "Wide && Integer && Signed",
-        "Wide && Signed && Integer",
-        "(Integer && Wide) && (Signed && Integer)",
+fn legacy_constraints_are_rejected_before_instantiation() {
+    for declaration in [
+        "generic Number { generic_is_int; }",
+        "generic Reader { pub func read($self)->i32; }",
+        "generic Combined = Reader && Writer;",
+        "generic SelfReference = SelfReference;",
+        "generic Associated { using Item; }",
     ] {
-        let source = format!(
-            "generic Combined = {terms};generic Again = Combined && Integer && Combined;generic Wide {{generic_min_bits<32>;}};generic Signed {{generic_is_signed;}};generic Integer {{generic_is_int;}};func<T:Again> identity(value:T)->T{{return value;}}func main(){{var value=identity(42);}}"
-        );
-        let ast = valid(&source);
-        let index = ast
-            .symbols
-            .generics
-            .requires
-            .get_by_name(&"Again".into())
-            .unwrap();
-        let rules = &ast.symbols.generics.requires.get(index).requires;
-        assert_eq!(rules.len(), 3);
-        for rule in [
-            GenericTypeRequire::Integer,
-            GenericTypeRequire::Signed,
-            GenericTypeRequire::MinBits(32),
-        ] {
-            assert!(rules.contains(&Constraints::Type(rule)));
-        }
-    }
-}
-
-#[test]
-fn every_merged_requirement_is_enforced_on_instantiation() {
-    for call in [
-        "identity(cast<u32>(42))",
-        "identity(cast<i16>(42))",
-        "identity(1.5)",
-    ] {
-        let source = format!(
-            "generic SignedInteger=Integer && Signed && Wide;generic Integer{{generic_is_int;}};generic Signed{{generic_is_signed;}};generic Wide{{generic_min_bits<32>;}};func<T:SignedInteger> identity(value:T)->T{{return value;}}func main(){{var value={call};}}"
-        );
-        let ast = invalid_semantics(&source);
-        assert!(matches!(
-            ast.config.error_handle().first_error(),
-            Some(CompileError::IllegalUse(
-                IllegalUseError::RequirementUnmet { .. }
-            ))
-        ));
-    }
-}
-
-#[test]
-fn conflicting_compositions_fail_without_instantiation() {
-    for declarations in [
-        "generic Integer{generic_is_int;}generic Float{generic_is_float;}generic Impossible=Integer && Float;",
-        "generic Integer{generic_is_int;}generic Float{generic_is_float;}generic Impossible=Float && Integer;",
-        "generic Low{generic_min_bits<32>;}generic High{generic_max_bits<16>;}generic Impossible=High && Low;",
-        "generic Number{generic_is_float;}generic Small{generic_max_bits<16>;}generic Impossible=Small && Number;",
-        "generic Number{generic_is_int;}generic Range{generic_min_bits<9>;generic_max_bits<15>;}generic Impossible=Number && Range;",
-        "generic First{pub func get($self)->i32;}generic Second{pub func get($self)->f64;}generic Impossible=First && Second;",
-        "generic First{pub func get($self,x:i32);}generic Second{pub func get($self,x:f64);}generic Impossible=First && Second;",
-        "generic First{pub func get($self);}generic Second{pub func get($mut self);}generic Impossible=First && Second;",
-        "unit A{};unit B{};generic First{pub func get($self,x:A);}generic Second{pub func get($self,x:B);}generic Impossible=First && Second;",
-        "generic Impossible{generic_is_int;generic_is_float;}",
-        "generic Low{generic_min_bits<9>;}generic High{generic_max_bits<15>;}generic Impossible=Low && High;",
-    ] {
-        let ast = invalid_semantics(declarations);
-        assert!(
-            matches!(
-                ast.config.error_handle().first_error(),
-                Some(CompileError::Resolve(ResolveError::Constraint(
-                    ConstraintError::ConflictingRequirements { .. }
-                )))
-            ),
-            "{:?}",
-            ast.config.error_handle()
+        assert_error(
+            declaration,
+            declaration.split_whitespace().nth(1).unwrap(),
+            CompileError::Resolve(ResolveError::LegacyConstraint),
         );
     }
 }
 
 #[test]
-fn cycles_and_unknown_references_report_errors() {
-    for declarations in ["generic A=A;", "generic A=B && C;generic B=A;generic C{};"] {
-        let ast = invalid_semantics(declarations);
-        assert!(matches!(
-            ast.config.error_handle().first_error(),
-            Some(CompileError::Resolve(ResolveError::Constraint(
-                ConstraintError::CyclicRequirements { .. }
-            )))
-        ));
-    }
-    invalid_semantics("generic A=Missing && Other;generic Other{};");
-    invalid_semantics("unit NotAConstraint{};generic A=NotAConstraint;");
-}
-
-#[test]
-fn compatible_interface_requirements_merge_and_ignore_parameter_names() {
-    let ast = valid(
-        "generic Both=First && Second;generic First{pub func get($self,x:i32)->i32;}generic Second{pub func get($self,y:i32)->i32;}unit P{};pub P::func get($self,value:i32)->i32{return value;}func<T:Both> accept(value:T){}func main(){accept(P{});}",
-    );
-    let index = ast
-        .symbols
-        .generics
-        .requires
-        .get_by_name(&"Both".into())
-        .unwrap();
-    assert_eq!(ast.symbols.generics.requires.get(index).requires.len(), 1);
+fn associated_types_project_through_unconstrained_parameters_and_packs() {
     valid(
-        "generic Both=Readonly && Mutable;generic Readonly{pub func use($self,p:$i32);}generic Mutable{pub func use($self,p:$mut i32);}unit P{};pub P::func use($self,p:$mut i32){}func<T:Both> accept(value:T){}func main(){accept(P{});}",
+        "import std::meta;
+         using _ = std::meta::Tuple;
+         unit Cell<T> { pub using Item=T; pub value:T; }
+         func<I> read(c:I)->I::Item { return c.value; }
+         func<I:std::meta::Types> project(row:Tuple<I::Item>)->Tuple<I::Item>{return row;}
+         func main()->i32 {
+             val x:i32=read(Cell<i32>{42});
+             val row=project<Cell<i32>,Cell<bool>>(Tuple<i32,bool>{x,true});
+             return row._0;
+         }",
     );
 }
 
 #[test]
-fn aliases_and_qualified_local_names_resolve_during_lowering() {
+fn callable_projections_resolve_actual_operator_and_function_signatures() {
     valid(
-        "using Alias=Base;generic Derived=Alias && Base;generic Base{generic_is_int;}func<T:Derived> accept(value:T){}func main(){accept(42);}",
+        "import std::meta;
+         unit Offset { pub n:i32; }
+         #[operator(Call)]#
+         pub Offset::func add($self,x:i32)->i32{return self->n+x;}
+         func<F> invoke(f:F,x:i32)->std::meta::return_of<F>{return f(x);}
+         func identity(x:i32)->i32{return x;}
+         func main()->i32{
+             val a=invoke(Offset{1},41);
+             return invoke(function_get(identity),a);
+         }",
+    );
+}
+
+#[test]
+fn applied_bounds_do_not_turn_into_unconstrained_parameters() {
+    let ast = invalid_semantics("func<T:Missing<i32>> take(value:T) {}");
+    assert_eq!(
+        ast.config.error_handle().first_error(),
+        Some(CompileError::Resolve(ResolveError::UnknownConstraint))
     );
 }

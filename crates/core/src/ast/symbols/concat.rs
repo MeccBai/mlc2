@@ -21,7 +21,6 @@ impl PackageSymbolTable {
             let valid = match *symbol {
                 ExportSymbol::Type(index) => file.types.contains(index),
                 ExportSymbol::GenericUnit(index) => file.generics.units.contains(index),
-                ExportSymbol::GenericRequire(index) => file.generics.requires.contains(index),
                 ExportSymbol::Function { index, generic } => {
                     if generic {
                         file.generics.functions.contains(index)
@@ -71,7 +70,6 @@ impl ExportSymbol {
         match self {
             Self::Type(index) => index.file_id(),
             Self::GenericUnit(index) => index.file_id(),
-            Self::GenericRequire(index) => index.file_id(),
             Self::Function { index, .. } => index.file_id(),
             Self::Interface { index, .. } => index.file_id(),
         }

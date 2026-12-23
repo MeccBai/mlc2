@@ -129,6 +129,10 @@ impl Visit for TempConstraints {
     fn visit(&self, v: &mut impl Visitor) {
         match self {
             Self::Type { path, .. } => path.visit(v),
+            Self::Assert(pair) => {
+                pair.0.visit(v);
+                pair.1.visit(v);
+            }
             Self::Using(_) => {}
             Self::Interface(i) => i.visit(v),
         }

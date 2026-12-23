@@ -2,8 +2,7 @@ use super::*;
 use crate::ast::symbols::Resolution;
 use crate::ast::{
     arena::get_ident,
-    function::{FuncSymbol, InterfaceSymbol},
-    generic::GenericRequire,
+    function::{FuncSymbol, InterfaceSymbol, TemplateBody},
     types::{CompileType, CompileType::Unit, EnumType, UnitType},
 };
 use crate::parser;
@@ -93,7 +92,15 @@ pub(super) fn parse(
         })
         .collect::<Vec<_>>();
 
-    GenericRequire::lower_all(config, temp_generics, symbols);
+    // Old source and deserialized declarations must fail before body checking.
+    for declaration in temp_generics {
+        config.submit_error(
+            crate::diagnostic::error::CompileError::Resolve(
+                crate::diagnostic::error::ResolveError::LegacyConstraint,
+            ),
+            declaration.name_span,
+        );
+    }
 
     let unit_spans: Vec<_> = units.iter().map(|unit| unit.name_span).collect();
     unit_indexs
@@ -165,8 +172,11 @@ pub(super) fn parse(
                 .unwrap_or(name_span);
             let ident = get_ident(&symbol.name);
             let index = if symbol.has_generics() {
+                let template = body
+                    .as_ref()
+                    .map(|scope| TemplateBody::bind(scope, &symbol.params, false));
                 let index = symbols.local_mut().generics.functions.insert(ident, symbol);
-                if let Some(scope) = body.clone() {
+                if let Some(scope) = template {
                     symbols
                         .local_mut()
                         .declarations_mut()
@@ -258,12 +268,15 @@ pub(super) fn parse(
                 .unwrap_or(name_span);
             let ident = get_ident(&symbol.name);
             let index = if symbol.has_generics() {
+                let template = body.as_ref().map(|scope| {
+                    TemplateBody::bind(scope, &symbol.params, symbol.receiver.present())
+                });
                 let index = symbols
                     .local_mut()
                     .generics
                     .interfaces
                     .insert(ident, symbol);
-                if let Some(scope) = body.clone() {
+                if let Some(scope) = template {
                     symbols
                         .local_mut()
                         .declarations_mut()

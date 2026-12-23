@@ -87,6 +87,10 @@ impl<'a> Hints<'a> {
                     for (requirement, span) in &generic.requirements {
                         match requirement {
                             TempConstraints::Interface(symbol) => this.interface(symbol),
+                            TempConstraints::Assert(pair) => {
+                                this.ty(&pair.0);
+                                this.ty(&pair.1);
+                            }
                             TempConstraints::Type {
                                 argument: Some(_), ..
                             } => this.within(span.start, span.end, Token::LAngle, Style::Vertical),

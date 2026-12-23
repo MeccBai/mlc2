@@ -1,3 +1,4 @@
+use crate::ast::gir::{signature, substitute};
 use crate::ast::symbols::Request;
 use crate::ast::symbols::Resolution;
 use std::{
@@ -24,7 +25,6 @@ pub enum InstanceIndex {
     Type(TypeIndex),
     Function(FuncIndex),
     Interface(InterfaceIndex),
-    Requirement(GenericIndex),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -32,7 +32,6 @@ pub enum Template {
     Function(FuncIndex),
     Interface(InterfaceIndex),
     Unit(crate::ast::generic::UnitIndex),
-    Requirement(GenericIndex),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -94,7 +93,6 @@ fn arguments(
     indices: &HashMap<String, GenericIndex>,
     params: &HashMap<GenericIndex, TypeIndex>,
     symbols: &mut dyn Resolution,
-    actives: &InstantiationActives,
     span: Span,
 ) -> Option<Vec<TypeIndex>> {
     if config.is_poisoned() {
@@ -116,48 +114,12 @@ fn arguments(
             );
             return None;
         };
-        if !index.check_bound(ty, params, config, symbols, actives, span) {
+        if !index.check_argument(ty, config, symbols, span) {
             return None;
         }
         arguments.push(ty);
     }
     Some(arguments)
-}
-
-fn substitute(
-    config: &mut Config,
-    ty: TypeIndex,
-    params: &HashMap<GenericIndex, TypeIndex>,
-    symbols: &mut dyn Resolution,
-    actives: &InstantiationActives,
-    span: Span,
-) -> Option<TypeIndex> {
-    if ty.is_empty() {
-        Some(ty)
-    } else {
-        ty.instantiation(config, params, symbols, Some(actives), span)
-    }
-}
-
-fn signature(
-    config: &mut Config,
-    parameters: &mut [(TypeIndex, String)],
-    returns: &mut Option<TypeIndex>,
-    generics: &HashMap<GenericIndex, TypeIndex>,
-    symbols: &mut dyn Resolution,
-    actives: &InstantiationActives,
-    span: Span,
-) -> Option<()> {
-    for (ty, _) in parameters {
-        *ty = substitute(config, *ty, generics, symbols, actives, span)?;
-    }
-    if let Some(ty) = returns {
-        *ty = substitute(config, *ty, generics, symbols, actives, span)?;
-        if ty.is_empty() {
-            *returns = None;
-        }
-    }
-    Some(())
 }
 
 fn instantiate_in_owner<T>(
@@ -191,7 +153,6 @@ fn callable_key(
     const_generics: &[crate::ast::const_generic::ConstParam],
     params: &HashMap<GenericIndex, TypeIndex>,
     symbols: &mut dyn Resolution,
-    actives: &InstantiationActives,
     span: Span,
 ) -> Option<InstanceKey> {
     if const_generics.len() != config.const_arguments.len() {
@@ -201,15 +162,7 @@ fn callable_key(
         );
         return None;
     }
-    let args = arguments(
-        config,
-        generics,
-        generic_map,
-        params,
-        symbols,
-        actives,
-        span,
-    )?;
+    let args = arguments(config, generics, generic_map, params, symbols, span)?;
     Some(InstanceKey::new(
         template,
         args,
@@ -310,7 +263,6 @@ impl FuncIndex {
             &template.const_generics,
             params,
             symbols,
-            actives,
             span,
         ) else {
             return FuncIndex::empty();
@@ -495,7 +447,6 @@ impl InterfaceIndex {
             &template.const_generics,
             params,
             symbols,
-            actives,
             span,
         ) else {
             return InterfaceIndex::empty();

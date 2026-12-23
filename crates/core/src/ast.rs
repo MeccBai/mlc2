@@ -7,6 +7,7 @@ pub mod const_generic;
 pub mod dispatch;
 pub mod function;
 pub mod generic;
+pub(crate) mod gir;
 pub mod linear;
 pub mod operand;
 pub mod statement;
@@ -21,7 +22,6 @@ mod tests;
 pub use arena::{FuncIndex, GenericIndex, TypeArena, TypeIndex};
 pub use config::Config;
 use function::{FuncBody, Interface};
-use generic::GenericRequire;
 use mlc_syntax::parser::out;
 use statement::Binding;
 pub use symbols::{EnumBool, SymbolTable};
@@ -32,7 +32,6 @@ pub enum GlobalStatement {
     EnumDef(EnumType),
     UnitDef(UnitType),
     FuncDef(FuncBody),
-    GenericDef(GenericRequire),
     Import(ImportModule),
     GlobalVar(Binding),
 }

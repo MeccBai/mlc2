@@ -2,6 +2,7 @@ use crate::ast::symbols::Resolution;
 use std::collections::HashMap;
 
 use super::InstantiationActives;
+use crate::ast::function::TemplateBody;
 use crate::ast::{
     GenericIndex, TypeIndex,
     arena::{FuncIndex, InterfaceIndex},
@@ -11,11 +12,12 @@ use crate::ast::{
     statement::Statement,
     symbols::{EnumBool, SymbolTable},
 };
-use crate::parser::{Scope, out::Span};
+use crate::parser::out::Span;
+use std::sync::Arc;
 
 fn build_body(
     config: &mut Config,
-    scope: Option<Scope>,
+    scope: Option<Arc<TemplateBody>>,
     belong: EnumBool<InterfaceIndex, FuncIndex>,
     parameters: &[VariableId],
     generic_map: &HashMap<String, GenericIndex>,
@@ -51,9 +53,13 @@ fn build_body(
         );
     }
     context.set_instantiation_actives(actives.clone());
-    // Each statement is built once, with concrete parameter variables and the
-    // newly registered symbol as its owner. No post-build substitution pass.
-    let (body, tail) = Statement::parse_scope_with_tail(config, scope, symbols, &mut context);
+    let (body, tail) = scope
+        .gir
+        .as_ref()
+        .and_then(|program| crate::ast::gir::body(config, program, symbols, &context, parameters))
+        .unwrap_or_else(|| {
+            Statement::parse_scope_with_tail(config, scope.syntax.clone(), symbols, &mut context)
+        });
     let mut declared = parameters;
     if let EnumBool::False(index) = *context.belong() {
         let slots = &symbols.get_function_regular(index).macro_reads;
@@ -89,7 +95,11 @@ impl FuncBody {
             symbols,
         );
         let generic_map = symbols.get_function(template, true).generic_map.clone();
-        let scope = symbols.function_template(template);
+        let scope = symbols
+            .table(template.file_id())
+            .function_templates
+            .get(&template)
+            .cloned();
         let (body, tail) = build_body(
             config,
             scope,
@@ -117,7 +127,11 @@ impl Interface {
     ) -> Self {
         let concrete = symbols.get_interface_regular(symbol).clone();
         let generic_map = symbols.get_interface(template, true).generic_map.clone();
-        let scope = symbols.interface_template(template);
+        let scope = symbols
+            .table(template.file_id())
+            .interface_templates
+            .get(&template)
+            .cloned();
         let receiver = concrete
             .receiver_type
             .map(|ty| (ty, concrete.receiver_span.unwrap_or(concrete.span)));

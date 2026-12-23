@@ -350,19 +350,8 @@ impl UnitType {
 
         let binding = crate::ast::function::InstantiationActives::default();
         let temp_actives = actives.unwrap_or(&binding);
-        for generic in &self.generics {
-            let generic = self
-                .generic_map
-                .get(generic)
-                .unwrap_or_else(|| ice("Generic not found."));
-            let Some(&argument) = params.get(generic) else {
-                config.submit_error(
-                    CompileError::IllegalUse(IllegalUseError::GenericCountMismatch),
-                    span,
-                );
-                return None;
-            };
-            if !generic.check_bound(argument, params, config, symbols, temp_actives, span) {
+        for (name, &argument) in self.generics.iter().zip(&arguments) {
+            if !self.generic_map[name].check_argument(argument, config, symbols, span) {
                 return None;
             }
         }

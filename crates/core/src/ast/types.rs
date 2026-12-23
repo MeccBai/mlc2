@@ -394,6 +394,29 @@ impl TypeIndex {
         }
     }
 
+    /// Shared by async transfer diagnostics and the generic_is_send constraint.
+    pub(crate) fn non_send_resource(self, arena: &(impl TypeLookup + ?Sized)) -> Option<String> {
+        let mut pending = vec![self];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(ty) = pending.pop() {
+            if ty.is_empty() || !seen.insert(ty) {
+                continue;
+            }
+            match arena.get_type(ty).unqualified(arena) {
+                Ref(r) => pending.push(r.base),
+                List(l) => pending.push(l.element_type),
+                Unit(u) => {
+                    if u.resource.as_ref().is_some_and(|p| p.declaration.no_send) {
+                        return Some(u.format());
+                    }
+                    pending.extend(u.members.iter().map(|m| m.member_type));
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
     pub fn is_unit(&self, arena: &(impl crate::ast::types::TypeLookup + ?Sized)) -> bool {
         matches!(arena.get_type(*self).unqualified(arena), Unit(_))
     }
@@ -557,7 +580,7 @@ impl TypeIndex {
 
     // Tuple templates and function signatures may be interned in different
     // files. Compare their identity recursively, without assignment coercions.
-    fn same_argument(self, other: Self, arena: &(impl TypeLookup + ?Sized)) -> bool {
+    pub(crate) fn same_argument(self, other: Self, arena: &(impl TypeLookup + ?Sized)) -> bool {
         use CompileType::{Function, Qualified};
         if self == other {
             return true;
@@ -567,6 +590,15 @@ impl TypeIndex {
                 x == y && a.same_argument(*b, arena)
             }
             (Function(a), Function(b)) => a == b,
+            (Ref(a), Ref(b)) => {
+                a.mut_base == b.mut_base
+                    && a.level == b.level
+                    && a.ownership == b.ownership
+                    && a.base.same_argument(b.base, arena)
+            }
+            (List(a), List(b)) => {
+                a.length == b.length && a.element_type.same_argument(b.element_type, arena)
+            }
             (Unit(_), Unit(_)) => self.type_check(false, &other, arena),
             _ => false,
         }

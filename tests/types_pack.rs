@@ -97,6 +97,132 @@ func main()->i32{use_item(Source{});return 0;}
 }
 
 #[test]
+fn asserted_associated_types_and_generic_arguments() {
+    check(
+        r#"
+import std;
+generic Reader { generic_assert(Self::Item, Integer); func read($self)->Self::Item; }
+generic Integer { generic_is_int; }
+generic Same<T> { generic_assert(Self::Item, T::Item); }
+export unit Cell { pub using Item=i32; pub value:i32; }
+api Cell::func read($self)->i32 {return self->value;}
+func<I:Reader> read(c:I)->I::Item {return c.read();}
+func<T,I:Same<T>> same(a:T,b:I){}
+func<T:std::Copy> copy_check(a:T){}
+func<T:std::Send> send_check(a:T){}
+func main()->i32 {
+    var n=42;
+    copy_check(@mut n);
+    send_check(n);
+    same(Cell{1},Cell{2});
+    return read(Cell{42})-42;
+}"#,
+        None,
+    );
+}
+
+#[test]
+fn assertion_failures_are_reported_at_instantiation() {
+    for (alias, expected, message) in [
+        ("using Item=i32;", "i32", "public associated type"),
+        ("pub using Item=i32;", "i64", "identical types"),
+        ("pub using Item=$mut i32;", "$i32", "identical types"),
+        ("pub using Item=mut str;", "str", "identical types"),
+        ("pub using Item=f32;", "Integer", "generic_is_int"),
+    ] {
+        check(
+            &format!(
+                "generic Integer {{generic_is_int;}} generic Bound {{generic_assert(Self::Item,{expected});}} unit Cell {{{alias}}} func<T:Bound> accept(a:T){{}} func main()->i32{{accept(Cell{{}});return 0;}}"
+            ),
+            Some(message),
+        );
+    }
+}
+
+#[test]
+fn macro_constraint_probes_do_not_publish_failed_assertions() {
+    check(
+        r#"
+import std::meta;
+generic Integer {generic_is_int;}
+generic Good {generic_assert(Self::Item,Integer);}
+unit A {pub using Item=i32;}
+unit B {pub using Item=f32;}
+unit C {using Item=i32;}
+macro func count!(args:std::meta::Args)->i32 {
+    var n=0;
+    static for arg in args {
+        static if std::meta::require_check(arg,Good) {n+=1;}
+    }
+    return n;
+}
+func main()->i32 {return count!(A{},B{},C{})-1;}
+"#,
+        None,
+    );
+}
+
+#[test]
+fn copy_and_send_check_resource_policies() {
+    for (constraint, message) in [("Copy", "generic_is_copy"), ("Send", "generic_is_send")] {
+        check(
+            &format!(
+                r#"import std;
+resource Local:i32 {{null=-1; no_send=true; deconstruct=close(self);}}
+func close(handle:i32){{}}
+unit Box {{pub handle:res<Local>;}}
+func<T:std::{constraint}> accept(a:T){{}}
+func main()->i32{{val h:res<Local> = 7; accept(Box{{h}});return 0;}}"#
+            ),
+            Some(message),
+        );
+    }
+}
+
+#[test]
+fn assertions_project_nested_types_and_apply_parameterized_bounds() {
+    check(
+        r#"
+export generic Has<T> { using Item; generic_assert(Item,T); }
+export generic Outer { generic_assert(Self::Inner, Has<i32>); generic_assert(Self::Inner::Item,i32); }
+export unit Leaf { pub using Item=i32; }
+export unit Root { pub using Inner=Leaf; }
+// main.mml
+import provider;
+func<T:provider::Outer> accept(a:T){}
+func main()->i32 {accept(provider::Root{});return 0;}
+"#,
+        None,
+    );
+}
+
+#[test]
+fn resource_constraints_distinguish_borrows_and_ownership() {
+    for (constraint, ty, message) in [
+        ("generic_is_send", "res<Shared>", None),
+        ("generic_is_copy", "$mut Box", None),
+        ("generic_is_send", "$Box", Some("generic_is_send")),
+        ("generic_is_send", "Wrapped", Some("generic_is_send")),
+        ("generic_is_copy", "[Box:2]", Some("generic_is_copy")),
+    ] {
+        check(
+            &format!(
+                r#"
+resource Shared:i32 {{null=-1;deconstruct=close(self);}}
+resource Local:i32 {{null=-1;no_send=true;deconstruct=close(self);}}
+func close(handle:i32){{}}
+unit Box {{pub handle:res<Local>;}}
+union Wrapped = Box | i32;
+generic Bound {{{constraint};}}
+func<T:Bound> verify(){{}}
+func main()->i32{{verify<{ty}>();return 0;}}"#
+            ),
+            message,
+        );
+    }
+}
+
+#[test]
 fn associated_item_visibility() {
     check(
         r#"

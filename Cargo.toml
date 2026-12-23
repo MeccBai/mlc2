@@ -27,6 +27,7 @@ members = [
     ".",
     "crates/manifest",
     "crates/syntax",
+    "crates/gir",
     "crates/builtin",
     "crates/core",
     "crates/diagnostic",
@@ -45,13 +46,14 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.5.2"
+version = "0.5.3"
 edition = "2024"
 
 [workspace.dependencies]
 rayon = "1.12"
 mlc_manifest = { path = "crates/manifest" }
 mlc_syntax = { path = "crates/syntax" }
+mlc_gir = { path = "crates/gir" }
 mlc_builtin = { path = "crates/builtin" }
 mlc_core = { path = "crates/core" }
 mlc_diagnostic = { path = "crates/diagnostic" }

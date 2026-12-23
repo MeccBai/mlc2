@@ -65,7 +65,7 @@ impl PackageSymbolTable {
             file.functions.begin_workers();
             file.interfaces.begin_workers();
             file.types.begin_workers();
-            file.generics.requires.begin_workers();
+            file.generics.parameters.begin_workers();
             file.generics.units.begin_workers();
         }
         batch
@@ -113,12 +113,12 @@ impl PackageSymbolTable {
             file.functions = view.functions;
             file.interfaces = view.interfaces;
             file.types = view.types;
-            file.generics.requires = view.generics.requires;
+            file.generics.parameters = view.generics.parameters;
             file.generics.units = view.generics.units;
             file.functions.end_workers();
             file.interfaces.end_workers();
             file.types.end_workers();
-            file.generics.requires.end_workers();
+            file.generics.parameters.end_workers();
             file.generics.units.end_workers();
             file.instances.keys = view.instances.keys;
             file.instances.functions.extend(view.instances.functions);

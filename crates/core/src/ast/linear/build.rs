@@ -56,7 +56,7 @@ pub(in crate::ast) struct ResolvedOperand {
 }
 
 impl ResolvedOperand {
-    fn value(source: OperandSource, ty: TypeIndex) -> Self {
+    pub(in crate::ast) fn value(source: OperandSource, ty: TypeIndex) -> Self {
         Self {
             source: Some(source),
             ty,
@@ -578,54 +578,12 @@ fn resolve_access(
         TempExpr::Call { callee, args } => {
             return resolve_call_expression(config, callee, args, None, span, symbols, context);
         }
-        TempExpr::MacroRequire {
-            value,
-            requirement,
-            allow_reference,
-        } => {
-            let value = resolve(config, *value, symbols, context)?;
-            let Some(index) =
-                crate::ast::generic::GenericRequire::find(config, &requirement, symbols)
-            else {
-                config.submit_error(
-                    CompileError::Resolve(
-                        crate::diagnostic::error::ResolveError::UnknownConstraint,
-                    ),
-                    span,
-                );
-                return Err(EirError { span });
-            };
-            if value.ty.is_empty() {
-                return Err(illegal(config, IllegalUseError::CannotInferType, span));
-            }
-            boolean_constant(
-                index.matches_with_reference(value.ty, symbols, allow_reference),
+        TempExpr::MacroRequire { .. } | TempExpr::MacroContain { .. } => {
+            config.submit_error(
+                CompileError::Resolve(crate::diagnostic::error::ResolveError::UnknownConstraint),
                 span,
-                symbols,
-            )
-        }
-        TempExpr::MacroContain { left, right } => {
-            use crate::ast::generic::GenericRequire;
-            let (Some(left), Some(right)) = (
-                GenericRequire::find(config, &left, symbols),
-                GenericRequire::find(config, &right, symbols),
-            ) else {
-                return Err(illegal(
-                    config,
-                    IllegalUseError::ConstantEvaluation {
-                        reason: "std::meta::contain expects two declared generic constraints"
-                            .into(),
-                    },
-                    span,
-                ));
-            };
-            boolean_constant(
-                symbols
-                    .get_generic(left)
-                    .contains(symbols.get_generic(right), symbols),
-                span,
-                symbols,
-            )
+            );
+            return Err(EirError { span });
         }
         TempExpr::MacroCall { .. } | TempExpr::MacroMember { .. } => {
             return Err(illegal(

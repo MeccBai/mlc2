@@ -132,7 +132,7 @@ fn nested_generics_keep_distinct_bindings_and_mutual_recursion() {
     );
     assert_eq!(ast.symbols.instances.functions.len(), 2);
     let ast = compile(
-        "generic Number { generic_is_int; }; func<T:Number,U:Number> select(a:T,b:U) -> U { return b; } func main() { var a:i32 = 1; var b:u8 = 2; var result = select<i32,u8>(a,b); }",
+        "func<T,U> select(a:T,b:U) -> U { return b; } func main() { var a:i32 = 1; var b:u8 = 2; var result = select<i32,u8>(a,b); }",
     );
     let instance = ast.symbols.instances.functions.values().next().unwrap();
     let symbol = ast.symbols.functions.get(instance.symbol);

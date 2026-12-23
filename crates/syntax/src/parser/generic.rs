@@ -37,7 +37,16 @@ where
         .ignore_then(spanned_ident())
         .then_ignore(keyword(Token::Semicolon))
         .map(|(name, _)| GenericRequirement::Using(name));
-    choice((alias, interface, type_requirement))
+    let assertion = select! { TokenPack::Ident(name) if name == "generic_assert" => () }
+        .ignore_then(
+            super::split::type_parser()
+                .then_ignore(operator(Token::Comma))
+                .then(super::split::type_parser())
+                .delimited_by(keyword(Token::LParen), keyword(Token::RParen)),
+        )
+        .then_ignore(keyword(Token::Semicolon))
+        .map(|pair| GenericRequirement::Assert(Box::new(pair)));
+    choice((alias, interface, assertion, type_requirement))
         .map_with(|requirement, extra| (requirement, extra.span()))
         .labelled("generic requirement")
         .boxed()

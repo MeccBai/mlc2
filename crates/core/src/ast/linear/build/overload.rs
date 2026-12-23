@@ -1,9 +1,8 @@
 use super::*;
 use crate::ast::{
     attribute::{invalid_operator, validate::unit_origin},
-    generic::{Constraints, GenericTypeRequire},
     operand::{InfixStep, infix_steps},
-    symbols::resolver::{bound_accessible, interface_accessible},
+    symbols::resolver::interface_accessible,
     types::CompileType,
 };
 
@@ -21,25 +20,6 @@ pub(crate) fn call_target(
         return None;
     };
     Some(*target)
-}
-
-pub(super) fn call_accessible(
-    ty: TypeIndex,
-    index: crate::ast::arena::InterfaceIndex,
-    generic: bool,
-    config: &Config,
-    symbols: &dyn Resolution,
-    context: Option<&StatementContext>,
-) -> bool {
-    interface_accessible(config, symbols, index, generic, false)
-        || bound_accessible(
-            context,
-            symbols,
-            ty,
-            index,
-            generic,
-            crate::ast::types::callable::is_call_bound,
-        )
 }
 
 pub(super) fn resolve(
@@ -61,13 +41,13 @@ pub(super) fn resolve(
         );
     };
     let operators = &symbols.table(file).operator_interfaces;
-    let (selected, candidates) = if *op == Operator::Index
+    let candidates = if *op == Operator::Index
         && left.is_writable(symbols)
         && let Some(methods) = operators.get(&(owner.to_owned(), Operator::IndexMut))
     {
-        (&Operator::IndexMut, Some(methods))
+        Some(methods)
     } else {
-        (op, operators.get(&(owner.to_owned(), op.clone())))
+        operators.get(&(owner.to_owned(), op.clone()))
     };
     let (index, generic) = match candidates.map(Vec::as_slice) {
         Some(&[candidate]) => candidate,
@@ -80,16 +60,7 @@ pub(super) fn resolve(
             );
         }
     };
-    if !interface_accessible(config, symbols, index, generic, false)
-        && !bound_accessible(
-            context,
-            symbols,
-            left.ty,
-            index,
-            generic,
-            |requirement| matches!(requirement, Constraints::Type(GenericTypeRequire::Operator(tag)) if tag == selected),
-        )
-    {
+    if !interface_accessible(config, symbols, index, generic, false) {
         return Err(illegal(
             config,
             IllegalUseError::MemberAccessViolation,
@@ -237,7 +208,7 @@ pub(super) fn deref_ref(
             method_writes(target, access, symbols)
         }
     };
-    let (op, (index, generic)) = if write {
+    let (index, generic) = if write {
         let Some(method) = lookup(symbols, Operator::DerefMut) else {
             return reject(
                 config,
@@ -245,20 +216,11 @@ pub(super) fn deref_ref(
                 format!("{owner} requires DerefMut for writable access"),
             );
         };
-        (Operator::DerefMut, method)
+        method
     } else {
-        (Operator::Dereference, shared)
+        shared
     };
-    if !interface_accessible(config, symbols, index, generic, false)
-        && !bound_accessible(
-            context,
-            symbols,
-            base.ty,
-            index,
-            generic,
-            |requirement| matches!(requirement, Constraints::Type(GenericTypeRequire::Operator(tag)) if *tag == op),
-        )
-    {
+    if !interface_accessible(config, symbols, index, generic, false) {
         return Err(illegal(
             config,
             IllegalUseError::MemberAccessViolation,

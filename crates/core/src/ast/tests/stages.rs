@@ -63,12 +63,57 @@ fn export_keeps_private_generic_templates_but_does_not_build_bodies() {
     ));
     let file = package.file(FileId::new(7)).unwrap();
     assert_eq!(file.function_templates.len(), 1);
+    assert!(
+        file.function_templates
+            .values()
+            .all(|template| template.gir.is_some())
+    );
     assert!(exports.lookup("unit::helper", FileId::new(8)).is_none());
     assert!(exports.lookup("unit::helper", FileId::new(7)).is_some());
     assert!(exports.lookup("unit::entry", FileId::new(8)).is_some());
     assert_eq!(ast.export(&mut package), exports);
     ast.analysis(&mut package);
     assert!(ast.config.is_poisoned());
+}
+
+#[test]
+fn bind_generic_functions_and_methods_once_before_instance_analysis() {
+    let mut module = ast(
+        7,
+        "unit",
+        "unit Holder<T> { pub item:T; }
+         pub Holder<T>::func pick($self, x:T)->T { return x; }
+         func<T> choose(flag:bool, a:T, b:T)->T { if flag {return a;} return b; }
+         func<T> local(x:T)->T { val y = x; return y; }
+         func entry()->i32 {
+             val h = Holder<i32>{1};
+             return h.pick(choose(true, local(1), 2));
+         }",
+    );
+    let mut package = PackageSymbolTable::new();
+    module.export(&mut package);
+    let file = package.file(FileId::new(7)).unwrap();
+    let method = file.interface_templates.values().next().unwrap().clone();
+    assert_eq!(method.gir.as_ref().unwrap().parameters(), &["self", "x"]);
+    assert_eq!(file.function_templates.len(), 2);
+    assert_eq!(
+        file.function_templates
+            .values()
+            .filter(|t| t.gir.is_some())
+            .count(),
+        1
+    );
+    module.analysis(&mut package);
+    assert!(
+        !module.config.is_poisoned(),
+        "{:?}",
+        module.config.error_handle().errors
+    );
+    let file = package.file(FileId::new(7)).unwrap();
+    assert!(std::sync::Arc::ptr_eq(
+        &method,
+        file.interface_templates.values().next().unwrap()
+    ));
 }
 
 #[test]

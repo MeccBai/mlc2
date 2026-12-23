@@ -294,79 +294,12 @@ impl Statement {
                 );
                 Self::Poison
             }
-            TempStmt::MacroContain {
-                left,
-                right,
-                then_scope,
-                else_scope,
-            } => {
-                let find = |path: &crate::parser::out::TempPath| {
-                    crate::ast::generic::GenericRequire::find(config, path, symbols)
-                };
-                let (Some(left), Some(right)) = (find(&left), find(&right)) else {
-                    config.submit_error(
-                        CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
-                            reason: "std::meta::contain expects two declared generic constraints"
-                                .into(),
-                        }),
-                        span,
-                    );
-                    return Self::Poison;
-                };
-                let scope = if symbols
-                    .get_generic(left)
-                    .contains(symbols.get_generic(right), symbols)
-                {
-                    then_scope
-                } else {
-                    else_scope
-                };
-                Self::new(config, (TempStmt::Anonymous(scope), span), symbols, context)
-            }
-            TempStmt::MacroSelect {
-                allow_reference,
-                value,
-                cases,
-                fallback,
-            } => {
-                let Some(context) = context else {
-                    return Self::Poison;
-                };
-                let value = match build::resolve(config, value, symbols, Some(context)) {
-                    Ok(value) => value,
-                    Err(error) => return Self::LoweringError(error),
-                };
-                let ty = value.ty;
-                if ty.is_empty() {
-                    return Self::Poison;
-                }
-                let mut selected = fallback;
-                for (requirement, scope) in cases {
-                    let Some(index) =
-                        crate::ast::generic::GenericRequire::find(config, &requirement, symbols)
-                    else {
-                        config.submit_error(
-                            CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
-                                reason: format!(
-                                    "Unknown generic constraint {}",
-                                    requirement.segments.join("::")
-                                ),
-                            }),
-                            span,
-                        );
-                        return Self::Poison;
-                    };
-                    if index.matches_with_reference(ty, symbols, allow_reference) {
-                        selected = scope;
-                        break;
-                    }
-                }
-                Self::new(
-                    config,
-                    (TempStmt::Anonymous(selected), span),
-                    symbols,
-                    Some(context),
-                )
+            TempStmt::MacroContain { .. } | TempStmt::MacroSelect { .. } => {
+                config.submit_error(
+                    CompileError::Resolve(crate::diagnostic::error::ResolveError::UnknownConstraint),
+                    span,
+                );
+                Self::Poison
             }
             TempStmt::CompoundAssignment { target, op, value } => {
                 let mut child = context

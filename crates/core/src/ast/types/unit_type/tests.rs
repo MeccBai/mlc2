@@ -41,15 +41,9 @@ fn unconstrained_generic_is_kept_and_can_be_instantiated() {
     };
     let (unit, _) = UnitType::finalize(&mut config, prototype, &mut symbols);
     assert_eq!(unit.generics, ["T"]);
-    let requirement = unit.generic_map["T"];
-    assert!(
-        symbols
-            .generics
-            .requires
-            .get(requirement)
-            .requires
-            .is_empty()
-    );
+    let parameter = symbols.generics.parameters.get(unit.generic_map["T"]);
+    assert!(!parameter.type_pack);
+    assert!(parameter.projection.is_none());
     symbols.generics.units.insert(get_ident(&name), unit);
 
     let arg = TempType::Generic {

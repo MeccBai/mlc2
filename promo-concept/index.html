@@ -381,12 +381,6 @@
             letter-spacing: 0.14em;
             color: #b7bdc6;
         }
-        .source-label {
-            display: block;
-            margin: 26px 0 10px;
-            color: var(--tone);
-            letter-spacing: 0.04em;
-        }
         pre.implementation {
             white-space: pre-wrap;
             overflow-wrap: anywhere;
@@ -433,6 +427,92 @@
         .t-module {
             color: #a0c7ff;
         }
+        ::selection { background: #2363af; color: white }
+        :focus-visible { outline: 2px solid var(--blue); outline-offset: 5px }
+        #detail h2:focus { outline: 0 }
+        .hero { background: radial-gradient(ellipse at center, #11479338, transparent 63%) }
+        .orbit {
+            position: absolute;
+            inset: 30% -32%;
+            transform: rotate(-18deg);
+            pointer-events: none;
+        }
+        .orbit::before, .orbit::after {
+            content: "";
+            position: absolute;
+            top: 50%;
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #e4f7ff;
+            box-shadow: 0 0 9px 3px #4ca5ff, 0 0 28px 8px #197bf688;
+            transform: translate(-50%, -50%);
+        }
+        .orbit::before { left: 0 }
+        .orbit::after { left: 100%; width: 4px; height: 4px }
+        @media(max-aspect-ratio: 1/1) { .orbit { inset: 30% -6% } }
+        .card {
+            background: radial-gradient(ellipse at 50% 23%, #245a9438, transparent 60%), linear-gradient(155deg,#102847fa,#0a1526fa);
+            box-shadow: inset 0 1px #bcdcff1a, 0 24px 50px #0006;
+        }
+        .icon { filter: drop-shadow(0 0 14px #4d9fff42) }
+        .top span { transition: transform .22s }
+        .card:is(:hover,:focus-visible) .top span { transform: translate(3px,-3px) }
+        header a:last-child:hover, #detail nav a:hover, summary:hover { color: #a8d6ff }
+        #detail { max-width: 1060px; padding-inline: min(6vw,56px) }
+        #detail > p { max-width: 69ch; line-height: 1.65 }
+        #detail nav, .code-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        #detail nav a { margin-top: 28px; font-size: 14px; border-color: #65aeff70 }
+        .code-head {
+            font: 12px/1.6 Consolas, monospace;
+            color: #a9c7e8;
+            background: #10223b;
+            border-radius: 12px 12px 0 0;
+            padding: 9px 16px;
+            border-bottom: 1px solid #75b1ff28;
+        }
+        .code-head + pre { border-top-left-radius: 0; border-top-right-radius: 0 }
+        pre + .code-head { margin-top: 14px }
+        .code-head button {
+            font: inherit;
+            border: 1px solid #9bcaff45;
+            border-radius: 6px;
+            padding: 4px 11px;
+            background: #ffffff08;
+            color: var(--white);
+            cursor: pointer;
+        }
+        .code-head button:hover { background: #235590 }
+        .notes {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 24px;
+            margin: 38px 0 0;
+        }
+        .notes div { border-top: 1px solid #72b1fe70; padding-top: 14px }
+        .notes dt { color: var(--tone); font: bold 15px/1.5 Consolas,monospace }
+        .notes dd { margin: 6px 0 0; font-size: 14px; line-height: 1.6; color: #bdccdf }
+        #samples section { border: 0; padding-top: 0 }
+        #samples section + section { margin-top: 56px }
+        pre { tab-size: 4 }
+        pre.result { overflow-wrap: anywhere }
+        @media(max-width:720px) {
+            .notes { grid-template-columns: 1fr; gap: 15px }
+            #detail { padding-block: 80px 98px }
+            #detail > p { font-size: 17px }
+            pre { font-size: 13px; padding: 14px }
+            .code-head { padding-inline: 12px }
+        }
+        @media(prefers-reduced-motion:reduce) {
+            .card,.top span { transition: none }
+            .card:is(:hover,:focus-visible) { transform: none }
+        }
     </style>
     <canvas id="sky" aria-hidden="true"></canvas>
     <header>
@@ -449,6 +529,7 @@
         <section class="hero" id="home">
             <small>THE MLC PROGRAMMING LANGUAGE</small>
             <figure>
+                <span class="orbit" aria-hidden="true"></span>
                 <img
                     src="../assets/logo_transparent.png"
                     width="1080"
@@ -470,8 +551,12 @@
         <small></small>
         <h2 tabindex="-1"></h2>
         <p></p>
+        <dl class="notes"></dl>
         <div id="samples"></div>
-        <a href="#cards">← Back to all four</a>
+        <nav aria-label="Explore more">
+            <a href="#cards">← Back to all four</a>
+            <a id="next"></a>
+        </nav>
     </article>
     <footer>
         <span>MLC　/　DESIGN STUDY</span
@@ -648,12 +733,15 @@
                 [
                     "const func · Two modules",
                     "Save these files side by side. The compiler evaluates square in the imported module before main runs.",
-                    '// math.mml\nexport const func square(n: i32) -> i32 {\n    return n * n;\n}\n\n// main.mml\nimport std;\nimport math;\n\nfunc main() -> i32 {\n    const area = math::square(7);\n    std::println!("{}", area);\n    return 0;\n}',
+                    {
+                        "math.mml": "export const func square(n: i32) -> i32 {\n    return n * n;\n}",
+                        "main.mml": 'import std;\nimport math;\n\nfunc main() -> i32 {\n    const area = math::square(7);\n    std::println!("{}", area);\n    return 0;\n}',
+                    },
                     "49",
                 ],
             ],
         ];
-        // Verbatim excerpts from packages/std/0.5.2/source/std.
+        // Verbatim excerpts from packages/std/0.5.3/source/std.
         const implementations = [
             [
                 "std/fmt.mml · 83–109",
@@ -743,9 +831,69 @@ api Lambda<F, C>::func<F: Callable> call(
             pre.append(source.slice(offset));
             return pre;
         }
+        const notes = {
+            performance: [
+                ["mlc build -j 4", "Give all targets a shared budget of four workers. Omit -j to use the available logical cores."],
+                ["Cache hits", "Build twice without editing. Compare the number of reused compilation units with the separate count of links reused."],
+                ["mlc build --release", "Enable LLVM O3 and full link-time optimization so the optimizer can see across module boundaries."],
+            ],
+            library: [
+                ["Args", "A macro receives arguments of different types as one sequence. Each value keeps its own type."],
+                ["Tuple", "The price in the Lambda example is stored in a tuple. It travels with the function until the call."],
+                ["operator(Call)", "A unit can implement the call operator. Writing after(25) invokes the method on that unit."],
+            ],
+            safety: [
+                ["Borrow", "Non-lexical lifetimes (NLL) let a borrow end at its last use. Compare the order of the read and write below."],
+                ["Move", "Calling consume transfers ownership of handle 0. The original binding can no longer release it."],
+                ["Release", "The resource policy selects the cleanup function and the empty value. Here, close runs on return from consume and skips −1."],
+            ],
+            metaprogramming: [
+                ["Driver", "Run mlc example driver -o demo to see a driver inspect an enum and inject a function into the caller’s module."],
+                ["Macro unit", "Describe groups methods for reuse. Point supplies the type, so the same macro can print a different name on another unit."],
+                ["Const function", "The host evaluates square(7) while compiling the importing module. The target receives the value 49."],
+            ],
+        };
+        function codeBlock(parent, file, source, shell = false) {
+            const bar = document.createElement("div");
+            bar.className = "code-head";
+            const button = document.createElement("button");
+            button.textContent = "Copy";
+            button.setAttribute("aria-label", "Copy " + file);
+            const pre = document.createElement("pre");
+            pre.textContent = source;
+            bar.append(file, button);
+            parent.append(bar, highlight(pre, shell));
+            let timer;
+            button.onclick = async () => {
+                clearTimeout(timer);
+                try {
+                    await navigator.clipboard.writeText(source);
+                    button.textContent = "Copied";
+                } catch {
+                    const range = document.createRange();
+                    range.selectNodeContents(pre);
+                    const selection = getSelection();
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+                    button.textContent = "Selected";
+                }
+                timer = setTimeout(() => button.textContent = "Copy", 1800);
+            };
+            return pre;
+        }
         function showSamples(item) {
             const container = $("#samples");
-            container.style.setProperty("--tone", item[5]);
+            $("#detail").style.setProperty("--tone", item[5]);
+            $(".notes").replaceChildren();
+            for (const [name, body] of notes[item[0]]) {
+                const pair = document.createElement("div");
+                const term = document.createElement("dt");
+                const text = document.createElement("dd");
+                term.textContent = name;
+                text.textContent = body;
+                pair.append(term, text);
+                $(".notes").append(pair);
+            }
             container.replaceChildren();
             for (const [name, description, source, result] of demos[
                 ideas.indexOf(item)
@@ -763,18 +911,22 @@ api Lambda<F, C>::func<F: Callable> call(
                 if (item[0] === "library") {
                     const [path, note, body] =
                         implementations[container.children.length];
-                    add("small", "MLC 0.5.2  /  " + path).className =
-                        "source-label";
-                    highlight(add("pre", body)).className = "implementation";
+                    codeBlock(section, "MLC 0.5.3  /  " + path, body).className = "implementation";
                     add("p", note);
                     example = add("details", "");
                     const summary = document.createElement("summary");
                     summary.textContent = "Show usage and output";
                     example.append(summary);
                 }
-                example.append(
-                    highlight(add("pre", source), item[0] === "performance"),
-                );
+                if (item[0] === "performance") {
+                    codeBlock(example, "Terminal", source, true);
+                } else if (typeof source === "object") {
+                    for (const [file, body] of Object.entries(source)) {
+                        codeBlock(example, file, body);
+                    }
+                } else {
+                    codeBlock(example, "main.mml", source);
+                }
                 const out = add("pre", result);
                 const error = result.startsWith("error:");
                 out.className = error ? "result error" : "result";
@@ -788,10 +940,15 @@ api Lambda<F, C>::func<F: Callable> call(
                 item = ideas.find((x) => x[0] === id);
             $("main").hidden = !!item;
             $("#detail").hidden = !item;
+            document.title = item ? "MLC · " + item[1] : "MLC · Language Design";
             $("footer a").style.visibility =
                 item || id === "cards" ? "hidden" : "visible";
             if (item) {
-                $("#detail small").textContent = item[1];
+                const index = ideas.indexOf(item);
+                const next = ideas[(index + 1) % ideas.length];
+                $("#next").href = "#" + next[0];
+                $("#next").textContent = "Next · " + next[1] + " →";
+                $("#detail small").textContent = "0" + (index + 1) + " / 04   ·   " + item[1];
                 $("#detail small").style.color = item[5];
                 $("#detail h2").innerHTML = item[2].replace(
                     "std",

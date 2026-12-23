@@ -16,91 +16,53 @@ fn generic_body_is_parsed_immediately_but_names_wait_for_instantiation() {
     );
 }
 
-fn failure(source: &str, ty: &str, rule: &str, reason: &str, call: &str) {
-    let ast = invalid_semantics(source);
-    let span = source.rfind(call).unwrap();
-    let error = CompileError::IllegalUse(IllegalUseError::RequirementUnmet {
-        ty: ty.into(),
-        requirement: rule.into(),
-        reason: reason.into(),
-    });
-    assert!(
-        ast.config.error_handle().errors.contains(&ErrorInfo::new(
-            error.clone(),
-            (span..span + call.len()).into()
-        )),
-        "{:?}",
-        ast.config.error_handle()
-    );
-    let message = error.to_string();
-    assert!(message.contains(ty) && message.contains(rule) && message.contains(reason));
+#[test]
+fn unknown_bounds_fail_at_declaration_for_functions_units_and_methods() {
+    for source in [
+        "func<T:Missing> f(x:T) {}",
+        "unit Box<T:Missing> { value:T; }",
+        "unit P {} api P::func<T:Missing> f(x:T) {}",
+    ] {
+        assert_error(
+            source,
+            "Missing",
+            CompileError::Resolve(crate::diagnostic::error::ResolveError::UnknownConstraint),
+        );
+    }
 }
 
 #[test]
-fn function_reports_the_first_failed_numeric_rule_at_the_call() {
-    let source = "generic Number { generic_is_int; generic_max_bits<16>; }; func<T:Number> f(x:T) {} func main() { f<f64>(1.0); }";
-    failure(
-        source,
-        "f64",
-        "generic_is_int",
-        "an integer type is required",
-        "f<f64>(1.0)",
-    );
-    let source = "generic Small { generic_max_bits<16>; }; func<T:Small> f(x:T) {} func main() { f<i32>(1); }";
-    failure(
-        source,
-        "i32",
-        "generic_max_bits<16>",
-        "requires at most 16 bits, but the type has 32 bits",
-        "f<i32>(1)",
-    );
+fn generic_unit_and_method_validate_concrete_argument_count() {
+    for source in [
+        "unit Box<T> {pub value:T;} func main(){val x=Box<i32,bool>{1};}",
+        "unit P {} pub P::func<T> f(x:T) {} func main(){P::f<i32,bool>(1);}",
+    ] {
+        assert_eq!(
+            invalid_semantics(source)
+                .config
+                .error_handle()
+                .first_error(),
+            Some(CompileError::IllegalUse(
+                IllegalUseError::GenericCountMismatch
+            )),
+            "{source}"
+        );
+    }
 }
 
 #[test]
-fn unit_and_interface_instantiation_also_report_the_specific_rule() {
-    let source = "generic Integer { generic_is_int; }; unit Box<T:Integer> { value:T; }; func main() { var x = Box<f64>{1.0}; }";
-    let ast = invalid_semantics(source);
-    assert!(
-        ast.config
-            .error_handle()
-            .errors
-            .iter()
-            .any(|error| format!("{error:?}").contains("generic_is_int"))
-    );
-    let source = "generic Integer { generic_is_int; }; export unit P {}; api P::func<T:Integer> f(x:T) {} func main() { P::f<f64>(1.0); }";
-    failure(
-        source,
-        "f64",
-        "generic_is_int",
-        "an integer type is required",
-        "P::f<f64>(1.0)",
-    );
-}
-
-#[test]
-fn interface_requirements_report_missing_and_mismatched_signatures() {
-    for (method, reason) in [
-        ("", "was not found"),
-        ("P::func get($self) -> i32 { return 1; }", "is not public"),
-        (
-            "pub P::func get($self) -> bool { return true; }",
-            "return type must be i32, but found bool",
-        ),
-        (
-            "pub P::func get($mut self) -> i32 { return 1; }",
-            "receiver mutability",
-        ),
-        (
-            "pub P::func get($self,x:i32) -> i32 { return x; }",
-            "expected 0 parameters, but found 1",
-        ),
+fn instantiated_call_requires_a_visible_method_with_a_compatible_signature() {
+    for method in [
+        "",
+        "P::func get($self) -> i32 { return 1; }",
+        "pub P::func get($self) -> bool { return true; }",
+        "pub P::func get($mut self) -> i32 { return 1; }",
+        "pub P::func get($self,x:i32) -> i32 { return x; }",
     ] {
         let source = format!(
-            "generic HasGet {{ func get($self) -> i32; }}; unit P {{}}; {method} func<T:HasGet> f(x:T) {{}} func main() {{ f<P>(P{{}}); }}"
+            "unit P {{}}; {method} func<T> read(x:T)->i32 {{ return x.get(); }} func main() {{ read<P>(P{{}}); }}"
         );
         let ast = invalid_semantics(&source);
-        let diagnostic = format!("{:?}", ast.config.error_handle().errors);
-        assert!(diagnostic.contains("func get($self) -> i32"), "{diagnostic}");
-        assert!(diagnostic.contains(reason), "{diagnostic}");
+        assert!(ast.symbols.instances.functions.is_empty(), "{method}");
     }
 }

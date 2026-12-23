@@ -1,7 +1,7 @@
 use crate::ast::{
     config::{self, FileId},
     function::{FuncSymbol, InterfaceSymbol},
-    generic::GenericRequire,
+    generic::GenericParameter,
     types::CompileType,
 };
 use std::collections::HashMap;
@@ -377,8 +377,8 @@ mod types;
 pub use types::TypeArena;
 pub type TypeIndex = ArenaIndex<CompileType>;
 
-pub type GenericArena = NamedArena<GenericRequire>;
-pub type GenericIndex = ArenaIndex<GenericRequire>;
+pub type GenericArena = NamedArena<GenericParameter>;
+pub type GenericIndex = ArenaIndex<GenericParameter>;
 
 pub type FuncArena = NamedArena<FuncSymbol>;
 pub type FuncIndex = ArenaIndex<FuncSymbol>;

@@ -22,9 +22,8 @@ pub(crate) fn template(symbols: &mut dyn Resolution, arity: usize) -> UnitIndex 
     for i in 0..arity {
         let param = format!("T{i}");
         let key = SymbolName::generic_param("unit", &name, &param);
-        let mut requirement = crate::ast::generic::GenericRequire::empty(key.clone());
-        requirement.allow_reference = true;
-        let index = file.generics.requires.insert_instance(key, requirement);
+        let parameter = crate::ast::generic::GenericParameter::empty(key.clone());
+        let index = file.generics.parameters.insert_instance(key, parameter);
         let ty = file.types.insert(
             SymbolName::generic_type(index),
             super::super::CompileType::Generic(index),

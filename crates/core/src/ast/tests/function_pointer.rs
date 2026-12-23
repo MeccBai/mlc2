@@ -14,14 +14,14 @@ fn function_pointer_lifetime_contract_is_directional() {
 }
 
 #[test]
-fn generic_method_lifetime_contract_is_directional() {
-    valid(
-        "generic View{func get($self,x:$i32)->$i32;};unit P{};pub P::func get($self,x:'$i32)->'$i32{return x;}func<T:View> check_view(t:T){}func main(){check_view<P>(P{});}",
-    );
-    let ast = invalid_semantics(
-        "generic View{func get('$self,x:$i32)->'$i32;};unit P{};pub P::func get($self,x:$i32)->$i32{return x;}func<T:View> check_view(t:T){}func main(){check_view<P>(P{});}",
-    );
-    assert!(format!("{:?}", ast.config.error_handle().errors).contains("lifetime contract"));
+fn generic_function_pointer_contract_is_directional_after_substitution() {
+    let consumer = "func<T> take(f:func('$T,$T)->'$T){}func main(){take<i32>(function_get(pick));}";
+    valid(&format!(
+        "func pick(x:'$i32,y:$i32)->'$i32{{return x;}}{consumer}"
+    ));
+    invalid_semantics(&format!(
+        "func pick(x:$i32,y:'$i32)->'$i32{{return y;}}{consumer}"
+    ));
 }
 
 #[test]

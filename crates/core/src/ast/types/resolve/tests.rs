@@ -1,6 +1,6 @@
 use super::*;
 use crate::ast::{
-    AnalyzedAst, arena::FuncIndex, generic::GenericRequire, symbols::EnumBool, types::ValueType,
+    AnalyzedAst, arena::FuncIndex, generic::GenericParameter, symbols::EnumBool, types::ValueType,
 };
 use crate::diagnostic::error::ErrorHandle;
 use crate::diagnostic::warning::WarningHandle;
@@ -78,8 +78,8 @@ fn resource_generic_instantiation_preserves_ownership() {
     let mut symbols = SymbolTable::new();
     let generic = symbols
         .generics
-        .requires
-        .insert("test::T".into(), GenericRequire::empty("test::T".into()));
+        .parameters
+        .insert("test::T".into(), GenericParameter::empty("test::T".into()));
     let context = HashMap::from([("T".to_owned(), generic)]);
     let resource = resolve_type(
         &mut config,
@@ -113,11 +113,11 @@ fn reference_identity_includes_generic_owner_mutability_and_depth() {
     let mut symbols = SymbolTable::new();
     let first = symbols
         .generics
-        .requires
-        .insert("first::T".into(), GenericRequire::empty("first::T".into()));
-    let second = symbols.generics.requires.insert(
+        .parameters
+        .insert("first::T".into(), GenericParameter::empty("first::T".into()));
+    let second = symbols.generics.parameters.insert(
         "second::T".into(),
-        GenericRequire::empty("second::T".into()),
+        GenericParameter::empty("second::T".into()),
     );
     let first_context = HashMap::from([("T".to_owned(), first)]);
     let second_context = HashMap::from([("T".to_owned(), second)]);
@@ -180,8 +180,8 @@ fn statement_context_resolves_symbolic_and_concrete_generic_types() {
     let mut symbols = SymbolTable::new();
     let generic = symbols
         .generics
-        .requires
-        .insert("T".into(), GenericRequire::empty("T".into()));
+        .parameters
+        .insert("T".into(), GenericParameter::empty("T".into()));
     let mut context = StatementContext::new(EnumBool::False(FuncIndex::empty()));
     assert!(context.insert_generic_parameter(&mut config, "T".into(), generic, (0..1).into()));
     let symbolic = resolve_type_with_bindings(
@@ -211,8 +211,8 @@ fn qualified_generic_reference_can_be_named_and_instantiated() {
     let mut symbols = SymbolTable::new();
     let generic = symbols
         .generics
-        .requires
-        .insert("T".into(), GenericRequire::empty("T".into()));
+        .parameters
+        .insert("T".into(), GenericParameter::empty("T".into()));
     let ty = symbols.types.insert(
         SymbolName::generic_type(generic),
         CompileType::Generic(generic),

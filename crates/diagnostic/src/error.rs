@@ -32,6 +32,7 @@ pub enum ResolveError {
     UnknownType,
     UnknownGeneric,
     UnknownConstraint,
+    LegacyConstraint,
     MissingType,
     UnknownVariable,
     UnknownFunction,
@@ -152,11 +153,6 @@ pub enum IllegalUseError {
     PrivateInstantiation,
     PrivateTypeInExport {
         name: String,
-    },
-    RequirementUnmet {
-        ty: String,
-        requirement: String,
-        reason: String,
     },
     MemberAccessViolation,
     PrivateUnitInitializer {

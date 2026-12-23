@@ -9,12 +9,12 @@ valid_case!(
     "func<T,U> second(a:T,b:U) -> U { return b; } func main() { var a = second<i32,bool>(1,true); }"
 );
 valid_case!(
-    integer_constraint_accepts_integer,
-    "generic Number { generic_is_int; }; func<T:Number> identity(a:T) -> T { return a; } func main() { var a = identity<i32>(1); }"
+    generic_addition_is_resolved_for_each_numeric_type,
+    "func<T> twice(x:T)->T { return x+x; } func main() { val a:i32=twice(1); val b:f64=twice(1.5); }"
 );
 valid_case!(
-    combined_numeric_constraints,
-    "generic Small { generic_is_int; generic_max_bits<16>; }; func<T:Small> identity(a:T) -> T { return a; } func main() { var x:i8 = 1; var result = identity<i8>(x); }"
+    generic_numeric_substitution_preserves_width,
+    "func<T> identity(a:T) -> T { return a; } func main() { var x:i8 = 1; val result:i8 = identity<i8>(x); }"
 );
 valid_case!(
     generic_reference_function,
@@ -68,8 +68,8 @@ semantic_case!(
     "func<T> value(a:T) -> T { return a; } func main() { value<Missing>(1); }"
 );
 semantic_case!(
-    generic_constraint_rejects_boolean,
-    "generic Number { generic_is_int; }; func<T:Number> value(a:T) -> T { return a; } func main() { value<bool>(true); }"
+    generic_numeric_body_rejects_non_numeric_operand,
+    "unit P{} func<T> twice(x:T)->T { return x+x; } func main() { twice(P{}); }"
 );
 semantic_case!(
     generic_unit_argument_count,

@@ -2,7 +2,6 @@ use super::{Binding, ForStatement, Statement};
 use crate::ast::{
     TypeIndex,
     config::Config,
-    generic::InterfaceRequire,
     linear::{Callee, ExprResult, OperandInput, OperandSource, build, operands::transfer},
     symbols::{
         Resolution, StatementContext, SupperScopeType,
@@ -186,19 +185,38 @@ impl Statement {
                 .zip(methods)
                 .zip([Some(element_type), Some(boolean), None])
         {
-            let requirement = InterfaceRequire {
-                contract: Default::default(),
-                name: name.into(),
-                ret_type: returned,
-                params: vec![],
-                receiver: if mutable_self {
-                    crate::parser::out::ReceiverKind::Exclusive
-                } else {
-                    crate::parser::out::ReceiverKind::Shared
-                },
-                owner: false,
+            let method = symbols.get_interface_regular(index);
+            if !method.public {
+                return invalid_iterator(
+                    config,
+                    mode,
+                    &format!("{name}: iterator method is not public"),
+                    span,
+                );
+            }
+            if method.receiver.mutable() != mutable_self {
+                return invalid_iterator(
+                    config,
+                    mode,
+                    &format!("{name}: receiver mutability does not match the requirement"),
+                    span,
+                );
+            }
+            let matches_return = match (returned, method.ret_type) {
+                (Some(expected), Some(actual)) => expected.type_check(false, &actual, symbols),
+                (None, None) => true,
+                _ => false,
             };
-            if let Some(reason) = requirement.signature_failure(index, name, symbols) {
+            if !matches_return {
+                let format_type = |ty: Option<TypeIndex>| {
+                    ty.map(|ty| ty.format(symbols))
+                        .unwrap_or_else(|| "void".into())
+                };
+                let reason = format!(
+                    "return type must be {}, but found {}",
+                    format_type(returned),
+                    format_type(method.ret_type),
+                );
                 return invalid_iterator(config, mode, &format!("{name}: {reason}"), span);
             }
         }

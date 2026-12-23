@@ -1,14 +1,13 @@
 use crate::ast::arena::{ArenaIndex, InterfaceIndex};
 use crate::ast::config::FileId;
 use crate::ast::symbols::PackageSymbolTable;
-use crate::ast::{Config, FuncIndex, GenericIndex, TypeIndex, UnitType};
+use crate::ast::{Config, FuncIndex, TypeIndex, UnitType};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExportSymbol {
     Type(TypeIndex),
     GenericUnit(ArenaIndex<UnitType>),
-    GenericRequire(GenericIndex),
     Function {
         index: FuncIndex,
         generic: bool,
@@ -77,13 +76,6 @@ pub(crate) fn collect(
             name.clone(),
             ExportSymbol::GenericUnit(index),
             unit.exported,
-        );
-    }
-    for (name, index, requirement) in file.generics.requires.entries() {
-        out.insert(
-            config.symbol_name(name),
-            ExportSymbol::GenericRequire(index),
-            requirement.exported,
         );
     }
     for (generic, arena) in [(false, &file.functions), (true, &file.generics.functions)] {

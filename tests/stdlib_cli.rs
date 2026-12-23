@@ -1370,9 +1370,14 @@ fn macro_args_forward_only_proven_shared_reads() {
         r#"
 import std;
 import std::meta;
+import std::fmt;
 #[no_warning]# macro func update!(args:std::meta::Args) {
     var hidden=1;
-    static for arg in args { $arg=hidden; }
+    static for arg in args {
+        static if std::meta::require_ref_check(arg, std::fmt::Display) {
+            $arg=hidden;
+        }
+    }
 }
 func main()->i32 {
     var t=std::sum!(1,3,4,42,525,2,52,52,5,123,21313,1231312,35345,435346);

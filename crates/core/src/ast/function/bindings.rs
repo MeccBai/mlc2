@@ -11,7 +11,7 @@ use std::{
 use crate::ast::{
     GenericIndex, TypeIndex,
     config::Config,
-    generic::GenericRequire,
+    generic::GenericParameter,
     linear::VariableId,
     statement::Binding,
     symbol_name::SymbolName,
@@ -57,8 +57,8 @@ pub(crate) fn generics(
         let index = symbols
             .local_mut()
             .generics
-            .requires
-            .insert(identity.clone(), GenericRequire::empty(identity));
+            .parameters
+            .insert(identity.clone(), GenericParameter::empty(identity));
         let ty = symbols
             .local_mut()
             .types
@@ -67,30 +67,6 @@ pub(crate) fn generics(
         indices.insert(parameter.name.clone(), index);
         names.push(parameter.name.clone());
     }
-    // Mark the pack before resolving constraints that forward it, even
-    // when the constrained parameter precedes the pack declaration.
-    for parameter in &parameters {
-        if config.is_poisoned() {
-            break;
-        }
-        if let Some((path, span)) = &parameter.constraint
-            && crate::ast::dispatch::builtin(config, path, symbols)
-                == Some(crate::ast::builtins::Builtin::Types)
-        {
-            if names.last() != Some(&parameter.name) || !parameter.constraint_args.is_empty() {
-                super::super::const_generic::invalid(
-                    config,
-                    "std::meta::Types must be the final generic parameter and takes no arguments",
-                    *span,
-                );
-                break;
-            }
-            let id = indices[&parameter.name];
-            let mut req = symbols.get_generic(id).clone();
-            req.type_pack = true;
-            symbols.local_mut().generics.requires.set(&id, req);
-        }
-    }
     for parameter in parameters {
         if config.is_poisoned() {
             break;
@@ -98,49 +74,24 @@ pub(crate) fn generics(
         let Some((path, span)) = parameter.constraint else {
             continue;
         };
-        if symbols.get_generic(indices[&parameter.name]).type_pack {
-            continue;
-        }
-        let Some(template) = GenericRequire::find(config, &path, symbols) else {
+        if crate::ast::dispatch::builtin(config, &path, symbols)
+            != Some(crate::ast::builtins::Builtin::Types)
+        {
             config.submit_error(CompileError::Resolve(ResolveError::UnknownConstraint), span);
             break;
-        };
-        use crate::ast::types::pack;
-        let Some(arguments) =
-            pack::resolve_list(config, parameter.constraint_args, symbols, Some(&types))
-        else {
-            break;
-        };
-        let requirement = symbols.get_generic(template);
-        let variadic = requirement
-            .parameters
-            .last()
-            .is_some_and(|id| symbols.get_generic(*id).type_pack);
-        if !pack::unresolved(&arguments, symbols)
-            && (if variadic {
-                arguments.len() + 1 < requirement.parameters.len()
-            } else {
-                requirement.parameters.len() != arguments.len()
-            })
-        {
-            config.submit_error(
-                CompileError::IllegalUse(IllegalUseError::GenericCountMismatch),
+        }
+        if names.last() != Some(&parameter.name) || !parameter.constraint_args.is_empty() {
+            super::super::const_generic::invalid(
+                config,
+                "std::meta::Types must be the final generic parameter and takes no arguments",
                 span,
             );
             break;
         }
-        let index = indices[&parameter.name];
-        let mut require = if requirement.parameters.is_empty() && arguments.is_empty() {
-            requirement.clone()
-        } else {
-            let mut require = GenericRequire::empty(parameter.name);
-            require.application = Some((template, arguments));
-            require
-        };
-        require.name = symbols.get_generic(index).name.clone();
-        require.exported = false;
-        require.allow_reference = parameter.allow_reference;
-        symbols.local_mut().generics.requires.set(&index, require);
+        let id = indices[&parameter.name];
+        let mut parameter = symbols.get_generic(id).clone();
+        parameter.type_pack = true;
+        symbols.local_mut().generics.parameters.set(&id, parameter);
     }
     (names, indices, types)
 }

@@ -1,7 +1,7 @@
 pub mod expr;
-pub mod rewrite;
 pub mod func;
 mod macro_func;
+pub mod rewrite;
 pub use macro_func::{TempMacroBinding, TempMacroFunc, TempMacroReceiver, TempMacroUnit};
 pub mod stmt;
 pub mod types;
@@ -229,6 +229,7 @@ impl TempUsing {
 #[serde(tag = "kind", content = "data")]
 pub enum TempConstraints {
     Using(String),
+    Assert(Box<(Spanned<TempType>, Spanned<TempType>)>),
     Type {
         path: TempPath,
         argument: Option<String>,
@@ -240,6 +241,9 @@ impl TempConstraints {
     pub fn dump(&self) -> String {
         match self {
             Self::Using(name) => format!("using {name};"),
+            Self::Assert(pair) => {
+                format!("generic_assert({}, {});", pair.0.0.dump(), pair.1.0.dump())
+            }
             Self::Type { path, argument } => format!(
                 "Type Requirement: {}\n    Argument: {:?}",
                 path.segments.join("::"),

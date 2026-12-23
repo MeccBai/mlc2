@@ -455,16 +455,26 @@ impl Writer<'_> {
                 let (types, methods): (Vec<_>, Vec<_>) = g
                     .requirements
                     .iter()
-                    .partition(|(r, _)| matches!(r, TempConstraints::Type { .. }));
+                    .partition(|(r, _)| !matches!(r, TempConstraints::Interface(_)));
                 self.count(types.len());
                 for (r, _) in types {
-                    if let TempConstraints::Type { path, argument } = r {
-                        let mut ty = self.path(path);
-                        if let Some(arg) = argument {
-                            ty.push_str(&format!("<{arg}>"))
+                    let text = match r {
+                        TempConstraints::Type { path, argument } => {
+                            let mut ty = self.path(path);
+                            if let Some(arg) = argument {
+                                ty.push_str(&format!("<{arg}>"))
+                            }
+                            ty
                         }
-                        self.text(&ty)
-                    }
+                        TempConstraints::Using(name) => format!("using {name}"),
+                        TempConstraints::Assert(pair) => format!(
+                            "generic_assert({}, {})",
+                            self.ty(&pair.0.0),
+                            self.ty(&pair.1.0)
+                        ),
+                        TempConstraints::Interface(_) => unreachable!(),
+                    };
+                    self.text(&text);
                 }
                 self.count(methods.len());
                 for (r, _) in methods {

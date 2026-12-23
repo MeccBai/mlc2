@@ -10,7 +10,7 @@ use std::sync::Arc;
 use super::arena::{FuncArena, FuncIndex, GenericIndex, TypeArena, TypeIndex};
 use super::config::Config;
 use super::function::FuncBody;
-use super::generic::GenericRequire;
+use super::generic::GenericParameter;
 
 use crate::ast;
 use crate::ast::{
@@ -59,8 +59,8 @@ pub struct DeclarationTable {
         HashMap<(String, mlc_syntax::operators::Operator), Vec<(InterfaceIndex, bool)>>,
     pub base_type_view: HashMap<usize, TypeIndex>,
     pub(crate) functions_declared: bool,
-    pub(crate) function_templates: HashMap<FuncIndex, crate::parser::Scope>,
-    pub(crate) interface_templates: HashMap<InterfaceIndex, crate::parser::Scope>,
+    pub(crate) function_templates: HashMap<FuncIndex, Arc<super::function::TemplateBody>>,
+    pub(crate) interface_templates: HashMap<InterfaceIndex, Arc<super::function::TemplateBody>>,
     frozen: bool,
 }
 
@@ -110,7 +110,7 @@ impl SymbolTable {
         self.generics.functions.freeze();
         self.generics.interfaces.freeze();
         self.generics.units.freeze();
-        self.generics.requires.freeze();
+        self.generics.parameters.freeze();
     }
 
     pub fn declaration_span(&self, name: &str) -> Option<crate::parser::out::Span> {

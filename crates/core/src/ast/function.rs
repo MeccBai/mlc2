@@ -29,7 +29,9 @@ use crate::parser::out::{TempFuncSymbol, TempInterfaceSymbol, TempType, TempVisi
 pub(crate) mod bindings;
 mod constant;
 pub(crate) mod instantiate;
+mod template;
 pub use instantiate::InstantiationActives;
+pub(crate) use template::TemplateBody;
 
 use super::linear::VariableId;
 

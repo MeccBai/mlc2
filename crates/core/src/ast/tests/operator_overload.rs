@@ -131,7 +131,7 @@ fn call_operator_uses_method_receivers_and_arguments() {
         "unit A{}#[operator(CallOnce)]# pub A::func run(self){} func main(){val a=A{};a();}",
         "unit A{}#[operator(CallMut)]# pub A::func run($mut self,env key:i32)->i32{return key;}func main(){var a=A{};anonymous env(key=2){a();}}",
         "unit A{}#[operator(Call)]# pub A::func<T> run($self,x:T)->T{return x;}func main(){val a=A{};a(2);}",
-        "generic Callable {generic_operator<Call>;} func<F:Callable> apply(f:F)->i32{return f(2);}func id(n:i32)->i32{return n;}func main()->i32{return apply(function_get(id));}",
+        "func<F> apply(f:F)->i32{return f(2);}func id(n:i32)->i32{return n;}func main()->i32{return apply(function_get(id));}",
     ] {
         valid(source);
     }
@@ -145,7 +145,7 @@ fn call_operator_uses_method_receivers_and_arguments() {
         "unit A{}#[operator(Call)]# pub A::func run($self){}#[operator(CallOnce)]# pub A::func run2(self){}",
         "unit A{}#[operator(Call)]# pub A::func run($mut self){}func main(){val a=A{};a();}",
         "unit A{}#[operator(Call)]# pub A::func run($self,n:i32){}func main(){val a=A{};a();}",
-        "generic Callable{generic_operator<Call>;}func<F:Callable> take(f:F){}func main(){take(1);}",
+        "func<F> take(f:F){f();}func main(){take(1);}",
     ] {
         invalid_semantics(source);
     }
@@ -219,29 +219,22 @@ pub Table::func at($self, i:i32, env offset:i32) -> i32 {
 }
 
 #[test]
-fn generic_operator_requirements() {
+fn generic_operators_resolve_on_concrete_instances() {
     valid(&format!(
         r#"{ADD}
-        generic Addable {{ generic_operator<Add>; }};
-        generic Numeric {{ generic_is_int; }};
-        generic Both = Addable && Numeric;
-        func<T:Addable> sum(a:T,b:T)->T{{return a+b;}}
-        func<T:Both> twice(a:T)->T{{return a+a;}}
+        func<T> sum(a:T,b:T)->T{{return a+b;}}
+        func<T> twice(a:T)->T{{return a+a;}}
         func main(){{val p=sum(Point{{1}},Point{{2}});val f=sum(1.0,2.0);val n=twice(3);}}"#
     ));
-    valid("generic Read {generic_operator<Index>;} generic Write {generic_operator<IndexMut>;}
-        func<T:Read> read(x:T){} func<T:Write> write(x:T){} func main(){var a:[i32:2]=[1,2];read(a);write(a);}");
-    for tag in ["Add", "Eq", "Index", "IndexMut"] {
-        let ast = invalid_semantics(&format!(
-            "unit Empty {{}}; generic Bound {{generic_operator<{tag}>;}} func<T:Bound> test(x:T){{}} func main(){{test(Empty{{}});}}"
+    valid(
+        "func<T> read(x:T)->i32{return x[0];} func<T> write(var x:T){x[0]=1;}
+           func main(){var a:[i32:2]=[1,2];read(a);write(a);}",
+    );
+    for expr in ["x+x", "x==x", "x[0]"] {
+        invalid_semantics(&format!(
+            "unit Empty {{}}; func<T> test(x:T){{val y={expr};}} func main(){{test(Empty{{}});}}"
         ));
-        assert!(
-            matches!(ast.config.error_handle().first_error(),Some(CompileError::IllegalUse(IllegalUseError::RequirementUnmet{requirement,..})) if requirement==format!("generic_operator<{tag}>")),
-            "{:?}",
-            ast.config.error_handle()
-        );
     }
-    invalid_semantics("generic Invalid {generic_operator<Unknown>;}");
 }
 
 const DEREF: &str = r#"
@@ -292,36 +285,25 @@ fn deref_checks_signature_and_pairing() {
 }
 
 #[test]
-fn deref_accepts_environment_and_operator_constraints() {
+fn generic_deref_accepts_environment() {
     valid(
         r#"
 unit Cell { pub x:i32; };
 #[operator(Deref)]#
 pub Cell::func read($self, env scale:i32)->$i32 { return @self->x; }
-generic Read {generic_operator<Deref>;}
-func<T:Read> value(c:T)->i32 { anonymous env(scale=2) {return $c;} }
+func<T> value(c:T)->i32 { anonymous env(scale=2) {return $c;} }
 func main()->i32 {return value(Cell{1});}
 "#,
     );
 }
 
 #[test]
-fn callable_capabilities_only_weaken() {
-    let modes = [
-        ("Call", "$self"),
-        ("CallMut", "$mut self"),
-        ("CallOnce", "self"),
-    ];
-    for (level, (op, receiver)) in modes.iter().enumerate() {
-        for (need, (bound, _)) in modes.iter().enumerate() {
-            let source = format!(
-                "unit A{{}} #[operator({op})]# pub A::func run({receiver}){{}} generic C{{generic_operator<{bound}>;}} func<F:C> accept(f:F){{}} func main(){{accept(A{{}});}}"
-            );
-            if level <= need {
-                valid(&source);
-            } else {
-                invalid_semantics(&source);
-            }
-        }
-    }
+fn generic_call_respects_concrete_receiver_mutability() {
+    let method = "unit A{} #[operator(CallMut)]# pub A::func run($mut self){}";
+    valid(&format!(
+        "{method} func<F> apply(var f:F){{f();}}func main(){{apply(A{{}});}}"
+    ));
+    invalid_semantics(&format!(
+        "{method} func<F> apply(f:F){{f();}}func main(){{apply(A{{}});}}"
+    ));
 }

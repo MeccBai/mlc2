@@ -5,6 +5,20 @@ import std::mem;
 import c_std::runtime;
 import std::meta;
 
+doc {
+    summary: "Values that do not own resources, including ordinary shared and mutable references.",
+}
+export generic Copy {
+    generic_is_copy;
+}
+
+doc {
+    summary: "Values that do not contain or reference a thread-local resource.",
+}
+export generic Send {
+    generic_is_send;
+}
+
 export generic Callable {
     generic_operator<Call>;
 }
