@@ -28,9 +28,9 @@ members = [
     "crates/manifest",
     "crates/syntax",
     "crates/type",
-    "crates/eir",
+    "crates/elir",
     "crates/expression",
-    "crates/gir",
+    "crates/gsir",
     "crates/builtin",
     "crates/symbols",
     "crates/instance",
@@ -66,8 +66,8 @@ mlc_type = { path = "crates/type" }
 mlc_context = { path = "crates/context" }
 mlc_statement = { path = "crates/statement" }
 mlc_expression = { path = "crates/expression" }
-mlc_eir = { path = "crates/eir" }
-mlc_gir = { path = "crates/gir" }
+mlc_elir = { path = "crates/elir" }
+mlc_gsir = { path = "crates/gsir" }
 mlc_builtin = { path = "crates/builtin" }
 mlc_instance = { path = "crates/instance" }
 mlc_symbols = { path = "crates/symbols" }

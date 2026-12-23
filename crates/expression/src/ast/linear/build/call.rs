@@ -19,7 +19,7 @@ pub(super) fn specialize_params(
     bindings: &crate::infer::Bindings,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<(), EirError> {
+) -> Result<(), ElirError> {
     calls::specialize_params(params, args, |ty, span| {
         if ty.is_empty() || !ty.is_generic(symbols) {
             return Ok(ty);
@@ -31,7 +31,7 @@ pub(super) fn specialize_params(
             context.and_then(|ctx| ctx.instantiation_actives()),
             span,
         )
-        .ok_or(EirError { span })
+        .ok_or(ElirError { span })
     })
 }
 
@@ -58,7 +58,7 @@ impl calls::ArgumentHost<TypeIndex, ResolvedOperand, OperandInput> for ArgumentH
         &mut self,
         arg: Spanned<TempExpr>,
         expected: Option<TypeIndex>,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         match expected {
             Some(ty) if crate::ast::types::pack::parameter(ty, self.symbols).is_none() => {
                 resolve_as(self.config, arg, ty, self.symbols, self.context)
@@ -72,7 +72,7 @@ impl calls::ArgumentHost<TypeIndex, ResolvedOperand, OperandInput> for ArgumentH
         value: ResolvedOperand,
         span: Span,
         out: &mut Arguments,
-    ) -> Result<(), EirError> {
+    ) -> Result<(), ElirError> {
         spread(
             self.config,
             value,
@@ -84,7 +84,7 @@ impl calls::ArgumentHost<TypeIndex, ResolvedOperand, OperandInput> for ArgumentH
         )
     }
 
-    fn invalid_count(&mut self, span: Span) -> EirError {
+    fn invalid_count(&mut self, span: Span) -> ElirError {
         illegal(self.config, IllegalUseError::ArgumentCountMismatch, span)
     }
 }
@@ -95,7 +95,7 @@ pub(super) fn arguments(
     params: &[TypeIndex],
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<Arguments, EirError> {
+) -> Result<Arguments, ElirError> {
     calls::arguments(
         &mut ArgumentHost {
             config,
@@ -115,7 +115,7 @@ fn spread(
     context: Option<&dyn StatementView>,
     values: &mut Vec<(Span, ResolvedOperand)>,
     effects: &mut EmptySpreads,
-) -> Result<(), EirError> {
+) -> Result<(), ElirError> {
     use crate::ast::statement::{BranchRecipe, Statement};
     let count =
         match (!value.ty.is_empty()).then(|| symbols.get_type(value.ty).unqualified(symbols)) {
@@ -193,7 +193,7 @@ pub(super) fn resolve_call(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let calls::Plan {
         target,
         types,
@@ -271,7 +271,7 @@ pub(super) fn indirect(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let mut args = args.into_iter();
     let first = args
         .next()
@@ -300,7 +300,7 @@ pub(super) fn value(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     if let Some((index, generic)) = overload::call_target(callee.ty, symbols) {
         if !crate::ast::symbols::resolver::interface_accessible(
             config, symbols, index, generic, false,
@@ -357,7 +357,7 @@ fn pointer_call(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let index = if !pointer.ty.is_empty()
         && let crate::ast::types::CompileType::Function(function) =
             symbols.get_type(pointer.ty).unqualified(symbols)
@@ -396,7 +396,7 @@ pub(super) fn check_async_transfer(
     args: &[(Span, ResolvedOperand)],
     symbols: &dyn SymbolLookup,
     span: Span,
-) -> Result<(), EirError> {
+) -> Result<(), ElirError> {
     let Some(result) = result.filter(|ty| ty.is_async(symbols)) else {
         return Ok(());
     };
@@ -420,7 +420,7 @@ pub(super) fn finish(
     span: Span,
     symbols: &dyn SymbolLookup,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let symbol = symbols.get_function_regular(index);
     let result_type = symbol.ret_type;
     let params = symbol.params.clone();
@@ -519,7 +519,7 @@ pub(super) fn finish(
             };
             Ok((input, recipe.map(|recipe| (at, recipe))))
         })
-        .collect::<Result<Vec<_>, EirError>>()?
+        .collect::<Result<Vec<_>, ElirError>>()?
         .into_iter()
         .unzip();
     if let Some(semantic) = config.semantic_index() {
@@ -602,7 +602,7 @@ pub(super) fn instantiate_explicit(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<FuncIndex, EirError> {
+) -> Result<FuncIndex, ElirError> {
     let mut arguments = arguments;
     let name = &symbols.get_function(index, true).name;
     let index = if let Some(implementation) = crate::ast::specialization::select(
@@ -613,7 +613,7 @@ pub(super) fn instantiate_explicit(
         &mut arguments,
         span,
     )
-    .map_err(|_| EirError { span })?
+    .map_err(|_| ElirError { span })?
     {
         let file = symbols.symbols_in(implementation.file);
         if arguments.is_empty()
@@ -637,7 +637,7 @@ pub(super) fn instantiate_explicit(
         symbols,
         context.map(|cx| cx as &dyn crate::ast::types::TypeContext),
     )
-    .ok_or(EirError { span })?;
+    .ok_or(ElirError { span })?;
     let constants = resolve_constants(
         config,
         index.file_id(),
@@ -659,7 +659,7 @@ pub(super) fn instantiate_explicit(
         span,
     );
     if config.is_poisoned() {
-        Err(EirError { span })
+        Err(ElirError { span })
     } else {
         Ok(instance)
     }
@@ -674,7 +674,7 @@ fn instantiate_inferred(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<FuncIndex, EirError> {
+) -> Result<FuncIndex, ElirError> {
     let symbol = symbols.get_function(index, true).clone();
     if !symbol.const_generics.is_empty() {
         return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
@@ -688,7 +688,7 @@ fn instantiate_inferred(
             symbols,
             context.map(|ctx| ctx as &dyn crate::ast::types::TypeContext),
         )
-        .ok_or(EirError { span })?;
+        .ok_or(ElirError { span })?;
         bindings.insert(symbol.generic_map[name], ty);
     }
     let bindings = crate::infer::call_bindings(
@@ -712,7 +712,7 @@ fn instantiate_inferred(
         span,
     );
     if config.is_poisoned() {
-        Err(EirError { span })
+        Err(ElirError { span })
     } else {
         Ok(instance)
     }
@@ -725,7 +725,7 @@ pub(super) fn argument(
     arg_span: Span,
     call_span: Span,
     symbols: &dyn SymbolLookup,
-) -> Result<OperandInput, EirError> {
+) -> Result<OperandInput, ElirError> {
     argument_with_constant(config, value, target, arg_span, call_span, symbols)
         .map(|(input, _)| input)
 }
@@ -737,7 +737,7 @@ fn argument_with_constant(
     arg_span: Span,
     call_span: Span,
     symbols: &dyn SymbolLookup,
-) -> Result<(OperandInput, Option<ConstantValue>), EirError> {
+) -> Result<(OperandInput, Option<ConstantValue>), ElirError> {
     let actual = value.ty;
     let contextual_todo = matches!(value.source, Some(OperandSource::Todo { .. }));
     let literal = matches!(
@@ -774,7 +774,7 @@ pub(super) fn unresolved(
     symbols: &dyn SymbolLookup,
     context: Option<&dyn StatementView>,
     span: Span,
-) -> EirError {
+) -> ElirError {
     use crate::diagnostic::error::ResolveError;
     let error = match path.and_then(|path| symbols.resolve_path(config, path, context)) {
         Some(PathSymbol::Interface { .. } | PathSymbol::Function { .. }) => {
@@ -785,7 +785,7 @@ pub(super) fn unresolved(
         }
         Some(PathSymbol::Variable(binding)) if binding.is_poisoned() => {
             config.propagate_poison();
-            return EirError { span };
+            return ElirError { span };
         }
         Some(PathSymbol::EnumValue(_) | PathSymbol::Variable(_)) => {
             CompileError::IllegalUse(IllegalUseError::SymbolNotCallable)
@@ -793,7 +793,7 @@ pub(super) fn unresolved(
         None => CompileError::Resolve(ResolveError::UnknownFunction),
     };
     config.submit_error(error, span);
-    EirError { span }
+    ElirError { span }
 }
 
 pub(super) fn resolve_constants(
@@ -807,7 +807,7 @@ pub(super) fn resolve_constants(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<crate::ast::const_generic::ConstArguments, EirError> {
+) -> Result<crate::ast::const_generic::ConstArguments, ElirError> {
     if declared.len() != constants.len() {
         return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
     }
@@ -834,9 +834,9 @@ pub(super) fn resolve_constants(
         },
     )
     .flatten()
-    .ok_or(EirError { span })?;
+    .ok_or(ElirError { span })?;
     super::const_arguments(config, declared, expected, constants, symbols, context)
-        .ok_or(EirError { span })
+        .ok_or(ElirError { span })
 }
 pub(super) fn require_unsafe(
     config: &mut Config,
@@ -844,7 +844,7 @@ pub(super) fn require_unsafe(
     context: Option<&dyn StatementView>,
     operation: &str,
     span: Span,
-) -> Result<(), EirError> {
+) -> Result<(), ElirError> {
     let allowed = match context.map(|c| c.belong()) {
         Some(EnumBool::False(index)) if !index.is_empty() => symbols
             .get_function_regular(*index)

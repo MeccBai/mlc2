@@ -18,7 +18,7 @@ impl Execution<'_, '_> {
         frame: &mut Frame,
         instruction: &ExprInst,
     ) -> Result<Option<usize>, EvalError> {
-        use mlc_eir::ExprInst::*;
+        use mlc_elir::ExprInst::*;
         let (dst, value) = match instruction {
             Intrinsic {
                 dst,
@@ -261,7 +261,7 @@ impl Execution<'_, '_> {
         args: Vec<Value>,
         ty: Option<TypeIndex>,
     ) -> Result<Value, EvalError> {
-        use mlc_eir::Intrinsic::*;
+        use mlc_elir::Intrinsic::*;
         let mut args = args.into_iter();
         match op {
             Atomic { .. } => Err(EvalError::Invalid("concurrency requires runtime execution")),

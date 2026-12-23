@@ -181,7 +181,7 @@ mod c_abi;
 mod control_flow;
 mod declarations;
 mod diagnostics;
-mod eir_constants;
+mod elir_constants;
 mod expressions;
 mod function_calls;
 mod generics;

@@ -323,7 +323,7 @@ fn temporary_owner(
     inst: &ExprInst,
     symbols: &dyn mlc_semantic::ast::linear::CallLookup,
 ) -> Option<(TypeIndex, Span)> {
-    use mlc_eir::ExprInst::*;
+    use mlc_elir::ExprInst::*;
     let (ty, span) = match inst {
         Call {
             result_type: Some(ty),
@@ -360,7 +360,7 @@ impl Analysis<'_> {
         state: &mut State,
         place: bool,
     ) -> Result<Option<Value>, SafetyError> {
-        use mlc_eir::ExprInst::*;
+        use mlc_elir::ExprInst::*;
         let body = self.body;
         let fallback = body.span(e);
         let prev = std::mem::replace(

@@ -12,7 +12,7 @@ pub(super) fn resolve_binary(
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
     compound_target: Option<TypeIndex>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     Binary {
         config,
         host: &mut Scope { symbols, context },
@@ -27,7 +27,7 @@ pub(super) fn resolve_native(
     span: Span,
     symbols: &mut dyn Resolution,
     compound_target: Option<TypeIndex>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     Binary {
         config,
         host: &mut Scope {
@@ -44,7 +44,7 @@ pub(super) fn compound_rhs(
     target: TypeIndex,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     Binary {
         config,
         host: &mut Scope { symbols, context },
@@ -65,7 +65,7 @@ impl Host<CompilerModel, CompilerTypes> for Scope<'_> {
         &mut self,
         config: &mut Config,
         expr: Spanned<TempExpr>,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         resolve(config, expr, self.symbols, self.context)
     }
     fn infix(
@@ -73,7 +73,7 @@ impl Host<CompilerModel, CompilerTypes> for Scope<'_> {
         config: &mut Config,
         operands: Vec<(ResolvedOperand, Span)>,
         operators: &[Operator],
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         overload::infix(config, operands, operators, self.symbols, self.context)
     }
     fn qualify(&mut self, ty: TypeIndex, immutable: bool) -> TypeIndex {
@@ -85,7 +85,7 @@ impl Host<CompilerModel, CompilerTypes> for Scope<'_> {
         value: ResolvedOperand,
         target: TypeIndex,
         span: Span,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         let (input, constant) = prepare(config, value, target, span, self.symbols)?;
         let mut value = ResolvedOperand::value(input.source, target);
         value.constant = constant;
@@ -113,10 +113,10 @@ impl Host<CompilerModel, CompilerTypes> for Scope<'_> {
         value: i128,
         target: TypeIndex,
         span: Span,
-    ) -> Result<(), EirError> {
+    ) -> Result<(), ElirError> {
         check_integer_range(value, target, config, self.symbols, span)
             .then_some(())
-            .ok_or(EirError { span })
+            .ok_or(ElirError { span })
     }
     fn lower(
         &self,

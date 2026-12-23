@@ -1,4 +1,4 @@
-//! Bridges between typed numeric conversions, EIR literals and diagnostics.
+//! Bridges between typed numeric conversions, ELIR literals and diagnostics.
 use crate::ast::symbols::SymbolLookup;
 use crate::ast::{
     TypeIndex,

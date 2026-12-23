@@ -19,10 +19,10 @@ use crate::ast::{
     FuncIndex, TypeIndex, arena::InterfaceIndex, operand::ConstValue, statement::Binding,
 };
 
-pub use mlc_eir::{EirError, Expr, TempId};
+pub use mlc_elir::{ElirError, Expr, TempId};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct CompilerModel;
-impl mlc_eir::Model for CompilerModel {
+impl mlc_elir::Model for CompilerModel {
     type Node = Callable;
     fn function(id: FuncIndex) -> Callable {
         Callable::Function(id)
@@ -40,20 +40,20 @@ impl mlc_eir::Model for CompilerModel {
         &value.value
     }
 }
-pub type ExprIdent = mlc_eir::ExprIdent<CompilerModel>;
-pub type VariableId = mlc_eir::VariableId<CompilerModel>;
-pub type Transfer = mlc_eir::Transfer<CompilerModel>;
-pub type OperandInput = mlc_eir::OperandInput<CompilerModel>;
-pub type OperandSource = mlc_eir::OperandSource<CompilerModel>;
-pub type ExprResult = mlc_eir::ExprResult<CompilerModel>;
+pub type ExprIdent = mlc_elir::ExprIdent<CompilerModel>;
+pub type VariableId = mlc_elir::VariableId<CompilerModel>;
+pub type Transfer = mlc_elir::Transfer<CompilerModel>;
+pub type OperandInput = mlc_elir::OperandInput<CompilerModel>;
+pub type OperandSource = mlc_elir::OperandSource<CompilerModel>;
+pub type ExprResult = mlc_elir::ExprResult<CompilerModel>;
 pub use mlc_core::constant::ConstantData;
-pub type Intrinsic = mlc_eir::Intrinsic<CompilerModel>;
-pub type Callee = mlc_eir::Callee<CompilerModel>;
-pub type Init = mlc_eir::Init<CompilerModel>;
-pub type ExprInst = mlc_eir::ExprInst<CompilerModel>;
-pub type Stmt = mlc_eir::Stmt<CompilerModel>;
+pub type Intrinsic = mlc_elir::Intrinsic<CompilerModel>;
+pub type Callee = mlc_elir::Callee<CompilerModel>;
+pub type Init = mlc_elir::Init<CompilerModel>;
+pub type ExprInst = mlc_elir::ExprInst<CompilerModel>;
+pub type Stmt = mlc_elir::Stmt<CompilerModel>;
 
-pub type LinearBody = mlc_eir::Body<CompilerModel>;
+pub type LinearBody = mlc_elir::Body<CompilerModel>;
 
 mod lookup;
 pub use lookup::{CallLookup, Signature};

@@ -16,7 +16,7 @@ pub(super) fn lower(
     symbols: &mut dyn Resolution,
     context: &mut dyn StatementScope,
     span: Span,
-) -> Result<(Statement, Spanned<TempExpr>), crate::ast::linear::EirError> {
+) -> Result<(Statement, Spanned<TempExpr>), crate::ast::linear::ElirError> {
     // '$' cannot occur in a source identifier, so this binding cannot shadow user names.
     let name = "$compound_place".to_owned();
     let place = (
@@ -43,7 +43,7 @@ pub(super) fn lower(
         var_type: ty,
     });
     if !context.declare(config, binding.clone(), span) {
-        return Err(crate::ast::linear::EirError { span });
+        return Err(crate::ast::linear::ElirError { span });
     }
     let declaration = Statement::CompoundPlace(
         binding,

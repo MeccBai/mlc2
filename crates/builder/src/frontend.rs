@@ -1,6 +1,6 @@
 //! Shared semantic stages. Each client chooses its module order, diagnostics
 //! and cache policy. All exports must precede body analysis.
-use crate::eir;
+use crate::elir;
 use crate::plan::{BuildPlan, TargetIndex, TargetInput};
 use mlc_semantic::ast::{
     AbstractSyntaxTree, Function,
@@ -121,7 +121,7 @@ impl<'a> Pipeline<'a> {
     }
 
     /// Finish the semantic stages for one module before a consumer can use it.
-    /// Source diagnostics stay on the AST. EIR diagnostics carry their own spans.
+    /// Source diagnostics stay on the AST. ELIR diagnostics carry their own spans.
     pub fn analyze(
         &mut self,
         package: &mut PackageSymbolTable,
@@ -146,7 +146,7 @@ impl<'a> Pipeline<'a> {
     }
 
     // Instantiation can add bodies to an already analyzed dependency.
-    // Collect only new identities and keep the original EIR in its owner.
+    // Collect only new identities and keep the original ELIR in its owner.
     fn check_bodies(
         &mut self,
         package: &mut PackageSymbolTable,
@@ -160,17 +160,17 @@ impl<'a> Pipeline<'a> {
             .collect();
         let mut bodies: Vec<_> = fresh.iter().collect();
         if let Some((_, functions)) = module {
-            bodies.extend(functions.iter().filter(|f| !eir::is_instance(package, f)));
+            bodies.extend(functions.iter().filter(|f| !elir::is_instance(package, f)));
         }
         let path = |file: FileId| self.plan.targets[file.target_index()].file.as_path();
         let mut errors = Vec::new();
         if let Some((file, _)) = module
-            && let Err(report) = eir::check_globals(package, file, path(file))
+            && let Err(report) = elir::check_globals(package, file, path(file))
         {
             errors.extend(report.diagnostics);
         }
         for f in bodies {
-            if let Err(report) = eir::check_function(f, package, path(Callable::of(f).file())) {
+            if let Err(report) = elir::check_function(f, package, path(Callable::of(f).file())) {
                 errors.extend(report.diagnostics);
             }
         }

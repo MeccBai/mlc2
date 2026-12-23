@@ -1,12 +1,12 @@
-//! Bridge between GIR capability proofs and the compiler's lexical scopes.
+//! Bridge between GSIR capability proofs and the compiler's lexical scopes.
 use super::*;
-use mlc_gir::{
+use mlc_gsir::{
     capability::Proof,
     solver::{self, Environment},
 };
 use std::collections::HashSet;
-pub type Summary = mlc_gir::capability::Summary<GenericIndex>;
-pub type Method = mlc_gir::capability::Method<GenericIndex>;
+pub type Summary = mlc_gsir::capability::Summary<GenericIndex>;
+pub type Method = mlc_gsir::capability::Method<GenericIndex>;
 
 pub fn summary(c: &Config, s: &mut dyn Resolution, id: GenericIndex) -> Checked<Summary> {
     solver::summary(&mut Scope { c, s }, id)

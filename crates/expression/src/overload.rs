@@ -1,4 +1,4 @@
-use mlc_eir::{InfixStep, infix_steps};
+use mlc_elir::{InfixStep, infix_steps};
 use mlc_syntax::{operators::Operator, parser::out::Span};
 
 /// Choose native or overloaded operations at each reduction, including mixed chains.

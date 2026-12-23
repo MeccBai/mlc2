@@ -354,11 +354,20 @@ pub fn call_target(
     ty: TypeIndex,
     symbols: &dyn SymbolLookup,
 ) -> Option<(crate::ast::arena::InterfaceIndex, bool)> {
+    operator_target(ty, mlc_syntax::operators::Operator::Call, symbols)
+}
+
+/// Signature queries can use an overload only when its identity is unambiguous.
+pub fn operator_target(
+    ty: TypeIndex,
+    op: mlc_syntax::operators::Operator,
+    symbols: &dyn SymbolLookup,
+) -> Option<(crate::ast::arena::InterfaceIndex, bool)> {
     let (file, owner) = crate::ast::attribute::validate::unit_origin(ty, symbols)?;
     let [target] = symbols
         .symbols_in(file)
         .operators()
-        .get(&(owner.to_owned(), mlc_syntax::operators::Operator::Call))?
+        .get(&(owner.to_owned(), op))?
         .as_slice()
     else {
         return None;

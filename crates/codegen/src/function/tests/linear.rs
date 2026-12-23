@@ -6,7 +6,7 @@ use mlc_syntax::operators::Operator;
 fn mutable_reference_from_val_still_dereferences_to_a_place() {
     let (ast, _package) =
         parse("func main() -> i32 { var x = 1; val r = @mut x; $r = 2; return $r; }");
-    let body = ast.body[0].eir().unwrap();
+    let body = ast.body[0].elir().unwrap();
     let [
         _,
         Stmt::Declare { initializer, .. },
@@ -30,7 +30,7 @@ fn mutable_reference_from_val_still_dereferences_to_a_place() {
 fn assignment_keeps_separate_contiguous_ranges() {
     let source = "func main() -> i32 { var x = 1; x = x + 2 * 3; return x; }";
     let (ast, _package) = parse(source);
-    let body = ast.body[0].eir().unwrap();
+    let body = ast.body[0].elir().unwrap();
     let [
         Stmt::Declare { initializer, .. },
         Stmt::Assign { left, right, .. },
@@ -65,7 +65,7 @@ fn assignment_keeps_separate_contiguous_ranges() {
 fn short_circuit_uses_forward_offsets_in_the_same_range() {
     let (ast, _package) =
         parse("func verify(a:bool, b:bool, c:bool) -> bool { return (a || b) && c; }");
-    let body = ast.body[0].eir().unwrap();
+    let body = ast.body[0].elir().unwrap();
     let [Stmt::Return(Some(expr))] = body.statements() else {
         panic!("return expected")
     };
@@ -89,7 +89,7 @@ fn short_circuit_uses_forward_offsets_in_the_same_range() {
 fn expression_statements_preserve_resolved_leaf_operands() {
     let source = "func main(x:i32) { x; 1; \"text\"; }";
     let (ast, _) = parse(source);
-    let body = ast.body[0].eir().unwrap();
+    let body = ast.body[0].elir().unwrap();
     let [
         Stmt::Evaluate(variable),
         Stmt::Evaluate(integer),
@@ -120,7 +120,7 @@ fn calls_aggregates_and_enum_payloads_have_distinct_instructions() {
     let (ast, _) = parse(
         "unit Pair { pub x:i32; }; enum Flag(i8){On(1)}; func sink(x:i32) {} func main(flag:Flag)->i8 { sink(1); Pair{2}; [3,4]; return flag.value(); }",
     );
-    let body = ast.body.last().unwrap().eir().unwrap();
+    let body = ast.body.last().unwrap().elir().unwrap();
     let [
         Stmt::Evaluate(call),
         Stmt::Evaluate(unit),
@@ -163,7 +163,7 @@ fn nested_aggregate_fields_emit_typed_instructions_before_initialization() {
 fn declared_array_initialization_resolves_direct_and_indirect_calls() {
     let source = "func id(x:i64)->i64{return x;} func main(f:func(i64)->i64){var a:[i64:4]=[id(1),function_call(f,2),4294967296];}";
     let (ast, _) = parse(source);
-    let body = ast.body.last().unwrap().eir().unwrap();
+    let body = ast.body.last().unwrap().elir().unwrap();
     let [Stmt::Declare { initializer, .. }] = body.statements() else {
         panic!("expected an array declaration");
     };
@@ -219,7 +219,7 @@ fn short_circuit_uses_fresh_boolean_binding_as_its_merge_slot() {
 #[test]
 fn root_borrows_and_subrefs_keep_distinct_sources() {
     let (ast, _) = parse("func main(){var a=[1,2]; val p=@mut a[1]; @p; @a[0]; @mut $p;}");
-    let body = ast.body[0].eir().unwrap();
+    let body = ast.body[0].elir().unwrap();
     let [
         _,
         Stmt::Declare { initializer, .. },
@@ -255,7 +255,7 @@ fn root_borrows_and_subrefs_keep_distinct_sources() {
 fn grouped_index_and_member_form_one_mutable_place() {
     let source = "unit Point{pub x:i32;};func main(){var a=[Point{1}]; @mut (a[0].x);}";
     let (ast, _) = parse(source);
-    let body = ast.body[0].eir().unwrap();
+    let body = ast.body[0].elir().unwrap();
     let [Stmt::Declare { .. }, Stmt::Evaluate(expr)] = body.statements() else {
         panic!("expected a declaration and a projection");
     };

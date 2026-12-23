@@ -1,5 +1,5 @@
 use super::check::{MemberAccessError, index_projection, member_projection, validate_unary};
-use super::{ConstantData, EirError, ExprResult, OperandInput, OperandSource};
+use super::{ConstantData, ElirError, ExprResult, OperandInput, OperandSource};
 use crate::ast::ops::*;
 use crate::ast::symbols::StatementView;
 use crate::ast::symbols::SymbolLookup;
@@ -37,7 +37,7 @@ pub fn evaluate(
     expr: Spanned<TempExpr>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<OperandInput, EirError> {
+) -> Result<OperandInput, ElirError> {
     build(config, expr, symbols, context, false).map(|(input, _)| input)
 }
 
@@ -46,7 +46,7 @@ pub fn condition(
     expr: Spanned<TempExpr>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<(OperandInput, crate::ast::statement::BranchRecipe), EirError> {
+) -> Result<(OperandInput, crate::ast::statement::BranchRecipe), ElirError> {
     build(config, expr, symbols, context, true)
 }
 
@@ -84,7 +84,7 @@ fn build(
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
     require_bool: bool,
-) -> Result<(OperandInput, crate::ast::statement::BranchRecipe), EirError> {
+) -> Result<(OperandInput, crate::ast::statement::BranchRecipe), ElirError> {
     let span = expr.1;
     let operand = resolve(config, expr, symbols, context)?;
     condition_input(config, operand, span, symbols, require_bool)
@@ -96,7 +96,7 @@ pub fn condition_input(
     span: Span,
     symbols: &dyn SymbolLookup,
     require_bool: bool,
-) -> Result<(OperandInput, crate::ast::statement::BranchRecipe), EirError> {
+) -> Result<(OperandInput, crate::ast::statement::BranchRecipe), ElirError> {
     if require_bool && !matches!(operand.source, Some(OperandSource::Todo { .. })) {
         let boolean = symbols.get_base(crate::ast::types::base_type::DataType::Boolean, 1, false);
         if operand.ty.is_empty() || !operand.ty.type_check(false, &boolean, symbols) {
@@ -164,7 +164,7 @@ pub fn resolve(
     expr: Spanned<TempExpr>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     resolve_access(config, expr, Access::Read, symbols, context)
 }
 
@@ -174,7 +174,7 @@ fn resolve_access(
     access: Access<'_>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     crate::resolve(
         &mut ExpressionHost {
             config,
@@ -207,7 +207,7 @@ fn project_member(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let receiver = is_receiver(&base, context);
     let (field, projection) =
         member_projection(base.ty, base.writable, name, indirect, receiver, symbols).map_err(
@@ -248,7 +248,7 @@ pub fn resolve_as(
     target: TypeIndex,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     crate::resolve(
         &mut ExpressionHost {
             config,
@@ -270,7 +270,7 @@ pub fn compound_value(
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
     span: Span,
-) -> Result<OperandInput, EirError> {
+) -> Result<OperandInput, ElirError> {
     use crate::ast::types::{CompileType, base_type::DataType};
     if overload::unit(target, symbols) {
         let at = value.1;
@@ -316,7 +316,7 @@ pub fn place(
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
     assignment_span: Span,
-) -> Result<(OperandInput, TypeIndex), EirError> {
+) -> Result<(OperandInput, TypeIndex), ElirError> {
     let span = target.1;
     let operand = resolve_access(config, target, Access::Write, symbols, context)?;
     if operand.ty.is_empty() || !operand.is_writable(symbols) {
@@ -331,9 +331,9 @@ pub fn place(
     Ok((operand.into_input(span)?, ty))
 }
 
-fn illegal(config: &mut Config, error: IllegalUseError, span: Span) -> EirError {
+fn illegal(config: &mut Config, error: IllegalUseError, span: Span) -> ElirError {
     config.submit_error(CompileError::IllegalUse(error), span);
-    EirError { span }
+    ElirError { span }
 }
 
 pub fn const_arguments(

@@ -474,18 +474,18 @@ pub enum Stmt<M: Model> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct EirError {
+pub struct ElirError {
     pub span: Span,
 }
 
-impl std::fmt::Display for EirError {
+impl std::fmt::Display for ElirError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "Checked expression at {:?} has no EIR lowering",
+            "Checked expression at {:?} has no ELIR lowering",
             self.span
         )
     }
 }
 
-impl std::error::Error for EirError {}
+impl std::error::Error for ElirError {}

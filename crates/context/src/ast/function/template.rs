@@ -6,15 +6,15 @@ use std::sync::Arc;
 /// Macro boundaries retain their dedicated visibility and precheck handling.
 #[derive(Debug, PartialEq)]
 pub enum TemplateBody {
-    Gir(mlc_gir::Body),
+    Gsir(mlc_gsir::Body),
     Macro(Scope),
 }
 
 impl TemplateBody {
     #[cfg(feature = "test-bodies")]
-    pub fn gir(&self) -> Option<&mlc_gir::Body> {
+    pub fn gsir(&self) -> Option<&mlc_gsir::Body> {
         match self {
-            Self::Gir(body) => Some(body),
+            Self::Gsir(body) => Some(body),
             Self::Macro(_) => None,
         }
     }
@@ -34,8 +34,8 @@ impl TemplateBody {
     }
 
     pub fn bind_names(scope: &Scope, names: &[String]) -> Arc<Self> {
-        Arc::new(match mlc_gir::Body::bind(scope, names) {
-            Some(body) => Self::Gir(body),
+        Arc::new(match mlc_gsir::Body::bind(scope, names) {
+            Some(body) => Self::Gsir(body),
             None => Self::Macro(scope.clone()),
         })
     }

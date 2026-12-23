@@ -9,7 +9,7 @@ use mlc_codegen::instruction::LlvmType;
 use mlc_semantic::ast::{AbstractSyntaxTree, config::FileId, symbols::PackageSymbolTable};
 use std::collections::HashMap;
 #[cfg(test)]
-mod eir_tests;
+mod elir_tests;
 #[cfg(test)]
 mod enum_tests;
 #[cfg(test)]

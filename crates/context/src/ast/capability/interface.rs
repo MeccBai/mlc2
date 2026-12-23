@@ -6,9 +6,9 @@ use crate::ast::{
     types::base_type::DataType,
 };
 use crate::parser::out::ReceiverKind;
-use mlc_gir::interface::{self as gir, ScalarResult};
+use mlc_gsir::interface::{self as gsir, ScalarResult};
 type Implementation = (InterfaceIndex, Option<Substitution>);
-type Signature = gir::Signature<CompilerTypes, Implementation>;
+type Signature = gsir::Signature<CompilerTypes, Implementation>;
 
 struct Site<'a> {
     env: &'a mut Env,
@@ -16,7 +16,7 @@ struct Site<'a> {
     symbols: &'a mut (dyn Resolution + 'a),
     span: Span,
 }
-impl<'a> gir::Host<CompilerTypes> for Site<'a> {
+impl<'a> gsir::Host<CompilerTypes> for Site<'a> {
     type Arena = dyn Resolution + 'a;
     type Evidence = Implementation;
     fn arena(&self) -> &Self::Arena {
@@ -25,10 +25,10 @@ impl<'a> gir::Host<CompilerTypes> for Site<'a> {
     fn arena_mut(&mut self) -> &mut Self::Arena {
         self.symbols
     }
-    fn bindings(&self) -> &mlc_gir::proof::Bindings<TypeIndex> {
+    fn bindings(&self) -> &mlc_gsir::proof::Bindings<TypeIndex> {
         self.env
     }
-    fn bindings_mut(&mut self) -> &mut mlc_gir::proof::Bindings<TypeIndex> {
+    fn bindings_mut(&mut self) -> &mut mlc_gsir::proof::Bindings<TypeIndex> {
         self.env
     }
     fn resolve(&mut self, ty: &Spanned<TempType>) -> Checked<TypeIndex> {
@@ -116,7 +116,7 @@ pub(super) fn interface(
     let mut local = env.clone();
     local.types.insert("Self".into(), subject);
     local.marks.insert("Self".into(), env.slots(&target.0));
-    let methods = gir::verify(
+    let methods = gsir::verify(
         &mut Site {
             env: &mut local,
             config: c,
@@ -127,7 +127,7 @@ pub(super) fn interface(
         parameters,
         requirements,
     )?;
-    mlc_gir::evaluate::bounds(&mut ProofHost { c, s, span }, &local, parameters)?;
+    mlc_gsir::evaluate::bounds(&mut ProofHost { c, s, span }, &local, parameters)?;
     Ok(methods)
 }
 
@@ -186,7 +186,7 @@ fn signature(
             });
         }
         if let CompileType::Base(base) = s.get_type(owner).unqualified(s)
-            && let Some(result) = gir::scalar_result(base.data_type(), op, method.receiver)
+            && let Some(result) = gsir::scalar_result(base.data_type(), op, method.receiver)
         {
             let ret = match result {
                 ScalarResult::Boolean => s.get_base(DataType::Boolean, 8, true),
@@ -244,7 +244,7 @@ fn signature(
         FuncAttribute::Operator(tag) => Some(tag),
         _ => None,
     });
-    gir::check_receiver(method.receiver, op.as_ref(), actual.receiver, actual_op)?;
+    gsir::check_receiver(method.receiver, op.as_ref(), actual.receiver, actual_op)?;
     let mut map = Substitution::new();
     let mut probe = c.worker();
     if generic {

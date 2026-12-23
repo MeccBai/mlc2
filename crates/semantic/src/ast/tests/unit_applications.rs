@@ -107,7 +107,15 @@ fn nested_generic_unit_members_are_specialized() {
 #[test]
 fn body_locals_and_uses_share_concrete_unit_instance() {
     let ast = valid(
-        "unit Box<T> { pub value:T; }; func<T> same(a:Box<T>) -> Box<T> { var local:Box<T> = a; val frozen:Box<T> = local; return local; } func main() { var result = same<i32>(Box<i32>{1}); }",
+        "import std::meta;
+         generic Copy(T) = std::meta::copy_able(T);
+         unit Box<T> { pub value:T; };
+         func<T:Copy> same(a:Box<T>) -> Box<T> {
+             var local:Box<T> = a;
+             val frozen:Box<T> = local;
+             return local;
+         }
+         func main() { var result = same<i32>(Box<i32>{1}); }",
     );
     let instance = ast.symbols.instances.functions.values().next().unwrap();
     let concrete = ast

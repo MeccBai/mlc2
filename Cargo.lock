@@ -753,9 +753,9 @@ dependencies = [
  "mlc_builtin",
  "mlc_core",
  "mlc_diagnostic",
- "mlc_eir",
+ "mlc_elir",
  "mlc_eval",
- "mlc_gir",
+ "mlc_gsir",
  "mlc_instance",
  "mlc_symbols",
  "mlc_syntax",
@@ -800,7 +800,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mlc_eir"
+name = "mlc_elir"
 version = "0.5.3"
 dependencies = [
  "mlc_core",
@@ -813,7 +813,7 @@ version = "0.5.3"
 dependencies = [
  "mlc_builtin",
  "mlc_diagnostic",
- "mlc_eir",
+ "mlc_elir",
  "mlc_syntax",
  "mlc_type",
 ]
@@ -834,7 +834,7 @@ dependencies = [
  "mlc_context",
  "mlc_core",
  "mlc_diagnostic",
- "mlc_eir",
+ "mlc_elir",
  "mlc_eval",
  "mlc_manifest",
  "mlc_symbols",
@@ -851,7 +851,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mlc_gir"
+name = "mlc_gsir"
 version = "0.5.3"
 dependencies = [
  "mlc_core",
@@ -875,7 +875,7 @@ name = "mlc_interpreter"
 version = "0.5.3"
 dependencies = [
  "mlc_diagnostic",
- "mlc_eir",
+ "mlc_elir",
  "mlc_eval",
  "mlc_semantic",
  "mlc_syntax",
@@ -907,7 +907,7 @@ name = "mlc_securer"
 version = "0.5.3"
 dependencies = [
  "mlc_diagnostic",
- "mlc_eir",
+ "mlc_elir",
  "mlc_semantic",
  "mlc_syntax",
  "serde",
@@ -921,7 +921,7 @@ dependencies = [
  "mlc_core",
  "mlc_diagnostic",
  "mlc_expression",
- "mlc_gir",
+ "mlc_gsir",
  "mlc_instance",
  "mlc_manifest",
  "mlc_statement",
@@ -947,7 +947,7 @@ dependencies = [
  "blake3",
  "mlc_core",
  "mlc_diagnostic",
- "mlc_gir",
+ "mlc_gsir",
  "mlc_instance",
  "mlc_syntax",
 ]

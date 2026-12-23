@@ -119,7 +119,7 @@ fn folding_and_numeric_normalization_keep_use_site_ranges() {
             .body
             .iter()
             .find_map(|function| {
-                let body = function.eir().ok()?;
+                let body = function.elir().ok()?;
                 body.statements()
                     .iter()
                     .find_map(|statement| match statement {
@@ -130,7 +130,7 @@ fn folding_and_numeric_normalization_keep_use_site_ranges() {
                         _ => None,
                     })
             })
-            .expect("EIR declaration");
+            .expect("ELIR declaration");
         assert_eq!(&source[body.span(initializer).into_range()], expected);
     }
 }
@@ -163,7 +163,7 @@ fn functions_and_generic_instances_use_definition_ranges() {
     assert_eq!(instances.len(), 2);
     for instance in instances {
         assert_eq!(&source[instance.span.into_range()], generic);
-        let [parameter] = instance.eir.as_ref().unwrap().parameters() else {
+        let [parameter] = instance.elir.as_ref().unwrap().parameters() else {
             panic!("expected one generic instance parameter");
         };
         assert_eq!(parameter.name, "x");
@@ -184,7 +184,7 @@ fn functions_and_generic_instances_use_definition_ranges() {
         assert!(function.span().start < function.span().end);
         if let Function::Interface(function) = function {
             assert_eq!(&source[function.span.into_range()], method);
-            let [receiver, offset] = function.eir.as_ref().unwrap().parameters() else {
+            let [receiver, offset] = function.elir.as_ref().unwrap().parameters() else {
                 panic!("expected the receiver and explicit parameter");
             };
             assert_eq!(receiver.name, "self");

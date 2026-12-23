@@ -12,7 +12,7 @@ pub(in crate::ast::linear::build) fn conditional_return(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let expected = symbols
         .enclosing_return_type(context.map(|cx| cx as &dyn crate::ast::symbols::FlowContext))
         .flatten()

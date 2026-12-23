@@ -8,7 +8,7 @@ pub(super) fn list(
     values: Vec<Spanned<TempExpr>>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<Vec<Spanned<TempExpr>>, EirError> {
+) -> Result<Vec<Spanned<TempExpr>>, ElirError> {
     if !values
         .iter()
         .any(|v| matches!(&v.0,TempExpr::Control(s) if matches!(**s,TempStmt::MacroFor{..})))
@@ -47,14 +47,14 @@ pub(super) fn list(
                     "Expected std::meta::members_of<T>() in an expression list",
                     span,
                 );
-                return Err(EirError { span });
+                return Err(ElirError { span });
             }
         };
         let id = resolve_type(config, ty, symbols, context.map(|c| c as &dyn TypeContext))
-            .ok_or(EirError { span })?;
+            .ok_or(ElirError { span })?;
         let CompileType::Unit(unit) = symbols.get_type(id).unqualified(symbols) else {
             crate::ast::const_generic::invalid(config, "members_of requires a Unit", span);
-            return Err(EirError { span });
+            return Err(ElirError { span });
         };
         let [(TempStmt::Yield(body), _)] = scope.statements.as_slice() else {
             crate::ast::const_generic::invalid(
@@ -62,7 +62,7 @@ pub(super) fn list(
                 "Expected one expression in static for",
                 span,
             );
-            return Err(EirError { span });
+            return Err(ElirError { span });
         };
         for field in &unit.members {
             let mut expr = body.clone();

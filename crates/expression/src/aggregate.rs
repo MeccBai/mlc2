@@ -1,5 +1,5 @@
 //! Aggregate shape, field preparation and direct union injection.
-use mlc_eir::{EirError, Model, OperandInput, OperandSource};
+use mlc_elir::{ElirError, Model, OperandInput, OperandSource};
 use mlc_syntax::parser::out::{Span, TempCallee, TempExpr, TempType};
 
 pub fn fields<T: Copy>(
@@ -41,8 +41,8 @@ pub fn construct<M: Model, V, C>(
     fields: Vec<M::TypeIndex>,
     children: Vec<(Span, V)>,
     span: Span,
-    mut prepare: impl FnMut(V, M::TypeIndex, Span) -> Result<(OperandInput<M>, Option<C>), EirError>,
-) -> Result<(OperandSource<M>, Option<Vec<C>>), EirError> {
+    mut prepare: impl FnMut(V, M::TypeIndex, Span) -> Result<(OperandInput<M>, Option<C>), ElirError>,
+) -> Result<(OperandSource<M>, Option<Vec<C>>), ElirError> {
     assert_eq!(fields.len(), children.len(), "checked field count");
     let mut values = Vec::with_capacity(fields.len());
     let mut constants = Some(Vec::with_capacity(fields.len()));

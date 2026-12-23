@@ -1,4 +1,4 @@
-//! Safety checks and runtime guards for lowered EIR.
+//! Safety checks and runtime guards for lowered ELIR.
 
 mod moves;
 pub use moves::borrow::carries;

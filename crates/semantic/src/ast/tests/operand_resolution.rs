@@ -199,7 +199,7 @@ fn direct_and_explicit_generic_calls_record_concrete_types() {
             ..
         } = initializer(statement)
         else {
-            panic!("expected direct EIR call");
+            panic!("expected direct ELIR call");
         };
         assert!(
             ast.symbols
@@ -279,7 +279,7 @@ fn method_call_prepends_a_typed_receiver() {
         ..
     } = initializer(&main_body(&ast)[1])
     else {
-        panic!("expected method EIR call");
+        panic!("expected method ELIR call");
     };
     let method = ast.symbols.interfaces.get(*index);
     assert_eq!(*result_type, method.ret_type);
@@ -312,7 +312,7 @@ fn index_operands_keep_element_types_and_pointee_mutability() {
             ..
         } = initializer(statement)
         else {
-            panic!("expected EIR index");
+            panic!("expected ELIR index");
         };
         assert!(
             matches!(ast.symbols.types.get(*element_type).unqualified(&ast.symbols.types),

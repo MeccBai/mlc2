@@ -295,7 +295,7 @@ func consume(x:i32) {}
 }
 
 #[test]
-fn four_modes_preserve_eir_arithmetic_and_report_debug_metadata() {
+fn four_modes_preserve_elir_arithmetic_and_report_debug_metadata() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
     fs::write(

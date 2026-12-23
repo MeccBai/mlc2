@@ -114,7 +114,7 @@ impl<'a, M: TableModel> FileView<'a, M> {
     pub fn operators(self) -> &'a Operators {
         &self.0.operator_interfaces
     }
-    pub fn initializers(self) -> &'a Result<M::Initializers, EirError> {
+    pub fn initializers(self) -> &'a Result<M::Initializers, ElirError> {
         &self.0.global_initializers
     }
     pub fn exported_usings(self) -> &'a HashSet<String> {
@@ -250,7 +250,7 @@ impl<'a, M: TableModel> FileEdit<'a, M> {
     pub fn take_specializations(self) -> M::Specializations {
         std::mem::take(&mut self.0.declarations_mut().specializations)
     }
-    pub fn initializers(self) -> &'a mut Result<M::Initializers, EirError> {
+    pub fn initializers(self) -> &'a mut Result<M::Initializers, ElirError> {
         &mut self.0.global_initializers
     }
     pub fn declare_functions(self) {
@@ -271,7 +271,7 @@ impl<'a, M: TableModel> FileEdit<'a, M> {
     pub fn set_capability_summary(
         self,
         id: GenericIndex,
-        summary: mlc_gir::capability::Summary<GenericIndex>,
+        summary: mlc_gsir::capability::Summary<GenericIndex>,
     ) {
         self.0
             .declarations_mut()

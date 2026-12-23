@@ -12,7 +12,7 @@ use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::parser::out::TempPath;
 use std::collections::{HashMap, HashSet};
 
-/// Scan an EIR body once for the two independent policies. An implicit
+/// Scan an ELIR body once for the two independent policies. An implicit
 /// resource release is a call even before codegen inserts it.
 #[derive(Default)]
 pub(super) struct Effects {
@@ -104,7 +104,7 @@ pub fn ctfe_eligible(package: &PackageSymbolTable, root: Callable) -> bool {
             Callable::Interface(id) => &package.get_interface(id, false).name,
         };
         if let Some(instance) = node.instance(table) {
-            let Ok(body) = instance.eir() else {
+            let Ok(body) = instance.elir() else {
                 return false;
             };
             let facts = Effects::of(body, package);
@@ -145,7 +145,7 @@ fn imported_pure(node: Callable, symbols: &dyn SymbolLookup) -> bool {
         .unwrap_or(false)
 }
 
-/// Compute Pure and CTFE facts on the same EIR call graph. Propagate failures backwards
+/// Compute Pure and CTFE facts on the same ELIR call graph. Propagate failures backwards
 /// so a recursive component cannot cache a premature success.
 pub(super) fn check(config: &mut Config, symbols: &mut dyn Resolution, functions: &[Function]) {
     let Ok(init) = symbols.current_symbols().initializers() else {
@@ -154,7 +154,7 @@ pub(super) fn check(config: &mut Config, symbols: &mut dyn Resolution, functions
     let mut graph = CallGraph::default();
     let mut exports = Vec::new();
     for f in functions {
-        if f.eir().is_err() {
+        if f.elir().is_err() {
             continue;
         }
         let node = graph.insert(f);
@@ -234,7 +234,7 @@ pub(super) fn check(config: &mut Config, symbols: &mut dyn Resolution, functions
             body
         } else if let Some(f) = node.instance_in(symbols.symbols_in(node.file())) {
             instance = f;
-            let Ok(body) = instance.eir() else {
+            let Ok(body) = instance.elir() else {
                 failures.push(node);
                 rejected.insert(node, ("Invalid CTFE instance", None));
                 continue;

@@ -227,7 +227,7 @@ impl Executor {
                 }
             }
             while let Some(f) = pending.pop() {
-                let body = f.eir().map_err(|e| e.to_string())?;
+                let body = f.elir().map_err(|e| e.to_string())?;
                 let releases = ast::types::unit_type::resource::releases(body, &package);
                 for edge in body
                     .references()
@@ -262,7 +262,7 @@ impl Executor {
                 },
             );
             for mut f in functions {
-                mlc_builder::eir::prepare_function(&mut f, &package, Default::default(), true);
+                mlc_builder::elir::prepare_function(&mut f, &package, Default::default(), true);
                 generator.generate(&package, f);
             }
             let mut ir = generator.finish().map_err(|e| format!("{e:?}"))?;

@@ -1,6 +1,6 @@
 use crate::{Diagnostics, Host, scalar};
 use mlc_diagnostic::error::{CompileError, IllegalUseError};
-use mlc_eir::{ConstantData, EirError, InfixStep, infix_steps};
+use mlc_elir::{ConstantData, ElirError, InfixStep, infix_steps};
 use mlc_syntax::{operators::Operator, parser::out::Span};
 use mlc_type::DataType;
 /// The materialization boundary for consumers requiring a constant value.
@@ -406,7 +406,7 @@ pub fn check_arithmetic<M: Host>(
     operand: impl Fn(usize) -> (Option<ConstantValue<M>>, Span),
     operators: &[Operator],
     symbols: &M::Symbols<'_>,
-) -> Result<(), EirError> {
+) -> Result<(), ElirError> {
     if !operators.iter().any(|op| {
         matches!(
             op,
@@ -438,7 +438,7 @@ pub fn check_arithmetic<M: Host>(
                     Some(recipe) if recipe.is_inline() => {
                         let value = recipe.evaluate(config, symbols, Some(span));
                         if config.is_poisoned() {
-                            return Err(EirError { span });
+                            return Err(ElirError { span });
                         }
                         value.map(ConstantValue::Immediate)
                     }
@@ -457,7 +457,7 @@ pub fn reject_zero_divisor<M: Host>(
     recipe: Option<&ConstantValue<M>>,
     span: Span,
     symbols: &M::Symbols<'_>,
-) -> Result<(), EirError> {
+) -> Result<(), ElirError> {
     if !matches!(op, Operator::Divide | Operator::Remainder) {
         return Ok(());
     }
@@ -466,7 +466,7 @@ pub fn reject_zero_divisor<M: Host>(
     };
     let literal = recipe.clone().scalar(config, symbols);
     if config.is_poisoned() {
-        return Err(EirError { span });
+        return Err(ElirError { span });
     }
     if let Some(literal) = literal
         && let Some(base) = M::base(symbols, M::literal_type(&literal))
@@ -476,7 +476,7 @@ pub fn reject_zero_divisor<M: Host>(
                 CompileError::IllegalUse(IllegalUseError::DivisionByZero),
                 span,
             );
-            return Err(EirError { span });
+            return Err(ElirError { span });
         }
     }
     Ok(())

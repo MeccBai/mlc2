@@ -1,15 +1,15 @@
 //! Interface calls. Resolve names in the host, keep receiver conventions,
-//! parameter ordering, specialization and final EIR assembly here.
+//! parameter ordering, specialization and final ELIR assembly here.
 use crate::call::{Arguments, EmptySpreads};
 use mlc_core::{InterfaceIndex, TypeIndex, signature::InterfaceSymbol};
-use mlc_eir::{Callee, EirError, OperandInput, OperandSource};
+use mlc_elir::{Callee, ElirError, OperandInput, OperandSource};
 use mlc_syntax::{
     operators::Operator,
     parser::out::{ReceiverKind, Span, Spanned, TempType},
 };
 
 type Types = Vec<Spanned<TempType>>;
-type Result<T> = std::result::Result<T, EirError>;
+type Result<T> = std::result::Result<T, ElirError>;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Invalid {
@@ -44,7 +44,7 @@ pub trait Host<V> {
         args: &[(Span, V)],
         constants: Types,
     ) -> Result<InterfaceIndex>;
-    fn invalid(&mut self, cause: Invalid, span: Span) -> EirError;
+    fn invalid(&mut self, cause: Invalid, span: Span) -> ElirError;
 }
 
 fn receiver(
@@ -131,7 +131,7 @@ pub fn parameters(symbol: &InterfaceSymbol, has_owner: bool) -> Vec<TypeIndex> {
 }
 
 /// Ignore the receiver and the unnamed C variadic tail when collecting inlay hints.
-pub fn lower<M: mlc_eir::Model, V>(
+pub fn lower<M: mlc_elir::Model, V>(
     index: M::InterfaceIndex,
     receiver: Option<M::TypeIndex>,
     params: &[(M::TypeIndex, String)],
@@ -311,7 +311,7 @@ pub fn first_byte<M: OperandModel>(
     symbols: &M::Symbols<'_>,
 ) -> Result<ResolvedOperand<M>> {
     if !indirect
-        && let Some(mlc_eir::ConstantData::String(value)) = base.take_constant(config, symbols)
+        && let Some(mlc_elir::ConstantData::String(value)) = base.take_constant(config, symbols)
     {
         let byte = value.as_bytes().first().copied().unwrap_or(0);
         return Ok(ResolvedOperand::scalar_constant(
@@ -331,7 +331,7 @@ pub fn first_byte<M: OperandModel>(
     Ok(ResolvedOperand::value(
         OperandSource::Intrinsic {
             result_type: Some(ty),
-            op: mlc_eir::Intrinsic::StrFirstByte,
+            op: mlc_elir::Intrinsic::StrFirstByte,
             values: vec![input],
             span,
         },

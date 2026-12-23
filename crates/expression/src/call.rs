@@ -1,5 +1,5 @@
 //! Call classification, generic prefix planning, argument expansion and call operands.
-use mlc_eir::{Callee, EirError, Model, OperandInput, OperandSource};
+use mlc_elir::{Callee, ElirError, Model, OperandInput, OperandSource};
 use mlc_syntax::parser::out::{Span, Spanned, TempCallee, TempExpr, TempPath, TempType};
 
 /// Validate the full call and return the number of named, non-receiver parameters.
@@ -95,8 +95,8 @@ pub fn plan<I: Copy>(
 pub fn specialize_params<T: Copy>(
     params: &mut [T],
     args: &[Spanned<TempExpr>],
-    mut specialize: impl FnMut(T, Span) -> Result<T, EirError>,
-) -> Result<(), EirError> {
+    mut specialize: impl FnMut(T, Span) -> Result<T, ElirError>,
+) -> Result<(), ElirError> {
     for (ty, (expr, span)) in params.iter_mut().zip(args) {
         if matches!(
             expr,
@@ -137,16 +137,16 @@ impl<T> EmptySpreads<T> {
 pub type Arguments<V, E> = (Vec<(Span, V)>, EmptySpreads<E>);
 pub trait ArgumentHost<T, V, E> {
     fn pack_len(&self, name: &str) -> Option<usize>;
-    fn resolve(&mut self, arg: Spanned<TempExpr>, expected: Option<T>) -> Result<V, EirError>;
-    fn spread(&mut self, value: V, span: Span, out: &mut Arguments<V, E>) -> Result<(), EirError>;
-    fn invalid_count(&mut self, span: Span) -> EirError;
+    fn resolve(&mut self, arg: Spanned<TempExpr>, expected: Option<T>) -> Result<V, ElirError>;
+    fn spread(&mut self, value: V, span: Span, out: &mut Arguments<V, E>) -> Result<(), ElirError>;
+    fn invalid_count(&mut self, span: Span) -> ElirError;
 }
 
 pub fn arguments<T: Copy, V, E>(
     host: &mut dyn ArgumentHost<T, V, E>,
     args: impl IntoIterator<Item = Spanned<TempExpr>>,
     params: &[T],
-) -> Result<Arguments<V, E>, EirError> {
+) -> Result<Arguments<V, E>, ElirError> {
     let mut out = (Vec::new(), EmptySpreads::default());
     for arg in args {
         let span = arg.1;

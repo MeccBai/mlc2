@@ -55,7 +55,9 @@ fn build_body(
     }
     context.set_instantiation_actives(actives.clone());
     let (body, tail) = match scope.as_ref() {
-        TemplateBody::Gir(program) => crate::ast::gir::body(config, program, symbols, &mut context),
+        TemplateBody::Gsir(program) => {
+            crate::ast::gsir::body(config, program, symbols, &mut context)
+        }
         TemplateBody::Macro(syntax) => {
             StatementBuilder::parse_scope_with_tail(config, syntax.clone(), symbols, &mut context)
         }

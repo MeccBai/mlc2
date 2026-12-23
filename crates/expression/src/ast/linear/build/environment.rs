@@ -27,7 +27,7 @@ pub(super) fn complete(
     span: Span,
     symbols: &dyn SymbolLookup,
     context: Option<&dyn crate::ast::symbols::EnvironmentLookup>,
-) -> Result<(), EirError> {
+) -> Result<(), ElirError> {
     let receiver = usize::from(receiver);
     if count == 0 || arguments.len() == params.len() + receiver {
         return Ok(());

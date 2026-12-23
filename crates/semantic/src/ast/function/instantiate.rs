@@ -1,4 +1,4 @@
-use crate::ast::gir::{signature, substitute};
+use crate::ast::gsir::{signature, substitute};
 use crate::ast::symbols::Request;
 use crate::ast::symbols::Resolution;
 use crate::ast::symbols::SymbolLookup;

@@ -15,7 +15,7 @@ pub(super) fn function_address(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let [arg]: [_; 1] = args
         .try_into()
         .map_err(|_| illegal(config, IllegalUseError::ArgumentCountMismatch, span))?;
@@ -75,7 +75,7 @@ pub(super) fn resolve_builtin(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let kind = definition.kind;
 
     match invoke::form(kind, !types.is_empty()) {
@@ -102,7 +102,7 @@ pub(super) fn resolve_builtin(
         symbols,
         context.map(|cx| cx as &dyn TypeContext),
     )
-    .ok_or(EirError { span })?;
+    .ok_or(ElirError { span })?;
     if !invoke::accepts_types(definition, types.len()) {
         return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
     }
@@ -220,7 +220,7 @@ pub(super) fn resolve_builtin(
     )
     .map_err(|error| match error {
         invoke::Error::Invalid => invalid(config),
-        invoke::Error::CountOverflow => EirError { span },
+        invoke::Error::CountOverflow => ElirError { span },
         invoke::Error::ResourceAggregate => {
             illegal(config, IllegalUseError::ResourceAggregateUnsupported, span)
         }
@@ -251,7 +251,7 @@ impl lowering::Host<CompilerModel> for Lower<'_> {
         value: ResolvedOperand,
         target: TypeIndex,
         span: Span,
-    ) -> Result<OperandInput, EirError> {
+    ) -> Result<OperandInput, ElirError> {
         aggregate::prepare(config, value, target, span, self.0).map(|(input, _)| input)
     }
 }

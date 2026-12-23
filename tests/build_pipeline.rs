@@ -144,7 +144,7 @@ fn package_backed_cross_file_ast_and_generic_instances_emit_valid_llvm_object() 
         assert!(!ast.config.is_poisoned(), "{:?}", ast.config.error_handle());
         if id == 1 {
             use mlc_semantic::ast::linear::{Callee, ExprInst, Stmt};
-            let body = ast.body[0].eir().unwrap();
+            let body = ast.body[0].elir().unwrap();
             let Some(Stmt::Return(Some(result))) = body.statements().last() else {
                 panic!("expected a value return");
             };

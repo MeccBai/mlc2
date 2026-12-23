@@ -245,7 +245,7 @@ impl IrGenerator {
             Function::Interface(f) => package.get_interface(f.symbol, false).name.clone(),
         };
         self.collect(task, |generator| {
-            if let Ok(body) = func.eir() {
+            if let Ok(body) = func.elir() {
                 generator.declare_globals(body, package);
             }
             let abi = match func {
@@ -260,7 +260,7 @@ impl IrGenerator {
                 generator.debug.is_some() && debug::has_source_body(func, abi.name(), package);
             let generated = function::FunctionGenerator::lower(
                 func,
-                func.eir()
+                func.elir()
                     .unwrap_or_else(|error| crate::error::fail(&error.to_string())),
                 package,
                 source_debug,

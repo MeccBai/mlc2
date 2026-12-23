@@ -17,7 +17,7 @@
 
 [Config](../../crates/context/src/ast/config.rs) 用 `Arc<SessionConfig>` 共享文件、目标布局和构建模式。各 worker 独立维护诊断、语义索引、求值状态和分析状态。配置写入采用写时复制，已有 worker 保留原来的快照。
 
-[StatementContext](../../crates/symbols/src/statement.rs) 保存函数内的作用域。绑定查询、环境参数和控制流分别通过 `BindingLookup`、`EnvironmentLookup` 和 `FlowContext` 访问。只读使用 `StatementView`，建立子作用域或修改绑定使用 `StatementScope`。`StatementBuilder` 构建 [共享语句](../../crates/core/src/statement.rs)，后续由 EIR 降低流程消费。
+[StatementContext](../../crates/symbols/src/statement.rs) 保存函数内的作用域。绑定查询、环境参数和控制流分别通过 `BindingLookup`、`EnvironmentLookup` 和 `FlowContext` 访问。只读使用 `StatementView`，建立子作用域或修改绑定使用 `StatementScope`。`StatementBuilder` 构建 [共享语句](../../crates/core/src/statement.rs)，后续由 ELIR 降低流程消费。
 
 ## 声明冻结与实例存储
 
@@ -25,8 +25,8 @@
 
 - `DeclarationTable` 保存名称、位置、using、运算符索引、基础类型映射和泛型函数及方法的语法模板。冻结后只读。
 - `NamedArena` 将声明和动态实例分区存放。两区共享文件编号，索引中的区分标记使声明解析期间提前创建的实例也能保持原索引。冻结后仍可创建实例和回填实例占位。对声明的写入属于编译器内部错误。
-- `InstanceTable` 按结构化实例键记录具体索引，保存函数与方法实例的 EIR。类型实例和约束实例使用对应 arena 的动态区。`FileId::TYPES` 的结构类型继续使用只追加的驻留池。
-- 全局绑定、初始化 EIR、纯度、CTFE 资格和返回来源在分析或缓存恢复时填充，独立于冻结的声明。链接阶段为需要限定名或中断 ABI 的符号创建链接视图，保留原声明。
+- `InstanceTable` 按结构化实例键记录具体索引，保存函数与方法实例的 ELIR。类型实例和约束实例使用对应 arena 的动态区。`FileId::TYPES` 的结构类型继续使用只追加的驻留池。
+- 全局绑定、初始化 ELIR、纯度、CTFE 资格和返回来源在分析或缓存恢复时填充，独立于冻结的声明。链接阶段为需要限定名或中断 ABI 的符号创建链接视图，保留原声明。
 
 ## 并行解析和实例抢占
 
@@ -34,7 +34,7 @@
 
 [目标符号表的批次实现](../../crates/symbols/src/target.rs) 负责具体符号表的快照、提交与回退。每个 worker 独立维护解析作用域、局部绑定和递归链，每个函数体独立收集诊断和语义索引。声明、导出索引、已发布的动态签名和类型驻留池通过 `Arc` 共享。动态区按名称分配稳定索引，通过 `OnceLock` 发布。读取已发布的槽位无需持有分配锁。Unit 构造期间的占位仅创建它的 worker 可见。
 
-[实例抢占表](../../crates/instance/src/tables.rs) 以当前存储文件和结构化实例键为身份。首次请求者生成实例。函数和方法在签名就绪后立即通知等待方，调用方可以使用索引继续生成 EIR。Unit 与泛型约束等到完整结果就绪。所有者未提交就退出时，等待方会收到失败通知。等待图发现尚无可用身份的环时，编译器放弃本轮增量，恢复类型池并沿单线程递归链重新分析。
+[实例抢占表](../../crates/instance/src/tables.rs) 以当前存储文件和结构化实例键为身份。首次请求者生成实例。函数和方法在签名就绪后立即通知等待方，调用方可以使用索引继续生成 ELIR。Unit 与泛型约束等到完整结果就绪。所有者未提交就退出时，等待方会收到失败通知。等待图发现尚无可用身份的环时，编译器放弃本轮增量，恢复类型池并沿单线程递归链重新分析。
 
 本模块的任务结束后合并新增实例，按原函数体顺序合并诊断，再统一进行资格分析、返回来源推导和安全检查。宿主 CTFE 使用相同的解析路径，执行器按线程安装，LLVM 目标机由各线程独占。
 
@@ -145,7 +145,7 @@ arena slot 不移动，以保证现存 index 不发生错位。
 
 当函数、方法或间接调用的返回类型带有 `#[async]#` 时，`check_async_transfer` 从实参和返回类型出发，检查引用、数组元素和 Unit 成员中的 `no_send` 策略。已访问的类型索引用于终止递归。借用有效期与任务解锁义务仍由后续安全检查处理。
 
-`unsafe_create` 在 EIR 中对应 `Intrinsic::Create`。直接传入聚合初始化式时，后端把新分配的地址用作字段写入目标。传入已存在的资源对象时，使用普通移动规则。`unsafe_delete` 复用单元素资源的递归析构和释放流程。裸引用本身不记录分配状态。
+`unsafe_create` 在 ELIR 中对应 `Intrinsic::Create`。直接传入聚合初始化式时，后端把新分配的地址用作字段写入目标。传入已存在的资源对象时，使用普通移动规则。`unsafe_delete` 复用单元素资源的递归析构和释放流程。裸引用本身不记录分配状态。
 
 ## 生成阶段
 

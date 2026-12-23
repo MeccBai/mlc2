@@ -7,13 +7,13 @@ edition.workspace = true
 
 
 mlc_syntax.workspace = true
-mlc_gir.workspace = true
+mlc_gsir.workspace = true
 mlc_builtin.workspace = true
 mlc_diagnostic.workspace = true
 blake3.workspace = true
 serde.workspace = true
 mlc_type.workspace = true
-mlc_eir.workspace = true
+mlc_elir.workspace = true
 mlc_symbols.workspace = true
 mlc_eval.workspace = true
 mlc_instance.workspace = true

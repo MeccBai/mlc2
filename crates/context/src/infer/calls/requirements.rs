@@ -1,7 +1,7 @@
 //! Infer missing call arguments from guaranteed interface signatures.
 //! Ordinary capability validation still checks the complete contract.
 
-use super::{Bindings, Config, EirError, Parameters, Resolution, Span, TypeIndex, report};
+use super::{Bindings, Config, ElirError, Parameters, Resolution, Span, TypeIndex, report};
 use crate::ast::symbols::SymbolLookup;
 use crate::ast::{
     capability, constraints,
@@ -52,7 +52,7 @@ pub(super) fn infer(
     bindings: &mut Bindings,
     span: Span,
     symbols: &mut dyn Resolution,
-) -> Result<(), EirError> {
+) -> Result<(), ElirError> {
     let mut seen = HashSet::new();
     while bindings.len() < parameters.len() {
         let before = bindings.len();
@@ -83,7 +83,7 @@ pub(super) fn infer(
             let count = decl.syntax.parameters.len();
             let variadic = decl.variadic;
             let Some(args) = pack::bind(config, args, count, variadic, span, symbols) else {
-                return Err(EirError { span });
+                return Err(ElirError { span });
             };
             // Composed capabilities can rename their formals. Resolve a
             // guaranteed method in its own original module, substituting

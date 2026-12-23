@@ -67,12 +67,12 @@ pub struct FunctionGenerator<'a> {
 
 impl<'a> FunctionGenerator<'a> {
     pub fn generate(function: &'a Function, package: &'a PackageSymbolTable) -> GeneratedFunction {
-        let eir = function
-            .eir()
+        let elir = function
+            .elir()
             .unwrap_or_else(|error| fail(&error.to_string()));
         Self::lower(
             function,
-            eir,
+            elir,
             package,
             false,
             &super::memory::StringPool::default(),
@@ -82,7 +82,7 @@ impl<'a> FunctionGenerator<'a> {
 
     pub(super) fn lower(
         function: &'a Function,
-        eir: &'a mlc_semantic::ast::linear::LinearBody,
+        elir: &'a mlc_semantic::ast::linear::LinearBody,
         package: &'a PackageSymbolTable,
         debug: bool,
         strings: &super::memory::StringPool,
@@ -98,7 +98,7 @@ impl<'a> FunctionGenerator<'a> {
             }
         };
         let abi = abi.unwrap_or_else(|error| error.abort_generation());
-        Self::generate_parts(abi, params, eir, package, debug, strings)
+        Self::generate_parts(abi, params, elir, package, debug, strings)
     }
 
     /// The caller supplies the immutable ABI classification used for this definition.
@@ -111,13 +111,13 @@ impl<'a> FunctionGenerator<'a> {
             Function::Func(f) => &package.get_function(f.symbol, false).params,
             Function::Interface(f) => &package.get_interface(f.symbol, false).params,
         };
-        let eir = function
-            .eir()
+        let elir = function
+            .elir()
             .unwrap_or_else(|error| fail(&error.to_string()));
         Self::generate_parts(
             abi,
             params,
-            eir,
+            elir,
             package,
             false,
             &super::memory::StringPool::default(),
@@ -128,17 +128,17 @@ impl<'a> FunctionGenerator<'a> {
     fn generate_parts(
         mut abi: LlvmFunc,
         params: &[(TypeIndex, String)],
-        eir: &'a mlc_semantic::ast::linear::LinearBody,
+        elir: &'a mlc_semantic::ast::linear::LinearBody,
         package: &'a PackageSymbolTable,
         debug: bool,
         strings: &super::memory::StringPool,
     ) -> LoweredFunction {
         abi.apply_borrow_contract(package);
-        let mut generator = Self::new(abi, package, eir);
+        let mut generator = Self::new(abi, package, elir);
         generator.strings = strings.clone();
         generator.debug = debug;
         generator.parameters(params);
-        generator.statements(eir.statements());
+        generator.statements(elir.statements());
         if !generator.terminated {
             if generator.return_slot.is_some() {
                 // No definite-return check exists yet: never return uninitialized storage.

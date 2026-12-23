@@ -6,7 +6,7 @@ use mlc_core::{
     Storage, TargetLayout, TypeIndex, UnitIndex,
     binding::Binding,
     generic::{FuncArena, GenericParameter, GenericTable, InterfaceArena},
-    ir::EirError,
+    ir::ElirError,
     signature::{FuncSymbol, InterfaceSymbol},
     unit::UnitType,
 };
@@ -22,7 +22,7 @@ use std::{
 type CompileType = mlc_core::CompileType<CompilerTypes>;
 type FunctionType = mlc_core::FunctionType<CompilerTypes>;
 type DispatchTable = mlc_core::dispatch::Table<GenericIndex, TypeIndex, InterfaceIndex>;
-type Declaration = mlc_gir::constraints::Declaration<GenericIndex>;
+type Declaration = mlc_gsir::constraints::Declaration<GenericIndex>;
 type Operators = HashMap<(String, mlc_syntax::operators::Operator), Vec<(InterfaceIndex, bool)>>;
 
 /// Values stored with a module but built by the frontend.
@@ -57,7 +57,7 @@ pub struct SymbolTable<M: TableModel> {
     pub purity: BTreeMap<String, bool>,
     pub ctfe_eligibility: BTreeMap<String, bool>,
     pub globals: HashMap<String, (usize, Arc<Binding>)>,
-    pub global_initializers: Result<M::Initializers, EirError>,
+    pub global_initializers: Result<M::Initializers, ElirError>,
     pub instances: mlc_instance::InstanceTable<M::FuncBody, M::Interface>,
 }
 

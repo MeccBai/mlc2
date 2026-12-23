@@ -53,7 +53,7 @@ fn lookup(
     site: Site,
     argument: Option<crate::ast::config::FileId>,
     span: Span,
-) -> Result<(Candidate, Option<TypeIndex>), EirError> {
+) -> Result<(Candidate, Option<TypeIndex>), ElirError> {
     let call_site = argument.unwrap_or(config.file_id());
     let previous = (call_site != config.file_id()).then(|| {
         symbols
@@ -76,7 +76,7 @@ fn lookup(
     result.map_err(|err| match err {
         LookupError::Unknown => {
             config.submit_error(CompileError::Resolve(ResolveError::UnknownInterface), span);
-            EirError { span }
+            ElirError { span }
         }
         LookupError::Inaccessible => illegal(config, IllegalUseError::MemberAccessViolation, span),
     })
@@ -90,14 +90,14 @@ pub(super) fn associated(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let owner = resolve_type(
         config,
         owner,
         symbols,
         context.map(|cx| cx as &dyn TypeContext),
     )
-    .ok_or(EirError { span })?;
+    .ok_or(ElirError { span })?;
     associated_owner(config, owner, name, args, span, symbols, context)
 }
 
@@ -109,7 +109,7 @@ pub(super) fn associated_owner(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let owner = owner.with_immutability(false, symbols);
     let ((index, generic), _) = lookup(
         config,
@@ -153,7 +153,7 @@ impl Methods<'_> {
         constants: Vec<Spanned<TempType>>,
         args: call::Arguments,
         pipeline: bool,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         let span = self.span;
         let (index, (values, effects)) =
             rules::bind::<_, _>(self, index, generic, origin, constants, args, span)?;
@@ -184,7 +184,7 @@ impl rules::Host<ResolvedOperand> for Methods<'_> {
         base: ResolvedOperand,
         op: Operator,
         at: Span,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         let ty = operator_type(&op, base.ty, self.symbols).ty;
         Ok(ResolvedOperand::value(
             OperandSource::Unary {
@@ -202,7 +202,7 @@ impl rules::Host<ResolvedOperand> for Methods<'_> {
         generic: bool,
         args: &mut Vec<(Span, ResolvedOperand)>,
         explicit_receiver: bool,
-    ) -> Result<(), EirError> {
+    ) -> Result<(), ElirError> {
         let symbol = self.symbols.get_interface(index, generic);
         super::environment::complete(
             self.config,
@@ -222,7 +222,7 @@ impl rules::Host<ResolvedOperand> for Methods<'_> {
         owner: Option<TypeIndex>,
         args: &[(Span, ResolvedOperand)],
         constants: Vec<Spanned<TempType>>,
-    ) -> Result<InterfaceIndex, EirError> {
+    ) -> Result<InterfaceIndex, ElirError> {
         let values = args.iter().map(|(_, value)| value.ty);
         if let Some(owner) = owner {
             let symbol = self.symbols.get_interface(index, true).clone();
@@ -255,7 +255,7 @@ impl rules::Host<ResolvedOperand> for Methods<'_> {
             )
         }
     }
-    fn invalid(&mut self, cause: Invalid, span: Span) -> EirError {
+    fn invalid(&mut self, cause: Invalid, span: Span) -> ElirError {
         illegal(
             self.config,
             match cause {
@@ -279,7 +279,7 @@ pub(super) fn member(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let base_span = base.1;
     let mut base = resolve_access(
         config,
@@ -328,7 +328,7 @@ pub(super) fn member(
     };
     if owner.is_empty() {
         config.submit_error(CompileError::Resolve(ResolveError::UnknownInterface), span);
-        return Err(EirError { span });
+        return Err(ElirError { span });
     }
     use crate::ast::types::{CompilerTypes, base_type::DataType};
     match rules::member::<CompilerTypes>(
@@ -418,7 +418,7 @@ pub(super) fn auto_call(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let value_span = value.1;
     let mut base = resolve(config, value, symbols, context)?;
     if base.ty.is_empty() {
@@ -489,9 +489,9 @@ pub(super) fn method(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let owner = if indirect {
-        base.ty.deref(symbols).ok_or(EirError { span })?
+        base.ty.deref(symbols).ok_or(ElirError { span })?
     } else {
         base.ty
     };
@@ -515,7 +515,7 @@ pub(super) fn method_values(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     Methods {
         config,
         symbols,
@@ -545,7 +545,7 @@ pub(super) fn path_call(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     if !interface_accessible(config, symbols, index, generic, false) {
         return Err(illegal(
             config,
@@ -565,7 +565,7 @@ pub(super) fn path_call(
             symbols,
             context.map(|cx| cx as &dyn TypeContext),
         )
-        .ok_or(EirError { span })?;
+        .ok_or(ElirError { span })?;
         let index = instantiate(config, index, &bindings, constants, span, symbols, context)?;
 
         (index, false)
@@ -589,7 +589,7 @@ pub fn infer_instance(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<InterfaceIndex, EirError> {
+) -> Result<InterfaceIndex, ElirError> {
     let symbol = symbols.get_interface(index, true).clone();
     let bindings = crate::infer::call_bindings(
         config,
@@ -614,7 +614,7 @@ fn instantiate(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<InterfaceIndex, EirError> {
+) -> Result<InterfaceIndex, ElirError> {
     let constants = if constants.is_empty() {
         Default::default()
     } else {
@@ -641,7 +641,7 @@ fn instantiate(
         span,
     );
     if config.is_poisoned() || index.is_empty() {
-        Err(EirError { span })
+        Err(ElirError { span })
     } else {
         Ok(index)
     }
@@ -655,7 +655,7 @@ fn resolve_arguments(
     index: InterfaceIndex,
     generic: bool,
     owner: Option<TypeIndex>,
-) -> Result<call::Arguments, EirError> {
+) -> Result<call::Arguments, ElirError> {
     let symbol = symbols.get_interface(index, generic);
     let mut params = rules::parameters(symbol, owner.is_some());
     if generic
@@ -680,7 +680,7 @@ fn finish(
     span: Span,
     symbols: &dyn SymbolLookup,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let symbol = symbols.get_interface_regular(index);
     if symbol
         .attributes

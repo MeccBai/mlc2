@@ -1,7 +1,7 @@
 use super::*;
 use crate::ast::statement::{MatchPattern, Statement};
 
-impl mlc_eir::LowerStatements for CompilerModel {
+impl mlc_elir::LowerStatements for CompilerModel {
     fn poison() -> Statement {
         Statement::Poison
     }
@@ -11,7 +11,7 @@ impl mlc_eir::LowerStatements for CompilerModel {
             ty: boolean,
         }
     }
-    fn lower_statement(builder: &mut LinearBody, stmt: Statement) -> Result<Stmt, EirError> {
+    fn lower_statement(builder: &mut LinearBody, stmt: Statement) -> Result<Stmt, ElirError> {
         Ok(match stmt {
             Statement::Initialize(var, input, _) => Stmt::Initialize {
                 binding: var.as_ref().into(),
@@ -82,7 +82,7 @@ impl mlc_eir::LowerStatements for CompilerModel {
                         };
                         Ok((value, builder.scope(body)?))
                     })
-                    .collect::<Result<_, EirError>>()?,
+                    .collect::<Result<_, ElirError>>()?,
             },
             Statement::VariantMatch(stmt) => Stmt::VariantMatch {
                 owned: stmt.owned,
@@ -94,7 +94,7 @@ impl mlc_eir::LowerStatements for CompilerModel {
                     .map(|(tag, binding, body)| {
                         Ok((tag, binding.as_ref().into(), builder.scope(body)?))
                     })
-                    .collect::<Result<_, EirError>>()?,
+                    .collect::<Result<_, ElirError>>()?,
                 default: stmt.default.map(|body| builder.scope(body)).transpose()?,
             },
             Statement::AnonymousBlock(stmt) => Stmt::Block(builder.scope(stmt.statements)?),

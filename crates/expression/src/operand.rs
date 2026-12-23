@@ -1,6 +1,6 @@
 //! Typed values under construction and their compile-time recipes.
 use crate::projection::Projection;
-use mlc_eir::{ConstantData, EirError, ExprResult, OperandInput, OperandSource, VariableId};
+use mlc_elir::{ConstantData, ElirError, ExprResult, OperandInput, OperandSource, VariableId};
 use mlc_eval::ConstantValue;
 use mlc_syntax::{operators::Operator, parser::out::Span};
 
@@ -144,9 +144,9 @@ impl<M: OperandModel> ResolvedOperand<M> {
         )
     }
 
-    pub fn into_input(self, span: Span) -> Result<OperandInput<M>, EirError> {
+    pub fn into_input(self, span: Span) -> Result<OperandInput<M>, ElirError> {
         Ok(OperandInput {
-            source: self.source.ok_or(EirError { span })?,
+            source: self.source.ok_or(ElirError { span })?,
             target: None,
             transfer: None,
         })
@@ -159,7 +159,7 @@ impl<M: OperandModel> ResolvedOperand<M> {
         span: Span,
         ty: M::TypeIndex,
         writable: bool,
-    ) -> Result<Self, EirError> {
+    ) -> Result<Self, ElirError> {
         let constant = match op {
             Operator::Negate => self
                 .constant
@@ -201,7 +201,7 @@ impl<M: OperandModel> ResolvedOperand<M> {
         span: Span,
         projection: Projection<M::TypeIndex>,
         context: Option<&M::Context>,
-    ) -> Result<Self, EirError> {
+    ) -> Result<Self, ElirError> {
         let constant = if projection.through_ref {
             self.shared_read(context);
             None
@@ -238,7 +238,7 @@ impl<M: OperandModel> ResolvedOperand<M> {
         span: Span,
         projection: Projection<M::TypeIndex>,
         context: Option<&M::Context>,
-    ) -> Result<Self, EirError> {
+    ) -> Result<Self, ElirError> {
         let constant = if projection.through_ref {
             self.shared_read(context);
             None

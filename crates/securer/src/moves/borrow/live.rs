@@ -17,7 +17,7 @@ impl Trace {
             }
             let node = &self.nodes[&e];
             let mut live = pending.remove(&e).unwrap_or_default();
-            // Reservations never cross an EIR expression boundary.
+            // Reservations never cross an ELIR expression boundary.
             let mut reserved = Origins::new();
             for effect in node.effects.iter().rev() {
                 match effect {

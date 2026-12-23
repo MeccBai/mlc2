@@ -1,8 +1,8 @@
-//! Bind generic parameters before constructing a concrete EIR call or aggregate.
+//! Bind generic parameters before constructing a concrete ELIR call or aggregate.
 use crate::ast::{
     Config, TypeIndex,
     function::InterfaceSymbol,
-    linear::EirError,
+    linear::ElirError,
     symbols::{InferenceContext, Resolution},
     types::{CompilerTypes, UnitType},
 };
@@ -14,9 +14,9 @@ pub type Bindings = mlc_type::infer::generics::Bindings<CompilerTypes>;
 pub(super) type Parameters = mlc_type::infer::generics::Parameters<CompilerTypes>;
 mod requirements;
 
-fn report(config: &mut Config, error: IllegalUseError, span: Span) -> EirError {
+fn report(config: &mut Config, error: IllegalUseError, span: Span) -> ElirError {
     config.submit_error(CompileError::IllegalUse(error), span);
-    EirError { span }
+    ElirError { span }
 }
 
 fn finish(
@@ -26,7 +26,7 @@ fn finish(
     mut bindings: Bindings,
     span: Span,
     symbols: &mut dyn Resolution,
-) -> Result<Bindings, EirError> {
+) -> Result<Bindings, ElirError> {
     requirements::infer(config, names, parameters, &mut bindings, span, symbols)?;
     Inference::<CompilerTypes, _> {
         context: symbols as &mut dyn InferenceContext,
@@ -66,7 +66,7 @@ pub fn call_bindings(
     values: impl ExactSizeIterator<Item = TypeIndex>,
     span: Span,
     symbols: &mut dyn Resolution,
-) -> Result<Bindings, EirError> {
+) -> Result<Bindings, ElirError> {
     let bindings = Inference::<CompilerTypes, _> {
         context: symbols as &mut dyn InferenceContext,
         parameters,
@@ -75,7 +75,7 @@ pub fn call_bindings(
     .map_err(|e| match e {
         Error::MissingType => {
             config.submit_error(CompileError::Resolve(ResolveError::MissingType), span);
-            EirError { span }
+            ElirError { span }
         }
         _ => report(
             config,
@@ -93,7 +93,7 @@ pub fn associated_bindings(
     values: impl Iterator<Item = TypeIndex>,
     span: Span,
     symbols: &mut dyn Resolution,
-) -> Result<Bindings, EirError> {
+) -> Result<Bindings, ElirError> {
     let parameters = &symbol.generic_map;
     let mut bindings = Inference::<CompilerTypes, _> {
         context: symbols as &mut dyn InferenceContext,
@@ -124,7 +124,7 @@ pub fn aggregate_bindings(
     values: impl Iterator<Item = (Span, TypeIndex)>,
     span: Span,
     symbols: &mut dyn Resolution,
-) -> Result<Bindings, EirError> {
+) -> Result<Bindings, ElirError> {
     let parameters = &unit.generic_map;
     let bindings = Inference::<CompilerTypes, _> {
         context: symbols as &mut dyn InferenceContext,

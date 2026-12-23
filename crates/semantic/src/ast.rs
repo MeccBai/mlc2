@@ -5,7 +5,7 @@ pub mod config;
 mod eligibility;
 pub mod function;
 pub mod generic;
-pub(crate) mod gir;
+pub(crate) mod gsir;
 pub mod linear;
 mod module;
 pub mod statement;

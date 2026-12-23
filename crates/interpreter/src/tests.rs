@@ -101,7 +101,7 @@ fn folds_one_expression_and_preserves_short_circuit() {
     );
     let symbols = &package;
     let interpreter = Interpreter::new(&module, symbols);
-    let main = function(&module, symbols, "main").eir().unwrap();
+    let main = function(&module, symbols, "main").elir().unwrap();
     let [Stmt::Return(Some(expression))] = main.statements() else {
         panic!("{main:?}")
     };
@@ -111,7 +111,7 @@ fn folds_one_expression_and_preserves_short_circuit() {
     };
     assert_eq!(literal.value, "false");
 
-    let body = function(&module, symbols, "dynamic").eir().unwrap();
+    let body = function(&module, symbols, "dynamic").elir().unwrap();
     let [Stmt::Return(Some(expression))] = body.statements() else {
         panic!("{body:?}")
     };

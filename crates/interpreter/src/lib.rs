@@ -1,4 +1,4 @@
-//! Bounded execution of checked EIR with constant inputs.
+//! Bounded execution of checked ELIR with constant inputs.
 use mlc_semantic::ast::{
     AbstractSyntaxTree, Function, TypeIndex,
     attribute::FuncAttribute,
@@ -40,10 +40,10 @@ impl std::fmt::Display for EvalError {
                 f.write_str("interpreter calls must target this module or a builtin")
             }
             Self::BudgetExceeded => f.write_str("interpreter execution budget exceeded"),
-            Self::Invalid(message) => write!(f, "invalid EIR execution: {message}"),
-            Self::Undefined(message) => write!(f, "undefined EIR execution: {message}"),
-            Self::Unsupported(message) => write!(f, "unsupported EIR execution: {message}"),
-            Self::Aborted(message) => write!(f, "EIR execution aborted: {message}"),
+            Self::Invalid(message) => write!(f, "invalid ELIR execution: {message}"),
+            Self::Undefined(message) => write!(f, "undefined ELIR execution: {message}"),
+            Self::Unsupported(message) => write!(f, "unsupported ELIR execution: {message}"),
+            Self::Aborted(message) => write!(f, "ELIR execution aborted: {message}"),
         }
     }
 }
@@ -134,11 +134,11 @@ impl<'a> Interpreter<'a> {
         {
             return Err(EvalError::ExternalCall);
         }
-        let eir = body
-            .eir()
-            .map_err(|_| EvalError::Invalid("function has no EIR"))?;
+        let elir = body
+            .elir()
+            .map_err(|_| EvalError::Invalid("function has no ELIR"))?;
         Ok(CallFrame {
-            eir,
+            elir,
             params,
             receiver,
             returns,
@@ -147,7 +147,7 @@ impl<'a> Interpreter<'a> {
 }
 
 struct CallFrame<'a> {
-    eir: &'a LinearBody,
+    elir: &'a LinearBody,
     params: &'a [(TypeIndex, String)],
     receiver: Option<TypeIndex>,
     returns: Option<TypeIndex>,

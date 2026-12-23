@@ -73,7 +73,7 @@ impl<K: Clone + Eq + Hash, V: Clone> Active<K, V> {
         self.acquire(key, false)
     }
 
-    /// EIR callers only need a stable signature. CTFE jobs require completion.
+    /// ELIR callers only need a stable signature. CTFE jobs require completion.
     pub(crate) fn signature(&self, key: K) -> Claim<K, V> {
         self.acquire(key, true)
     }

@@ -1,5 +1,5 @@
-//! Constant folding over typed EIR data, plus the execution boundary for CTFE.
-use mlc_eir::{ConstantData, Model};
+//! Constant folding over typed ELIR data, plus the execution boundary for CTFE.
+use mlc_elir::{ConstantData, Model};
 use mlc_syntax::parser::out::Span;
 use mlc_type::BaseType;
 use std::{

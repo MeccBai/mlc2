@@ -1,7 +1,7 @@
 //! Infix resolution and the target-directed arithmetic used by compound assignments.
 use crate::operand::{OperandModel, ResolvedOperand};
 use mlc_core::{CompileType, DataType, Lookup, Model};
-use mlc_eir::{ConstantData, EirError, OperandSource};
+use mlc_elir::{ConstantData, ElirError, OperandSource};
 use mlc_eval::{ConstantValue, Diagnostics};
 use mlc_syntax::{
     operators::Operator,
@@ -10,7 +10,7 @@ use mlc_syntax::{
 use mlc_type::infer::{self, Facts, numeric};
 
 type Value<M> = ResolvedOperand<M>;
-type ResultOf<M> = Result<Value<M>, EirError>;
+type ResultOf<M> = Result<Value<M>, ElirError>;
 type Inputs<M> = Vec<(Value<M>, Span)>;
 
 pub enum Invalid<T> {
@@ -45,7 +45,7 @@ pub trait Host<M: OperandModel, T: Model<TypeIndex = M::TypeIndex>> {
         value: i128,
         target: M::TypeIndex,
         span: Span,
-    ) -> Result<(), EirError>;
+    ) -> Result<(), ElirError>;
     fn lower(
         &self,
         config: &mut M::Config,
@@ -119,7 +119,7 @@ where
             self.host.invalid(self.config, error, span);
         }
         if self.config.is_poisoned() {
-            return Err(EirError { span });
+            return Err(ElirError { span });
         }
 
         if let Some(target) = target {
@@ -150,7 +150,7 @@ where
             &operators,
             symbols,
         )?;
-        let first = operands.first().ok_or(EirError { span })?.0.ty;
+        let first = operands.first().ok_or(ElirError { span })?.0.ty;
         let ty = infer::binary_result::<T, _>(&operators, first, symbols);
         let mut sources = Vec::with_capacity(operands.len());
         let mut types = Vec::with_capacity(operands.len());
@@ -172,7 +172,7 @@ where
         Ok(result)
     }
 
-    fn comparison(&mut self, operands: &mut [(Value<M>, Span)]) -> Result<(), EirError> {
+    fn comparison(&mut self, operands: &mut [(Value<M>, Span)]) -> Result<(), ElirError> {
         for (op, at) in operands {
             if let Some(ConstantValue::Immediate(ConstantData::Scalar(literal))) = &op.constant
                 && let Some((n, target)) = numeric::comparison_literal::<T>(
@@ -189,7 +189,7 @@ where
         Ok(())
     }
 
-    fn arithmetic(&mut self, operands: &mut [(Value<M>, Span)]) -> Result<(), EirError> {
+    fn arithmetic(&mut self, operands: &mut [(Value<M>, Span)]) -> Result<(), ElirError> {
         let Some(target) = numeric::integer_target::<T>(
             operands.iter().map(|(v, _)| (v.ty, v.constant.is_some())),
             self.host.symbols(),
@@ -213,7 +213,7 @@ where
             };
             let Some(literal) = recipe.scalar(self.config, self.host.symbols()) else {
                 if self.config.is_poisoned() {
-                    return Err(EirError { span: *at });
+                    return Err(ElirError { span: *at });
                 }
                 continue;
             };
@@ -273,7 +273,7 @@ where
             );
         }
         if self.config.is_poisoned() {
-            return Err(EirError { span });
+            return Err(ElirError { span });
         }
         let actual = value.ty;
         if T::is_empty(actual)
@@ -282,7 +282,7 @@ where
         {
             self.host
                 .invalid(self.config, Invalid::Mismatch { actual, target }, span);
-            return Err(EirError { span });
+            return Err(ElirError { span });
         }
         Ok(value)
     }

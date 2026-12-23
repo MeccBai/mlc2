@@ -11,7 +11,7 @@ fn order(
     expected: TypeIndex,
     (mut value, at): Argument,
     symbols: &dyn SymbolLookup,
-) -> Result<Order, EirError> {
+) -> Result<Order, ElirError> {
     if !value.ty.is_empty()
         && symbols.get_type(value.ty).unqualified(symbols)
             == symbols.get_type(expected).unqualified(symbols)
@@ -29,7 +29,7 @@ pub(super) fn lower(
     mut args: Vec<Argument>,
     span: Span,
     symbols: &dyn SymbolLookup,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let def = FUNCTIONS
         .iter()
         .find(|f| f.kind == Builtin::Atomic(op))

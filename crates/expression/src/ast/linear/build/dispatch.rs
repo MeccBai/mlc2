@@ -8,7 +8,7 @@ use crate::ast::{
 use crate::parser::out::TempPath;
 use mlc_builtin::dispatch as rules;
 
-fn invalid(config: &mut Config, span: Span, name: &str) -> EirError {
+fn invalid(config: &mut Config, span: Span, name: &str) -> ElirError {
     illegal(
         config,
         IllegalUseError::InvalidDispatch {
@@ -44,7 +44,7 @@ pub(super) fn construct(
     span: Span,
     s: &mut dyn Resolution,
     cx: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let Ok([(TempExpr::Path(path), at), arg]) = <[_; 2]>::try_from(args) else {
         return Err(invalid(config, span, "expected a table and a reference"));
     };
@@ -93,7 +93,7 @@ pub(super) fn member(
     span: Span,
     s: &mut dyn Resolution,
     cx: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let owner = base.ty;
     let p = pointer(owner, s).unwrap();
     let rules::Method {

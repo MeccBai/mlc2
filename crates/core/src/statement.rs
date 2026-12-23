@@ -2,7 +2,7 @@
 use crate::{
     TypeIndex,
     binding::Binding,
-    ir::{EirError, Model, OperandInput},
+    ir::{ElirError, Model, OperandInput},
 };
 use mlc_syntax::parser::out;
 use std::sync::Arc;
@@ -87,7 +87,7 @@ pub enum Statement<M: StatementModel> {
     Evaluate(OperandInput<M>),
     Continue,
     Break,
-    LoweringError(EirError),
+    LoweringError(ElirError),
     Poison,
 }
 

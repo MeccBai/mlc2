@@ -1,6 +1,6 @@
 use super::*;
 use crate::ast::types::CompilerTypes;
-use mlc_gir::predicate::Predicate;
+use mlc_gsir::predicate::Predicate;
 
 pub(super) fn test(
     env: &Env,

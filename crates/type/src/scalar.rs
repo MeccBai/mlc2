@@ -1,4 +1,4 @@
-//! Width-sensitive primitives shared by static recipes and the EIR interpreter.
+//! Width-sensitive primitives shared by static recipes and the ELIR interpreter.
 use crate::{BaseType, DataType};
 
 pub enum Number {

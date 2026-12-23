@@ -23,6 +23,6 @@ A formatting macro inspects an argument pack, a stateful callback stores explici
 - **Types and resources** use postfix annotations and local inference. A `unit` is a named aggregate, and a `union` is a tagged choice among a finite set of types. A `res` owns its resource. Moves and scope exit determine when cleanup runs, so the source shows who owns a resource and when it is released.
 - **Visibility and construction** have separate rules. `pub` controls access from outside a type, `export` controls access across modules, and `api` combines both. A Unit with private fields can only be constructed directly inside its own interfaces. Constructor methods can establish its invariants.
 - **Compile-time mechanisms** use constraints, monomorphization, macro expansion, and constant evaluation to resolve work that can be determined statically. Explicit ABI declarations and `.sym` files define the boundary with C.
-- **Compiler stages** keep semantic checks in the frontend. Typed EIR records evaluation order, storage locations, and resource operations for LLVM IR generation. The build tool, formatter, and editor tooling consume the stages they need.
+- **Compiler stages** keep semantic checks in the frontend. Typed ELIR records evaluation order, storage locations, and resource operations for LLVM IR generation. The build tool, formatter, and editor tooling consume the stages they need.
 
 [Language and tooling](docs/language/README.md) · [Compiler implementation](docs/compiler/README.md)

@@ -46,7 +46,7 @@ fn analyze(source: &str) -> Result<LinearBody, SafetyError> {
         })
         .find(|(_, symbol)| symbol.name.ends_with("main"))
         .unwrap();
-    let body = function.eir.as_ref().unwrap().as_ref().clone();
+    let body = function.elir.as_ref().unwrap().as_ref().clone();
     check(&body, &symbols)?;
     Ok(body)
 }

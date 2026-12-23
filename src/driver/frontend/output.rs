@@ -52,7 +52,7 @@ impl OutputPlan<'_> {
             {
                 continue;
             }
-            mlc_builder::eir::prepare_globals(package, FileId::from_target(id.0), safe);
+            mlc_builder::elir::prepare_globals(package, FileId::from_target(id.0), safe);
         }
         let mut pending = vec![];
         let mut initializers = vec![];
@@ -111,7 +111,7 @@ impl OutputPlan<'_> {
             let (mut generated, regular): (Vec<_>, Vec<_>) = ast
                 .body
                 .into_iter()
-                .filter(|f| !mlc_builder::eir::is_instance(package, f))
+                .filter(|f| !mlc_builder::elir::is_instance(package, f))
                 .filter(|f| !matches!(f, Function::Func(body) if package.get_function(body.symbol,false).constant))
                 .partition(|f| matches!(f, Function::Func(body) if session.is_helper(id.0, &package.get_function(body.symbol, false).name)));
             helpers.append(&mut generated);
@@ -154,7 +154,12 @@ impl OutputPlan<'_> {
                         }
                     }
                 }
-                mlc_builder::eir::prepare_function(&mut function, package, safe, codegen.optimized);
+                mlc_builder::elir::prepare_function(
+                    &mut function,
+                    package,
+                    safe,
+                    codegen.optimized,
+                );
                 finalized.push(function);
             }
 
@@ -168,7 +173,7 @@ impl OutputPlan<'_> {
         let any_instances = !instances.is_empty() || !helpers.is_empty();
         let (ir, has_instances) =
             self.lower_instances(package, &mut pending, instances, helpers)?;
-        timing.mark("finalize_eir");
+        timing.mark("finalize_elir");
         let mut modules = Vec::new();
         for Module {
             id,
@@ -241,7 +246,7 @@ impl OutputPlan<'_> {
             .map(|key| key.instance(package.file(key.file()).unwrap()).unwrap())
             .chain(helpers)
             .map(|mut f| {
-                mlc_builder::eir::prepare_function(&mut f, package, safe, codegen.optimized);
+                mlc_builder::elir::prepare_function(&mut f, package, safe, codegen.optimized);
                 f
             });
         let mut emitted = false;
@@ -267,7 +272,7 @@ impl OutputPlan<'_> {
             // Only whole-program reachability needs all optimized bodies together.
             let instances: Vec<_> = prepared.collect();
             let entry_file = (kind == TargetKind::Bin).then(|| FileId::from_target(plan.entry.0));
-            let keep = mlc_builder::eir::reachable(
+            let keep = mlc_builder::elir::reachable(
                 pending
                     .iter()
                     .flat_map(|m| m.functions.iter().map(move |f| (f, !m.config.optimized)))

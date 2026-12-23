@@ -16,7 +16,7 @@ pub(super) fn resolve(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let (left, left_span) = left;
     let (mut right, right_span) = right;
     let Some((file, owner)) = unit_origin(left.ty, symbols) else {
@@ -106,7 +106,7 @@ pub(super) fn infix(
     operators: &[Operator],
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     crate::overload::infix(operands, operators, &mut |left, op, right, span| {
         if unit(left.0.ty, symbols) || unit(right.0.ty, symbols) {
             resolve(config, left, op, right, span, symbols, context)
@@ -127,9 +127,9 @@ pub(super) fn unit(ty: TypeIndex, symbols: &dyn SymbolLookup) -> bool {
         && matches!(symbols.get_type(ty).unqualified(symbols), CompileType::Unit(unit) if unit.variant.is_none())
 }
 
-fn reject<T>(config: &mut Config, span: Span, reason: impl Into<String>) -> Result<T, EirError> {
+fn reject<T>(config: &mut Config, span: Span, reason: impl Into<String>) -> Result<T, ElirError> {
     invalid_operator(config, span, reason);
-    Err(EirError { span })
+    Err(ElirError { span })
 }
 
 /// Convert one overloaded access to an ordinary reference-returning method call.
@@ -141,7 +141,7 @@ pub(super) fn deref_ref(
     access: Access<'_>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let Some((file, owner)) = unit_origin(base.ty, symbols) else {
         return Ok(base);
     };
@@ -176,7 +176,7 @@ pub(super) fn deref_ref(
                         context.and_then(|c| c.instantiation_actives()),
                         span,
                     )
-                    .ok_or(EirError { span })?;
+                    .ok_or(ElirError { span })?;
             }
             let target = result.deref(symbols).expect("validated Deref return");
             crate::overload::writes(target, access, &mut Receiver(symbols))

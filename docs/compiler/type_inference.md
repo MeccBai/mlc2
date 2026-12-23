@@ -21,5 +21,5 @@ The type crate never owns a resolution session or emits diagnostics. The
 [call adapter](../../crates/context/src/infer/calls.rs) supplies signatures and
 constraint evidence, then maps failures to source diagnostics.
 [Constant evaluation](../../crates/context/src/constant_eval.rs) materializes values during semantic analysis.
-The EIR builder supplies source spans and emits the resulting operands. These stages share the
+The ELIR builder supplies source spans and emits the resulting operands. These stages share the
 package type pool and do not maintain a separate inference cache.

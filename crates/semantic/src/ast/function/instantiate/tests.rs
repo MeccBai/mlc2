@@ -89,13 +89,13 @@ fn sibling_bodies_reuse_function_method_and_unit_instances() {
         if f.symbol == function {
             continue;
         }
-        let eir = body.eir().unwrap();
+        let elir = body.elir().unwrap();
         assert!(
-            eir.calls()
+            elir.calls()
                 .any(|call| call.callee == &Callee::Function(function))
         );
         assert!(
-            eir.calls()
+            elir.calls()
                 .any(|call| call.callee == &Callee::Interface(method))
         );
         callers += 1;
@@ -433,7 +433,7 @@ fn constant_check_validates_existing_function_bodies() {
             .unwrap();
         assert!(!super::super::constant::check_constants(
             candidate,
-            body.eir.as_deref().unwrap(),
+            body.elir.as_deref().unwrap(),
             &ast.symbols,
             &mut ast.config
         ));

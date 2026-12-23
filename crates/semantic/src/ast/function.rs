@@ -2,7 +2,7 @@ use crate::ast::statement::StatementBuilder;
 use crate::ast::symbols::Resolution;
 use crate::ast::symbols::SymbolLookup;
 
-// Test-only statements and production EIR must both remain shareable.
+// Test-only statements and production ELIR must both remain shareable.
 const _: () = {
     const fn shared<T: Send + Sync>() {}
     shared::<super::linear::LinearBody>();
@@ -201,7 +201,7 @@ fn checked_function(
     let span = symbol.span;
     #[cfg(test)]
     let syntax_body = body.clone();
-    let eir = plan_checked_body(
+    let elir = plan_checked_body(
         config,
         symbols,
         body,
@@ -210,14 +210,14 @@ fn checked_function(
         symbol.ret_type,
         tail.unwrap_or(span),
     )
-    .and_then(|eir| {
-        constant::check_constants(index, &eir, symbols, config);
+    .and_then(|elir| {
+        constant::check_constants(index, &elir, symbols, config);
         if config.is_poisoned() {
-            return Err(super::linear::EirError { span });
+            return Err(super::linear::ElirError { span });
         }
-        Ok(eir)
+        Ok(elir)
     });
-    let result = FuncBody::new(span, index, eir);
+    let result = FuncBody::new(span, index, elir);
     #[cfg(test)]
     let result = result.with_test_body(syntax_body);
     result
@@ -495,7 +495,7 @@ fn checked_interface(
     let span = symbol.span;
     #[cfg(test)]
     let syntax_body = body.clone();
-    let eir = plan_checked_body(
+    let elir = plan_checked_body(
         config,
         symbols,
         body,
@@ -504,7 +504,7 @@ fn checked_interface(
         symbol.ret_type,
         tail.unwrap_or(span),
     );
-    let result = Interface::new(span, index, eir);
+    let result = Interface::new(span, index, elir);
     #[cfg(test)]
     let result = result.with_test_body(syntax_body);
     result
@@ -518,18 +518,18 @@ fn plan_checked_body(
     contract: &super::contract::Contract,
     return_type: Option<TypeIndex>,
     span: Span,
-) -> Result<Arc<super::linear::LinearBody>, super::linear::EirError> {
+) -> Result<Arc<super::linear::LinearBody>, super::linear::ElirError> {
     if config.is_poisoned() {
-        return Err(super::linear::EirError { span });
+        return Err(super::linear::ElirError { span });
     }
-    let mut eir = super::linear::LinearBody::from_statements(body)?;
-    eir.parameters = parameters;
-    eir.contract = contract.clone();
-    eir.return_type = return_type;
+    let mut elir = super::linear::LinearBody::from_statements(body)?;
+    elir.parameters = parameters;
+    elir.contract = contract.clone();
+    elir.return_type = return_type;
     // Successful compile-time calls have already been replaced with data.
     // Editor analysis defers evaluation, and the host bridge calls the entry.
     if !config.ctfe_worker() && config.semantic_index().is_none() {
-        for call in eir.calls() {
+        for call in elir.calls() {
             if let super::linear::Callee::Function(index) = call.callee
                 && symbols.get_function_regular(*index).constant
             {
@@ -541,19 +541,19 @@ fn plan_checked_body(
                     ),
                     call.span,
                 );
-                return Err(super::linear::EirError { span: call.span });
+                return Err(super::linear::ElirError { span: call.span });
             }
         }
     }
-    if return_type.is_some() && !super::linear::tail_return::check(&eir, symbols) {
+    if return_type.is_some() && !super::linear::tail_return::check(&elir, symbols) {
         use crate::diagnostic::error::IllegalUseError;
         config.submit_error(
             CompileError::IllegalUse(IllegalUseError::TailReturnRequired),
             span,
         );
-        return Err(super::linear::EirError { span });
+        return Err(super::linear::ElirError { span });
     }
-    Ok(Arc::new(eir))
+    Ok(Arc::new(elir))
 }
 
 #[cfg(test)]

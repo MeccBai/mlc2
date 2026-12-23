@@ -1,7 +1,7 @@
 //! Lower checked builtin plans, preserving recipes for later CTFE.
 use crate::operand::{OperandModel, ResolvedOperand};
 use mlc_builtin::{Builtin, invoke};
-use mlc_eir::{EirError, OperandInput, OperandSource};
+use mlc_elir::{ElirError, OperandInput, OperandSource};
 use mlc_eval::ConstantValue;
 use mlc_syntax::{operators::Operator, parser::out::Span};
 type Inputs<M> = Vec<(ResolvedOperand<M>, Span)>;
@@ -15,7 +15,7 @@ pub trait Host<M: OperandModel> {
         value: ResolvedOperand<M>,
         target: M::TypeIndex,
         span: Span,
-    ) -> Result<OperandInput<M>, EirError>;
+    ) -> Result<OperandInput<M>, ElirError>;
 }
 
 pub fn lower<M: OperandModel>(
@@ -26,7 +26,7 @@ pub fn lower<M: OperandModel>(
     mut operands: Inputs<M>,
     span: Span,
     empty: impl FnOnce() -> M::TypeIndex,
-) -> Result<ResolvedOperand<M>, EirError> {
+) -> Result<ResolvedOperand<M>, ElirError> {
     let result_type = plan.result_type;
     if let Some(fields) = plan.take_fields(operands[0].0.source.as_mut()) {
         return Ok(ResolvedOperand::value(
@@ -114,8 +114,8 @@ pub fn bit_operation<M: OperandModel>(
     operands: Inputs<M>,
     span: Span,
     host: &mut dyn Host<M>,
-    invalid: impl Fn(&mut M::Config) -> EirError,
-) -> Result<ResolvedOperand<M>, EirError> {
+    invalid: impl Fn(&mut M::Config) -> ElirError,
+) -> Result<ResolvedOperand<M>, ElirError> {
     let mut bits = None;
     let mut sources = Vec::with_capacity(operands.len());
     let mut recipes = Vec::with_capacity(operands.len());

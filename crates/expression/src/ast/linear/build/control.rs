@@ -7,7 +7,7 @@ mod propagation;
 pub(super) use propagation::conditional_return;
 
 use crate::control::mark_branches;
-fn fail(config: &mut Config, span: Span, reason: &str) -> EirError {
+fn fail(config: &mut Config, span: Span, reason: &str) -> ElirError {
     illegal(
         config,
         IllegalUseError::ControlValue {
@@ -218,7 +218,7 @@ pub(super) fn resolve_control(
     expected: Option<TypeIndex>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     mark_branches(&mut stmt);
     let mut child = StatementContext::fork_from(context);
     let slot = Arc::new(ResultSlot {
@@ -230,7 +230,7 @@ pub(super) fn resolve_control(
     let lowering = config.lowering();
     let body = lowering.build_statement(config, (stmt, span), symbols, &mut child);
     if config.is_poisoned() {
-        return Err(EirError { span });
+        return Err(ElirError { span });
     }
     if !complete(std::slice::from_ref(&body)) {
         return Err(fail(

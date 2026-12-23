@@ -47,7 +47,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
         stmt: TempStmt,
         span: Span,
         target: Option<TypeIndex>,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         let config = &mut *self.config;
         let symbols = &mut *self.symbols;
         let context = self.context;
@@ -57,7 +57,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
         &mut self,
         value: Spanned<TempExpr>,
         span: Span,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         let config = &mut *self.config;
         let symbols = &mut *self.symbols;
         let context = self.context;
@@ -70,7 +70,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
         input_span: Span,
         access: Access<'_>,
         span: Span,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         let config = &mut *self.config;
         let symbols = &mut *self.symbols;
         let context = self.context;
@@ -105,7 +105,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
         index: ResolvedOperand,
         index_span: Span,
         span: Span,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         let config = &mut *self.config;
         let symbols = &mut *self.symbols;
         let context = self.context;
@@ -130,7 +130,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
             index = scalar_constant(literal, index_span);
         }
         if config.is_poisoned() {
-            return Err(EirError { span: index_span });
+            return Err(ElirError { span: index_span });
         }
         let result = base.index(base_span, index, index_span, span, projection, context)?;
         crate::ast::semantic::value(config, symbols, span, projection.ty, "variable", None);
@@ -141,7 +141,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
         operands: Vec<Spanned<TempExpr>>,
         operators: Vec<Operator>,
         span: Span,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         let config = &mut *self.config;
         let symbols = &mut *self.symbols;
         let context = self.context;
@@ -156,7 +156,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
         name_span: Span,
         indirect: bool,
         span: Span,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         let config = &mut *self.config;
         let symbols = &mut *self.symbols;
         let context = self.context;
@@ -174,7 +174,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
         target: Option<TypeIndex>,
         values: Vec<Spanned<TempExpr>>,
         span: Span,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         let config = &mut *self.config;
         let symbols = &mut *self.symbols;
         let context = self.context;
@@ -185,7 +185,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
         values: Vec<Spanned<TempExpr>>,
         target: Option<TypeIndex>,
         span: Span,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         let config = &mut *self.config;
         let symbols = &mut *self.symbols;
         let context = self.context;
@@ -200,13 +200,13 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
         args: Vec<Spanned<TempExpr>>,
         target: Option<TypeIndex>,
         span: Span,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         let config = &mut *self.config;
         let symbols = &mut *self.symbols;
         let context = self.context;
         resolve_call_expression(config, callee, args, target, span, symbols, context)
     }
-    fn string_literal(&mut self, value: String, span: Span) -> Result<ResolvedOperand, EirError> {
+    fn string_literal(&mut self, value: String, span: Span) -> Result<ResolvedOperand, ElirError> {
         let ty = self.symbols.local_type("str").expect("native str type");
         crate::ast::semantic::value(self.config, self.symbols, span, ty, "variable", None);
         Ok(ResolvedOperand::string(ty, value, span))
@@ -216,7 +216,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
         kind: TempLiteralKind,
         text: String,
         span: Span,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         let literal = crate::ast::operand::literal((kind, text), self.symbols);
         crate::ast::semantic::value(self.config, self.symbols, span, literal.ty, "number", None);
         let ty = literal.ty.with_immutability(true, self.symbols);
@@ -227,7 +227,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
             false,
         ))
     }
-    fn path(&mut self, path: TempPath, span: Span) -> Result<ResolvedOperand, EirError> {
+    fn path(&mut self, path: TempPath, span: Span) -> Result<ResolvedOperand, ElirError> {
         let config = &mut *self.config;
         let symbols = &mut *self.symbols;
         let context = self.context;
@@ -246,7 +246,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
             {
                 let variable =
                     crate::ast::symbols::resolver::variable(config, &path, symbols, context, span)
-                        .map_err(|()| EirError { span })?;
+                        .map_err(|()| ElirError { span })?;
                 let global = symbols.current_symbols().owns_global(&variable)
                     || symbols
                         .declaration_file(&variable.name)
@@ -273,7 +273,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
             path => {
                 let (ty, mut value) =
                     crate::ast::symbols::resolver::enum_constant(config, &path, symbols, span)
-                        .ok_or(EirError { span })?;
+                        .ok_or(ElirError { span })?;
                 crate::ast::semantic::value(config, symbols, span, ty, "enumMember", None);
                 if let ConstantData::Scalar(literal) = &mut value {
                     literal.ty = ty;
@@ -289,7 +289,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
         requirement: TempPath,
         allow_reference: bool,
         span: Span,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         value.shared_read(self.context);
         let ok = crate::ast::constraints::probe(
             self.config,
@@ -299,7 +299,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
             allow_reference,
             span,
         )
-        .ok_or(EirError { span })?;
+        .ok_or(ElirError { span })?;
         Ok(boolean_constant(ok, span, self.symbols))
     }
     fn contains(
@@ -307,9 +307,9 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
         left: TempPath,
         right: TempPath,
         span: Span,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         let ok = crate::ast::constraints::contains(self.config, self.symbols, &left, &right, span)
-            .ok_or(EirError { span })?;
+            .ok_or(ElirError { span })?;
         Ok(boolean_constant(ok, span, self.symbols))
     }
     fn macro_literal(
@@ -318,7 +318,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
         literal: Spanned<TempExpr>,
         check_only: bool,
         span: Span,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         let config = &mut *self.config;
         let symbols = &mut *self.symbols;
         let context = self.context;
@@ -328,7 +328,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
             symbols,
             context.map(|ctx| ctx as &dyn crate::ast::types::TypeContext),
         )
-        .ok_or(EirError { span })?;
+        .ok_or(ElirError { span })?;
         let mut probe = config.clone();
         probe.set_semantic_index(None);
         let checking = if check_only { &mut probe } else { config };
@@ -337,7 +337,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
             let (input, recipe) = prepare(checking, value, target, span, symbols)?;
             let constant = recipe
                 .and_then(|recipe| recipe.materialize(checking, symbols))
-                .ok_or(EirError { span })?;
+                .ok_or(ElirError { span })?;
             let mut operand = ResolvedOperand::value(input.source, target);
             operand.constant = Some(ConstantValue::Immediate(constant));
             operand.initializer = initializer;
@@ -367,7 +367,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
         method: String,
         argument_owner: Option<usize>,
         span: Span,
-    ) -> Result<ResolvedOperand, EirError> {
+    ) -> Result<ResolvedOperand, ElirError> {
         interface::auto_call(
             self.config,
             value,
@@ -378,7 +378,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
             self.context,
         )
     }
-    fn invalid(&mut self, reason: crate::Invalid, span: Span) -> EirError {
+    fn invalid(&mut self, reason: crate::Invalid, span: Span) -> ElirError {
         illegal(
             self.config,
             match reason {

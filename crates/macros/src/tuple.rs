@@ -112,7 +112,7 @@ impl Expander<'_> {
     }
 
     // The macro needs its arity before type checking. Keep the original
-    // expressions for the emitted call, where EIR projects the receiver once.
+    // expressions for the emitted call, where ELIR projects the receiver once.
     pub(super) fn spread_macro_args(
         &self,
         args: &mut Vec<Spanned<TempExpr>>,

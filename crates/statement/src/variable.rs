@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::ast::{
     TypeIndex,
     config::Config,
-    linear::{ConstantData, EirError, ExprResult, OperandSource, build},
+    linear::{ConstantData, ElirError, ExprResult, OperandSource, build},
     statement::{Binding, BindingConstant},
     types::{ValueType, resolve_type},
 };
@@ -20,7 +20,7 @@ use mlc_syntax::parser::out::TempVar;
 pub struct VariableDeclaration {
     pub global_recipe: Option<crate::constant_eval::ConstantValue>,
     pub binding: Arc<Binding>,
-    pub initializer: Result<crate::ast::linear::OperandInput, crate::ast::linear::EirError>,
+    pub initializer: Result<crate::ast::linear::OperandInput, crate::ast::linear::ElirError>,
 }
 
 pub fn declare(
@@ -68,7 +68,7 @@ pub fn declare(
                 error::CompileError::IllegalUse(IllegalUseError::ArrayInitializerRequiresBrackets),
                 var_span,
             );
-            Err(EirError { span: var_span })
+            Err(ElirError { span: var_span })
         }
         (Some(ty), out::TempExpr::Array(values)) => {
             build::declared_array(config, ty, values, var_span, symbols, ctxt)
@@ -253,7 +253,7 @@ fn record_binding(
 impl super::StatementBuilder {
     pub(super) fn declare_operand(
         variable: Arc<Binding>,
-        initializer: Result<crate::ast::linear::OperandInput, crate::ast::linear::EirError>,
+        initializer: Result<crate::ast::linear::OperandInput, crate::ast::linear::ElirError>,
     ) -> Statement {
         match initializer {
             Ok(initializer) => Statement::VariableDecl(variable, initializer),

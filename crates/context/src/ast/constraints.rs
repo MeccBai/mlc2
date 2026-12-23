@@ -16,11 +16,11 @@ use crate::{
     parser::out::{Span, TempGeneric, TempGenericParam, TempPath},
     visibility::TempVisibilityExt,
 };
-use mlc_gir::constraints::{self as gir, HeaderError};
+use mlc_gsir::constraints::{self as gsir, HeaderError};
 use std::{collections::HashMap, sync::Arc};
 
-pub type Declaration = gir::Declaration<GenericIndex>;
-pub type Bound = gir::Bound<GenericIndex, TypeIndex>;
+pub type Declaration = gsir::Declaration<GenericIndex>;
+pub type Bound = gsir::Bound<GenericIndex, TypeIndex>;
 
 pub fn find(config: &Config, path: &TempPath, s: &dyn SymbolLookup) -> Option<GenericIndex> {
     let raw = path.segments.join("::");
@@ -68,7 +68,7 @@ pub fn declare(c: &mut Config, s: &mut dyn Resolution, items: Vec<TempGeneric>) 
     let mut ids = Vec::with_capacity(items.len());
     for syntax in items {
         let mut errors = Vec::new();
-        let variadic = gir::validate_header(
+        let variadic = gsir::validate_header(
             &syntax,
             |p| is_pack(c, s, p),
             |span, e| errors.push((span, e)),
@@ -132,7 +132,7 @@ pub fn bind(
         );
         return None;
     };
-    let bound = gir::bind(id, p, TypeIndex::empty(), |arg, args| {
+    let bound = gsir::bind(id, p, TypeIndex::empty(), |arg, args| {
         if let Some(projected) = super::types::callable::query(c, arg, s, Some(types), true, true) {
             args.push(projected?);
         } else {
@@ -162,7 +162,7 @@ pub fn check(
     let Some(bound) = s.get_generic(id).bound.clone() else {
         return Ok(());
     };
-    let args = gir::arguments(&bound, actual, |t| {
+    let args = gsir::arguments(&bound, actual, |t| {
         if let Some(projection) = (!t.is_empty())
             .then(|| s.get_type(t).unqualified(s))
             .and_then(|ty| {
@@ -188,7 +188,7 @@ pub fn check(
     // An Args requirement is applied to the caller's expression. Its
     // synthetic helper lives in the macro module, but the expression does not.
     let consumer = bound.argument_owner.unwrap_or_else(|| id.file_id());
-    gir::match_subject(
+    gsir::match_subject(
         &mut (c, s),
         args,
         bound.argument_owner.is_some(),
@@ -231,7 +231,7 @@ pub fn probe(
     }
     let mut probe = c.worker();
     Some(
-        gir::match_subject(
+        gsir::match_subject(
             s,
             [ty],
             allow_reference,

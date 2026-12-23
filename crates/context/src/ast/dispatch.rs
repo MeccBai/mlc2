@@ -320,14 +320,14 @@ pub fn check_send(
     config: &mut Config,
     symbols: &dyn SymbolLookup,
     mut pending: Vec<(TypeIndex, Span)>,
-) -> Result<(), mlc_eir::EirError> {
+) -> Result<(), mlc_elir::ElirError> {
     while let Some((ty, span)) = pending.pop() {
         if let Some(name) = ty.non_send_resource(symbols) {
             config.submit_error(
                 CompileError::IllegalUse(IllegalUseError::ThreadLocalValue { name }),
                 span,
             );
-            return Err(mlc_eir::EirError { span });
+            return Err(mlc_elir::ElirError { span });
         }
     }
     Ok(())

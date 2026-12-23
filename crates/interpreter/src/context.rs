@@ -187,7 +187,7 @@ impl<'i, 'm> Execution<'i, 'm> {
     }
 
     fn constant_input(&mut self, ty: TypeIndex, value: &ConstantData) -> Result<Value, EvalError> {
-        use mlc_eir::ConstantData::*;
+        use mlc_elir::ConstantData::*;
         self.step()?;
         if ty.has_res(self.interpreter.symbols) {
             return Err(EvalError::Unsupported(
@@ -282,7 +282,7 @@ impl<'i, 'm> Execution<'i, 'm> {
         callable: crate::CallFrame<'_>,
         args: Vec<Value>,
     ) -> Result<Option<Value>, EvalError> {
-        let mut frame = Frame::new(callable.eir);
+        let mut frame = Frame::new(callable.elir);
         let receiver = callable.receiver.into_iter().map(|ty| (ty, "self"));
         let params = callable
             .params
@@ -295,7 +295,7 @@ impl<'i, 'm> Execution<'i, 'm> {
                 .insert(name.to_owned(), self.allocate(value)?);
         }
         self.depth += 1;
-        let outcome = self.statements(callable.eir, &mut frame, callable.eir.statements());
+        let outcome = self.statements(callable.elir, &mut frame, callable.elir.statements());
         self.depth -= 1;
         match (outcome?, callable.returns) {
             (Flow::Return(Some(value)), Some(ty)) => Ok(Some(self.interpreter.cast(value, ty)?)),

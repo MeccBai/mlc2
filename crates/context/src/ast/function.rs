@@ -2,7 +2,7 @@
 use crate::ast::linear::LinearBody;
 #[cfg(feature = "test-bodies")]
 use crate::ast::statement::Statement;
-use mlc_core::{FuncIndex, InterfaceIndex, ir::EirError};
+use mlc_core::{FuncIndex, InterfaceIndex, ir::ElirError};
 use mlc_syntax::parser::out::Span;
 use std::sync::Arc;
 
@@ -22,17 +22,17 @@ pub type Interface = CheckedBody<InterfaceIndex>;
 pub struct CheckedBody<I> {
     pub span: Span,
     pub symbol: I,
-    pub eir: Result<Arc<LinearBody>, EirError>,
+    pub elir: Result<Arc<LinearBody>, ElirError>,
     #[cfg(feature = "test-bodies")]
     pub body: Vec<Statement>,
 }
 
 impl<I> CheckedBody<I> {
-    pub fn new(span: Span, symbol: I, eir: Result<Arc<LinearBody>, EirError>) -> Self {
+    pub fn new(span: Span, symbol: I, elir: Result<Arc<LinearBody>, ElirError>) -> Self {
         Self {
             span,
             symbol,
-            eir,
+            elir,
             #[cfg(feature = "test-bodies")]
             body: Vec::new(),
         }

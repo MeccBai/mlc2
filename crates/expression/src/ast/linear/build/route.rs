@@ -37,7 +37,7 @@ pub(super) fn resolve_call_expression(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let args = expand::list(config, args, symbols, context)?;
 
     let host = ExpressionHost {

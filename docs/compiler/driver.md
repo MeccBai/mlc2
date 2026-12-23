@@ -61,7 +61,7 @@ inject logos::generate#(std::meta::code_of(Token));
 
 ## 执行和缓存
 
-复用 CTFE 的宿主 Pipeline、EIR 可达调用图检查、O3、全开 Safe、超时、Worker Pool 与输出捕获。宿主 OS 和指针宽度决定执行语义，is_debug 恒为 false。禁止可达的 IO、FFI 和函数指针调用。保留编译期打印通道，使用 `std::ctfe::error!()` 或 `std::ctfe::error!(text)`，主动终止当前求值并报告调用点。
+复用 CTFE 的宿主 Pipeline、ELIR 可达调用图检查、O3、全开 Safe、超时、Worker Pool 与输出捕获。宿主 OS 和指针宽度决定执行语义，is_debug 恒为 false。禁止可达的 IO、FFI 和函数指针调用。保留编译期打印通道，使用 `std::ctfe::error!()` 或 `std::ctfe::error!(text)`，主动终止当前求值并报告调用点。
 
 编译器自动生成 Driver 的 Syntax IR 包装函数。Worker 通过统一字节入口传入参数。包装函数按入口签名还原即时值和反射对象，通过正常构造与移动语义管理 String 和 Vec，返回前将源码字节写入结果回调，按正常规则析构。日志与结果分开传输。禁止跨进程传递对象中的原生指针。普通 CTFE 保持原有类型限制。
 

@@ -43,7 +43,7 @@ pub(super) fn parse(
     if config.is_poisoned() {
         return Vec::new();
     }
-    crate::ast::gir::verify::definitions(config, &mut symbols, &pending);
+    crate::ast::gsir::verify::definitions(config, &mut symbols, &pending);
     if config.is_poisoned() {
         return Vec::new();
     }

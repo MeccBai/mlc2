@@ -1,4 +1,4 @@
-//! Optimization passes over checked EIR.
+//! Optimization passes over checked ELIR.
 
 use mlc_semantic::ast::ops::*;
 use mlc_semantic::ast::{

@@ -1,6 +1,6 @@
 #[cfg(test)]
 use super::{Expr, ExprInst, ExprResult, Stmt};
-pub use mlc_eir::visitor::*;
+pub use mlc_elir::visitor::*;
 #[cfg(test)]
 mod tests {
     use super::*;

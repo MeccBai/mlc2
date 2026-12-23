@@ -4,7 +4,7 @@ use crate::ast::{TypeIndex, types::base_type::DataType};
 use crate::diagnostic::ice::ice;
 use crate::parser::out::TempLiteralKind;
 pub use mlc_core::constant::{ConstValue, EnumValue};
-pub use mlc_eir::{InfixStep, infix_steps};
+pub use mlc_elir::{InfixStep, infix_steps};
 pub type Projection = mlc_core::Projection<TypeIndex>;
 pub fn literal(value: (TempLiteralKind, String), symbols: &dyn SymbolLookup) -> ConstValue {
     let (kind, text) = value;

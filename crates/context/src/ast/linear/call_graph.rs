@@ -1,4 +1,4 @@
-//! Callable identity and EIR edges. Each pass selects its own roots and propagation rules.
+//! Callable identity and ELIR edges. Each pass selects its own roots and propagation rules.
 use super::{Callee, FuncIndex, InterfaceIndex, LinearBody};
 use crate::ast::symbols::SymbolLookup;
 use crate::ast::{Function, config::FileId, symbols::SymbolTable};
@@ -55,15 +55,15 @@ impl Callable {
     }
 }
 
-pub type CallSite<'a> = mlc_eir::graph::CallSite<'a, super::CompilerModel>;
-pub type CallGraph<'a> = mlc_eir::graph::CallGraph<'a, Function>;
-impl mlc_eir::graph::Definition for Function {
+pub type CallSite<'a> = mlc_elir::graph::CallSite<'a, super::CompilerModel>;
+pub type CallGraph<'a> = mlc_elir::graph::CallGraph<'a, Function>;
+impl mlc_elir::graph::Definition for Function {
     type Model = super::CompilerModel;
     type Body = LinearBody;
     fn node(&self) -> Callable {
         Callable::of(self)
     }
     fn body(&self) -> &LinearBody {
-        self.eir().expect("checked EIR")
+        self.elir().expect("checked ELIR")
     }
 }

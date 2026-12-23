@@ -39,7 +39,7 @@ func main() -> i32 {{
             _ => None,
         })
         .unwrap();
-    let ir = function.eir.as_ref().unwrap();
+    let ir = function.elir.as_ref().unwrap();
     let calls: Vec<_> = ir
         .instruction_stream()
         .iter()

@@ -122,7 +122,7 @@ pub(super) fn bind(config: &mut Config, symbols: &mut dyn Resolution, id: TypeIn
     policy.bind_release(index);
 }
 
-// Resource cleanup is implicit in EIR. A local, parameter or overwritten
+// Resource cleanup is implicit in ELIR. A local, parameter or overwritten
 // destination may invoke the release function even without an explicit call.
 pub fn releases(
     body: &crate::ast::linear::LinearBody,

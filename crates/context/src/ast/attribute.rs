@@ -48,7 +48,7 @@ fn attribute_parse<T: Attribute + PartialEq + Eq + std::hash::Hash>(
         .collect()
 }
 
-pub use mlc_gir::capability::{operator_name, operator_tag};
+pub use mlc_gsir::capability::{operator_name, operator_tag};
 impl Attribute for FuncAttribute {
     fn new(config: &mut Config, name: &str, span: Span) -> Self {
         if name == "operator" {

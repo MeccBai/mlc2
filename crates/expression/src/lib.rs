@@ -1,5 +1,5 @@
 //! Syntax-directed resolution independent of compiler scopes and symbol storage.
-use mlc_eir::EirError;
+use mlc_elir::ElirError;
 use mlc_syntax::{
     operators::Operator,
     parser::out::{
@@ -46,7 +46,7 @@ impl Access<'_> {
     }
 }
 type Expr = Spanned<TempExpr>;
-type ResultOf<V> = Result<V, EirError>;
+type ResultOf<V> = Result<V, ElirError>;
 
 /// Host operations requiring concrete types, local bindings or diagnostics.
 pub trait Host<T, V> {
@@ -123,7 +123,7 @@ pub trait Host<T, V> {
         argument_owner: Option<usize>,
         span: Span,
     ) -> ResultOf<V>;
-    fn invalid(&mut self, reason: Invalid, span: Span) -> EirError;
+    fn invalid(&mut self, reason: Invalid, span: Span) -> ElirError;
 }
 
 /// Propagate expected types only through expressions that can use them.
@@ -136,7 +136,7 @@ pub fn resolve<T: Copy, V>(
 ) -> ResultOf<V> {
     let target = expected.and_then(|ty| host.expected(&expr, ty));
     if target.is_none() && host.poisoned() {
-        return Err(EirError { span });
+        return Err(ElirError { span });
     }
     match expr {
         TempExpr::Group(inner) => {

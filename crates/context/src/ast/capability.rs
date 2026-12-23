@@ -51,9 +51,9 @@ pub fn scoped<T>(
     result
 }
 
-use mlc_gir::capability::tag;
-use mlc_gir::proof::{self, Bindings, plain};
-use mlc_gir::solver::method_key;
+use mlc_gsir::capability::tag;
+use mlc_gsir::proof::{self, Bindings, plain};
+use mlc_gsir::solver::method_key;
 type Env = Bindings<TypeIndex>;
 fn resolve(
     env: &Env,
@@ -165,7 +165,7 @@ fn evaluate(
         mlc_syntax::stack::instantiation(c.current_file());
         scoped(c, s, id, |c, s, def| {
             let variadic = constraints::declaration(id, s).variadic;
-            mlc_gir::evaluate::prove(
+            mlc_gsir::evaluate::prove(
                 &mut ProofHost { c, s, span },
                 def,
                 variadic,
@@ -215,7 +215,7 @@ struct ProofHost<'a> {
     s: &'a mut dyn Resolution,
     span: Span,
 }
-impl mlc_gir::evaluate::Host for ProofHost<'_> {
+impl mlc_gsir::evaluate::Host for ProofHost<'_> {
     type Item = TypeIndex;
     type Key = (TypeIndex, String);
     type Method = (InterfaceIndex, Option<Substitution>);

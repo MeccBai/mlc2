@@ -12,7 +12,7 @@ pub fn transfer(
     if source.is_empty() || matches!(operand, OperandSource::Todo { .. }) {
         return None;
     }
-    if mlc_eir::move_source(operand) && target.has_res(symbols) && source.has_res(symbols) {
+    if mlc_elir::move_source(operand) && target.has_res(symbols) && source.has_res(symbols) {
         return Some(Transfer::Move { ty: source });
     }
     match (

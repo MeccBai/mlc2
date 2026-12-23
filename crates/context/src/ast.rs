@@ -41,10 +41,10 @@ pub enum Function {
 }
 
 impl Function {
-    pub fn eir(&self) -> Result<&linear::LinearBody, linear::EirError> {
+    pub fn elir(&self) -> Result<&linear::LinearBody, linear::ElirError> {
         match self {
-            Self::Func(function) => function.eir.as_deref(),
-            Self::Interface(function) => function.eir.as_deref(),
+            Self::Func(function) => function.elir.as_deref(),
+            Self::Interface(function) => function.elir.as_deref(),
         }
         .map_err(|error| *error)
     }

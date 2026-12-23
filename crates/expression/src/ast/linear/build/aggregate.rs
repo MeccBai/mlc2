@@ -15,12 +15,12 @@ pub(super) fn array(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let values = expand::list(config, values, symbols, context)?;
     let values = children(config, values, symbols, context)?;
     let Some((_, first)) = values.first() else {
         config.submit_error(CompileError::Resolve(ResolveError::MissingType), span);
-        return Err(EirError { span });
+        return Err(ElirError { span });
     };
     if first.ty.is_empty() {
         return Err(illegal(config, IllegalUseError::InvalidAssignment, span));
@@ -40,7 +40,7 @@ pub fn declared_array(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let values = expand::list(config, values, symbols, context)?;
     let CompileType::List(list) = symbols.get_type(owner).unqualified(symbols) else {
         unreachable!("declared array initializer has an array type");
@@ -94,7 +94,7 @@ pub(super) fn initializer(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let values = expand::list(config, values, symbols, context)?;
     let application = expected.and_then(|ty| crate::infer::application(ty, symbols));
     use crate::ast::types::unit_type::tuple;
@@ -150,14 +150,14 @@ pub(super) fn initializer(
                     context.and_then(|ctx| ctx.instantiation_actives()),
                     span,
                 )
-                .ok_or(EirError { span })?;
+                .ok_or(ElirError { span })?;
             let fields = unit_fields(config, owner, span, symbols, context)?;
             return aggregate(config, owner, true, fields, children, span, symbols);
         }
     }
     let Some(target) = target else {
         config.submit_error(CompileError::Resolve(ResolveError::MissingType), span);
-        return Err(EirError { span });
+        return Err(ElirError { span });
     };
     let owner = resolve_type(
         config,
@@ -165,7 +165,7 @@ pub(super) fn initializer(
         symbols,
         context.map(|ctx| ctx as &dyn TypeContext),
     )
-    .ok_or(EirError { span })?;
+    .ok_or(ElirError { span })?;
     initialize_as(config, owner, true, values, span, symbols, context)
 }
 
@@ -175,9 +175,9 @@ fn unit_fields(
     span: Span,
     symbols: &dyn SymbolLookup,
     context: Option<&dyn StatementView>,
-) -> Result<Vec<TypeIndex>, EirError> {
+) -> Result<Vec<TypeIndex>, ElirError> {
     let CompileType::Unit(unit) = symbols.get_type(owner).unqualified(symbols) else {
-        return Err(EirError { span });
+        return Err(ElirError { span });
     };
     rules::fields(&unit.members, ||matches!(context.map(|c| c.belong()), Some(EnumBool::True(index))
                     if symbols.get_interface_regular(*index).owner.type_check(false, &owner, symbols)))
@@ -192,7 +192,7 @@ fn initialize_as(
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     match symbols.get_type(owner).unqualified(symbols) {
         CompileType::Unit(unit) if unit.dispatch.is_some() => {
             return Err(illegal(
@@ -261,7 +261,7 @@ fn initialize_as(
     }
 }
 
-fn field_count(config: &mut Config, expected: usize, found: usize, span: Span) -> EirError {
+fn field_count(config: &mut Config, expected: usize, found: usize, span: Span) -> ElirError {
     illegal(
         config,
         IllegalUseError::TypeMismatched {
@@ -279,7 +279,7 @@ fn children(
     values: Vec<Spanned<TempExpr>>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
-) -> Result<Vec<Child>, EirError> {
+) -> Result<Vec<Child>, ElirError> {
     values
         .into_iter()
         .map(|value| {
@@ -297,7 +297,7 @@ fn aggregate(
     children: Vec<Child>,
     span: Span,
     symbols: &dyn SymbolLookup,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     if fields.len() != children.len() {
         return Err(field_count(config, fields.len(), children.len(), span));
     }
@@ -338,7 +338,7 @@ fn union(
     children: Vec<Child>,
     span: Span,
     symbols: &dyn SymbolLookup,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let invalid = |config: &mut Config, reason: &str| {
         illegal(
             config,
@@ -387,7 +387,7 @@ fn wrap_candidate(
     child_span: Span,
     span: Span,
     symbols: &dyn SymbolLookup,
-) -> Result<ResolvedOperand, EirError> {
+) -> Result<ResolvedOperand, ElirError> {
     let (payload, _) = prepare(config, child, candidate, child_span, symbols)?;
     crate::ast::semantic::value(config, symbols, span, owner, "variable", None);
     let mut operand = ResolvedOperand::value(
@@ -409,7 +409,7 @@ pub fn prepare_binding(
     target: TypeIndex,
     span: Span,
     symbols: &dyn SymbolLookup,
-) -> Result<(OperandInput, Option<ConstantValue>), EirError> {
+) -> Result<(OperandInput, Option<ConstantValue>), ElirError> {
     if let CompileType::Unit(unit) = symbols.get_type(target).unqualified(symbols)
         && unit.resource.is_some()
         && !value.ty.has_res(symbols)
@@ -513,7 +513,7 @@ pub fn prepare_binding(
         }
     }
     if config.is_poisoned() {
-        return Err(EirError { span });
+        return Err(ElirError { span });
     }
     prepare(config, value, target, span, symbols)
 }
@@ -524,7 +524,7 @@ pub fn prepare(
     target: TypeIndex,
     span: Span,
     symbols: &dyn SymbolLookup,
-) -> Result<(OperandInput, Option<ConstantValue>), EirError> {
+) -> Result<(OperandInput, Option<ConstantValue>), ElirError> {
     if !target.is_empty()
         && !value.ty.is_empty()
         && let CompileType::Unit(unit) = symbols.get_type(target).unqualified(symbols)
