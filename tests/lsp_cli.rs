@@ -610,7 +610,7 @@ fn semantic_tokens_distinguish_declarations_parameters_and_using_aliases() {
         ("Point{", "class"),
         ("Color{", "enum"),
         ("Red,", "enumMember"),
-        ("Number[", "type"),
+        ("Number =", "type"),
         ("P=Point", "class"),
         ("Link0=Link1", "class"),
         ("callback=", "function"),
@@ -893,6 +893,7 @@ Version="1.0.0"
 Name="make"
 Entry="make.mml"
 Type="driver"
+Requires=[{Name="std",Version="Latest",Type="Source"}]
 "#,
     )
     .unwrap();
@@ -1191,4 +1192,32 @@ fn reflected_return_alias_preserves_method_in_index() {
             .is_some_and(|s| s.contains("String")),
         "{hover}"
     );
+}
+
+#[test]
+fn ordinary_module_inherits_its_importing_targets_packages() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::write(root.join("Project.toml"), r#"[Project]
+Name="demo"
+Version="1.0.0"
+OutputDir="build"
+[[Project.Targets]]
+Name="other"
+Entry="other.mml"
+Type="bin"
+[[Project.Targets]]
+Name="app"
+Entry="app.mml"
+Type="bin"
+Requires=[{Name="std",Version="Latest",Type="Source"}]
+"#).unwrap();
+    fs::write(root.join("other.mml"), "func main(){}").unwrap();
+    fs::write(root.join("app.mml"), "import helper; func main(){helper::show();}").unwrap();
+    let file = root.join("helper.mml");
+    let text = r#"import std; export func show(){std::println!("hello");}"#;
+    fs::write(&file, text).unwrap();
+    let mut client = Client::new();
+    let hover = hover_value(&mut client, &uri(&file), text, "println!(");
+    assert!(hover.contains("macro func println!"), "{hover}");
 }

@@ -1,0 +1,815 @@
+<!doctype html>
+<html lang="en">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>MLC · Language Design</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        :root {
+            --ink: #060d19;
+            --white: #edf5ff;
+            --blue: #65aeff;
+        }
+        body {
+            margin: 0;
+            color: var(--white);
+            background: var(--ink);
+            font:
+                16px system-ui,
+                "Microsoft YaHei",
+                sans-serif;
+        }
+        #sky {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        body:has(#detail:not([hidden])) #sky {
+            opacity: 0.32;
+        }
+        figure:before,
+        figure:after {
+            content: "";
+            position: absolute;
+            pointer-events: none;
+            inset: 30% -32%;
+            border-radius: 50%;
+            transform: rotate(-18deg);
+            border: 1px solid #a9d7ff70;
+            box-shadow:
+                0 0 14px #498fff44,
+                inset 0 0 12px #498fff33;
+        }
+        figure:after {
+            inset: 26% -40%;
+            border-color: #92caff36;
+            box-shadow:
+                0 0 0 5px #82bfff09,
+                0 0 0 16px #82bfff07;
+        }
+        figure img {
+            position: relative;
+            z-index: 1;
+        }
+        @media (max-aspect-ratio: 1/1) {
+            figure:before {
+                inset: 30% -6%;
+            }
+            figure:after {
+                inset: 26% -10%;
+            }
+        }
+        a {
+            color: inherit;
+            text-decoration: none;
+        }
+        header,
+        footer,
+        .label,
+        .top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        header,
+        footer,
+        .label,
+        .top,
+        small {
+            font:
+                12px/1.5 Consolas,
+                monospace;
+            letter-spacing: 0.09em;
+        }
+        header,
+        footer {
+            position: fixed;
+            z-index: 4;
+            left: 5vw;
+            right: 5vw;
+        }
+        header {
+            top: 0;
+            height: 82px;
+            border-bottom: 1px solid #ffffff24;
+        }
+        header a:first-child {
+            font: 1000 italic 25px Arial;
+            letter-spacing: -2px;
+        }
+        header b,
+        footer b,
+        small {
+            color: var(--blue);
+        }
+        footer {
+            bottom: 0;
+            height: 72px;
+            color: #acafb3;
+        }
+        .hero {
+            height: 100svh;
+            position: sticky;
+            top: 0;
+            display: grid;
+            place-content: center;
+            text-align: center;
+            overflow: hidden;
+        }
+        figure {
+            position: relative;
+            margin: 0 auto;
+            width: min(94vw, 62svh);
+            aspect-ratio: 1;
+            background: radial-gradient(ellipse, #1763d440, transparent 70%);
+        }
+        figure img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            display: block;
+            filter: drop-shadow(0 14px 32px #1775ff33);
+        }
+        h1 {
+            font-size: clamp(18px, 2vw, 32px);
+            letter-spacing: 0.16em;
+            margin: 3vh 0 0;
+            font-weight: 550;
+        }
+        #cards {
+            min-height: 100svh;
+            display: grid;
+            align-content: center;
+            position: relative;
+            padding: 110px 5vw;
+            background: linear-gradient(transparent, #060d19a8 32%, #060d19c9);
+        }
+        .label {
+            margin-bottom: 30px;
+            color: #c4c6c7;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 1.3vw;
+        }
+        .card {
+            --tone: var(--blue);
+            position: relative;
+            padding: clamp(18px, 2vw, 36px);
+            background: #0f2039f5;
+            border: 1px solid #ffffff28;
+            border-radius: 19px;
+            box-shadow: 0 24px 50px #0006;
+            transition: 0.24s;
+        }
+        .card:nth-child(even) {
+            top: 26px;
+        }
+        .card:hover,
+        .card:focus-visible {
+            transform: translateY(-12px);
+            border-color: var(--tone);
+        }
+        .top {
+            color: var(--tone);
+        }
+        .top span {
+            font-size: 23px;
+        }
+        .icon {
+            height: 130px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+        }
+        .icon i {
+            width: 26px;
+            height: 57px;
+            border: 2px solid var(--tone);
+            transform: skew(-18deg);
+        }
+        .icon i:nth-child(2) {
+            background: var(--tone);
+        }
+        .card:nth-child(2) .icon i {
+            width: 52px;
+            height: 52px;
+            rotate: 45deg;
+            margin: -10px;
+        }
+        .card:nth-child(3) .icon i {
+            border-radius: 50%;
+            width: 64px;
+            height: 64px;
+            margin: -19px;
+            transform: none;
+        }
+        .card:nth-child(4) .icon i {
+            height: 22px;
+            width: 64px;
+            transform: skew(-38deg);
+            margin: -20px;
+        }
+        .card:nth-child(4) .icon {
+            flex-direction: column;
+            gap: 48px;
+        }
+        h2 {
+            font-size: clamp(21px, 1.9vw, 34px);
+            line-height: 1.35;
+            margin: 12px 0;
+        }
+        p {
+            color: #b8bdc3;
+            line-height: 1.85;
+            margin: 0;
+            font-size: 15px;
+        }
+        #detail {
+            position: relative;
+            max-width: 900px;
+            margin: auto;
+            padding: 22vh 6vw 120px;
+        }
+        #detail h2 {
+            font-size: clamp(36px, 6vw, 84px);
+            margin: 30px 0;
+        }
+        #detail p {
+            font-size: 19px;
+        }
+        #detail a {
+            display: inline-block;
+            margin-top: 60px;
+            border-bottom: 1px solid;
+            padding-bottom: 8px;
+        }
+        @media (max-width: 950px) {
+            .grid {
+                grid-template-columns: 1fr 1fr;
+                gap: 15px;
+            }
+            .icon {
+                height: 100px;
+            }
+            .card:nth-child(even) {
+                top: 0;
+            }
+            footer,
+            header {
+                background: #060d19f5;
+                height: 56px;
+            }
+        }
+        @media (max-width: 560px) {
+            .grid {
+                grid-template-columns: 1fr;
+            }
+            .card {
+                padding: 24px;
+            }
+            .icon {
+                float: right;
+                width: 95px;
+                scale: 0.65;
+                height: 80px;
+            }
+            .card p {
+                max-width: 65%;
+            }
+            footer {
+                font-size: 10px;
+            }
+            .hero small {
+                margin-bottom: 35px;
+            }
+            h1 {
+                margin-top: 42px;
+            }
+        }
+        @media (prefers-reduced-motion: no-preference) {
+            html {
+                scroll-behavior: smooth;
+            }
+        }
+        .card {
+            min-width: 0;
+        }
+        .top {
+            font-size: 11px;
+            letter-spacing: 0.03em;
+        }
+        h1 {
+            letter-spacing: 0.01em;
+            padding: 0 5vw;
+        }
+        h2 {
+            font-size: clamp(20px, 1.75vw, 32px);
+            line-height: 1.16;
+            text-wrap: balance;
+            overflow-wrap: anywhere;
+            letter-spacing: -0.035em;
+        }
+        #detail h2 {
+            font-size: clamp(28px, 5vw, 68px);
+        }
+        @media (max-width: 560px) {
+            .icon {
+                float: none;
+                width: 100%;
+            }
+            .card p {
+                max-width: 100%;
+            }
+            .label,
+            footer {
+                font-size: 9px;
+            }
+        }
+        body:has(#detail:not([hidden])) :is(header, footer) {
+            background: var(--ink);
+        }
+        #detail {
+            padding-top: 130px;
+        }
+        #detail h2 {
+            font-size: clamp(28px, 4vw, 54px);
+        }
+        #samples section {
+            margin-top: 44px;
+            border-top: 1px solid #ffffff29;
+            padding-top: 24px;
+        }
+        #samples h3 {
+            margin: 0;
+            font-size: 24px;
+            color: var(--tone);
+        }
+        #samples p {
+            font-size: 16px;
+            margin: 10px 0 18px;
+        }
+        pre {
+            margin: 0;
+            overflow: auto;
+            padding: 20px;
+            background: #0c192c;
+            border-radius: 12px 12px 0 0;
+            font:
+                14px/1.65 Consolas,
+                monospace;
+        }
+        pre.result {
+            background: #12243e;
+            color: var(--tone);
+            border-radius: 0 0 12px 12px;
+            white-space: pre-wrap;
+        }
+        pre.error {
+            color: #ff9586;
+        }
+        pre.result:before {
+            content: attr(data-label);
+            display: block;
+            font: 11px/2 monospace;
+            letter-spacing: 0.14em;
+            color: #b7bdc6;
+        }
+        .source-label {
+            display: block;
+            margin: 26px 0 10px;
+            color: var(--tone);
+            letter-spacing: 0.04em;
+        }
+        pre.implementation {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            border-radius: 12px;
+            border-left: 2px solid var(--tone);
+        }
+        #samples details {
+            margin-top: 16px;
+        }
+        #samples summary {
+            cursor: pointer;
+            color: var(--tone);
+            padding: 10px 0;
+        }
+        header a:first-child {
+            display: flex;
+            align-items: center;
+        }
+        header img {
+            margin-right: 8px;
+        }
+        .t-keyword {
+            color: #c4a2ff;
+        }
+        .t-type {
+            color: #63e5d1;
+        }
+        .t-string {
+            color: #ffd397;
+        }
+        .t-number {
+            color: #ffa8b4;
+        }
+        .t-call {
+            color: #77caff;
+        }
+        .t-comment {
+            color: #92a8c5;
+            font-style: italic;
+        }
+        .t-operator {
+            color: #9eb8ff;
+        }
+        .t-module {
+            color: #a0c7ff;
+        }
+    </style>
+    <canvas id="sky" aria-hidden="true"></canvas>
+    <header>
+        <a href="#home"
+            ><img
+                width="32"
+                height="32"
+                alt=""
+                src="../assets/logo_transparent.png"
+            />MLC<b>.</b></a
+        ><a href="#cards">Explore MLC ↘</a>
+    </header>
+    <main>
+        <section class="hero" id="home">
+            <small>THE MLC PROGRAMMING LANGUAGE</small>
+            <figure>
+                <img
+                    src="../assets/logo_transparent.png"
+                    width="1080"
+                    height="1080"
+                    alt="MLC"
+                />
+            </figure>
+            <h1>A systems language for library builders.</h1>
+        </section>
+        <section id="cards">
+            <div class="label">
+                <span>01 — 04　 /　DESIGN PRINCIPLES</span
+                ><span>SELECT A CARD</span>
+            </div>
+            <div class="grid"></div>
+        </section>
+    </main>
+    <article id="detail" hidden>
+        <small></small>
+        <h2 tabindex="-1"></h2>
+        <p></p>
+        <div id="samples"></div>
+        <a href="#cards">← Back to all four</a>
+    </article>
+    <footer>
+        <span>MLC　/　DESIGN STUDY</span
+        ><a href="#cards">Scroll to explore <b>↓</b></a>
+    </footer>
+    <script>
+        function drawStars() {
+            const sky = document.getElementById("sky");
+            const ctx = sky.getContext("2d");
+            const w = innerWidth,
+                h = innerHeight,
+                dpr = Math.min(devicePixelRatio, 2);
+            sky.width = w * dpr;
+            sky.height = h * dpr;
+            ctx.scale(dpr, dpr);
+            let seed = 317;
+            const random = () =>
+                (seed = (seed * 16807) % 2147483647) / 2147483647;
+            for (let i = 0; i < (w * h) / 2800; i++) {
+                const x = random() * w,
+                    y = random() * h,
+                    r = 0.3 + random() ** 4 * 1.05;
+                ctx.globalAlpha = 0.22 + random() * 0.72;
+                if (i % 24 === 0) {
+                    const size = 5 + random() * 6;
+                    const glow = ctx.createRadialGradient(
+                        x,
+                        y,
+                        0,
+                        x,
+                        y,
+                        size * 2,
+                    );
+                    glow.addColorStop(0, "#effaff");
+                    glow.addColorStop(0.16, "#88caff77");
+                    glow.addColorStop(1, "#448aff00");
+                    ctx.fillStyle = glow;
+                    ctx.fillRect(
+                        x - size * 2,
+                        y - size * 2,
+                        size * 4,
+                        size * 4,
+                    );
+                    ctx.fillStyle = "#e0f4ff";
+                    ctx.beginPath();
+                    for (let j = 0; j < 8; j++) {
+                        const a = (j * Math.PI) / 4,
+                            l = j % 2 ? 1 : size;
+                        ctx.lineTo(
+                            x + Math.cos(a) * l * 0.75,
+                            y + Math.sin(a) * l,
+                        );
+                    }
+                    ctx.fill();
+                } else {
+                    ctx.fillStyle = "#e6f2ff";
+                    ctx.beginPath();
+                    ctx.arc(x, y, r, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        }
+        drawStars();
+        addEventListener("resize", drawStars);
+        const ideas = [
+            [
+                "performance",
+                "PERFORMANCE",
+                "Modern toolchains, instant builds, native performance",
+                "Build in parallel. Ship native code.",
+                "MLC builds independent targets in parallel and reuses unchanged work. For release builds, LLVM optimizes across module boundaries with full link-time optimization.",
+                "#65aeff",
+            ],
+            [
+                "library",
+                "LIBRARY",
+                "An unprivileged std—what you see is what you get.",
+                "Use the same tools as the standard library.",
+                "Open the source of format! and lambda. One is a macro. The other is a function that returns a callable unit. Both use language features available to your own libraries.",
+                "#86caff",
+            ],
+            [
+                "safety",
+                "SAFETY",
+                "Safe, but with more than one answer",
+                "Borrow, move, or share through a guard.",
+                "Borrow a value for a quick read. Move it when ownership changes hands. For shared access across threads, a mutex guard keeps the lock held while you borrow the data.",
+                "#8bafff",
+            ],
+            [
+                "metaprogramming",
+                "METAPROGRAMMING",
+                "Multi-stage metaprogramming: ultimate expressiveness.",
+                "Inspect declarations and generate code.",
+                "A driver can generate functions from a declaration. A const function can compute values before the program runs. A macro can inspect arguments and report mistakes at the call site.",
+                "#56d3ff",
+            ],
+        ];
+        const $ = (s) => document.querySelector(s);
+        $(".grid").innerHTML = ideas
+            .map(
+                ([id, en, title, desc, , color], i) =>
+                    '<a class="card" style="--tone:' +
+                    color +
+                    '" href="#' +
+                    id +
+                    '"><div class="top">0' +
+                    (i + 1) +
+                    " / " +
+                    en +
+                    '<span>↗</span></div><div class="icon" aria-hidden="true"><i></i><i></i><i></i></div><h2>' +
+                    title.replace("std", "<code>std</code>") +
+                    "</h2><p>" +
+                    desc +
+                    "</p></a>",
+            )
+            .join("");
+        const demos = [
+            [
+                [
+                    "MLC CLI",
+                    "Create a project, then build it again to see the cache report.",
+                    "mlc init demo\ncd demo\nmlc build\nmlc build\nmlc run",
+                    "Hello, world!",
+                ],
+                [
+                    "Example browser",
+                    "Run mlc example to browse the gallery, or generate a project directly by name.",
+                    "mlc example hello-world -o hello\ncd hello\nmlc run",
+                    "Hello World!",
+                ],
+            ],
+            [
+                [
+                    "fmt · Checked formatting",
+                    "The library checks the placeholder count before the program runs.",
+                    'import std;\n\nfunc main() -> i32 {\n    val text = std::format!("answer={}", 42);\n    std::println!("{}", text.view());\n    return 0;\n}',
+                    "answer=42",
+                ],
+                [
+                    "Lambda · Explicit captures",
+                    "The tuple supplies the first argument. The caller supplies the discount.",
+                    'import std;\n\nfunc main() -> i32 {\n    val price = 200;\n    val after = std::lambda(\n        (base: i32, saving: i32) -> i32 {\n            return base - saving;\n        },\n        std::tuple!(price)\n    );\n    std::println!("{}", after(25));\n    return 0;\n}',
+                    "175",
+                ],
+            ],
+            [
+                [
+                    "NLL · A live borrow",
+                    "The return still reads through view, so writing to x on line 4 conflicts with the borrow.",
+                    "func main() -> i32 {\n    var x = 1;\n    val view = @x;\n    x = 2;\n    return $view;\n}",
+                    "error: [Safe] Access conflicts with a live borrow\n4 |     x = 2;\n  |     ^",
+                ],
+                [
+                    "NLL · After the last use",
+                    "Read the value first. The borrow ends at its last use, even though view is still in scope.",
+                    "func main() -> i32 {\n    var x = 1;\n    val view = @x;\n    val before = $view;\n    x = 2;\n    return x - before - 1;\n}",
+                    "Exit code 0",
+                ],
+                [
+                    "res · One owner, one cleanup",
+                    "This policy treats zero as a valid handle. Moving it transfers responsibility for cleanup. Only the final owner calls close.",
+                    'import std;\n\nresource Handle: i32 {\n    null = -1;\n    deconstruct = close(self);\n}\n\nfunc close(handle: i32) {\n    std::println!("closed={}", handle);\n}\n\nfunc consume(handle: res<Handle>) {\n    // Released on return.\n}\n\nfunc main() -> i32 {\n    anonymous {\n        val original: res<Handle> = 0;\n        consume(original);\n    }\n    return 0;\n}',
+                    "closed=0",
+                ],
+            ],
+            [
+                [
+                    "macro unit · Reusable methods",
+                    "Point supplies the receiver type. The macro generates a method that prints its type name.",
+                    'import std;\nimport std::meta;\n\nunit Point: Describe {\n    pub x: i32;\n    pub y: i32;\n};\n\nmacro<T> func describe!($self) {\n    const name = std::meta::type_name<T>();\n    std::println!("{}", name);\n}\n\nmacro unit Describe {\n    pub func describe($self) = describe!();\n};\n\nfunc main() -> i32 {\n    val point = Point{3, 4};\n    point.describe();\n    return 0;\n}',
+                    "Point",
+                ],
+                [
+                    "const func · Two modules",
+                    "Save these files side by side. The compiler evaluates square in the imported module before main runs.",
+                    '// math.mml\nexport const func square(n: i32) -> i32 {\n    return n * n;\n}\n\n// main.mml\nimport std;\nimport math;\n\nfunc main() -> i32 {\n    const area = math::square(7);\n    std::println!("{}", area);\n    return 0;\n}',
+                    "49",
+                ],
+            ],
+        ];
+        // Verbatim excerpts from packages/std/0.5.2/source/std.
+        const implementations = [
+            [
+                "std/fmt.mml · 83–109",
+                `pre builds a format plan. check validates it, and override lets the library explain a failure. Then static for expands the formatting logic for each argument, choosing the integer path at compile time.`,
+                `export macro func format!(
+    pattern: str,
+    args: std::meta::Args<std::fmt::Display>
+) -> String
+    pre plan = std::fmt::plan::scan_format<(args.count), (str::len(pattern))>(pattern)
+    check plan.valid
+    override {
+        report_format_error(plan.syntax_valid, plan.placeholder_count, args.count);
+    }
+{
+    var output = String::with_capacity(str::len(pattern) + 32);
+    anonymous {
+        var writer = FormatWriter::new(pattern, @mut output);
+        static for arg in args {
+            val kind = writer.current_kind(@plan.kinds);
+            static if std::meta::require_ref_check(arg, std::utils::Integer) {
+                val value = std::meta::auto_call(arg, integer_parts);
+                writer.format(integer_string(value.magnitude, value.negative, kind), @plan.positions, @plan.escapes, plan.escape_count, kind);
+            } else {
+                if kind != 0 { report_radix_type_error(); }
+                writer.format(std::meta::auto_call(arg, format), @plan.positions, @plan.escapes, plan.escape_count, kind);
+            }
+        }
+        writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
+    }
+    return output;
+}`,
+            ],
+            [
+                "std/utils.mml · 8–34",
+                `Lambda stores a function and a tuple. The Call operator expands the tuple into arguments and passes them before the arguments supplied by the caller. In this example, after(25) calls the function with 200 and 25.`,
+                `export generic Callable {
+    generic_operator<Call>;
+}
+
+export unit<F: Callable, C> Lambda {
+    f: F;
+    cap: C;
+}
+
+export func<F: Callable, T: std::meta::Types> lambda(
+    f: 'F,
+    cap: 'std::meta::Tuple<T>
+) -> 'Lambda<F, std::meta::Tuple<T>> {
+    return Lambda::new(f, cap);
+}
+
+Lambda<F, C>::func new(f: 'F, cap: 'C) -> 'Lambda<F, C> {
+    return Lambda { f, cap };
+}
+
+#[operator(Call)]#
+api Lambda<F, C>::func<F: Callable> call(
+    $self,
+    args: std::meta::Args
+) -> std::meta::return_of<F> {
+    return self->f(std::meta::Args(self->cap), args);
+}`,
+            ],
+        ];
+        // Presentation-only lexer. Keep whitespace and original text intact for copying.
+        const mlcTokens =
+            /(?<comment>\/\/[^\n]*)|(?<string>"(?:\\.|[^"\\])*")|(?<keyword>\b(?:import|export|macro|func|unit|resource|return|val|var|const|pre|check|override|anonymous|static|for|in|if|else|pub|api|self|mut|generic|true|false|null)\b)|(?<number>\b\d[\d_]*\b)|(?<module>\b\w+(?=::))|(?<type>\b(?:[A-Z]\w*|[iuf]\d+|str|bool|res)\b)|(?<call>\b[a-z_]\w*!?(?=[(<]))|(?<operator>::|->|[#@$'=!+*<>-])/g;
+        const shellTokens =
+            /(?<call>^(?:mlc|cd)\b)|(?<keyword>\b(?:init|example|run|build)\b)|(?<operator>(?<=\s)-\w+)/gm;
+        function highlight(pre, shell = false) {
+            const source = pre.textContent;
+            pre.replaceChildren();
+            let offset = 0;
+            for (const match of source.matchAll(
+                shell ? shellTokens : mlcTokens,
+            )) {
+                const span = document.createElement("span");
+                span.className =
+                    "t-" +
+                    Object.keys(match.groups).find(
+                        (key) => match.groups[key] !== undefined,
+                    );
+                span.textContent = match[0];
+                pre.append(source.slice(offset, match.index), span);
+                offset = match.index + match[0].length;
+            }
+            pre.append(source.slice(offset));
+            return pre;
+        }
+        function showSamples(item) {
+            const container = $("#samples");
+            container.style.setProperty("--tone", item[5]);
+            container.replaceChildren();
+            for (const [name, description, source, result] of demos[
+                ideas.indexOf(item)
+            ]) {
+                const section = document.createElement("section");
+                const add = (tag, text) => {
+                    const el = document.createElement(tag);
+                    el.textContent = text;
+                    section.append(el);
+                    return el;
+                };
+                add("h3", name);
+                add("p", description);
+                let example = section;
+                if (item[0] === "library") {
+                    const [path, note, body] =
+                        implementations[container.children.length];
+                    add("small", "MLC 0.5.2  /  " + path).className =
+                        "source-label";
+                    highlight(add("pre", body)).className = "implementation";
+                    add("p", note);
+                    example = add("details", "");
+                    const summary = document.createElement("summary");
+                    summary.textContent = "Show usage and output";
+                    example.append(summary);
+                }
+                example.append(
+                    highlight(add("pre", source), item[0] === "performance"),
+                );
+                const out = add("pre", result);
+                const error = result.startsWith("error:");
+                out.className = error ? "result error" : "result";
+                out.dataset.label = error ? "COMPILER DIAGNOSTIC" : "RESULT";
+                example.append(out);
+                container.append(section);
+            }
+        }
+        function route() {
+            const id = location.hash.slice(1),
+                item = ideas.find((x) => x[0] === id);
+            $("main").hidden = !!item;
+            $("#detail").hidden = !item;
+            $("footer a").style.visibility =
+                item || id === "cards" ? "hidden" : "visible";
+            if (item) {
+                $("#detail small").textContent = item[1];
+                $("#detail small").style.color = item[5];
+                $("#detail h2").innerHTML = item[2].replace(
+                    "std",
+                    "<code>std</code>",
+                );
+                $("#detail p").textContent = item[4];
+                showSamples(item);
+                scrollTo({ top: 0, behavior: "instant" });
+                $("#detail h2").focus({ preventScroll: true });
+            } else if (id === "cards")
+                $("#cards").scrollIntoView({ behavior: "instant" });
+            else scrollTo({ top: 0, behavior: "instant" });
+        }
+        addEventListener("scroll", () => {
+            $("footer a").style.visibility =
+                $("main").hidden || scrollY > 80 ? "hidden" : "visible";
+        });
+        addEventListener("hashchange", route);
+        route();
+    </script>
+</html>

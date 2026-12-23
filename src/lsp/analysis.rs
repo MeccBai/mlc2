@@ -112,50 +112,29 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
         }
     }
     paths.resolve_index_packages()?;
-    let mut discovered = BuildPlan::discover_with_paths(&entry, &paths);
-    // A non-entry module has no Requires of its own. Even a successful
-    // standalone lookup may have picked up a same-named provider source.
-    let uses_inject = |plan: &BuildPlan| {
-        plan.targets.iter().any(|t| {
-            let TargetInput::Source { module, .. } = &t.input else {
-                return false;
+    // Resolve non-entry modules in their consumer's context, including ordinary
+    // targets. A successful isolated lookup need not select the same package.
+    if target.is_none() && let Some(project) = &project {
+        for candidate in &project.project.targets {
+            let Ok(mut owner) = PathResolver::new(&exe, root, Some(&candidate.name), &global) else {
+                continue;
             };
-            module
-                .iter()
-                .any(|(item, _)| matches!(item, TempGlobalStmt::Inject(_)))
-        })
-    };
-    let strict_project = project
-        .as_ref()
-        .is_some_and(|p| p.project.targets.iter().any(|t| t.strict));
-    if target.is_none() && (strict_project || discovered.as_ref().map_or(true, uses_inject)) {
-        let owning = project.as_ref().and_then(|p| {
-            p.project.targets.iter().find_map(|t| {
-                if !t.strict
-                    && !t
-                        .requires
-                        .iter()
-                        .any(|r| r.kind == mlc_builder::packages::PackageType::Driver)
-                {
-                    return None;
-                }
-                let mut candidate = PathResolver::new(&exe, root, Some(&t.name), &global).ok()?;
-                candidate.resolve_index_packages().ok()?;
-                let graph =
-                    BuildPlan::discover_with_paths(&t.source_path(root), &candidate).ok()?;
-                graph
-                    .targets
-                    .iter()
-                    .any(|m| m.file == entry)
-                    .then_some(candidate)
-            })
-        });
-        if let Some(owner) = owning {
-            paths = owner;
-            discovered = BuildPlan::discover_with_paths(&entry, &paths);
+            let source = candidate.source_path(root);
+            if source.is_dir() {
+                owner.package_identity = Some((source.clone(), candidate.name.clone()));
+            }
+            if owner.resolve_index_packages().is_err() {
+                continue;
+            }
+            if let Ok(graph) = BuildPlan::discover_with_paths(&source, &owner)
+                && graph.targets.iter().any(|module| module.file == entry)
+            {
+                paths = owner;
+                break;
+            }
         }
     }
-    let mut plan = discovered?;
+    let mut plan = BuildPlan::discover_with_paths(&entry, &paths)?;
     mlc_builder::driver::index::restore(&mut plan, &paths, watch)?;
     let layout = mlc_builder::llvm::IrCompiler::init(&paths.triplet)
         .map_err(|e| e.to_string())?
