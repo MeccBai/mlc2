@@ -1,11 +1,11 @@
-use crate::ast::{AnalyzedAst, Config, config::FileId};
+use crate::ast::{AnalyzedAst, config::FileId};
 use crate::diagnostic::{error::ErrorHandle, warning::WarningHandle};
 
 fn analyze(source: &str, valid: bool) -> AnalyzedAst {
     let tokens = crate::lexer::tokenize(source).unwrap();
     let (module, errors) = crate::parser::parse(&tokens.tokens, source.len());
     assert!(errors.is_empty(), "{errors:?}\n{source}");
-    let config = Config::new(
+    let config = crate::ast::config::GlobalConfig::for_file(
         FileId::new(1),
         vec![],
         String::new(),

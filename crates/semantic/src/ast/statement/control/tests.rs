@@ -22,7 +22,6 @@ use crate::diagnostic::error::{
 use crate::{
     ast::{
         AnalyzedAst, Function,
-        config::Config,
         statement::{MatchPattern, Statement},
     },
     diagnostic::warning::WarningHandle,
@@ -33,7 +32,7 @@ fn compile(source: &str) -> AnalyzedAst {
     let (module, errors) = crate::parser::parse(&lexed.tokens, source.len());
     assert!(errors.is_empty(), "{errors:?}");
     AnalyzedAst::new(
-        Config::new(
+        crate::ast::config::GlobalConfig::for_file(
             crate::ast::config::FileId::new(1),
             Vec::new(),
             String::new(),

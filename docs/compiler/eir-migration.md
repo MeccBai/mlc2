@@ -2,10 +2,10 @@
 
 前端从语法层的 TempExpr 构建带类型的操作数，随后把指令追加到函数的 LinearBody。语句引用表达式的指令范围、结果和源码位置，分支与循环继续由结构化语句表示。
 
-- [构建入口](../../crates/semantic/src/ast/linear/build.rs) 通过 [mlc_expression](../../crates/expression/src/lib.rs) 处理普通表达式和宏展开结果。直接、间接、关联及泛型调用共享已解析的参数类型。内建和函数地址也从这里构建。
-- [绑定初始化](../../crates/semantic/src/ast/statement/variable.rs) 将声明类型传入 EIR，保留数组元素检查、零填充、全局初始化与资源转移。显式赋值在读取完右侧之后才写入目标。
+- [构建入口](../../crates/expression/src/ast/linear/build.rs) 通过 [mlc_expression](../../crates/expression/src/lib.rs) 处理普通表达式和宏展开结果。直接、间接、关联及泛型调用共享已解析的参数类型。内建和函数地址也从这里构建。
+- [绑定初始化](../../crates/statement/src/variable.rs) 将声明类型传入 EIR，保留数组元素检查、零填充、全局初始化与资源转移。显式赋值在读取完右侧之后才写入目标。
 - [常量求值](../../crates/eval/src/value.rs) 通过 materialize 求值。局部常量在 CTFE worker 中可以保留延迟状态，调用方据上下文判断是否需要即时值。
-- [共享操作数](../../crates/semantic/src/ast/operand.rs) 提供字面量与投影。[EIR](../../crates/eir/src/lib.rs) 定义中缀求值顺序，[线性化器](../../crates/eir/src/lower.rs) 将已解析的表达式转换为指令。旧表达式树及 planner 已移除。
+- [共享操作数](../../crates/context/src/ast/operand.rs) 提供字面量与投影。[EIR](../../crates/eir/src/lib.rs) 定义中缀求值顺序，[线性化器](../../crates/eir/src/lower.rs) 将已解析的表达式转换为指令。旧表达式树及 planner 已移除。
 
 ## 取引用与子借用
 

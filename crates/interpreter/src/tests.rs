@@ -1,6 +1,5 @@
 use mlc_semantic::ast::{
-    Config,
-    config::FileId,
+    config::{FileId, GlobalConfig},
     linear::{Callee, ConstantData, OperandInput, OperandSource, Stmt},
     symbols::PackageSymbolTable,
     types::base_type::DataType,
@@ -19,7 +18,7 @@ fn analyze(
     let (module, errors) = mlc_syntax::parser::parse(&lexed.tokens, source.len());
     assert!(errors.is_empty(), "{errors:?}");
     let path = format!("{namespace}.mml");
-    let config = Config::new(
+    let config = GlobalConfig::for_file(
         FileId::from_target(file),
         vec![],
         namespace.into(),

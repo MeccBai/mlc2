@@ -36,6 +36,8 @@ members = [
     "crates/instance",
     "crates/eval",
     "crates/semantic",
+    "crates/context",
+    "crates/statement",
     "crates/core",
     "crates/diagnostic",
     "crates/macros",
@@ -61,6 +63,8 @@ rayon = "1.12"
 mlc_manifest = { path = "crates/manifest" }
 mlc_syntax = { path = "crates/syntax" }
 mlc_type = { path = "crates/type" }
+mlc_context = { path = "crates/context" }
+mlc_statement = { path = "crates/statement" }
 mlc_expression = { path = "crates/expression" }
 mlc_eir = { path = "crates/eir" }
 mlc_gir = { path = "crates/gir" }

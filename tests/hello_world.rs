@@ -13,7 +13,7 @@ use mlc_codegen::IrGenerator;
 use mlc_semantic::{
     ast::{
         AbstractSyntaxTree,
-        config::{Config, FileId},
+        config::{FileId, GlobalConfig as SemanticConfig},
         symbols::PackageSymbolTable,
     },
 };
@@ -48,7 +48,7 @@ fn hello_world_array_printf_compiles_links_runs_and_matches_stdout() {
                 .declarations(),
         };
         let file = target.file.to_string_lossy().into_owned();
-        let mut config = Config::new(
+        let mut config = SemanticConfig::for_file(
             FileId::from_target(id.0),
             vec![],
             target.module_name.clone(),

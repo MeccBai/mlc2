@@ -28,33 +28,14 @@ use crate::lexer::Span;
 use crate::parser::Scope;
 use crate::parser::out::{TempFuncSymbol, TempInterfaceSymbol, TempType, TempVisibility};
 
-pub(crate) mod bindings;
 mod constant;
 pub(crate) mod instantiate;
-mod template;
 pub use instantiate::InstantiationActives;
-pub(crate) use template::TemplateBody;
+pub use mlc_context::ast::function::{
+    FuncBody, FuncSymbol, Interface, InterfaceSymbol, TemplateBody, bindings,
+};
 
 use super::linear::VariableId;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FuncBody {
-    pub span: Span,
-    pub symbol: FuncIndex,
-    pub eir: Result<Arc<super::linear::LinearBody>, super::linear::EirError>,
-    #[cfg(test)]
-    pub body: Vec<Statement>,
-}
-
-pub use mlc_core::signature::{FuncSymbol, InterfaceSymbol};
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Interface {
-    pub span: Span,
-    pub symbol: InterfaceIndex,
-    pub eir: Result<Arc<super::linear::LinearBody>, super::linear::EirError>,
-    #[cfg(test)]
-    pub body: Vec<Statement>,
-}
 
 pub(crate) fn bind_function(
     config: &mut Config,
@@ -177,74 +158,69 @@ pub(crate) fn bind_function(
     )
 }
 
-impl FuncBody {
-    pub fn new(
-        config: &mut Config,
-        index: FuncIndex,
-        prototype: Option<Scope>,
-        symbols: &mut dyn Resolution,
-    ) -> Self {
-        let symbol = symbols.get_function_regular(index).clone();
-        let parameters =
-            bindings::source_parameters(&symbol.params, &symbol.parameter_bindings, None, symbols);
-        let (body, tail) = if let Some(prototype) = prototype {
-            let mut context = bindings::context(
-                config,
-                EnumBool::False(index),
-                &parameters,
-                &symbol.generic_map,
-                &HashMap::new(),
-                symbol.span,
-            );
-            context.register_environment_parameters(&parameters, symbol.environment);
-            let parsed =
-                StatementBuilder::parse_scope_with_tail(config, prototype, symbols, &mut context);
-            bindings::warn_mut_parameters(config, &context, &parameters, symbols);
-            parsed
-        } else {
-            (Vec::new(), None)
-        };
-
-        StatementBuilder::warn_unused(&body, config);
-        Self::checked(index, body, tail, parameters, symbols, config)
-    }
-
-    fn checked(
-        index: FuncIndex,
-        body: Vec<Statement>,
-        tail: Option<Span>,
-        parameters: Vec<VariableId>,
-        symbols: &dyn SymbolLookup,
-        config: &mut Config,
-    ) -> Self {
-        let symbol = symbols.get_function_regular(index);
-        let span = symbol.span;
-        #[cfg(test)]
-        let syntax_body = body.clone();
-        let eir = plan_checked_body(
+pub(crate) fn build_function(
+    config: &mut Config,
+    index: FuncIndex,
+    prototype: Option<Scope>,
+    symbols: &mut dyn Resolution,
+) -> FuncBody {
+    let symbol = symbols.get_function_regular(index).clone();
+    let parameters =
+        bindings::source_parameters(&symbol.params, &symbol.parameter_bindings, None, symbols);
+    let (body, tail) = if let Some(prototype) = prototype {
+        let mut context = bindings::context(
             config,
-            symbols,
-            body,
-            parameters,
-            &symbol.contract,
-            symbol.ret_type,
-            tail.unwrap_or(span),
-        )
-        .and_then(|eir| {
-            Self::check_constants(index, &eir, symbols, config);
-            if config.is_poisoned() {
-                return Err(super::linear::EirError { span });
-            }
-            Ok(eir)
-        });
-        Self {
-            span,
-            symbol: index,
-            eir,
-            #[cfg(test)]
-            body: syntax_body,
+            EnumBool::False(index),
+            &parameters,
+            &symbol.generic_map,
+            &HashMap::new(),
+            symbol.span,
+        );
+        context.register_environment_parameters(&parameters, symbol.environment);
+        let parsed =
+            StatementBuilder::parse_scope_with_tail(config, prototype, symbols, &mut context);
+        bindings::warn_mut_parameters(config, &context, &parameters, symbols);
+        parsed
+    } else {
+        (Vec::new(), None)
+    };
+
+    StatementBuilder::warn_unused(&body, config);
+    checked_function(index, body, tail, parameters, symbols, config)
+}
+
+fn checked_function(
+    index: FuncIndex,
+    body: Vec<Statement>,
+    tail: Option<Span>,
+    parameters: Vec<VariableId>,
+    symbols: &dyn SymbolLookup,
+    config: &mut Config,
+) -> FuncBody {
+    let symbol = symbols.get_function_regular(index);
+    let span = symbol.span;
+    #[cfg(test)]
+    let syntax_body = body.clone();
+    let eir = plan_checked_body(
+        config,
+        symbols,
+        body,
+        parameters,
+        &symbol.contract,
+        symbol.ret_type,
+        tail.unwrap_or(span),
+    )
+    .and_then(|eir| {
+        constant::check_constants(index, &eir, symbols, config);
+        if config.is_poisoned() {
+            return Err(super::linear::EirError { span });
         }
-    }
+        Ok(eir)
+    });
+    let result = FuncBody::new(span, index, eir);
+    #[cfg(test)]
+    let result = result.with_test_body(syntax_body);
+    result
 }
 
 fn receiver_type(
@@ -469,74 +445,69 @@ pub(crate) fn bind_interface(
     )
 }
 
-impl Interface {
-    pub fn new(
-        config: &mut Config,
-        index: InterfaceIndex,
-        prototype: Option<Scope>,
-        symbols: &mut dyn Resolution,
-    ) -> Self {
-        let symbol = symbols.get_interface_regular(index).clone();
-        let receiver = symbol
-            .receiver_type
-            .map(|ty| (ty, symbol.receiver_span.unwrap_or(symbol.span)));
-        let parameters = bindings::source_parameters(
-            &symbol.params,
-            &symbol.parameter_bindings,
-            receiver,
-            symbols,
-        );
-        let (body, tail) = if let Some(prototype) = prototype {
-            let mut context = bindings::context(
-                config,
-                EnumBool::True(index),
-                &parameters,
-                &symbol.generic_map,
-                &HashMap::new(),
-                symbol.span,
-            );
-            context.register_environment_parameters(&parameters, symbol.environment);
-            let parsed =
-                StatementBuilder::parse_scope_with_tail(config, prototype, symbols, &mut context);
-            bindings::warn_mut_parameters(config, &context, &parameters, symbols);
-            parsed
-        } else {
-            (Vec::new(), None)
-        };
-
-        StatementBuilder::warn_unused(&body, config);
-        Self::checked(index, body, tail, parameters, symbols, config)
-    }
-
-    fn checked(
-        index: InterfaceIndex,
-        body: Vec<Statement>,
-        tail: Option<Span>,
-        parameters: Vec<VariableId>,
-        symbols: &dyn SymbolLookup,
-        config: &mut Config,
-    ) -> Self {
-        let symbol = symbols.get_interface_regular(index);
-        let span = symbol.span;
-        #[cfg(test)]
-        let syntax_body = body.clone();
-        let eir = plan_checked_body(
+pub(crate) fn build_interface(
+    config: &mut Config,
+    index: InterfaceIndex,
+    prototype: Option<Scope>,
+    symbols: &mut dyn Resolution,
+) -> Interface {
+    let symbol = symbols.get_interface_regular(index).clone();
+    let receiver = symbol
+        .receiver_type
+        .map(|ty| (ty, symbol.receiver_span.unwrap_or(symbol.span)));
+    let parameters = bindings::source_parameters(
+        &symbol.params,
+        &symbol.parameter_bindings,
+        receiver,
+        symbols,
+    );
+    let (body, tail) = if let Some(prototype) = prototype {
+        let mut context = bindings::context(
             config,
-            symbols,
-            body,
-            parameters,
-            &symbol.contract,
-            symbol.ret_type,
-            tail.unwrap_or(span),
+            EnumBool::True(index),
+            &parameters,
+            &symbol.generic_map,
+            &HashMap::new(),
+            symbol.span,
         );
-        Self {
-            span,
-            symbol: index,
-            eir,
-            #[cfg(test)]
-            body: syntax_body,
-        }
-    }
+        context.register_environment_parameters(&parameters, symbol.environment);
+        let parsed =
+            StatementBuilder::parse_scope_with_tail(config, prototype, symbols, &mut context);
+        bindings::warn_mut_parameters(config, &context, &parameters, symbols);
+        parsed
+    } else {
+        (Vec::new(), None)
+    };
+
+    StatementBuilder::warn_unused(&body, config);
+    checked_interface(index, body, tail, parameters, symbols, config)
+}
+
+fn checked_interface(
+    index: InterfaceIndex,
+    body: Vec<Statement>,
+    tail: Option<Span>,
+    parameters: Vec<VariableId>,
+    symbols: &dyn SymbolLookup,
+    config: &mut Config,
+) -> Interface {
+    let symbol = symbols.get_interface_regular(index);
+    let span = symbol.span;
+    #[cfg(test)]
+    let syntax_body = body.clone();
+    let eir = plan_checked_body(
+        config,
+        symbols,
+        body,
+        parameters,
+        &symbol.contract,
+        symbol.ret_type,
+        tail.unwrap_or(span),
+    );
+    let result = Interface::new(span, index, eir);
+    #[cfg(test)]
+    let result = result.with_test_body(syntax_body);
+    result
 }
 
 fn plan_checked_body(

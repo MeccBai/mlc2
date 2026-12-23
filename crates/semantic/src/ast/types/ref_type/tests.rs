@@ -1,6 +1,7 @@
-use mlc_type::TypeCheck;
 use super::*;
+use crate::ast::ops::*;
 use crate::ast::{config::FileId, symbols::PackageSymbolTable, types::BaseType};
+use mlc_type::TypeCheck;
 
 #[test]
 fn cross_arena_references_compare_types_and_preserve_reference_restrictions() {

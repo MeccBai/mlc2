@@ -10,3 +10,7 @@ mlc_syntax.workspace = true
 mlc_eval.workspace = true
 mlc_type.workspace = true
 mlc_builtin.workspace = true
+mlc_context.workspace = true
+mlc_diagnostic.workspace = true
+mlc_symbols.workspace = true
+mlc_manifest.workspace = true

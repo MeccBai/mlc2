@@ -212,7 +212,7 @@ pub(in crate::ast) fn body(
     let mut slots = Vec::with_capacity(template.slots());
     slots.extend(names.iter().map(|name| context.lookup(name).cloned()));
     slots.resize(template.slots(), None);
-    let returns = StatementBuilder::enclosing_return_type(Some(context), symbols).unwrap();
+    let returns = symbols.enclosing_return_type(Some(context)).unwrap();
     let mut frame = Frame {
         config,
         symbols,

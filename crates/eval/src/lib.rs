@@ -1,5 +1,4 @@
 //! Constant folding over typed EIR data, plus the execution boundary for CTFE.
-use mlc_diagnostic::error::CompileError;
 use mlc_eir::{ConstantData, Model};
 use mlc_syntax::parser::out::Span;
 use mlc_type::BaseType;
@@ -15,10 +14,7 @@ pub use mlc_type::scalar;
 mod value;
 pub use value::{ConstantValue, check_arithmetic, reject_zero_divisor};
 
-pub trait Diagnostics {
-    fn is_poisoned(&self) -> bool;
-    fn submit_error(&mut self, error: CompileError, span: Span);
-}
+pub use mlc_diagnostic::Diagnostics;
 
 pub struct Function<'a, M: Host> {
     pub name: &'a str,

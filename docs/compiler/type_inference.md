@@ -14,12 +14,12 @@ methods, associated functions and aggregate initializers. It delegates recursive
 [generics](../../crates/type/src/infer/generics.rs). [Numeric inference](../../crates/type/src/infer/numeric.rs)
 selects integer targets, checks representability and handles literal widening.
 
-[Symbol resolution](../../crates/semantic/src/ast/symbols/resolver.rs) checks visibility and looks up declarations.
+[Symbol resolution](../../crates/context/src/ast/symbols/resolver.rs) checks visibility and looks up declarations.
 [Type application](../../crates/type/src/application.rs) resolves type syntax
-and requests concrete instances through the [semantic context](../../crates/semantic/src/ast/type_application.rs).
+and requests concrete instances through the [semantic context](../../crates/context/src/ast/type_application.rs).
 The type crate never owns a resolution session or emits diagnostics. The
-[call adapter](../../crates/semantic/src/infer/calls.rs) supplies signatures and
+[call adapter](../../crates/context/src/infer/calls.rs) supplies signatures and
 constraint evidence, then maps failures to source diagnostics.
-[Constant evaluation](../../crates/semantic/src/constant_eval.rs) materializes values during semantic analysis.
+[Constant evaluation](../../crates/context/src/constant_eval.rs) materializes values during semantic analysis.
 The EIR builder supplies source spans and emits the resulting operands. These stages share the
 package type pool and do not maintain a separate inference cache.

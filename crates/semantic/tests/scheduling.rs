@@ -1,11 +1,15 @@
-use mlc_semantic::ast::{AbstractSyntaxTree, Config, config::FileId, symbols::PackageSymbolTable};
 use mlc_diagnostic::{error::ErrorHandle, warning::WarningHandle};
+use mlc_semantic::ast::{
+    AbstractSyntaxTree,
+    config::{FileId, GlobalConfig},
+    symbols::PackageSymbolTable,
+};
 fn ast(id: usize, name: &str, source: &str) -> AbstractSyntaxTree {
     let lexed = mlc_semantic::lexer::tokenize(source).unwrap();
     let (module, errors) = mlc_semantic::parser::parse(&lexed.tokens, source.len());
     assert!(errors.is_empty(), "{errors:?}");
     AbstractSyntaxTree::new(
-        Config::new(
+        GlobalConfig::for_file(
             FileId::new(id),
             Vec::new(),
             name.into(),

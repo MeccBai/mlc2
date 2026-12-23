@@ -17,6 +17,9 @@ pub trait Symbol: Copy + Eq {
 pub trait FileConfig: Clone {
     fn file_id(&self) -> FileId;
     fn symbol_prefix(&self) -> String;
+    fn symbol_name(&self, name: &str) -> String {
+        crate::SymbolName::member(&self.symbol_prefix(), name)
+    }
 }
 pub trait Module {
     type Symbol: Symbol;

@@ -10,9 +10,9 @@ pub trait StatementModel: Model {
     type Recipe: Clone + std::fmt::Debug + Eq;
 }
 #[derive(Debug, PartialEq, Eq)]
-pub struct ResultSlot<M: StatementModel> {
+pub struct ResultSlot {
     pub expected: Option<TypeIndex>,
-    pub binding: std::sync::OnceLock<Arc<Binding<M>>>,
+    pub binding: std::sync::OnceLock<Arc<Binding>>,
     pub span: out::Span,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,10 +73,10 @@ pub enum Statement<M: StatementModel> {
     /// A source statement boundary retained for debug builds only.
     SourcePosition(out::Span),
     VariantMatch(VariantMatch<M>),
-    VariableDecl(Arc<Binding<M>>, OperandInput<M>),
+    VariableDecl(Arc<Binding>, OperandInput<M>),
     /// The place and the assignment share a single source statement lifetime.
-    Initialize(Arc<Binding<M>>, OperandInput<M>, M::Recipe),
-    CompoundPlace(Arc<Binding<M>>, OperandInput<M>),
+    Initialize(Arc<Binding>, OperandInput<M>, M::Recipe),
+    CompoundPlace(Arc<Binding>, OperandInput<M>),
     Assignment(Assignment<M>),
     IfBlock(IfStatement<M>),
     WhileBlock(WhileStatement<M>),
@@ -96,6 +96,6 @@ pub struct VariantMatch<M: StatementModel> {
     pub owned: bool,
     pub value: OperandInput<M>,
     pub owner: TypeIndex,
-    pub branches: Vec<(usize, Arc<Binding<M>>, Vec<Statement<M>>)>,
+    pub branches: Vec<(usize, Arc<Binding>, Vec<Statement<M>>)>,
     pub default: Option<Vec<Statement<M>>>,
 }

@@ -1,6 +1,6 @@
 use super::*;
 use mlc_semantic::ast::{
-    AbstractSyntaxTree, Config, Function, TypeIndex, config::FileId, symbols::PackageSymbolTable,
+    AbstractSyntaxTree, Function, TypeIndex, config::{FileId, GlobalConfig}, symbols::PackageSymbolTable,
 };
 use mlc_diagnostic::{error::ErrorHandle, warning::WarningHandle};
 
@@ -8,7 +8,7 @@ fn analyze(source: &str) -> Result<LinearBody, SafetyError> {
     let tokens = mlc_syntax::lexer::tokenize(source).unwrap();
     let (module, errors) = mlc_syntax::parser::parse(&tokens.tokens, source.len());
     assert!(errors.is_empty(), "{errors:?}");
-    let config = Config::new(
+    let config = GlobalConfig::for_file(
         FileId::from_target(0),
         vec![],
         String::new(),
@@ -20,7 +20,7 @@ fn analyze(source: &str) -> Result<LinearBody, SafetyError> {
     let mut symbols = PackageSymbolTable::new();
     if source.contains("import std::mem;") {
         let builtin = mlc_semantic::ast::builtins::BuiltinModule::Mem;
-        let mut config = Config::new(
+        let mut config = GlobalConfig::for_file(
             FileId::from_target(1),
             vec![],
             builtin.name().into(),

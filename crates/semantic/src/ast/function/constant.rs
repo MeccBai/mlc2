@@ -1,4 +1,3 @@
-use super::FuncBody;
 use crate::ast::symbols::SymbolLookup;
 use crate::ast::{
     Config, TypeIndex,
@@ -76,56 +75,49 @@ fn report(result: Result<(), Failure>, config: &mut Config) -> bool {
     }
 }
 
-impl FuncBody {
-    #[cfg(test)]
-    pub fn constant_check(&self, symbols: &dyn SymbolLookup, config: &mut Config) -> bool {
-        Self::check_constants(self.symbol, self.eir.as_deref().unwrap(), symbols, config)
+pub(super) fn check_constants(
+    index: crate::ast::FuncIndex,
+    body: &LinearBody,
+    symbols: &dyn SymbolLookup,
+    config: &mut Config,
+) -> bool {
+    use crate::ast::attribute::FuncAttribute;
+
+    let symbol = symbols.get_function_regular(index);
+    if !symbol.constant {
+        return true;
     }
-
-    pub(super) fn check_constants(
-        index: crate::ast::FuncIndex,
-        body: &LinearBody,
-        symbols: &dyn SymbolLookup,
-        config: &mut Config,
-    ) -> bool {
-        use crate::ast::attribute::FuncAttribute;
-
-        let symbol = symbols.get_function_regular(index);
-        if !symbol.constant {
-            return true;
-        }
-        if !report(validate_boundary(symbol, symbols, symbol.span), config) {
-            return false;
-        }
-        if let Some(span) = body.mutable_global_span() {
-            return report(
-                Err((
-                    "const functions cannot access global val bindings".into(),
-                    span,
-                )),
-                config,
-            );
-        }
-        for call in body.calls() {
-            let (callee, span) = (call.callee, call.span);
-            let attributes = match callee {
-                Callee::Function(index) => &symbols.get_function_regular(*index).attributes,
-                Callee::Interface(index) => &symbols.get_interface_regular(*index).attributes,
-                Callee::Builtin(_) => continue,
-                Callee::Indirect { .. } => {
-                    return report(
-                        Err(("const functions cannot make indirect calls".into(), span)),
-                        config,
-                    );
-                }
-            };
-            if attributes.iter().any(FuncAttribute::uses_c_abi) {
+    if !report(validate_boundary(symbol, symbols, symbol.span), config) {
+        return false;
+    }
+    if let Some(span) = body.mutable_global_span() {
+        return report(
+            Err((
+                "const functions cannot access global val bindings".into(),
+                span,
+            )),
+            config,
+        );
+    }
+    for call in body.calls() {
+        let (callee, span) = (call.callee, call.span);
+        let attributes = match callee {
+            Callee::Function(index) => &symbols.get_function_regular(*index).attributes,
+            Callee::Interface(index) => &symbols.get_interface_regular(*index).attributes,
+            Callee::Builtin(_) => continue,
+            Callee::Indirect { .. } => {
                 return report(
-                    Err(("const functions cannot call C functions".into(), span)),
+                    Err(("const functions cannot make indirect calls".into(), span)),
                     config,
                 );
             }
+        };
+        if attributes.iter().any(FuncAttribute::uses_c_abi) {
+            return report(
+                Err(("const functions cannot call C functions".into(), span)),
+                config,
+            );
         }
-        true
     }
+    true
 }

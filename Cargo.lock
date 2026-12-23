@@ -746,6 +746,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mlc_context"
+version = "0.5.3"
+dependencies = [
+ "blake3",
+ "mlc_builtin",
+ "mlc_core",
+ "mlc_diagnostic",
+ "mlc_eir",
+ "mlc_eval",
+ "mlc_gir",
+ "mlc_instance",
+ "mlc_symbols",
+ "mlc_syntax",
+ "mlc_type",
+ "serde",
+]
+
+[[package]]
 name = "mlc_core"
 version = "0.5.3"
 dependencies = [
@@ -813,9 +831,13 @@ name = "mlc_expression"
 version = "0.5.3"
 dependencies = [
  "mlc_builtin",
+ "mlc_context",
  "mlc_core",
+ "mlc_diagnostic",
  "mlc_eir",
  "mlc_eval",
+ "mlc_manifest",
+ "mlc_symbols",
  "mlc_syntax",
  "mlc_type",
 ]
@@ -895,29 +917,38 @@ dependencies = [
 name = "mlc_semantic"
 version = "0.5.3"
 dependencies = [
- "blake3",
- "mlc_builtin",
+ "mlc_context",
  "mlc_core",
  "mlc_diagnostic",
- "mlc_eir",
- "mlc_eval",
  "mlc_expression",
  "mlc_gir",
  "mlc_instance",
  "mlc_manifest",
+ "mlc_statement",
  "mlc_symbols",
  "mlc_syntax",
  "mlc_type",
  "rayon",
- "serde",
- "serde_json",
+]
+
+[[package]]
+name = "mlc_statement"
+version = "0.5.3"
+dependencies = [
+ "mlc_diagnostic",
+ "mlc_expression",
+ "mlc_syntax",
 ]
 
 [[package]]
 name = "mlc_symbols"
 version = "0.5.3"
 dependencies = [
+ "blake3",
  "mlc_core",
+ "mlc_diagnostic",
+ "mlc_gir",
+ "mlc_instance",
  "mlc_syntax",
 ]
 

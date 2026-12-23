@@ -1,15 +1,18 @@
 use super::*;
+use crate::ast::{Config, GenericIndex};
 use crate::ast::{
     symbols::SymbolTable,
     types::{base_type::DataType, pack},
 };
+use crate::diagnostic::error::{CompileError, IllegalUseError, ResolveError};
 use crate::diagnostic::{
     error::{ErrorHandle, ErrorInfo},
     warning::WarningHandle,
 };
+use std::collections::HashMap;
 
 fn config() -> Config {
-    Config::new(
+    crate::ast::config::GlobalConfig::for_file(
         crate::ast::config::FileId::new(1),
         Vec::new(),
         String::new(),

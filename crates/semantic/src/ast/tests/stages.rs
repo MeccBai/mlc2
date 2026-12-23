@@ -1,9 +1,7 @@
 use crate::ast::config::FileId;
 use crate::ast::ops::*;
 use crate::ast::symbols::PackageSymbolTable;
-use crate::ast::{
-    AbstractSyntaxTree, ExportSymbol, arena::FuncIndex, config::Config, types::base_type::DataType,
-};
+use crate::ast::{AbstractSyntaxTree, ExportSymbol, arena::FuncIndex, types::base_type::DataType};
 use crate::diagnostic::error::ErrorHandle;
 use crate::diagnostic::warning::WarningHandle;
 use mlc_type::CompileType::Enum;
@@ -14,7 +12,7 @@ fn ast(id: usize, name: &str, source: &str) -> AbstractSyntaxTree {
     let (module, errors) = crate::parser::parse(&lexed.tokens, source.len());
     assert!(errors.is_empty(), "{errors:?}");
     AbstractSyntaxTree::new(
-        Config::new(
+        crate::ast::config::GlobalConfig::for_file(
             FileId::new(id),
             Vec::new(),
             name.into(),

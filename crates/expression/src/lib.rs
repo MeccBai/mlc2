@@ -234,3 +234,8 @@ pub fn resolve<T: Copy, V>(
         } => host.auto_call(*value, method, argument_owner, span),
     }
 }
+
+pub use mlc_context::{constant_eval, infer};
+use mlc_diagnostic as diagnostic;
+pub use mlc_syntax::{lexer, parser};
+pub mod ast;

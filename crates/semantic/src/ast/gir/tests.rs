@@ -12,7 +12,7 @@ fn parse(source: &str) -> TempModule {
 }
 
 fn analyze(source: &str) -> AnalyzedAst {
-    let config = Config::new(
+    let config = crate::ast::config::GlobalConfig::for_file(
         FileId::new(1),
         Vec::new(),
         String::new(),

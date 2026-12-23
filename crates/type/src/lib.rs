@@ -12,3 +12,4 @@ mod layout;
 pub use layout::{TypeLayout, UnitLayout, VariantLayout};
 mod operations;
 pub use operations::{TypeGeometry, TypeOps, UnitGeometry};
+pub mod projection;

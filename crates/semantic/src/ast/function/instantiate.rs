@@ -4,7 +4,6 @@ use crate::ast::symbols::Resolution;
 use crate::ast::symbols::SymbolLookup;
 use std::collections::HashMap;
 
-use super::{FuncBody, Interface};
 use crate::ast::{
     GenericIndex, TypeIndex,
     arena::{FuncIndex, InterfaceIndex},
@@ -331,7 +330,7 @@ impl FunctionInstantiation for FuncIndex {
             .attributes
             .contains(&crate::ast::attribute::FuncAttribute::NoWarning);
         let body = config.with_warning_scope(suppressed, |config| {
-            FuncBody::instantiation(config, index, self, params, symbols, actives, span)
+            body::instantiate_function(config, index, self, params, symbols, actives, span)
         });
         actives.remove(&key);
         if config.is_poisoned() {
@@ -498,7 +497,7 @@ impl InterfaceInstantiation for InterfaceIndex {
             .attributes
             .contains(&crate::ast::attribute::FuncAttribute::NoWarning);
         let body = config.with_warning_scope(suppressed, |config| {
-            Interface::instantiation(config, index, self, params, symbols, actives, span)
+            body::instantiate_interface(config, index, self, params, symbols, actives, span)
         });
         actives.remove(&key);
         if config.is_poisoned() {

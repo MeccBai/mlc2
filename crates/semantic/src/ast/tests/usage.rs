@@ -2,6 +2,27 @@ use super::build;
 use crate::diagnostic::warning::Warning;
 
 #[test]
+fn expression_branch_keeps_the_enclosing_return_type_and_warns_once() {
+    let source = r#"
+union Input = i32 ? str;
+union Output = bool ? str;
+func convert(x:Input, ready:bool)->Output {
+    val ok = if ready {
+        val unused = 1;
+        val n = x?;
+        n == 42
+    } else { false };
+    return Output{ok};
+}"#;
+    let ast = super::valid(source);
+    let warnings = &ast.config.warning_handle().warnings;
+    assert_eq!(warnings.len(), 1);
+    let info = warnings.iter().next().unwrap();
+    assert!(matches!(&info.warning, Warning::UnusedVariable { name } if name == "unused"));
+    assert_eq!(&source[info.span.start..info.span.end], "unused");
+}
+
+#[test]
 fn unused_union_binding_is_reported_once_across_arms() {
     let ast = super::valid(
         "union U = i32 | bool; func main(){val x=U{1}; match (p=@x) { i32=>{}, bool=>{} }}",

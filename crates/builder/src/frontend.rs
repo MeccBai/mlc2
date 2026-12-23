@@ -4,7 +4,7 @@ use crate::eir;
 use crate::plan::{BuildPlan, TargetIndex, TargetInput};
 use mlc_semantic::ast::{
     AbstractSyntaxTree, Function,
-    config::{Config, FileId, TargetLayout},
+    config::{Config, FileId, GlobalConfig, TargetLayout},
     linear::Callable,
     symbols::PackageSymbolTable,
 };
@@ -84,7 +84,7 @@ impl<'a> Pipeline<'a> {
     ) -> AbstractSyntaxTree {
         let target = &self.plan.targets[id.0];
         let owner = FileId::from_target(id.0);
-        let mut config = Config::new(
+        let mut config = GlobalConfig::for_file(
             owner,
             vec![],
             target.module_name.clone(),

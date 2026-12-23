@@ -1,3 +1,4 @@
+use mlc_diagnostic::{error, warning};
 use mlc_manifest::SOURCE_SUFFIX;
 
 use super::*;
@@ -82,7 +83,7 @@ fn recursive_units_share_a_monotonic_file_id_allocator() {
 
 #[test]
 fn file_identity_is_explicit_and_survives_cloning() {
-    let config = Config::new(
+    let config = GlobalConfig::for_file(
         FileId::from_target(7),
         Vec::new(),
         "unit".into(),
@@ -97,7 +98,7 @@ fn file_identity_is_explicit_and_survives_cloning() {
 
 #[test]
 fn source_line_table_is_shared_by_config_clones() {
-    let mut config = Config::new(
+    let mut config = GlobalConfig::for_file(
         FileId::from_target(1),
         vec![],
         "sample".into(),
@@ -133,10 +134,13 @@ fn workers_share_the_session_and_keep_their_snapshot() {
     let mut owner = sample_config();
     owner.set_release_build(true);
     let worker = owner.worker();
-    assert!(Arc::ptr_eq(&owner.session, &worker.session));
+    assert!(std::ptr::eq(owner.current_file(), worker.current_file()));
+    assert!(std::ptr::eq(owner.lowering(), worker.lowering()));
+    assert_eq!(owner, owner.clone());
     owner.set_release_build(false);
     owner.set_ctfe_worker(true);
-    assert!(!Arc::ptr_eq(&owner.session, &worker.session));
+    assert!(!std::ptr::eq(owner.current_file(), worker.current_file()));
+    assert!(std::ptr::eq(owner.lowering(), worker.lowering()));
     assert!(worker.release_build());
     assert!(!worker.ctfe_worker());
     assert_eq!(worker.symbol_name("entry"), "std::sample::entry");
@@ -151,19 +155,19 @@ fn worker_merge_does_not_publish_analysis_or_evaluation_state() {
     assert_eq!(worker.next_result(), 3);
     worker.set_suppress_pointer_warning(true);
     worker.replace_diagnostic_file(Some("macro.mml".into()));
-    assert!(Arc::ptr_eq(
-        &owner.evaluation.arguments,
-        &worker.evaluation.arguments
+    assert!(std::ptr::eq(
+        owner.const_arguments(),
+        worker.const_arguments()
     ));
     worker.with_arguments(Default::default(), |local| {
-        assert!(!Arc::ptr_eq(
-            &owner.evaluation.arguments,
-            &local.evaluation.arguments
+        assert!(!std::ptr::eq(
+            owner.const_arguments(),
+            local.const_arguments()
         ));
     });
-    assert!(Arc::ptr_eq(
-        &owner.evaluation.arguments,
-        &worker.evaluation.arguments
+    assert!(std::ptr::eq(
+        owner.const_arguments(),
+        worker.const_arguments()
     ));
     owner.merge_worker(worker);
     assert_eq!(owner.next_result(), 2);

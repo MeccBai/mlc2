@@ -16,20 +16,7 @@ pub(super) mod verify;
 pub(super) use body::body;
 pub(crate) use mlc_gir::Body;
 
-pub(super) fn substitute(
-    config: &mut Config,
-    ty: TypeIndex,
-    params: &HashMap<GenericIndex, TypeIndex>,
-    symbols: &mut dyn Resolution,
-    actives: &InstantiationActives,
-    span: Span,
-) -> Option<TypeIndex> {
-    if ty.is_empty() {
-        Some(ty)
-    } else {
-        ty.instantiation(config, params, symbols, Some(actives), span)
-    }
-}
+pub(super) use mlc_context::ast::substitute::substitute;
 
 pub(super) fn signature(
     config: &mut Config,

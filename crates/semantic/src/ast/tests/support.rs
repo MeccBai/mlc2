@@ -36,7 +36,7 @@ impl AnalyzedAst {
             };
             if let Some(builtin) = crate::ast::builtins::BuiltinModule::for_import(import.path()) {
                 let builtin_id = super::super::config::FileId::new(id.index() + imports.len() + 1);
-                let mut builtin_config = Config::new(
+                let mut builtin_config = crate::ast::config::GlobalConfig::for_file(
                     builtin_id,
                     vec![],
                     builtin.name().into(),
@@ -62,7 +62,7 @@ impl AnalyzedAst {
         Self {
             config: ast.config,
             body: ast.body,
-            symbols: package.take_file(id),
+            symbols: package.arenas.remove(id).expect("registered test file"),
         }
     }
 }

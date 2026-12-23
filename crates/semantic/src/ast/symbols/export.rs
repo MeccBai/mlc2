@@ -4,20 +4,7 @@ use crate::ast::symbols::PackageSymbolTable;
 use crate::ast::{Config, FuncIndex, TypeIndex, generic::UnitIndex};
 use std::collections::{HashMap, HashSet};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExportSymbol {
-    Capability(crate::ast::GenericIndex),
-    Type(TypeIndex),
-    GenericUnit(UnitIndex),
-    Function {
-        index: FuncIndex,
-        generic: bool,
-    },
-    Interface {
-        index: InterfaceIndex,
-        generic: bool,
-    },
-}
+pub use mlc_symbols::ExportSymbol;
 
 pub type ExportTable = mlc_symbols::ExportTable<ExportSymbol>;
 pub(crate) fn collect(

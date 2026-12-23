@@ -1,4 +1,4 @@
-use crate::ast::{AnalyzedAst, Config, config::FileId};
+use crate::ast::{AnalyzedAst, config::FileId};
 use crate::diagnostic::{error::ErrorHandle, warning::WarningHandle};
 
 /// None of the templates here is instantiated.
@@ -6,7 +6,7 @@ fn check(src: &str, expected: Option<&str>) {
     let tokens = crate::lexer::tokenize(src).unwrap();
     let (module, errors) = crate::parser::parse(&tokens.tokens, src.len());
     assert!(errors.is_empty(), "{src}\n{errors:?}");
-    let config = Config::new(
+    let config = crate::ast::config::GlobalConfig::for_file(
         FileId::new(1),
         vec![],
         String::new(),

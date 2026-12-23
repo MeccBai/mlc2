@@ -1,6 +1,6 @@
 use crate::ast::{
     AbstractSyntaxTree,
-    config::{Config, FileId},
+    config::FileId,
     statement::Statement,
     symbols::{ExportSymbol, PackageSymbolTable, Resolution, ResolveContext, ResolveScope},
     types::{CompileType, resolve_type},
@@ -34,7 +34,7 @@ fn ast_with_imports(
     )
     .unwrap();
     AbstractSyntaxTree::new(
-        Config::new(
+        crate::ast::config::GlobalConfig::for_file(
             FileId::new(id),
             vec![],
             module.into(),

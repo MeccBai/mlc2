@@ -1,8 +1,9 @@
 use super::*;
-use crate::ast::Config;
+use crate::ast::{FuncIndex, GenericIndex, statement::Binding, symbols::EnumBool};
 use crate::ast::{symbols::SymbolTable, types::base_type::DataType};
 use crate::diagnostic::error::ErrorHandle;
 use crate::diagnostic::warning::WarningHandle;
+use std::sync::Arc;
 
 #[test]
 fn shared_binding_counts_reads_from_each_worker() {
@@ -32,7 +33,7 @@ fn variable(name: &str) -> Arc<Binding> {
 
 #[test]
 fn shadowing_is_rejected_and_existing_binding_survives() {
-    let mut config = Config::new(
+    let mut config = crate::ast::config::GlobalConfig::for_file(
         crate::ast::config::FileId::new(1),
         Vec::new(),
         String::new(),
@@ -60,7 +61,7 @@ fn shadowing_is_rejected_and_existing_binding_survives() {
 
 #[test]
 fn lookup_includes_receiver_generics_and_parameters_and_blocks_shadowing() {
-    let mut config = Config::new(
+    let mut config = crate::ast::config::GlobalConfig::for_file(
         crate::ast::config::FileId::new(1),
         Vec::new(),
         String::new(),
@@ -103,49 +104,4 @@ fn duplicate_does_not_replace_binding_or_change_cleanup_order() {
             .collect::<Vec<_>>(),
         vec!["second", "first"]
     );
-}
-#[test]
-fn scope_stack_retains_nearest_loop_and_restores_parent() {
-    use super::SupperScopeType;
-    let mut context = super::StatementContext::new(crate::ast::symbols::EnumBool::False(
-        crate::ast::arena::FuncIndex::empty(),
-    ));
-    assert_eq!(context.flow.current_scope, (0, SupperScopeType::Function));
-    assert_eq!(context.loop_scope(), None);
-    context.push_scope(SupperScopeType::For);
-    let outer = context.flow.current_scope;
-    context.push_scope(SupperScopeType::If);
-    context.push_frame();
-    assert_eq!(context.loop_scope(), Some(outer));
-    context.push_scope(SupperScopeType::While);
-    let inner = context.flow.current_scope;
-    context.push_scope(SupperScopeType::Match);
-    assert_eq!(context.loop_scope(), Some(inner));
-    context.pop_frame();
-    context.pop_frame();
-    assert_eq!(context.loop_scope(), Some(outer));
-    context.pop_frame();
-    context.pop_frame();
-    context.pop_frame();
-    assert_eq!(context.flow.current_scope, (0, SupperScopeType::Function));
-    assert_eq!(context.loop_scope(), None);
-    assert!(context.pop_frame().is_none());
-}
-
-#[test]
-fn nested_body_forks_scope_and_environment_without_mutating_parent() {
-    let parent = StatementContext::new(EnumBool::False(FuncIndex::empty()));
-    let view: &dyn StatementView = &parent;
-    let mut child = StatementContext::fork_from(Some(view));
-    assert!(child.enter_environment());
-    assert!(!child.enter_environment());
-    let item = variable("item");
-    child.bind_environment("item".to_owned(), item.clone());
-    let scope: &mut dyn StatementScope = &mut child;
-    scope.push_scope(SupperScopeType::While);
-    assert_eq!(scope.loop_scope(), Some((1, SupperScopeType::While)));
-    assert!(Arc::ptr_eq(scope.environment("item").unwrap(), &item));
-    assert_eq!(view.loop_scope(), None);
-    assert!(!view.in_environment());
-    assert!(view.environment("item").is_none());
 }

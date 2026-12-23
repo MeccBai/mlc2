@@ -1,12 +1,14 @@
 use super::*;
 use crate::ast::config::{Config, FileId};
+use crate::diagnostic::warning::Warning;
 use crate::diagnostic::{
     error::ErrorHandle,
     warning::{WarningHandle, WarningInfo},
 };
+use std::collections::HashSet;
 
 fn config() -> Config {
-    Config::new(
+    crate::ast::config::GlobalConfig::for_file(
         FileId::new(1),
         vec![],
         "test".into(),

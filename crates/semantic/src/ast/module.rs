@@ -118,7 +118,7 @@ impl AbstractSyntaxTree {
         let ordered = declarations.source_order();
         let symbols = package.file_mut(id).expect("registered file");
         symbols.types.layout = self.config.target_layout();
-        symbols.collect_names(&mut self.config, ordered.into_iter());
+        symbols::collect_names(symbols, &mut self.config, ordered.into_iter());
         if self.config.is_poisoned() {
             return;
         }

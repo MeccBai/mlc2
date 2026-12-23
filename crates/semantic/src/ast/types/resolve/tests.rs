@@ -3,12 +3,20 @@ use crate::ast::ops::*;
 use crate::ast::{
     AnalyzedAst, arena::FuncIndex, generic::GenericParameter, symbols::EnumBool, types::ValueType,
 };
+use crate::ast::{Config, TypeIndex};
+use crate::ast::{
+    symbol_name::SymbolName,
+    symbols::{StatementContext, SymbolTable},
+    types::CompileType,
+};
 use crate::diagnostic::error::ErrorHandle;
 use crate::diagnostic::warning::WarningHandle;
 use crate::parser::out::TempPath;
+use crate::parser::out::{Spanned, TempType};
+use std::collections::HashMap;
 
 fn config() -> Config {
-    Config::new(
+    crate::ast::config::GlobalConfig::for_file(
         crate::ast::config::FileId::new(1),
         Vec::new(),
         String::new(),

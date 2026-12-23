@@ -7,12 +7,14 @@
 | `mlc_builtin` | `crates/builtin` | 内建模块注册、符号声明、调用与原子操作检查、动态分发表、操作权限与文档 |
 | `mlc_type` | `crates/type` | 类型推断、类型应用、兼容性、标量转换与递归布局计算 |
 | `mlc_gir` | `crates/gir` | 泛型体绑定与解释、约束验证、能力求解与实例证明、抽象作用域、移动分析 |
-| `mlc_expression` | `crates/expression` | 表达式遍历、类型传播、调用选择、操作数和常量求值规则、聚合与运算符检查 |
+| `mlc_context` | `crates/context` | 前端共享模型、工作线程配置、类型解析、推断和 CTFE 适配、阶段间回调契约 |
+| `mlc_statement` | `crates/statement` | 语句构造、局部绑定、赋值、分支与迭代、作用域退出和使用检查 |
+| `mlc_expression` | `crates/expression` | 表达式构造与检查、类型传播、调用选择、操作数和常量求值规则、聚合与运算符检查 |
 | `mlc_eir` | `crates/eir` | 线性函数体、表达式线性化、结构化遍历与调用图 |
-| `mlc_symbols` | `crates/symbols` | [名称与接口查询、作用域切换](core_resolution.md)、别名展开、声明冻结 |
+| `mlc_symbols` | `crates/symbols` | [名称与接口查询、作用域切换](core_resolution.md)、别名展开、类型池、声明冻结、语句上下文及并行符号表 |
 | `mlc_instance` | `crates/instance` | 实例身份、抢占与发布、并行任务调度、实例表合并 |
 | `mlc_eval` | `crates/eval` | 常量数据、算术折叠与宿主求值执行器接口 |
-| `mlc_semantic` | `crates/semantic` | 前端入口、工作线程上下文、声明绑定、表达式与语句检查、实例化和 IR 适配 |
+| `mlc_semantic` | `crates/semantic` | 前端入口、模块与声明绑定、实例化、阶段组装和调度 |
 | `mlc_core` | `crates/core` | 类型与索引、Unit 与资源策略、常量、属性、来源契约、函数和方法签名、虚表记录、绑定、表达式和语句数据模型 |
 | `mlc_codegen` | `crates/codegen` | EIR → LLVM IR、ABI 映射与生成诊断 |
 | `mlc_diagnostic` | `crates/diagnostic` | 错误、警告与源位置报告 |
@@ -31,10 +33,13 @@
 下图的箭头由使用方指向直接依赖，省略与语义分析无关的依赖。
 
 ```text
-mlc_semantic → mlc_expression / mlc_builtin / mlc_core / mlc_type / mlc_symbols / mlc_instance / mlc_gir / mlc_eir / mlc_eval
+mlc_semantic → mlc_statement / mlc_expression / mlc_context / mlc_core / mlc_type / mlc_symbols / mlc_instance / mlc_gir
+mlc_statement → mlc_expression / mlc_syntax / mlc_diagnostic
+mlc_context → mlc_symbols / mlc_instance / mlc_gir / mlc_eir / mlc_eval / mlc_type / mlc_builtin / mlc_core / mlc_syntax / mlc_diagnostic
 mlc_eval → mlc_type / mlc_eir
-mlc_type / mlc_symbols / mlc_instance / mlc_gir / mlc_eir → mlc_core
-mlc_expression → mlc_eir / mlc_eval / mlc_type / mlc_builtin / mlc_core / mlc_syntax
+mlc_type / mlc_instance / mlc_gir / mlc_eir → mlc_core
+mlc_symbols → mlc_core / mlc_syntax / mlc_diagnostic / mlc_instance / mlc_gir
+mlc_expression → mlc_context / mlc_symbols / mlc_manifest / mlc_diagnostic / mlc_eir / mlc_eval / mlc_type / mlc_builtin / mlc_core / mlc_syntax
 mlc_builtin → mlc_core / mlc_syntax
 mlc_core → mlc_syntax / mlc_diagnostic
 ```
@@ -45,21 +50,23 @@ mlc_core → mlc_syntax / mlc_diagnostic
 
 [调用选择](../../crates/expression/src/route.rs) 对普通路径只请求一次符号解析，由同一结果判断变量遮蔽、内建、方法和函数。只有可见的模板与期望类型匹配时，才使用该类型推断关联函数的所有者。[方法调用](../../crates/expression/src/interface.rs) 通过查询接口检查接收者、可见性和约束证据。宏参数在调用点的作用域查询。
 
-[操作数](../../crates/expression/src/operand.rs) 同时携带 EIR 来源和可选的常量求值信息。[二元表达式](../../crates/expression/src/binary.rs) 复用类型推断和常量求值器。语义层的[宿主](../../crates/semantic/src/ast/linear/build/host.rs) 提供具体的类型注册、作用域和诊断上下文。
+语句直接调用表达式构造器。`if`、`match` 等表达式内部的语句块通过 [StatementLowering](../../crates/context/src/lib.rs) 回到语句层。[前端入口](../../crates/semantic/src/lib.rs) 为每份配置注入无状态的回调实现，表达式和实例化回调分别由 `ExpressionLowering` 和 `InstanceLowering` 描述。各阶段沿用调用方的符号表和作用域。
+
+[操作数](../../crates/expression/src/operand.rs) 同时携带 EIR 来源和可选的常量求值信息。[二元表达式](../../crates/expression/src/binary.rs) 复用类型推断和常量求值器。表达式层的[宿主](../../crates/expression/src/ast/linear/build/host.rs) 提供具体的类型注册、作用域和诊断上下文。
 
 [内建调用](../../crates/builtin/src/invoke.rs) 检查参数、资源策略和返回类型，[原子操作](../../crates/builtin/src/invoke/atomic.rs) 检查内存序。[表达式降低](../../crates/expression/src/builtin.rs) 根据检查结果准备操作数，折叠可求值的常量并构造 EIR。
 
 [公共内建标识](../../crates/core/src/builtin.rs)供 IR 和内建模块共用。动态分发规则由 [mlc_builtin](../../crates/builtin/src/dispatch.rs) 提供，core 无需依赖内建模块注册表。
 
-[推断器](../../crates/type/src/infer.rs) 通过查询接口读取类型。泛型匹配返回参数绑定或结构化错误。semantic 提供实际符号、补全约束证据、发起实例化并在源码位置提交诊断。类型应用只接受显式声明的资源策略。普通结构体即使因持有资源而需要析构，也仍可直接以类型名使用。
+[推断器](../../crates/type/src/infer.rs) 通过查询接口读取类型。泛型匹配返回参数绑定或结构化错误。mlc_context 提供实际符号、补全约束证据、发起实例化并在源码位置提交诊断。类型应用只接受显式声明的资源策略。普通结构体即使因持有资源而需要析构，也仍可直接以类型名使用。
 
-[类型查询](../../crates/core/src/model.rs) 只提供类型、模板和目标布局。需要调用签名或 unlock 属性的检查使用 [CallLookup](../../crates/semantic/src/ast/linear/lookup.rs)。实际声明索引和名义类型通过 semantic 的 CompilerTypes 与 CompilerModel 绑定。
+[类型查询](../../crates/core/src/model.rs) 只提供类型、模板和目标布局。需要调用签名或 unlock 属性的检查使用 [CallLookup](../../crates/context/src/ast/linear/lookup.rs)。`CompilerTypes` 定义在 `mlc_core`，语义层通过 `CompilerModel` 绑定具体函数体和实例化回调。
 
 定义期由 GIR [校验约束声明](../../crates/gir/src/constraints.rs)，[能力求解器](../../crates/gir/src/solver.rs) 区分所有分支都保证的能力和仅部分分支提供的能力。反向推断只能使用前者。
 
 实例化时，[具体求值器](../../crates/gir/src/evaluate.rs) 对实际类型验证原始约束。[证明环境](../../crates/gir/src/proof.rs) 维护 Self、类型包和关联类型的绑定，合并分支时只保留一致的绑定。GIR 负责[内建谓词](../../crates/gir/src/predicate.rs)和[接口签名匹配](../../crates/gir/src/interface.rs)，包括接收者与引用来源契约。
 
-[语义层适配器](../../crates/semantic/src/ast/capability.rs) 提供定义模块的解析环境、可见方法和关联类型查询，负责具体实例化及诊断。GIR 与 EIR 彼此独立。semantic 完成重载选择并向 [EIR 线性化器](../../crates/eir/src/lower.rs) 提交已解析的操作数。
+[语义层适配器](../../crates/context/src/ast/capability.rs) 提供定义模块的解析环境、可见方法和关联类型查询，负责具体实例化及诊断。GIR 与 EIR 彼此独立。mlc_expression 完成重载选择并向 [EIR 线性化器](../../crates/eir/src/lower.rs) 提交已解析的操作数。
 
 codegen 直接使用 mlc_type。interpreter 和 securer 直接使用 mlc_eir。三个消费方通过 semantic 获取实际符号和语义信息。
 codegen 的开发依赖使用 builder 验证生成的 IR，但 codegen 的生产依赖没有 LLVM。
@@ -95,7 +102,7 @@ LLVM 的链接脚本仅属于 builder。原模块测试跟随模块迁移，pars
 ```powershell
 cargo check --workspace
 cargo test --workspace
-cargo test -p mlc_type -p mlc_gir -p mlc_expression -p mlc_builtin -p mlc_eir -p mlc_syntax -p mlc_symbols -p mlc_instance -p mlc_eval -p mlc_semantic -p mlc_core
+cargo test -p mlc_type -p mlc_gir -p mlc_statement -p mlc_context -p mlc_expression -p mlc_builtin -p mlc_eir -p mlc_syntax -p mlc_symbols -p mlc_instance -p mlc_eval -p mlc_semantic -p mlc_core
 cargo check -p mlc_codegen
 cargo run -p mlc
 ```

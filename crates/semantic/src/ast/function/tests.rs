@@ -5,7 +5,7 @@ use crate::parser::out::TempPath;
 
 #[test]
 fn unknown_interface_owner_reports_owner_span() {
-    let mut config = Config::new(
+    let mut config = crate::ast::config::GlobalConfig::for_file(
         crate::ast::config::FileId::new(1),
         Vec::new(),
         String::new(),

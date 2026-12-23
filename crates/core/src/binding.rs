@@ -1,7 +1,8 @@
 //! Shared variable identity, constants and usage counters.
 use crate::{
-    arena::Index,
-    ir::{ConstantData, Model, VariableId},
+    TypeIndex,
+    constant::ConstantData,
+    ir::{Model, VariableId},
 };
 use mlc_syntax::parser::out;
 use std::sync::{
@@ -87,25 +88,25 @@ impl PartialEq for BindingUsage {
 impl Eq for BindingUsage {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Binding<M: Model> {
-    pub constant: BindingConstant<M>,
+pub struct Binding {
+    pub constant: BindingConstant,
     /// Source references, excluding scope bookkeeping and constant folding.
     pub usage: BindingUsage,
     pub declaration_span: out::Span,
     pub name: String,
-    pub var_type: M::TypeIndex,
+    pub var_type: TypeIndex,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum BindingConstant<M: Model> {
+pub enum BindingConstant {
     #[default]
     Runtime,
     Deferred,
-    Value(ConstantData<M::TypeIndex, M::ConstValue>),
+    Value(ConstantData),
 }
 
-impl<M: Model> BindingConstant<M> {
-    pub fn new(constant: bool, value: Option<ConstantData<M::TypeIndex, M::ConstValue>>) -> Self {
+impl BindingConstant {
+    pub fn new(constant: bool, value: Option<ConstantData>) -> Self {
         match (constant, value) {
             (false, _) => Self::Runtime,
             (true, None) => Self::Deferred,
@@ -114,22 +115,18 @@ impl<M: Model> BindingConstant<M> {
     }
 }
 
-impl<M: Model> Binding<M> {
+impl Binding {
     pub fn is_constant(&self) -> bool {
         !matches!(self.constant, BindingConstant::Runtime)
     }
 
-    pub fn constant_value(&self) -> Option<&ConstantData<M::TypeIndex, M::ConstValue>> {
+    pub fn constant_value(&self) -> Option<&ConstantData> {
         match &self.constant {
             BindingConstant::Value(value) => Some(value),
             _ => None,
         }
     }
-}
-impl<M: Model> Binding<M>
-where
-    M::TypeIndex: Index,
-{
+
     pub fn is_poisoned(&self) -> bool {
         self.var_type.is_empty()
     }
@@ -140,12 +137,12 @@ where
             usage: Default::default(),
             declaration_span: (0..0).into(),
             name: String::new(),
-            var_type: M::TypeIndex::new(crate::FileId::new(usize::MAX), usize::MAX),
+            var_type: TypeIndex::empty(),
         })
     }
 }
-impl<M: Model> From<&Binding<M>> for VariableId<M> {
-    fn from(value: &Binding<M>) -> Self {
+impl<M: Model<TypeIndex = TypeIndex>> From<&Binding> for VariableId<M> {
+    fn from(value: &Binding) -> Self {
         Self {
             name: value.name.clone(),
             ty: value.var_type,

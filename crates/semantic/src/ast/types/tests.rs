@@ -1,12 +1,15 @@
 use super::*;
+use crate::ast::ops::*;
+use crate::ast::{Config, SymbolTable, arena::get_ident};
 use crate::diagnostic::error::{
     CompileError, ErrorHandle, ErrorInfo, IllegalUseError, ResolveError,
 };
 use crate::diagnostic::warning::WarningHandle;
 use crate::parser::out::TempPath;
+use crate::parser::out::TempType;
 
 fn config() -> Config {
-    Config::new(
+    crate::ast::config::GlobalConfig::for_file(
         crate::ast::config::FileId::new(1),
         Vec::new(),
         String::new(),

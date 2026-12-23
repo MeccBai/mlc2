@@ -1,0 +1,46 @@
+//! Callable bodies shared by symbol storage, expression checking and statement lowering.
+use crate::ast::linear::LinearBody;
+#[cfg(feature = "test-bodies")]
+use crate::ast::statement::Statement;
+use mlc_core::{FuncIndex, InterfaceIndex, ir::EirError};
+use mlc_syntax::parser::out::Span;
+use std::sync::Arc;
+
+pub mod bindings;
+pub mod instantiate {
+    pub use mlc_instance::signature::{InstanceIndex, InstanceKey, InstantiationActives, Template};
+}
+pub use instantiate::InstantiationActives;
+pub use mlc_core::signature::{FuncSymbol, InterfaceSymbol};
+mod template;
+pub use template::TemplateBody;
+
+pub type FuncBody = CheckedBody<FuncIndex>;
+pub type Interface = CheckedBody<InterfaceIndex>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckedBody<I> {
+    pub span: Span,
+    pub symbol: I,
+    pub eir: Result<Arc<LinearBody>, EirError>,
+    #[cfg(feature = "test-bodies")]
+    pub body: Vec<Statement>,
+}
+
+impl<I> CheckedBody<I> {
+    pub fn new(span: Span, symbol: I, eir: Result<Arc<LinearBody>, EirError>) -> Self {
+        Self {
+            span,
+            symbol,
+            eir,
+            #[cfg(feature = "test-bodies")]
+            body: Vec::new(),
+        }
+    }
+
+    #[cfg(feature = "test-bodies")]
+    pub fn with_test_body(mut self, body: Vec<Statement>) -> Self {
+        self.body = body;
+        self
+    }
+}

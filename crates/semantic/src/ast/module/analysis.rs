@@ -1,6 +1,7 @@
 use super::*;
-use crate::ast::function::{FuncBody, Interface};
+use crate::ast::function;
 use crate::ast::symbols::SymbolLookup;
+use mlc_symbols::resolution::SymbolLookup as _;
 mod schedule;
 #[derive(Clone)]
 enum Job {
@@ -16,12 +17,18 @@ impl Job {
         };
         let suppressed = attributes.contains(&crate::ast::attribute::FuncAttribute::NoWarning);
         config.with_warning_scope(suppressed, |config| match self {
-            Self::Function(id, scope) => {
-                Function::Func(FuncBody::new(config, id, Some(scope), &mut symbols))
-            }
-            Self::Interface(id, scope) => {
-                Function::Interface(Interface::new(config, id, Some(scope), &mut symbols))
-            }
+            Self::Function(id, scope) => Function::Func(function::build_function(
+                config,
+                id,
+                Some(scope),
+                &mut symbols,
+            )),
+            Self::Interface(id, scope) => Function::Interface(function::build_interface(
+                config,
+                id,
+                Some(scope),
+                &mut symbols,
+            )),
         })
     }
 }

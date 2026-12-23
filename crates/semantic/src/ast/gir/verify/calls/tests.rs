@@ -7,7 +7,7 @@ fn analyze(source: &str) -> AnalyzedAst {
     let (module, errors) = crate::parser::parse(&tokens.tokens, source.len());
     assert!(errors.is_empty(), "{errors:?}\n{source}");
     let ast = AnalyzedAst::new(
-        Config::new(
+        crate::ast::config::GlobalConfig::for_file(
             FileId::new(1),
             vec![],
             String::new(),

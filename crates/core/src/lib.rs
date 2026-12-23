@@ -68,3 +68,11 @@ pub mod statement;
 pub mod unit;
 pub use compiler::CompilerTypes;
 pub mod generic;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Projection<T> {
+    pub owner: T,
+    pub ty: T,
+    pub through_ref: bool,
+    pub writable: bool,
+}

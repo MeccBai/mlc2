@@ -9,7 +9,7 @@ use crate::diagnostic::warning::WarningHandle;
 use std::collections::HashMap;
 
 fn config() -> Config {
-    Config::new(
+    crate::ast::config::GlobalConfig::for_file(
         crate::ast::config::FileId::new(1),
         Vec::new(),
         String::new(),
@@ -423,16 +423,20 @@ fn constant_check_validates_existing_function_bodies() {
             .symbols
             .functions
             .insert_instance("const_candidate".into(), candidate);
-        let mut body = ast
+        let body = ast
             .body
             .iter()
             .find_map(|f| match f {
-                crate::ast::Function::Func(f) if f.symbol == index => Some(f.clone()),
+                crate::ast::Function::Func(f) if f.symbol == index => Some(f),
                 _ => None,
             })
             .unwrap();
-        body.symbol = candidate;
-        assert!(!body.constant_check(&ast.symbols, &mut ast.config));
+        assert!(!super::super::constant::check_constants(
+            candidate,
+            body.eir.as_deref().unwrap(),
+            &ast.symbols,
+            &mut ast.config
+        ));
         assert!(ast.config.is_poisoned());
     }
 }

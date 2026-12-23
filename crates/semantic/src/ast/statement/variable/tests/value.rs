@@ -1,7 +1,6 @@
 use crate::ast::ops::*;
 use std::sync::Arc;
 
-use crate::ast::config::Config;
 use crate::ast::statement::Binding;
 use crate::ast::symbols::{EnumBool, SymbolTable};
 use crate::ast::types::ValueType;
@@ -12,7 +11,7 @@ use crate::parser::out::{TempExpr, TempLiteralKind, TempPath, TempVar};
 
 #[test]
 fn const_requires_constant_initializer() {
-    let mut config = Config::new(
+    let mut config = crate::ast::config::GlobalConfig::for_file(
         crate::ast::config::FileId::new(1),
         Vec::new(),
         "test".into(),

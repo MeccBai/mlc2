@@ -8,7 +8,7 @@ mod union;
 use super::*;
 use crate::ast::{
     AbstractSyntaxTree,
-    config::{Config, FileId},
+    config::{FileId, GlobalConfig},
 };
 use mlc_diagnostic::{error::ErrorHandle, warning::WarningHandle};
 
@@ -16,7 +16,7 @@ fn parse(source: &str) -> (AbstractSyntaxTree, PackageSymbolTable) {
     let tokens = crate::lexer::tokenize(source).unwrap();
     let (module, errors) = crate::parser::parse(&tokens.tokens, source.len());
     assert!(errors.is_empty(), "{errors:?}");
-    let config = Config::new(
+    let config = GlobalConfig::for_file(
         FileId::new(1),
         vec![],
         String::new(),

@@ -1,6 +1,7 @@
 use super::*;
 use crate::ast::ops::*;
 use crate::ast::symbols::SymbolLookup;
+use mlc_symbols::resolution::SymbolLookup as _;
 
 #[test]
 fn imported_capability_resolves_nested_result_in_its_definition_scope() {

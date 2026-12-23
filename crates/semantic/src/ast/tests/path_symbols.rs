@@ -1,6 +1,7 @@
 use super::*;
 use crate::ast::symbols::PathSymbol;
 use crate::parser::out::TempPath;
+use mlc_symbols::resolution::SymbolLookup as _;
 
 fn error_contains(source: &str, error: &str) {
     let ast = invalid_semantics(source);

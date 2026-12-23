@@ -17,7 +17,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use mlc_manifest::SOURCE_SUFFIX;
 
-use super::{AnalyzedAst, Function, config::Config};
+use super::{AnalyzedAst, Function};
 use crate::diagnostic::{
     error::{CompileError, ErrorHandle, ErrorInfo},
     warning::WarningHandle,
@@ -40,7 +40,7 @@ fn pipeline(source: &str) -> Outcome {
         }
         let module = module.expect("successful parsing must produce a module");
         Outcome::Ast(AnalyzedAst::new(
-            Config::new(
+            crate::ast::config::GlobalConfig::for_file(
                 crate::ast::config::FileId::new(1),
                 Vec::new(),
                 String::new(),

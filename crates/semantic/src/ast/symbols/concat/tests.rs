@@ -3,6 +3,7 @@ use crate::ast::types;
 use crate::ast::{AbstractSyntaxTree, arena::TypeIndex, config::GlobalConfig};
 use crate::diagnostic::error::ErrorHandle;
 use crate::diagnostic::warning::WarningHandle;
+use mlc_symbols::resolution::SymbolLookup as _;
 
 mod inner;
 

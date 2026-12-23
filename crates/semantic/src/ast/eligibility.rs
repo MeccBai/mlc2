@@ -124,27 +124,25 @@ pub fn ctfe_eligible(package: &PackageSymbolTable, root: Callable) -> bool {
     true
 }
 
-impl Callable {
-    fn imported_pure(self, symbols: &dyn SymbolLookup) -> bool {
-        let file = match self {
-            Self::Function(id) => {
-                if symbols
-                    .get_function_regular(id)
-                    .attributes
-                    .contains(&FuncAttribute::Ffi)
-                {
-                    return true;
-                }
-                id.file_id()
+fn imported_pure(node: Callable, symbols: &dyn SymbolLookup) -> bool {
+    let file = match node {
+        Callable::Function(id) => {
+            if symbols
+                .get_function_regular(id)
+                .attributes
+                .contains(&FuncAttribute::Ffi)
+            {
+                return true;
             }
-            Self::Interface(id) => id.file_id(),
-        };
-        symbols
-            .symbols_in(file)
-            .purity(self.name(symbols))
-            .copied()
-            .unwrap_or(false)
-    }
+            id.file_id()
+        }
+        Callable::Interface(id) => id.file_id(),
+    };
+    symbols
+        .symbols_in(file)
+        .purity(node.name(symbols))
+        .copied()
+        .unwrap_or(false)
 }
 
 /// Compute Pure and CTFE facts on the same EIR call graph. Propagate failures backwards
@@ -234,7 +232,7 @@ pub(super) fn check(config: &mut Config, symbols: &mut dyn Resolution, functions
         let instance;
         let body = if let Some(body) = graph.body(node) {
             body
-        } else if let Some(f) = symbols.symbols_in(node.file()).instance(node) {
+        } else if let Some(f) = node.instance_in(symbols.symbols_in(node.file())) {
             instance = f;
             let Ok(body) = instance.eir() else {
                 failures.push(node);
@@ -243,7 +241,7 @@ pub(super) fn check(config: &mut Config, symbols: &mut dyn Resolution, functions
             };
             body
         } else {
-            if !node.imported_pure(symbols) {
+            if !imported_pure(node, symbols) {
                 failures.push(node);
             }
             let valid = builtin.map_or_else(
@@ -357,7 +355,7 @@ mod tests {
     use crate::diagnostic::{error::ErrorHandle, warning::WarningHandle};
 
     fn analyze(package: &mut PackageSymbolTable, id: usize, name: &str, text: &str) -> Config {
-        let config = Config::new(
+        let config = crate::ast::config::GlobalConfig::for_file(
             FileId::new(id),
             vec![],
             name.into(),

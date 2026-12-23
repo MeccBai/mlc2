@@ -6,7 +6,7 @@ use mlc_builder::{
 use mlc_codegen::IrGenerator;
 use mlc_semantic::ast::{
     AbstractSyntaxTree,
-    config::{Config, FileId},
+    config::{FileId, GlobalConfig},
     symbols::PackageSymbolTable,
 };
 use mlc_diagnostic::{error::ErrorHandle, warning::WarningHandle};
@@ -16,7 +16,7 @@ fn compile(request: CompileRequest<'_>) -> Result<CompileOutput, String> {
         return Err("Only source nodes enter the compiler callback".into());
     };
     let file = request.target.file.to_string_lossy().into_owned();
-    let config = Config::new(
+    let config = GlobalConfig::for_file(
         FileId::from_target(request.target.id.0),
         vec![],
         request.target.module_name.clone(),
@@ -127,7 +127,7 @@ fn package_backed_cross_file_ast_and_generic_instances_emit_valid_llvm_object() 
         let (temp, errors) = mlc_syntax::parser::parse(&tokens.tokens, source.len());
         assert!(errors.is_empty());
         let file = format!("{module}.mml");
-        let config = Config::new(
+        let config = GlobalConfig::for_file(
             FileId::from_target(id),
             vec![],
             module.into(),

@@ -1,12 +1,14 @@
 use super::*;
 use crate::ast::SymbolTable;
+use crate::ast::{arena::get_ident, types::unit_type::UnitTypeOps};
 use crate::diagnostic::error::ErrorHandle;
 use crate::diagnostic::warning::WarningHandle;
+use crate::parser::out::TempUnit;
 use crate::parser::out::{TempGenericParam, TempPath, TempType, TempVisibility};
 
 #[test]
 fn unconstrained_generic_is_kept_and_can_be_instantiated() {
-    let mut config = Config::new(
+    let mut config = crate::ast::config::GlobalConfig::for_file(
         crate::ast::config::FileId::new(1),
         Vec::new(),
         String::new(),
