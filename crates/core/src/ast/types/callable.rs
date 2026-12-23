@@ -1,9 +1,13 @@
 //! Callable projections are resolved from signatures, never by compiling a body.
 use super::{CompileType, TypeContext, pack};
 use crate::ast::{
-    Config, GenericIndex, TypeIndex, builtins::Builtin, const_generic::invalid,
-    function::InstantiationActives, generic::GenericParameter, symbol_name::SymbolName,
-    symbols::Resolution,
+    Config, GenericIndex, TypeIndex,
+    builtins::Builtin,
+    const_generic::invalid,
+    function::InstantiationActives,
+    generic::GenericParameter,
+    symbol_name::SymbolName,
+    symbols::{Resolution, StatementContext},
 };
 use crate::parser::out::{Span, Spanned, TempType};
 use std::collections::HashMap;
@@ -53,7 +57,7 @@ pub(crate) fn project(
         types,
         allow_void: false,
     }
-    .resolve(c, s, span)
+    .resolve(c, s, span, None, None, false)
 }
 
 pub(crate) fn query(
@@ -88,7 +92,14 @@ pub(crate) fn query(
                 types,
                 allow_void,
             }
-            .resolve(config, s, raw.1)
+            .resolve(
+                config,
+                s,
+                raw.1,
+                ctx.and_then(|ctx| ctx.statement_context()),
+                None,
+                false,
+            )
         }),
     )
 }
@@ -104,20 +115,67 @@ pub(crate) fn returns(
 }
 
 impl Projection {
+    pub(crate) fn associated_owner(&self) -> Option<(TypeIndex, &str)> {
+        Some((*self.types.first()?, self.associated.as_deref()?))
+    }
+
+    pub(crate) fn callable_owner(&self) -> Option<TypeIndex> {
+        self.associated
+            .is_none()
+            .then(|| self.types.first().copied())
+            .flatten()
+    }
+
     pub(crate) fn instantiate(
-        mut self,
+        self,
         c: &mut Config,
         map: &HashMap<GenericIndex, TypeIndex>,
         s: &mut dyn Resolution,
         span: Span,
     ) -> Option<TypeIndex> {
+        self.instantiate_for(c, map, s, span, None)
+    }
+
+    pub(crate) fn instantiate_for(
+        mut self,
+        c: &mut Config,
+        map: &HashMap<GenericIndex, TypeIndex>,
+        s: &mut dyn Resolution,
+        span: Span,
+        checking: Option<GenericIndex>,
+    ) -> Option<TypeIndex> {
+        // Capture the parameter identity before replacing it. The method
+        // itself still has to be public and visible to the template.
+        let via = self
+            .callable_owner()
+            .filter(|t| !t.is_empty())
+            .and_then(|t| {
+                let CompileType::Generic(id) = s.get_type(t).unqualified(s) else {
+                    return None;
+                };
+                let bound = s.get_generic(*id).bound.as_ref()?;
+                let summary = crate::ast::constraints::declaration(bound.id, s)
+                    .summary
+                    .as_ref()?;
+                summary
+                    .invocation("", Some(&mlc_syntax::operators::Operator::Call))
+                    .map(|_| *id)
+            });
         for t in &mut self.types {
             *t = t.instantiation(c, map, s, None, span)?;
         }
         self.types = pack::expand(self.types, s);
-        self.resolve(c, s, span)
+        self.resolve(c, s, span, None, via, via.is_some() && via == checking)
     }
-    fn resolve(self, c: &mut Config, s: &mut dyn Resolution, span: Span) -> Option<TypeIndex> {
+    fn resolve(
+        self,
+        c: &mut Config,
+        s: &mut dyn Resolution,
+        span: Span,
+        ctx: Option<&StatementContext>,
+        via: Option<GenericIndex>,
+        symbolic: bool,
+    ) -> Option<TypeIndex> {
         if self.types.iter().any(|t| t.is_generic(s)) {
             let key = format!("$projection:{self:?}");
             let mut parameter = GenericParameter::empty(key.clone());
@@ -179,11 +237,16 @@ impl Projection {
                 );
                 return None;
             };
-            if !crate::ast::symbols::resolver::interface_accessible(c, s, index, generic, false) {
+            let method = s.get_interface(index, generic).clone();
+            if !crate::ast::symbols::resolver::interface_accessible(c, s, index, generic, false)
+                && !crate::ast::symbols::resolver::guaranteed(ctx, s, owner, index, generic)
+                && !via.is_some_and(|id| {
+                    method.public && (method.exported || index.file_id() == id.file_id())
+                })
+            {
                 invalid(c, "Call operator is not accessible", span);
                 return None;
             }
-            let method = s.get_interface(index, generic).clone();
             let mut map = HashMap::new();
             if generic
                 && crate::infer::generics::infer(
@@ -203,7 +266,7 @@ impl Projection {
             let required = method
                 .generics
                 .iter()
-                .filter(|n| self.args || !n.starts_with("$args:"));
+                .filter(|n| self.args && !symbolic || !n.starts_with("$args:"));
             let names = required
                 .clone()
                 .filter(|n| !map.contains_key(&method.generic_map[*n]))
@@ -232,11 +295,29 @@ impl Projection {
             let active = InstantiationActives::default();
             for name in required {
                 let id = method.generic_map[name];
-                if !id.check_argument(map[&id], c, s, span) {
+                if !crate::ast::constraints::validate(c, s, id, map[&id], &map, span) {
                     return None;
                 }
             }
+            // A self-referential Call bound may forward the method's symbolic
+            // Args slot. Only a real call binds it to concrete arguments.
+            // A standalone args_of still requires a fixed signature.
+            let symbolic_tail = if self.args && symbolic {
+                method.params.last().map(|p| p.0).filter(|&ty| {
+                    pack::parameter(ty, s).is_some_and(|id| {
+                        method
+                            .generics
+                            .iter()
+                            .any(|n| n.starts_with("$args:") && method.generic_map[n] == id)
+                    })
+                })
+            } else {
+                None
+            };
             let mut subst = |ty: TypeIndex| {
+                if Some(ty) == symbolic_tail {
+                    return Some(ty);
+                }
                 if ty.is_generic(s) {
                     ty.instantiation(c, &map, s, Some(&active), span)
                 } else {

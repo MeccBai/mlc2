@@ -34,7 +34,7 @@ fn associated_items() {
         r#"
 import std::meta;
 using _ = std::meta::Tuple;
-generic Readable { using Item; func read($self)->Item; }
+generic Readable(T) = interface T { using Item; func read($self)->T::Item; };
 export unit<T> Cell { pub using Item=T; pub value:Item; }
 api Cell<T>::func read($self)->T {return self->value;}
 func<I:Readable> read(c:I)->I::Item {return c.read();}
@@ -58,7 +58,7 @@ fn associated_item_cross_module() {
         r#"
 export unit Source {pub using Item=i32; using Local=bool;}
 export unit<T> Holder {pub using Item=T;}
-export generic Reader {using Item;func read($self)->Item;}
+export generic Reader(T) = interface T {using Item;func read($self)->T::Item;};
 api Source::func read($self)->i32{return 42;}
 // main.mml
 import provider;
@@ -86,13 +86,13 @@ func main()->i32{val x:provider::Source::Local=true;return 0;}
 fn associated_item_signature_mismatch() {
     check(
         r#"
-generic Reader {using Item;func read($self)->Item;}
+generic Reader(T) = interface T {using Item;func read($self)->T::Item;};
 export unit Source {pub using Item=i32;}
 api Source::func read($self)->bool{return true;}
 func<I:Reader> use_item(i:I){}
 func main()->i32{use_item(Source{});return 0;}
 "#,
-        Some("return type must be i32"),
+        Some("expected `i32`, found `bool`"),
     );
 }
 
@@ -101,9 +101,10 @@ fn asserted_associated_types_and_generic_arguments() {
     check(
         r#"
 import std;
-generic Reader { generic_assert(Self::Item, Integer); func read($self)->Self::Item; }
-generic Integer { generic_is_int; }
-generic Same<T> { generic_assert(Self::Item, T::Item); }
+import std::meta;
+generic Reader(T) = interface T {using Item; func read($self)->T::Item;} && Integer(T::Item);
+generic Integer(T) = std::meta::is_integer(T);
+generic Same(S, T) = interface S { using Item; } && interface T { using Item; } && S::Item == T::Item;
 export unit Cell { pub using Item=i32; pub value:i32; }
 api Cell::func read($self)->i32 {return self->value;}
 func<I:Reader> read(c:I)->I::Item {return c.read();}
@@ -124,15 +125,15 @@ func main()->i32 {
 #[test]
 fn assertion_failures_are_reported_at_instantiation() {
     for (alias, expected, message) in [
-        ("using Item=i32;", "i32", "public associated type"),
-        ("pub using Item=i32;", "i64", "identical types"),
-        ("pub using Item=$mut i32;", "$i32", "identical types"),
-        ("pub using Item=mut str;", "str", "identical types"),
-        ("pub using Item=f32;", "Integer", "generic_is_int"),
+        ("using Item=i32;", "T::Item == i32", "public associated type"),
+        ("pub using Item=i32;", "T::Item == i64", " == "),
+        ("pub using Item=$mut i32;", "T::Item == $i32", " == "),
+        ("pub using Item=mut str;", "T::Item == str", " == "),
+        ("pub using Item=f32;", "Integer(T::Item)", "is_integer"),
     ] {
         check(
             &format!(
-                "generic Integer {{generic_is_int;}} generic Bound {{generic_assert(Self::Item,{expected});}} unit Cell {{{alias}}} func<T:Bound> accept(a:T){{}} func main()->i32{{accept(Cell{{}});return 0;}}"
+                "import std::meta; generic Integer(T) = std::meta::is_integer(T); generic Bound(T) = interface T {{using Item;}} && {expected}; unit Cell {{{alias}}} func<T:Bound> accept(a:T){{}} func main()->i32{{accept(Cell{{}});return 0;}}"
             ),
             Some(message),
         );
@@ -144,8 +145,8 @@ fn macro_constraint_probes_do_not_publish_failed_assertions() {
     check(
         r#"
 import std::meta;
-generic Integer {generic_is_int;}
-generic Good {generic_assert(Self::Item,Integer);}
+generic Integer(T) = std::meta::is_integer(T);
+generic Good(T) = interface T { using Item; } && Integer(T::Item);
 unit A {pub using Item=i32;}
 unit B {pub using Item=f32;}
 unit C {using Item=i32;}
@@ -164,7 +165,7 @@ func main()->i32 {return count!(A{},B{},C{})-1;}
 
 #[test]
 fn copy_and_send_check_resource_policies() {
-    for (constraint, message) in [("Copy", "generic_is_copy"), ("Send", "generic_is_send")] {
+    for (constraint, message) in [("Copy", "copy_able"), ("Send", "send_able")] {
         check(
             &format!(
                 r#"import std;
@@ -183,8 +184,8 @@ func main()->i32{{val h:res<Local> = 7; accept(Box{{h}});return 0;}}"#
 fn assertions_project_nested_types_and_apply_parameterized_bounds() {
     check(
         r#"
-export generic Has<T> { using Item; generic_assert(Item,T); }
-export generic Outer { generic_assert(Self::Inner, Has<i32>); generic_assert(Self::Inner::Item,i32); }
+export generic Has(S, T) = interface S {using Item;} && S::Item == T;
+export generic Outer(T) = interface T { using Inner; } && Has(T::Inner, i32) && T::Inner::Item == i32;
 export unit Leaf { pub using Item=i32; }
 export unit Root { pub using Inner=Leaf; }
 // main.mml
@@ -199,21 +200,22 @@ func main()->i32 {accept(provider::Root{});return 0;}
 #[test]
 fn resource_constraints_distinguish_borrows_and_ownership() {
     for (constraint, ty, message) in [
-        ("generic_is_send", "res<Shared>", None),
-        ("generic_is_copy", "$mut Box", None),
-        ("generic_is_send", "$Box", Some("generic_is_send")),
-        ("generic_is_send", "Wrapped", Some("generic_is_send")),
-        ("generic_is_copy", "[Box:2]", Some("generic_is_copy")),
+        ("send_able", "res<Shared>", None),
+        ("copy_able", "$mut Box", None),
+        ("send_able", "$Box", Some("send_able")),
+        ("send_able", "Wrapped", Some("send_able")),
+        ("copy_able", "[Box:2]", Some("copy_able")),
     ] {
         check(
             &format!(
                 r#"
+import std::meta;
 resource Shared:i32 {{null=-1;deconstruct=close(self);}}
 resource Local:i32 {{null=-1;no_send=true;deconstruct=close(self);}}
 func close(handle:i32){{}}
 unit Box {{pub handle:res<Local>;}}
 union Wrapped = Box | i32;
-generic Bound {{{constraint};}}
+generic Bound(T) = std::meta::{constraint}(T);
 func<T:Bound> verify(){{}}
 func main()->i32{{verify<{ty}>();return 0;}}"#
             ),
@@ -226,7 +228,7 @@ func main()->i32{{verify<{ty}>();return 0;}}"#
 fn associated_item_visibility() {
     check(
         r#"
-generic HasItem { using Item; }
+generic HasItem(T) = interface T { using Item; };
 unit Hidden {using Item=i32;}
 func<I:HasItem> use_item(i:I){}
 func main()->i32{use_item(Hidden{});return 0;}
@@ -541,15 +543,15 @@ fn callable_signatures() {
     check(
         r#"
 import std::meta;
-generic Callable {generic_operator<Call>;}
+generic Callable(F, R, A:std::meta::Types) = interface F { #[operator(Call)]# func invoke($self,args:A)->R; };
 unit Offset {pub n:i32;}
 #[operator(Call)]#
 pub Offset::func add($self,a:i32,b:bool)->i32{if b{return self->n+a;}return 0;}
 unit Identity {}
 #[operator(Call)]#
 pub Identity::func<T> take($self,x:T)->T{return x;}
-func<F:Callable> invoke(f:F,args:std::meta::Args)->std::meta::return_of<F>{return f(args);}
-func<F:Callable> apply(f:F,x:std::meta::Tuple<std::meta::args_of<F>>)->std::meta::return_of<F>{return f(std::meta::Args(x));}
+func<F:Callable<std::meta::return_of<F>,std::meta::args_of<F>>> invoke(f:F,args:std::meta::Args)->std::meta::return_of<F>{return f(args);}
+func<F:Callable<std::meta::return_of<F>,std::meta::args_of<F>>> apply(f:F,x:std::meta::Tuple<std::meta::args_of<F>>)->std::meta::return_of<F>{return f(std::meta::Args(x));}
 func plus(a:i32,b:bool)->i32{if b{return a+1;}return 0;}
 func done(){}
 func finish()->std::meta::return_of<func()>{done();}

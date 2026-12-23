@@ -1,6 +1,39 @@
 use super::*;
 
 #[test]
+fn imported_capability_resolves_nested_result_in_its_definition_scope() {
+    let mut package = PackageSymbolTable::new();
+    let mut owner = ast(
+        1,
+        "owner",
+        "export unit None {};
+         export union Option<T> = T ? None;
+         export generic Lazy(I,T) = interface I {func next($mut self)->Option<T>;};
+         export func<I:Lazy<T>,T> consume(input:I) {}",
+    );
+    publish(&mut package, &mut owner);
+    package.set_imports(FileId::new(2), [FileId::new(1)]);
+    let mut caller = ast(
+        2,
+        "caller",
+        "unit Option<T> {pub value:T;}
+         export unit Source {}
+         api Source::func next($mut self)->owner::Option<i32> {return 42;}
+         func main() {owner::consume(Source{}); owner::consume<Source,i32>(Source{});}",
+    );
+    analyze(&mut package, &mut caller);
+    assert_eq!(
+        package
+            .file(FileId::new(1))
+            .unwrap()
+            .instances
+            .functions
+            .len(),
+        1
+    );
+}
+
+#[test]
 fn imported_associated_calls_infer_and_share_explicit_instances() {
     let mut package = PackageSymbolTable::new();
     let mut owner = ast(
@@ -275,7 +308,8 @@ fn imported_associated_types_are_checked_across_arenas() {
         let mut b = ast(
             1,
             "b",
-            "export unit Box<T> { pub using Item = T; pub value:T; };",
+            "export unit Box<T> { pub using Item = T; pub value:T; };
+             api Box<T>::func get(self)->T {return self.value;}",
         );
         publish(&mut package, &mut b);
         package.set_imports(FileId::new(2), [FileId::new(1)]);
@@ -283,7 +317,9 @@ fn imported_associated_types_are_checked_across_arenas() {
             2,
             "a",
             &format!(
-                "func<T> read(x:T) -> T::Item {{ return x.value; }} func main() {{ val x:{expected} = read(b::Box<i32>{{1}}); }}"
+                "generic Readable(S)=interface S {{using Item; func get(self)->Item;}};
+                 func<T:Readable> read(x:T) -> T::Item {{ return x.get(); }}
+                 func main() {{ val x:{expected} = read(b::Box<i32>{{1}}); }}"
             ),
         );
         a.analysis(&mut package);

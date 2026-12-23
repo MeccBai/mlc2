@@ -9,8 +9,7 @@ import std::collection::iter;
 doc {
     summary: "Equal keys must return the same hash. Distinct keys may collide.",
 }
-export generic Hashable {
-    std::utils::Equatable;
+export generic Hashable(T) = std::utils::Equatable(T) && interface T {
     func hash($self) -> u64;
 };
 

@@ -31,6 +31,53 @@ pub(in crate::ast) fn interface_accessible_from(
         && (!method.receiver.present() || receiver || method.public)
 }
 
+/// An imported template can only rely on a caller's exported method when
+/// that operation is guaranteed by the proven bound, including every OR arm.
+pub(in crate::ast) fn guaranteed(
+    context: Option<&symbols::StatementContext>,
+    symbols: &dyn Resolution,
+    owner: crate::ast::TypeIndex,
+    index: InterfaceIndex,
+    generic: bool,
+) -> bool {
+    let Some(context) = context else { return false };
+    let method = symbols.get_interface(index, generic);
+    if !method.public || !method.exported {
+        return false;
+    }
+    context.type_bindings().iter().any(|(name, ty)| {
+        if ty.is_empty() || !owner.type_check(false, ty, symbols) {
+            return false;
+        }
+        let Some(bound) = context
+            .generic_parameter(name)
+            .and_then(|p| symbols.get_generic(p).bound.as_ref())
+        else {
+            return false;
+        };
+        let Some(summary) = crate::ast::constraints::declaration(bound.id, symbols)
+            .summary
+            .as_ref()
+        else {
+            return false;
+        };
+        method.attributes.iter().any(|attr| {
+            let crate::ast::attribute::FuncAttribute::Operator(op) = attr else {
+                return false;
+            };
+            summary.operator(op)
+                || (op.is_call()
+                    && [
+                        mlc_syntax::operators::Operator::Call,
+                        mlc_syntax::operators::Operator::CallMut,
+                        mlc_syntax::operators::Operator::CallOnce,
+                    ]
+                    .iter()
+                    .any(|tag| summary.operator(tag)))
+        }) || summary.method(method.name.rsplit("::").next().unwrap())
+    })
+}
+
 pub(in crate::ast) fn associated_candidate(
     owner_type: crate::ast::TypeIndex,
     name: &str,

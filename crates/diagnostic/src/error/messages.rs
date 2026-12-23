@@ -139,6 +139,7 @@ impl fmt::Display for IllegalUseError {
             EnvironmentTypeMismatch { name, expected, found } => return write!(f, "ENV binding {name} has type {found}, expected {expected}; pass all ENV arguments explicitly"),
             SymbolNotCallable => "This symbol is not callable",
             GenericCountMismatch => "Generic argument count mismatch",
+            Capability { reason } => return write!(f, "{reason}"),
             GenericInferenceMissing { name } => return write!(f, "Cannot infer generic parameter `{name}` from the arguments; specify generic arguments explicitly"),
             GenericInferenceConflict { name, expected, found } => return write!(f, "Conflicting inferred types for generic parameter `{name}`: `{expected}` and `{found}`"),
             NonGenericInstantiation => "Cannot instantiate a non-generic symbol",

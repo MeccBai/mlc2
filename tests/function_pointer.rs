@@ -41,7 +41,7 @@ func<T> apply_typed(f:func(T)->T,x:T)->T { return function_call(f,x); }
 unit TypedHolder<T> {pub callback:func(T)->T;};
 global val global_ptr=function_get(max);
 unit Holder<F> { pub callback:F; };
-generic Callable { generic_operator<Call>; }
+generic Callable(F) = interface F { #[operator(Call)]# func invoke($self,a:i32,b:i32)->i32; };
 func<F:Callable> invoke(f:F)->i32 { return f(4,7); }
 unit Counter {pub count:i32;}
 #[operator(CallMut)]#

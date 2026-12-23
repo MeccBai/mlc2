@@ -145,19 +145,26 @@ pub fn generic_params<'tokens, I>()
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
-    declaration_params().try_map(|params, span| {
-        if params.iter().any(|p| p.specialization.is_some()) {
-            return Err(Rich::custom(
-                span,
-                "Only Units and functions can declare specializations",
-            ));
-        }
-        Ok(params)
-    })
+    parameter_list(false)
+        .delimited_by(operator(Token::LAngle), operator(Token::RAngle))
+        .or_not()
+        .map(Option::unwrap_or_default)
 }
 
 pub fn declaration_params<'tokens, I>()
 -> impl Parser<'tokens, I, Vec<GenericParam>, ParseExtra<'tokens>> + Clone
+where
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+{
+    parameter_list(true)
+        .delimited_by(operator(Token::LAngle), operator(Token::RAngle))
+        .or_not()
+        .map(Option::unwrap_or_default)
+}
+
+pub(super) fn parameter_list<'tokens, I>(
+    allow_specializations: bool,
+) -> impl Parser<'tokens, I, Vec<GenericParam>, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -166,32 +173,40 @@ where
         .then_ignore(operator(Token::Colon))
         .then(type_parser())
         .map(|((name, name_span), ty)| GenericParam {
+            receiver_slot: None,
             specialization: None,
             const_type: Some(ty),
             name,
             name_span,
-            allow_reference: false,
+            argument_owner: None,
             constraint: None,
             constraint_args: vec![],
         });
+    // Constraint arguments each own a source position. Do not parse the
+    // enclosing constraint as an aggregate type (which has only one slot).
+    let bound = slot().or_not().then(
+        path().map_with(|path, e| (path, e.span())).then(
+            const_argument()
+                .or(signature_type())
+                .separated_by(operator(Token::Comma))
+                .allow_trailing()
+                .collect::<Vec<_>>()
+                .delimited_by(operator(Token::LAngle), operator(Token::RAngle))
+                .or_not()
+                .map(Option::unwrap_or_default),
+        ),
+    );
     let ty = spanned_ident()
-        .then(
-            operator(Token::Colon)
-                .ignore_then(type_parser().try_map(|(ty, span), _| match ty {
-                    TypeExpr::Path(path) => Ok(((path, span), vec![])),
-                    TypeExpr::Generic { base, args } => Ok(((base, span), args)),
-                    _ => Err(Rich::custom(span, "expected a named constraint")),
-                }))
-                .or_not(),
-        )
+        .then(operator(Token::Colon).ignore_then(bound).or_not())
         .map(|((name, name_span), constraint)| {
-            let (constraint, constraint_args) = constraint
-                .map(|(path, args)| (Some(path), args))
+            let (receiver_slot, constraint, constraint_args) = constraint
+                .map(|(slot, (path, args))| (slot, Some(path), args))
                 .unwrap_or_default();
             GenericParam {
+                receiver_slot,
                 specialization: None,
                 const_type: None,
-                allow_reference: false,
+                argument_owner: None,
                 name,
                 name_span,
                 constraint,
@@ -203,11 +218,12 @@ where
         .at_least(2)
         .collect::<Vec<_>>()
         .map_with(|segments, extra| GenericParam {
+            receiver_slot: None,
             name: segments.join("::"),
             name_span: extra.span(),
             specialization: Some(Path { segments }),
             const_type: None,
-            allow_reference: false,
+            argument_owner: None,
             constraint: None,
             constraint_args: vec![],
         });
@@ -218,7 +234,13 @@ where
         .at_least(1)
         .allow_trailing()
         .collect::<Vec<_>>()
-        .try_map(|params, span| {
+        .try_map(move |params, span| {
+            if !allow_specializations && params.iter().any(|p| p.specialization.is_some()) {
+                return Err(Rich::custom(
+                    span,
+                    "Only Units and functions can declare specializations",
+                ));
+            }
             if params
                 .windows(2)
                 .any(|pair| pair[0].const_type.is_some() && pair[1].const_type.is_none())
@@ -231,9 +253,6 @@ where
                 Ok(params)
             }
         })
-        .delimited_by(operator(Token::LAngle), operator(Token::RAngle))
-        .or_not()
-        .map(Option::unwrap_or_default)
 }
 
 pub(super) fn const_argument<'tokens, I>()

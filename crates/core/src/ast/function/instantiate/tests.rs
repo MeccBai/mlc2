@@ -332,7 +332,7 @@ fn function_body_parameters_belong_to_the_new_symbol_not_the_template() {
 
 #[test]
 fn body_error_checks_concrete_return_type_and_cleans_actives() {
-    let mut ast = compile("func<T> wrong(value:T) -> T { return true; } func main() {}");
+    let mut ast = compile("func<T> wrong(value:T) -> T { return @value; } func main() {}");
     let template = ast
         .symbols
         .generics

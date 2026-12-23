@@ -2,12 +2,11 @@ use super::*;
 use crate::diagnostic::error::IllegalUseError;
 
 #[test]
-fn generic_body_is_parsed_immediately_but_names_wait_for_instantiation() {
+fn unused_generic_body_checks_syntax_and_names_at_definition() {
     invalid_syntax("export func<T> deferred(x:T)->T { return + ; }");
     let definition = "export func<T> deferred(x:T)->T { return missing; }";
-    let ast = valid(definition);
+    let ast = invalid_semantics(definition);
     assert!(ast.symbols.instances.functions.is_empty());
-    let ast = invalid_semantics(&format!("{definition} func main() {{ deferred<i32>(1); }}"));
     assert_eq!(
         ast.config.error_handle().first_error(),
         Some(CompileError::Resolve(

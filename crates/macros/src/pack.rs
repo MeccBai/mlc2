@@ -48,6 +48,7 @@ impl Pack {
     pub(super) fn parameter(
         &self,
         index: usize,
+        owner: usize,
         span: Span,
         generics: &mut Vec<TempGenericParam>,
     ) -> Spanned<TempType> {
@@ -56,12 +57,13 @@ impl Pack {
             Self::Args(req) => {
                 let name = format!("__MacroType{index}");
                 generics.push(TempGenericParam {
+                    receiver_slot: None,
                     specialization: None,
                     const_type: None,
                     name: name.clone(),
                     name_span: span,
                     constraint: req.clone().map(|path| (path, span)),
-                    allow_reference: true,
+                    argument_owner: Some(owner),
                     constraint_args: vec![],
                 });
                 ty(&name, span)

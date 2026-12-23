@@ -49,6 +49,7 @@ pub struct SymbolTable {
 /// Declaration metadata is read-only to consumers, including instance resolution.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DeclarationTable {
+    pub(crate) capabilities: HashMap<GenericIndex, super::constraints::Declaration>,
     pub(crate) specializations: super::specialization::Table,
     pub tables: std::collections::BTreeMap<String, crate::ast::dispatch::Table>,
     pub names: HashSet<String>,

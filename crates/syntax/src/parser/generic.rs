@@ -5,9 +5,11 @@ use crate::lexer::{TokenPack, token::Token};
 use super::{
     GenericRequirement, ParseExtra,
     func::interface_symbol_parser,
-    out::{Span, Spanned},
+    out::{CapabilityExpr, Span, Spanned, TempGeneric},
     split::{generic_params, keyword, operator, path, spanned_ident, visibility},
 };
+
+mod capability;
 
 pub fn requirement_parser<'tokens, I>()
 -> impl Parser<'tokens, I, Spanned<GenericRequirement>, ParseExtra<'tokens>> + Clone
@@ -52,15 +54,8 @@ where
         .boxed()
 }
 
-pub fn generic_parser<'tokens, I>() -> impl Parser<
-    'tokens,
-    I,
-    (
-        (Spanned<String>, Vec<super::GenericParam>),
-        Vec<Spanned<GenericRequirement>>,
-    ),
-    ParseExtra<'tokens>,
-> + Clone
+pub fn generic_parser<'tokens, I>()
+-> impl Parser<'tokens, I, TempGeneric, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
@@ -92,13 +87,33 @@ where
         .collect::<Vec<_>>()
         .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace))
         .then_ignore(keyword(Token::Semicolon).or_not());
-    keyword(Token::Generic)
-        .ignore_then(spanned_ident().then(generic_params()))
+    let legacy = generic_params()
         .then(choice((
             composition,
             body,
             keyword(Token::Semicolon).to(vec![]),
         )))
+        .map(|(parameters, requirements)| (parameters, requirements, None));
+    let current = super::split::parameter_list(false)
+        .delimited_by(keyword(Token::LParen), keyword(Token::RParen))
+        .then(capability::body())
+        .map(|(parameters, expression): (_, Spanned<CapabilityExpr>)| {
+            (parameters, vec![], Some(expression))
+        });
+    keyword(Token::Generic)
+        .ignore_then(spanned_ident())
+        .then(current.or(legacy))
+        .map(
+            |((name, name_span), (parameters, requirements, expression))| TempGeneric {
+                name,
+                name_span,
+                parameters,
+                requirements,
+                expression,
+                visibility: Default::default(),
+                attributes: vec![],
+            },
+        )
         .labelled("generic declaration")
         .boxed()
 }

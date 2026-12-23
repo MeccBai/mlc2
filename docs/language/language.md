@@ -28,7 +28,7 @@ func main() -> i32 {
 
 标识符匹配 `[a-zA-Z_][a-zA-Z0-9_]*`，区分大小写。
 空格、Tab、LF、CRLF 均可分隔 token。实现注释使用独占一行的 `//`，放在声明、语句或列表元素的边界。
-声明与普通语句通常以分号结束。unit、enum、generic 的右花括号后分号可省略；
+声明与普通语句通常以分号结束。`unit`、`enum` 和块形式的 `generic` 右花括号后可省略分号。`generic A(T) = ...;` 必须带分号。
 union、import、using、变量声明必须带分号。控制流及函数体不需要末尾分号。
 
 ```rust
@@ -318,7 +318,7 @@ func main() -> i32 {
 
 这里的 `counter()` 等价于 `counter.next()`。用 `$self` 共享借用，用 `$mut self` 独占借用，用 `self` 按值传入。返回引用遵循方法签名上的生命周期契约。
 
-`generic_operator<Call>`、`generic_operator<CallMut>` 和 `generic_operator<CallOnce>` 按上表检查。函数指针满足全部三种约束。实例化时检查具体调用的参数和返回类型。可调用的字段、数组元素和其他调用的结果也能直接写成 `obj.callback(x)`、`callbacks[i](x)`、`factory()(x)`。
+上表的三种约束都要写完整签名，先写返回类型，再依次写参数类型。例如 `F:std::Callable<i32, str>` 接受一个字符串并返回整数，`F:std::Callable<void>` 无参数且无返回值。签名匹配的函数指针满足三种约束。可调用的字段、数组元素和调用结果也能写成 `obj.callback(x)`、`callbacks[i](x)`、`factory()(x)`。
 
 ### 解引用与箭头访问
 
@@ -595,10 +595,10 @@ func main() -> i32 {
 在 Unit 内用 `using` 给类型命名。关联类型不占用字段位置，也不需要在构造时传值。用 `pub using` 允许其他模块通过所属类型访问它。
 
 ```mml
-generic Readable {
+generic Readable(T) = interface T {
     using Item;
-    func read($self) -> Item;
-}
+    func read($self) -> T::Item;
+};
 
 export unit<T> Cell {
     pub using Item = T;
@@ -632,7 +632,24 @@ func make() -> std::Option<std::Vec<i32>> {
 
 这里的 `std::Option` 从返回类型得到 `std::Vec<i32>`，再由这个候选类型确定 `std::Vec::new()` 的元素类型。若多个候选使用同一个泛型模板，需显式写出足以区分它们的参数。推断不会回看后续语句，因此单独写 `var v = std::Vec::new();` 时，之后的 `v.push(1)` 无法补全元素类型。
 
-泛型函数体的语法错误在定义时报告。函数体中的名称与类型在实例化时检查。即使某个函数名与类型参数无关，未使用的模板里写错这个名字也要到首次实例化时才会报错。
+即使没有调用点，编译器也会检查泛型函数体中的名称、可确定的调用签名、类型要求和重复消费。方法同时拥有所属 Unit 和方法自己声明的约束。使用 `A(T) || B(T)` 时，只能直接调用两个分支都保证且签名一致的方法。
+
+```mml
+generic Readable(T) = interface T { func read($self) -> i32; };
+func<T:Readable> read_one(x:T) -> i32 { return x.read(); }
+
+// 没有 Readable 要求，即使不调用 broken 也会报错。
+// func<T> broken(x:T) -> i32 { return x.read(); }
+
+func<T> select(x:T, flag:bool) -> T {
+    if flag { return x; }
+    return x;
+}
+```
+
+上例的两条返回路径互斥，每条路径只消费一次 `x`。如果一条路径需要重复消费同一个值，请显式要求 `std::utils::Copy` 或改为借用。对一个字段的移动不影响它的兄弟字段，循环还要考虑下一次迭代。
+
+依赖宏展开、实际类型包、具体借用关系或析构行为的错误仍可能在实例化时报告。
 
 方法可以声明常量泛型参数。调用时把编译期常量放在方法名后的尖括号中，普通参数仍放在圆括号中。`.` 和 `->` 都支持这种写法。
 
@@ -662,117 +679,73 @@ func<T, I: std::collection::iter::IterValue<T>> current(var iter: I) -> T {
 }
 ```
 
-类型实参可以引用同一参数列表中的其他参数，也可以带自己的约束。例如 `generic Reader<T: Number> { func get_value($mut self) -> T; };` 会先验证 `T` 满足 `Number`，再用同一个具体类型检查接口签名。
+当约束要求的方法签名能唯一确定类型时，也可以从实现反推实参。例如 `I:Source<T>` 要求 `next` 返回 `std::Option<T>`，实际返回 `std::Option<i32>` 即可推出 `T` 为 `i32`。`F:std::Callable<R,T>` 同样可以从函数指针或调用运算符推断 `R` 和 `T`。
 
-普通函数写 func<T,...> name，Unit / Union 支持 Name<T,...> 或 <T,...> Name 两种位置，
-但不能同时在前后各声明一份泛型参数。约束为 T:Requirement，没有约束则为 T。
+### 声明与组合约束
 
-```rust
-generic Integer {
-    generic_is_int;
-}
-func<T:Integer> swap(a:$mut T,b:$mut T) {
-    var temporary = $a;
-    $a = $b;
-    $b = temporary;
-}
-unit<T> Box { pub value:T; }
-
-func main() -> i32 {
-    var a = 1;
-    var b = 2;
-    swap<i32>(@mut a,@mut b);
-    swap(@mut a,@mut b);
-    var boxed = Box<i32>{a};
-    return boxed.value;
-}
-```
-
-| 内置约束                   | 含义           |
-|----------------------------|----------------|
-| generic_is_int;  | 整数类型       |
-| generic_is_copy; | 类型不拥有资源，标准库约束为 `std::Copy` |
-| generic_is_send; | 类型及其引用可达的内容不含 `no_send` 资源，标准库约束为 `std::Send` |
-| generic_is_float;    | 浮点类型       |
-| generic_is_signed;   | 有符号数值类型 |
-| generic_min_bits<N>; | 最小位宽       |
-| generic_max_bits<N>; | 最大位宽       |
-| generic_operator<Tag>; | 类型支持指定的运算符 |
-
-### 关联类型断言
-
-`generic_assert` 只能写在 Generic 声明中。左侧是待检查的类型，右侧写 Generic 时要求满足该约束，写类型时要求两者完全相同。类型相等检查保留 `val`、引用可变性和资源策略，不做数值提升或引用退化。
+用 `generic` 声明约束。第一个参数是待检查的类型，例如 `I:Source<T>` 对应 `Source(I,T)`。约束体是一个表达式，也可以在块中用 `return` 返回。用 `&&` 要求同时满足，用 `||` 表示任选其一。`&&` 优先级更高，可用括号分组，不支持 `!` 取反。
 
 ```mml
 import std;
+import std::meta;
 
-generic Readable {
+generic Source(I, T) = interface I {
+    func next($mut self) -> std::Option<T>;
+};
+
+generic Number(T) {
+    return std::meta::is_integer(T) || std::meta::is_float(T);
+}
+
+generic NumberCell(T) = interface<R:Number> T {
+    func get($self) -> R;
+    func set($mut self, value:R);
+};
+
+generic Addable(T) = interface T {
+    #[operator(Add)]# func add($self, other:$T) -> T;
+};
+```
+
+`interface` 按结构匹配，类型无需登记实现。`NumberCell` 的 `R` 由方法签名推断，读写两处必须是同一种数值类型。普通方法按名称匹配，运算符按标签匹配。签名检查包含接收者、参数、返回类型和引用来源。用 `||` 组合时，只有各分支都保证的方法才能用于反推类型。
+
+### 关联类型与成员约束
+
+```mml
+import std;
+import std::meta;
+
+generic CopyReader(T) = interface T {
     using Item;
-    generic_assert(Self::Item, std::Copy);
-    func read($self) -> Self::Item;
-}
+    func read($self) -> T::Item;
+} && std::Copy(T::Item);
 
-generic SameItem<T> {
-    generic_assert(Self::Item, T::Item);
-}
-
-export unit Counter {
-    pub using Item = i32;
-    pub value: i32;
-}
-
-api Counter::func read($self) -> i32 { return self->value; }
+generic IntItem(T) = interface T { using Item; } && T::Item == i32;
+generic CopyFields(T) = all(std::meta::members_of<T>(), std::Copy);
+generic Copies(T, Args:std::meta::Types) = std::Copy(T) && all(Args, std::Copy);
 ```
 
-`Self` 指正在接受约束检查的类型。声明 `using Item;` 后，签名中的 `Item` 与 `Self::Item` 等价。断言中直接写 `Self::Item`、`T::Item` 或更深的路径也会要求对应的公开关联类型存在。同模块的私有别名不能满足要求。
+先用 `using Item;` 要求存在公开关联类型，再在右侧检查它。`==` 要求类型完全相同，保留限定符、引用可变性和资源策略。`all` 对序列中每个类型应用同一约束，空序列满足要求。`members_of` 检查直接成员，包含私有字段，不授予访问权限。
 
-`std::Copy` 递归检查按值持有的资源。普通引用（包括 `$mut T`）本身不拥有资源，因此满足该约束，使用时仍须遵守借用规则。`std::Send` 与跨线程检查使用同一规则，会沿引用继续检查。`res` 只有在自身策略或内部成员禁止跨线程传递时才会导致 `Send` 检查失败。
+### 类型谓词
 
-运算符标签与 `#[operator(Tag)]#` 共用，支持 `Add`、`Sub`、`Mul`、`Div`、`Mod`、`Eq`、`NotEq`、`Great`、`Less`、`GreatEq`、`LessEq`、`Index`、`IndexMut`、`Deref` 和 `DerefMut`。算术和比较约束针对同类型操作数。整数和浮点数支持算术和比较，布尔和枚举支持相等、不等。数组支持两种下标操作，引用只有在指向可写数据时才满足 `IndexMut`。Unit 必须有唯一对应的重载，调用处仍检查可见性和 `env`。多个约束可以组合。
+导入 `std::meta` 后可以在约束表达式中调用以下谓词。
 
-```rust
-generic Addable {
-    generic_operator<Add>;
-}
+| 谓词（省略 `std::meta::`） | 含义 |
+|---|---|
+| `is_integer(T)`、`is_float(T)`、`is_signed(T)` | 整数、浮点数、有符号数值 |
+| `min_bits(T,N)`、`max_bits(T,N)` | 位宽至少或至多为 N |
+| `is_unit(T)`、`is_union(T)`、`is_enum(T)`、`is_array(T)` | 判断类型种类 |
+| `is_ref(T)`、`is_res(T)` | 判断引用、资源所有权。资源引用可以同时满足两者 |
+| `copy_able(T)` | 不按值拥有资源，对应 `std::Copy` |
+| `move_able(T)` | 类型支持移动。具体值能否移出仍取决于借用和所在位置 |
+| `send_able(T)` | 类型及引用可达的内容不含 `no_send` 资源，对应 `std::Send` |
 
-func<T:Addable> add(left:T, right:T) -> T {
-    return left + right;
-}
+普通引用自身不拥有资源，因此满足 `std::Copy`。`$mut T` 仍须遵守独占借用规则。
 
-func main() -> i32 {
-    return add(1, 2) - 3;
-}
-```
+### 调用与构造
 
-这些约束名称由编译器识别，无需导入模块。
-一个 generic 内各要求同时满足；也可要求具体 Interface 签名。
-
-命名约束可使用 `&&` 合并，任意排列并支持括号分组：
-
-```rust
-generic SignedInteger = Integer && Signed && Wide;
-generic Integer { generic_is_int; }
-generic Signed { generic_is_signed; }
-generic Wide { generic_min_bits<32>; }
-func<T:SignedInteger> twice(value:T)->T { return value+value; }
-func main()->i32 { return twice(21); }
-```
-
-合并后的约束要求同时满足各项条件，重复条件视为一条。支持前向引用、已导入的导出约束及 `using` 别名；
-循环引用和不存在的约束会报错。组合声明必须以分号结束。
-这里只允许 `&&`，不支持 `||`、`&`、算术或比较运算。
-`is_integer` 与 `is_float`、无法同时满足的位宽范围、同名但互斥的接口签名，
-都会在声明处直接报错，无需等到实例化。
-
-```rust
-generic Readable {
-    pub func read($self) -> i32;
-}
-unit Item { pub value:i32; }
-pub Item::func read($self) -> i32 { return self->value; }
-func<T:Readable> read_value(value:T) -> i32 { return value.read(); }
-func main() -> i32 { return read_value(Item{42}); }
-```
+普通函数写 `func<T,...> name`，Unit 和 Union 支持 `Name<T,...>` 或 `<T,...> Name`，只能选一个位置声明参数。
 
 普通函数调用优先选择非泛型函数；找到泛型函数且省略实参时，从固定参数推断。
 支持泛型参数、引用、数组、泛型 Unit 应用及函数指针签名的递归推断。

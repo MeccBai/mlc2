@@ -9,6 +9,7 @@ use crate::parser::out::Span;
 use std::collections::HashMap;
 
 mod body;
+pub(super) mod verify;
 #[cfg(test)]
 mod tests;
 pub(super) use body::body;

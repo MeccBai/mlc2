@@ -77,6 +77,22 @@ fn alias_hash_tracks_terminal_public_dependencies_only() {
         hash("using T = i32; export func<T> id(x:T)->T{return x;}"),
         hash("using T = i64; export func<T> id(x:T)->T{return x;}")
     );
+    assert_ne!(
+        hash("using Width=i32; export generic Arg(T)=interface T {func read($self)->Width;};"),
+        hash("using Width=i64; export generic Arg(T)=interface T {func read($self)->Width;};")
+    );
+    assert_eq!(
+        hash("using R=i32; export generic Arg(T)=interface<R:Numeric> T {func read($self)->R;};"),
+        hash("using R=i64; export generic Arg(T)=interface<R:Numeric> T {func read($self)->R;};")
+    );
+    assert_ne!(
+        hash("export generic Arg(T)=Read(T) || Write(T);"),
+        hash("export generic Arg(T)=Read(T) && Write(T);")
+    );
+    assert_eq!(
+        hash("export generic Arg(T) = Read(T) && Write(T);"),
+        hash("export generic Arg(T) { return Read(T)&&Write(T); }")
+    );
 }
 
 #[test]

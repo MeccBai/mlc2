@@ -5,7 +5,7 @@ import std;
 import std::meta;
 import std::mem;
 
-generic Counter {
+generic Counter(T) = interface T {
     func step($mut self);
     func read($self) -> i32;
 };

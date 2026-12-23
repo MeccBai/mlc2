@@ -59,7 +59,9 @@ pub NativeStorage<T>::func dispose($mut self) {
     std::mem::unsafe_delete(self);
 }
 
-func<B> dispose(block:$mut B) {
+generic Disposable(B) = interface B { func dispose($mut self); };
+
+func<B:Disposable> dispose(block:$mut B) {
     block->dispose();
 }
 

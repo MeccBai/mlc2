@@ -3,6 +3,35 @@ mod layout;
 mod separation;
 
 #[test]
+fn capability_interfaces_keep_generic_delimiters_and_scoped_names() {
+    let source = "generic source_type(t)=interface<output:Numeric> t{using field_type;func GetValue($self,env Scale:i32)->output;}&&all(std::meta::members_of<t>(),Display<i32>);";
+    let output = stable(source);
+    for term in [
+        "source_type(t)",
+        "interface<output: Numeric>",
+        "members_of<t>()",
+        "Display<i32>",
+    ] {
+        assert!(output.contains(term), "{output}");
+    }
+    let mut plan = RenamePlan::default();
+    plan.collect(source).unwrap();
+    plan.validate().unwrap();
+    let renamed = plan.rewrite(source).unwrap();
+    for term in [
+        "SourceType(T)",
+        "Output: Numeric",
+        "using FieldType",
+        "get_value",
+        "env scale",
+        "-> Output",
+    ] {
+        assert!(renamed.contains(term), "{renamed}");
+    }
+    stable(&renamed);
+}
+
+#[test]
 fn question_mark_separates_variants_but_attaches_to_operands() {
     let text = stable("union A=i32?str;enum S=Ok?Err;func f(a:A)->A{return A{a ? + 1};}");
     for part in ["i32 ? str", "Ok ? Err", "a? + 1"] {

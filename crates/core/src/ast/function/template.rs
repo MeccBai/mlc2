@@ -3,14 +3,22 @@ use crate::parser::Scope;
 use std::sync::Arc;
 
 /// Bound once in the declaring module, then shared by all instance workers.
-/// Syntax remains available for bodies and argument shapes not yet covered by GIR.
+/// Macro boundaries retain their dedicated visibility and precheck handling.
 #[derive(Debug, PartialEq)]
-pub(crate) struct TemplateBody {
-    pub(super) syntax: Scope,
-    pub(crate) gir: Option<gir::Body>,
+pub(crate) enum TemplateBody {
+    Gir(gir::Body),
+    Macro(Scope),
 }
 
 impl TemplateBody {
+    #[cfg(test)]
+    pub(crate) fn gir(&self) -> Option<&gir::Body> {
+        match self {
+            Self::Gir(body) => Some(body),
+            Self::Macro(_) => None,
+        }
+    }
+
     pub(crate) fn bind(scope: &Scope, params: &[(TypeIndex, String)], receiver: bool) -> Arc<Self> {
         let names = receiver
             .then(|| "self".to_owned())
@@ -22,9 +30,13 @@ impl TemplateBody {
                     .map(|(_, name)| name.clone()),
             )
             .collect::<Vec<_>>();
-        Arc::new(Self {
-            syntax: scope.clone(),
-            gir: gir::Body::bind(scope, &names),
+        Self::bind_names(scope, &names)
+    }
+
+    pub(crate) fn bind_names(scope: &Scope, names: &[String]) -> Arc<Self> {
+        Arc::new(match gir::Body::bind(scope, names) {
+            Some(body) => Self::Gir(body),
+            None => Self::Macro(scope.clone()),
         })
     }
 }

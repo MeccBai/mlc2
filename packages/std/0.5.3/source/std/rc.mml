@@ -21,7 +21,9 @@ export resource<B> ArcOwner: $mut B {
     deconstruct = release<B>(self);
 }
 
-func<B> release(block:$mut B) {
+generic ReleaseOwner(B) = interface B { func release_owner($mut self); };
+
+func<B:ReleaseOwner> release(block:$mut B) {
     block->release_owner();
 }
 
@@ -80,7 +82,9 @@ export resource<B> RcBorrow: $mut B {
     deconstruct = release_borrow<B>(self);
 }
 
-func<B> release_borrow(block:$mut B) {
+generic ReleaseBorrow(B) = interface B { func finish_borrow($mut self); };
+
+func<B:ReleaseBorrow> release_borrow(block:$mut B) {
     block->finish_borrow();
 }
 

@@ -10,9 +10,7 @@ func twice(value: i32) -> i32 {
 }
 
 
-generic Callable {
-    generic_operator<Call>;
-}
+generic Callable(F) = std::Callable(F, i32, i32);
 
 unit Offset {
     pub amount: i32;

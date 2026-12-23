@@ -14,6 +14,7 @@ use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GenericParameter {
+    pub(crate) bound: Option<super::constraints::Bound>,
     pub(crate) projection: Option<super::types::callable::Projection>,
     pub(crate) type_pack: bool,
     pub name: String,
@@ -22,6 +23,7 @@ pub struct GenericParameter {
 impl GenericParameter {
     pub fn empty(name: String) -> Self {
         Self {
+            bound: None,
             name,
             projection: None,
             type_pack: false,
@@ -66,7 +68,8 @@ impl GenericIndex {
     ) -> bool {
         if !argument.is_empty()
             && symbols.get_generic(self).type_pack
-                == matches!(symbols.get_type(argument), CompileType::TypePack(_))
+                == (matches!(symbols.get_type(argument), CompileType::TypePack(_))
+                    || crate::ast::types::pack::parameter(argument, symbols).is_some())
         {
             return true;
         }

@@ -9,9 +9,9 @@ use super::{
     func::{function_parser, interface_parser},
     generic::generic_parser,
     out::{
-        Span, TempConstraints, TempEnum, TempFunc, TempGeneric, TempGenericParam, TempGlobalStmt,
-        TempInterface, TempModule, TempPath, TempType, TempUnit, TempUnitMember, TempUsing,
-        TempVar, TempVisibility,
+        Span, TempEnum, TempFunc, TempGeneric, TempGenericParam, TempGlobalStmt, TempInterface,
+        TempModule, TempPath, TempType, TempUnit, TempUnitMember, TempUsing, TempVar,
+        TempVisibility,
     },
     split::{attributes, keyword, operator, path, spanned_ident, type_parser, visibility},
 };
@@ -39,11 +39,7 @@ enum RawItem {
         propagate: bool,
     },
     Using(Vec<(Spanned<String>, Spanned<TempType>)>),
-    Generic {
-        name: Spanned<String>,
-        parameters: Vec<TempGenericParam>,
-        requirements: Vec<Spanned<TempConstraints>>,
-    },
+    Generic(TempGeneric),
     Enum {
         propagate: bool,
         name: Spanned<String>,
@@ -240,11 +236,7 @@ where
         .map(RawItem::Using)
         .boxed();
 
-    let generic = generic_parser().map(|((name, parameters), requirements)| RawItem::Generic {
-        name,
-        parameters,
-        requirements,
-    });
+    let generic = generic_parser().map(RawItem::Generic);
 
     let function = function_parser().map(RawItem::Function);
     let interface = interface_parser().map(RawItem::Interface);
@@ -523,18 +515,11 @@ where
                             .collect(),
                     ));
                 }
-                RawItem::Generic {
-                    name: (name, name_span),
-                    parameters,
-                    requirements,
-                } => TempGlobalStmt::Generic(TempGeneric {
-                    visibility,
-                    name,
-                    name_span,
-                    requirements,
-                    parameters,
-                    attributes,
-                }),
+                RawItem::Generic(mut generic) => {
+                    generic.visibility = visibility;
+                    generic.attributes = attributes;
+                    TempGlobalStmt::Generic(generic)
+                }
                 RawItem::Enum {
                     propagate,
                     name: (name, name_span),

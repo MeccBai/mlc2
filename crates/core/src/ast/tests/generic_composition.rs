@@ -19,12 +19,14 @@ fn legacy_constraints_are_rejected_before_instantiation() {
 }
 
 #[test]
-fn associated_types_project_through_unconstrained_parameters_and_packs() {
+fn associated_types_project_through_constrained_parameters_and_packs() {
     valid(
         "import std::meta;
          using _ = std::meta::Tuple;
          unit Cell<T> { pub using Item=T; pub value:T; }
-         func<I> read(c:I)->I::Item { return c.value; }
+         pub Cell<T>::func get(self)->T {return self.value;}
+         generic Readable(T)=interface T {using Item; func get(self)->Item;};
+         func<I:Readable> read(c:I)->I::Item { return c.get(); }
          func<I:std::meta::Types> project(row:Tuple<I::Item>)->Tuple<I::Item>{return row;}
          func main()->i32 {
              val x:i32=read(Cell<i32>{42});
@@ -41,7 +43,10 @@ fn callable_projections_resolve_actual_operator_and_function_signatures() {
          unit Offset { pub n:i32; }
          #[operator(Call)]#
          pub Offset::func add($self,x:i32)->i32{return self->n+x;}
-         func<F> invoke(f:F,x:i32)->std::meta::return_of<F>{return f(x);}
+         generic Callable(F,R,A:std::meta::Types)=interface F {
+             #[operator(Call)]# func invoke($self,args:A)->R;
+         };
+         func<F:Callable<i32,i32>> invoke(f:F,x:i32)->std::meta::return_of<F>{return f(x);}
          func identity(x:i32)->i32{return x;}
          func main()->i32{
              val a=invoke(Offset{1},41);

@@ -92,15 +92,7 @@ pub(super) fn parse(
         })
         .collect::<Vec<_>>();
 
-    // Old source and deserialized declarations must fail before body checking.
-    for declaration in temp_generics {
-        config.submit_error(
-            crate::diagnostic::error::CompileError::Resolve(
-                crate::diagnostic::error::ResolveError::LegacyConstraint,
-            ),
-            declaration.name_span,
-        );
-    }
+    crate::ast::constraints::declare(config, symbols, temp_generics);
 
     let unit_spans: Vec<_> = units.iter().map(|unit| unit.name_span).collect();
     unit_indexs
@@ -172,9 +164,14 @@ pub(super) fn parse(
                 .unwrap_or(name_span);
             let ident = get_ident(&symbol.name);
             let index = if symbol.has_generics() {
-                let template = body
-                    .as_ref()
-                    .map(|scope| TemplateBody::bind(scope, &symbol.params, false));
+                let template = body.as_ref().map(|scope| {
+                    if let Some((params, _)) = &symbol.const_signature {
+                        let names = params.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+                        TemplateBody::bind_names(scope, &names)
+                    } else {
+                        TemplateBody::bind(scope, &symbol.params, false)
+                    }
+                });
                 let index = symbols.local_mut().generics.functions.insert(ident, symbol);
                 if let Some(scope) = template {
                     symbols

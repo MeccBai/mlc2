@@ -141,6 +141,9 @@ pub enum IllegalUseError {
         found: String,
     },
     GenericCountMismatch,
+    Capability {
+        reason: String,
+    },
     GenericInferenceMissing {
         name: String,
     },

@@ -111,6 +111,7 @@ pub(super) fn resolve_builtin(
         Builtin::ReturnOf
             | Builtin::ArgsOf
             | Builtin::Types
+            | Builtin::Predicate(_)
             | Builtin::Tuple
             | Builtin::VTable
             | Builtin::ResVTable

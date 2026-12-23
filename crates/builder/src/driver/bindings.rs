@@ -117,11 +117,13 @@ pub fn visit_attributes(item: &Item, mut visit: impl FnMut(&[String])) {
         }
         Item::Generic(g) => {
             visit(&g.attributes);
-            for (req, _) in &g.requirements {
-                if let TempConstraints::Interface(i) = req {
-                    method(i, &mut visit);
+            g.visit_interfaces(|_, _, requirements| {
+                for (req, _) in requirements {
+                    if let TempConstraints::Interface(i) = req {
+                        method(i, &mut visit);
+                    }
                 }
-            }
+            });
         }
         Item::Enum(e) => {
             visit(&e.attributes);

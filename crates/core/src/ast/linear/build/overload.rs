@@ -2,7 +2,7 @@ use super::*;
 use crate::ast::{
     attribute::{invalid_operator, validate::unit_origin},
     operand::{InfixStep, infix_steps},
-    symbols::resolver::interface_accessible,
+    symbols::resolver::{guaranteed, interface_accessible},
     types::CompileType,
 };
 
@@ -60,7 +60,9 @@ pub(super) fn resolve(
             );
         }
     };
-    if !interface_accessible(config, symbols, index, generic, false) {
+    if !interface_accessible(config, symbols, index, generic, false)
+        && !guaranteed(context, symbols, left.ty, index, generic)
+    {
         return Err(illegal(
             config,
             IllegalUseError::MemberAccessViolation,
@@ -220,7 +222,9 @@ pub(super) fn deref_ref(
     } else {
         shared
     };
-    if !interface_accessible(config, symbols, index, generic, false) {
+    if !interface_accessible(config, symbols, index, generic, false)
+        && !guaranteed(context, symbols, base.ty, index, generic)
+    {
         return Err(illegal(
             config,
             IllegalUseError::MemberAccessViolation,

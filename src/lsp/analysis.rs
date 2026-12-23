@@ -280,6 +280,22 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
                         "type",
                     );
                     generics.extend(g.parameters.iter().cloned().map(|p| (*span, p)));
+                    g.visit_interfaces(|scope, local, items| {
+                        generics.extend(local.iter().cloned().map(|p| (scope, p)));
+                        for (requirement, method_scope) in items {
+                            if let TempConstraints::Interface(method) = requirement {
+                                if method.receiver.present() {
+                                    receivers.push((*method_scope, method.name_span));
+                                }
+                                generics.extend(
+                                    method.generics.iter().cloned().map(|p| (*method_scope, p)),
+                                );
+                                params.extend(
+                                    method.params.iter().cloned().map(|p| (*method_scope, p)),
+                                );
+                            }
+                        }
+                    });
                 }
                 TempGlobalStmt::MacroFunc(f) => {
                     mlc_macros::reflection_bindings(&f.body, &mut reflected);
@@ -288,12 +304,13 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
                         generics.push((
                             *span,
                             TempGenericParam {
+                                receiver_slot: None,
                                 specialization: None,
                                 const_type: None,
                                 name: receiver.type_parameter.clone(),
                                 name_span: f.name_span,
                                 constraint: None,
-                                allow_reference: false,
+                                argument_owner: None,
                                 constraint_args: vec![],
                             },
                         ));

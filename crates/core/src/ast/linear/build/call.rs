@@ -374,6 +374,8 @@ pub(super) fn value(
     if let Some((index, generic)) = overload::call_target(callee.ty, symbols) {
         if !crate::ast::symbols::resolver::interface_accessible(
             config, symbols, index, generic, false,
+        ) && !crate::ast::symbols::resolver::guaranteed(
+            context, symbols, callee.ty, index, generic,
         ) {
             return Err(illegal(
                 config,

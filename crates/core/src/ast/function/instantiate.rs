@@ -114,7 +114,7 @@ fn arguments(
             );
             return None;
         };
-        if !index.check_argument(ty, config, symbols, span) {
+        if !crate::ast::constraints::validate(config, symbols, *index, ty, params, span) {
             return None;
         }
         arguments.push(ty);

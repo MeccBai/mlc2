@@ -53,13 +53,12 @@ fn build_body(
         );
     }
     context.set_instantiation_actives(actives.clone());
-    let (body, tail) = scope
-        .gir
-        .as_ref()
-        .and_then(|program| crate::ast::gir::body(config, program, symbols, &context, parameters))
-        .unwrap_or_else(|| {
-            Statement::parse_scope_with_tail(config, scope.syntax.clone(), symbols, &mut context)
-        });
+    let (body, tail) = match scope.as_ref() {
+        TemplateBody::Gir(program) => crate::ast::gir::body(config, program, symbols, &mut context),
+        TemplateBody::Macro(syntax) => {
+            Statement::parse_scope_with_tail(config, syntax.clone(), symbols, &mut context)
+        }
+    };
     let mut declared = parameters;
     if let EnumBool::False(index) = *context.belong() {
         let slots = &symbols.get_function_regular(index).macro_reads;

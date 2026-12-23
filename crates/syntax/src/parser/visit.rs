@@ -82,7 +82,42 @@ macro_rules! scoped {
     };
 }
 scoped!(TempUnit, generics, resource, macro_units, aliases, members);
-scoped!(TempGeneric, parameters, requirements);
+scoped!(TempGeneric, parameters, requirements, expression);
+impl Visit for CapabilityExpr {
+    fn visit(&self, v: &mut impl Visitor) {
+        match self {
+            Self::And(left, right) | Self::Or(left, right) => {
+                left.visit(v);
+                right.visit(v);
+            }
+            Self::Equal(left, right) => {
+                left.visit(v);
+                right.visit(v);
+            }
+            Self::Call(path, args) => {
+                path.visit(v);
+                args.visit(v);
+            }
+            Self::All {
+                source, predicate, ..
+            } => {
+                source.visit(v);
+                predicate.visit(v);
+            }
+            Self::Interface {
+                target,
+                parameters,
+                requirements,
+            } => {
+                target.visit(v);
+                v.enter_generics(parameters);
+                parameters.visit(v);
+                requirements.visit(v);
+                v.leave_generics(parameters);
+            }
+        }
+    }
+}
 scoped!(TempFuncSymbol, generics, params, return_type);
 scoped!(
     TempInterfaceSymbol,

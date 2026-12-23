@@ -83,6 +83,12 @@ impl<'a> Hints<'a> {
                 TempGlobalStmt::Using(using) => this.ty(&using.target),
                 TempGlobalStmt::Variable(var) => this.variable(var),
                 TempGlobalStmt::Generic(generic) => {
+                    if let Some(expression) = &generic.expression {
+                        this.after(generic.name_span.end, Token::LParen, Style::Vertical);
+                        this.parameter_types(&generic.parameters);
+                        this.capability(expression);
+                        continue;
+                    }
                     this.generics(&generic.parameters);
                     for (requirement, span) in &generic.requirements {
                         match requirement {
@@ -161,6 +167,54 @@ impl<'a> Hints<'a> {
         if let Some(first) = params.first() {
             self.before(first.name_span.start, Token::LAngle, Style::Vertical);
         }
+        self.parameter_types(params);
+    }
+
+    fn capability(&mut self, (expr, span): &Spanned<CapabilityExpr>) {
+        match expr {
+            CapabilityExpr::And(left, right) | CapabilityExpr::Or(left, right) => {
+                self.capability(left);
+                self.capability(right);
+            }
+            CapabilityExpr::Equal(left, right) => {
+                self.ty(left);
+                self.ty(right);
+            }
+            CapabilityExpr::Call(_, args) => {
+                self.within(span.start, span.end, Token::LParen, Style::Vertical);
+                for arg in args {
+                    self.ty(arg);
+                }
+            }
+            CapabilityExpr::All {
+                source,
+                members,
+                predicate,
+            } => {
+                self.within(span.start, span.end, Token::LParen, Style::Vertical);
+                if *members {
+                    self.before(source.1.start, Token::LAngle, Style::Vertical);
+                }
+                self.ty(source);
+                self.ty(predicate);
+            }
+            CapabilityExpr::Interface {
+                target,
+                parameters,
+                requirements,
+            } => {
+                self.generics(parameters);
+                self.ty(target);
+                for (item, _) in requirements {
+                    if let TempConstraints::Interface(method) = item {
+                        self.interface(method);
+                    }
+                }
+            }
+        }
+    }
+
+    fn parameter_types(&mut self, params: &[TempGenericParam]) {
         for param in params {
             if let Some(ty) = &param.const_type {
                 self.ty(ty);

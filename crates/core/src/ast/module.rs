@@ -31,8 +31,8 @@ type PendingInterface = (
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct PendingBodies {
     globals: Vec<TempVar>,
-    functions: Vec<PendingFunction>,
-    interfaces: Vec<PendingInterface>,
+    pub(super) functions: Vec<PendingFunction>,
+    pub(super) interfaces: Vec<PendingInterface>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

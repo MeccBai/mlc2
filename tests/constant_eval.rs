@@ -674,7 +674,7 @@ fn definition_site_applies_to_inferred_bounds_without_changing_ordinary_generics
         fs::write(root.join("types.mml"), types).unwrap();
         let modifier = if constant { "const " } else { "" };
         fs::write(root.join("provider.mml"), format!(
-            "import types; generic HasGet{{func get($self)->i32;}}; export {modifier}func<T:HasGet> read(v:T)->i32{{return v.get();}}"
+            "import types; generic HasGet(T) = interface T {{func get($self)->i32;}}; export {modifier}func<T:HasGet> read(v:T)->i32{{return v.get();}}"
         )).unwrap();
         let extension = if in_caller { method } else { "" };
         let binding = if constant { "const" } else { "val" };

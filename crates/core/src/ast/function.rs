@@ -166,7 +166,7 @@ impl FuncSymbol {
         let macro_reads = prototype
             .generics
             .iter()
-            .filter(|parameter| !prototype.constant && parameter.allow_reference)
+            .filter(|parameter| !prototype.constant && parameter.argument_owner.is_some())
             .map(|_| std::sync::OnceLock::new())
             .collect();
         let name = SymbolName::callable(None, &prototype.name);
@@ -347,12 +347,13 @@ impl InterfaceSymbol {
                 prototype
                     .generics
                     .push(crate::parser::out::TempGenericParam {
+                        receiver_slot: None,
                         specialization: None,
                         const_type: None,
                         name: name.clone(),
                         name_span: *span,
                         constraint: None,
-                        allow_reference: false,
+                        argument_owner: None,
                         constraint_args: vec![],
                     });
             }

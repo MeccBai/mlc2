@@ -10,6 +10,7 @@ fn parse_ok(source: &str) -> TempModule {
 }
 
 mod arrays;
+mod capabilities;
 mod declarations;
 mod expressions;
 mod function_types;

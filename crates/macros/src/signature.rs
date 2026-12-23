@@ -40,7 +40,7 @@ impl Signature<'_, '_> {
         }
         for (a, b) in self.generics.iter().zip(other.generics) {
             if a.name != b.name
-                || a.allow_reference != b.allow_reference
+                || a.argument_owner.is_some() != b.argument_owner.is_some()
                 || !self.same_optional(a.const_type.as_ref(), other, b.const_type.as_ref())?
                 || a.constraint.as_ref().map(|p| self.name(&p.0)).transpose()?
                     != b.constraint

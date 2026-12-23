@@ -42,7 +42,7 @@ Public=['vdpkg::values']
     fs::write(
         library.path().join("vdpkg/values.mml"),
         r#"import std::meta;
-export generic Able {func get($self)->i32; func set($mut self,n:i32);};
+export generic Able(T) = interface T {func get($self)->i32; func set($mut self,n:i32);};
 export unit A {pub x:i32;};
 pub A::func get($self)->i32{return self->x;}
 pub A::func set($mut self,n:i32){self->x=n;}

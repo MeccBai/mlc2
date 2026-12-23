@@ -30,10 +30,14 @@ impl Job {
 pub(super) fn parse(
     config: &mut Config,
     package: &mut PackageSymbolTable,
-    pending: PendingBodies,
+    mut pending: PendingBodies,
 ) -> Vec<Function> {
     let mut symbols = package.resolve_context(config.file_id());
-    global_initializer::declare(config, &mut symbols, pending.globals);
+    global_initializer::declare(config, &mut symbols, std::mem::take(&mut pending.globals));
+    if config.is_poisoned() {
+        return Vec::new();
+    }
+    crate::ast::gir::verify::definitions(config, &mut symbols, &pending);
     if config.is_poisoned() {
         return Vec::new();
     }

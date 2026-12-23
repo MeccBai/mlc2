@@ -329,7 +329,7 @@ fn static_constraint_branches_only_report_the_selected_panic() {
     let source = r#"
 import std;
 import std::meta;
-generic Number { generic_is_int; };
+generic Number(T) = std::meta::is_integer(T);
 unit Point { x:i32; };
 Point::func new(x:i32)->Point { return Point{x}; }
 using fields = std::meta::members_of;
@@ -345,7 +345,7 @@ func main(){var value=Point::new(1);value.verify();}
 "#;
     let (_, result) = compile(source);
     assert!(result.status.success(), "{result:?}");
-    let (_, result) = compile(&source.replace("generic_is_int", "generic_is_float"));
+    let (_, result) = compile(&source.replace("is_integer", "is_float"));
     assert!(!result.status.success());
     assert!(
         String::from_utf8_lossy(&result.stderr).contains("unexpected x"),
@@ -365,7 +365,7 @@ fn reflected_argument_carries_its_declared_constraint() {
         r#"
 import std;
 import std::meta;
-generic Number { generic_is_int; };
+generic Number(T) = std::meta::is_integer(T);
 unit Point<T:Number> { x:T; };
 Point<i32>::func new(x:i32)->Point<i32> { return Point<i32>{x}; }
 using fields = std::meta::members_of;
@@ -390,8 +390,8 @@ fn constraint_containment_is_directional_and_understands_stronger_bounds() {
     let (_, result) = compile(
         r#"
 import std::meta;
-generic Weak { generic_is_int; generic_min_bits<16>; };
-generic Strong { generic_is_int; generic_min_bits<32>; };
+generic Weak(T) = std::meta::is_integer(T) && std::meta::min_bits(T, 16);
+generic Strong(T) = std::meta::is_integer(T) && std::meta::min_bits(T, 32);
 macro func test!(args:std::meta::Args) {
     const g = Strong;
     const implication: bool = std::meta::contain(g, Weak);
@@ -471,7 +471,7 @@ func main() {{ verify!(1); }}
 fn homogeneous_pack_inference_and_explicit_specialization() {
     let source = r#"
 import std::meta;
-generic Number {generic_is_int;};
+generic Number(T) = std::meta::is_integer(T);
 macro func<T:Number> sum!(args:std::meta::Pack<T>)->T {
     var result:T=0;
     static for arg in args {result+=arg;}

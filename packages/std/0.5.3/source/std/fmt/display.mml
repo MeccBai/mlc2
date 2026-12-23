@@ -1,5 +1,5 @@
 import std::base;
 
-export generic Display {
+export generic Display(T) = interface T {
     pub func format($self) -> std::base::String;
 };

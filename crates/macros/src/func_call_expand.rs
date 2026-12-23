@@ -68,11 +68,12 @@ impl Expander<'_> {
         {
             let t = "__mlc_plan";
             generics.push(TempGenericParam {
+                receiver_slot: None,
                 specialization: None,
                 name: t.into(),
                 name_span: span,
                 const_type: None,
-                allow_reference: false,
+                argument_owner: None,
                 constraint: None,
                 constraint_args: vec![],
             });
@@ -310,7 +311,7 @@ impl Expander<'_> {
 
         for i in fixed..args.len() {
             let ident = format!("__macro_arg_{i}");
-            let element = pack.as_ref().unwrap().parameter(i, span, &mut generics);
+            let element = pack.as_ref().unwrap().parameter(i, owner, span, &mut generics);
             parameters.push(TempParam {
                 attributes: Vec::new(),
                 environment: false,

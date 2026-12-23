@@ -4,14 +4,14 @@ import std::builtin;
 doc {
     summary: "Pull one element or return None when exhausted.",
 }
-export generic Lazy<T> {
+export generic Lazy(I, T) = interface I {
     func next($mut self) -> std::utils::Option<T>;
 };
 
 doc {
     summary: "Constraint for iterators that can test for and advance past the current element.",
 }
-export generic Iter {
+export generic Iter(I) = interface I {
     func has_next($self) -> bool;
     func to_next($mut self);
 };
@@ -20,7 +20,7 @@ doc {
     summary: "Constraint for iterators that expose a read-only reference to the current element.",
     generics @1: "Element type.",
 }
-export generic IterRef<T> {
+export generic IterRef(I, T) = interface I {
     func has_next($self) -> bool;
     func to_next($mut self);
     func get_ref('$self) -> '$T;
@@ -30,7 +30,7 @@ doc {
     summary: "Constraint for iterators that expose a mutable reference to the current element.",
     generics @1: "Element type.",
 }
-export generic IterMut<T> {
+export generic IterMut(I, T) = interface I {
     func has_next($self) -> bool;
     func to_next($mut self);
     func get_mut('$mut self) -> '$mut T;
@@ -40,7 +40,7 @@ doc {
     summary: "Constraint for iterators that return the current element by value.",
     generics @1: "Element type.",
 }
-export generic IterValue<T> {
+export generic IterValue(I, T) = interface I {
     func has_next($self) -> bool;
     func to_next($mut self);
     func get_value('$mut self) -> 'T;
@@ -123,7 +123,7 @@ api RangeIter::func next($mut self) -> std::utils::Option<u64> {
 }
 
 // Both linked and ring-backed queues own their unconsumed tail.
-export generic Front<T> {
+export generic Front(I, T) = interface I {
     func is_empty($self) -> bool;
     func pop_front($mut self) -> std::utils::Option<T>;
 };

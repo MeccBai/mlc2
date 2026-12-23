@@ -63,11 +63,16 @@ impl RenamePlan {
                 TempGlobalStmt::Generic(g) => {
                     self.add(&g.name, Case::Pascal);
                     self.generics(&g.parameters);
-                    for (r, _) in &g.requirements {
-                        if let TempConstraints::Interface(i) = r {
-                            self.interface(i);
+                    g.visit_interfaces(|_, params, items| {
+                        self.generics(params);
+                        for (r, _) in items {
+                            match r {
+                                TempConstraints::Interface(i) => self.interface(i),
+                                TempConstraints::Using(name) => self.add(name, Case::Pascal),
+                                _ => {}
+                            }
                         }
-                    }
+                    });
                 }
                 TempGlobalStmt::DriverAttribute(_) | TempGlobalStmt::Inject(_) => {}
                 TempGlobalStmt::Func(f) | TempGlobalStmt::Driver(f) => {

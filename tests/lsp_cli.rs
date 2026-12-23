@@ -560,7 +560,7 @@ fn semantic_tokens_distinguish_declarations_parameters_and_using_aliases() {
         .map(|i| format!("using Link{i}=Link{};", i + 1))
         .collect();
     let text = &format!(
-        "{chain}using Link70=Point;unit Point{{pub x:i32;}};enum Color{{Red,Blue}};union Number = i32 | f64;using P=Point;using callback=distance;func distance(point:P)->i32{{return point.x;}}func<T> identity(item:T)->T{{return item;}}func main()->i32{{var p=P{{1}};return callback(p);}}"
+        "{chain}using Link70=Point;unit Point{{pub x:i32;}};enum Color{{Red,Blue}};union Number = i32 | f64;using P=Point;using callback=distance;func distance(point:P)->i32{{return point.x;}}func<T> identity(item:T)->T{{return item;}}generic Getter(S)=interface<R> S{{func get($self,offset:i32)->R;}};func main()->i32{{var p=P{{1}};return callback(p);}}"
     );
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
@@ -623,6 +623,11 @@ fn semantic_tokens_distinguish_declarations_parameters_and_using_aliases() {
         ("item;", "parameter"),
         ("T> identity", "typeParameter"),
         ("T)->T", "typeParameter"),
+        ("S)=interface", "typeParameter"),
+        ("R> S", "typeParameter"),
+        ("R;}", "typeParameter"),
+        ("self,offset", "parameter"),
+        ("offset:i32", "parameter"),
         ("callback(p)", "function"),
         ("p=P", "variable"),
         ("P{1}", "class"),

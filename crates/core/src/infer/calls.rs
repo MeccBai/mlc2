@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 pub(crate) type Bindings = HashMap<GenericIndex, TypeIndex>;
 type Parameters = HashMap<String, GenericIndex>;
+mod requirements;
 
 fn report(config: &mut Config, error: IllegalUseError, span: Span) -> EirError {
     config.submit_error(CompileError::IllegalUse(error), span);
@@ -123,6 +124,7 @@ pub(crate) fn call_bindings(
     for (key, ty) in hints {
         bindings.entry(key).or_insert(ty);
     }
+    requirements::infer(config, names, parameters, &mut bindings, span, symbols)?;
     complete(config, names, parameters, bindings, span)
 }
 
@@ -158,6 +160,14 @@ pub(crate) fn associated_bindings(
             symbols,
         )?;
     }
+    requirements::infer(
+        config,
+        &symbol.generics,
+        &symbol.generic_map,
+        &mut bindings,
+        span,
+        symbols,
+    )?;
     Ok(bindings)
 }
 
@@ -185,5 +195,13 @@ pub(crate) fn aggregate_bindings(
             )?;
         }
     }
+    requirements::infer(
+        config,
+        &unit.generics,
+        &unit.generic_map,
+        &mut bindings,
+        span,
+        symbols,
+    )?;
     complete(config, &unit.generics, &unit.generic_map, bindings, span)
 }

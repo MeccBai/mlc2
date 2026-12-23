@@ -3,7 +3,7 @@ use crate::ast::{GenericIndex, TypeIndex, symbols::Resolution, types::CompileTyp
 use crate::diagnostic::error::IllegalUseError;
 use std::collections::HashMap;
 
-fn sequence(
+pub(super) fn sequence(
     pattern: &[TypeIndex],
     actual: &[TypeIndex],
     bindings: &mut HashMap<GenericIndex, TypeIndex>,

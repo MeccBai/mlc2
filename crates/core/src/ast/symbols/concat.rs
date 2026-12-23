@@ -19,6 +19,7 @@ impl PackageSymbolTable {
         let file = self.file(id).ok_or(ConcatError::UnknownFile(id))?;
         for (name, symbol) in table.searchable.iter().chain(&table.inner) {
             let valid = match *symbol {
+                ExportSymbol::Capability(index) => file.capabilities.contains_key(&index),
                 ExportSymbol::Type(index) => file.types.contains(index),
                 ExportSymbol::GenericUnit(index) => file.generics.units.contains(index),
                 ExportSymbol::Function { index, generic } => {
@@ -68,6 +69,7 @@ impl PackageSymbolTable {
 impl ExportSymbol {
     pub fn file_id(self) -> FileId {
         match self {
+            Self::Capability(index) => index.file_id(),
             Self::Type(index) => index.file_id(),
             Self::GenericUnit(index) => index.file_id(),
             Self::Function { index, .. } => index.file_id(),

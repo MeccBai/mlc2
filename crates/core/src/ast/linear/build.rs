@@ -81,7 +81,7 @@ impl ResolvedOperand {
         }
     }
 
-    fn shared_read(&self, context: Option<&StatementContext>) {
+    pub(in crate::ast) fn shared_read(&self, context: Option<&StatementContext>) {
         if let Some(OperandSource::Result {
             value: ExprResult::Variable { id, .. },
             ..
@@ -202,7 +202,17 @@ fn build(
     require_bool: bool,
 ) -> Result<(OperandInput, crate::ast::statement::BranchRecipe), EirError> {
     let span = expr.1;
-    let mut operand = resolve(config, expr, symbols, context)?;
+    let operand = resolve(config, expr, symbols, context)?;
+    condition_input(config, operand, span, symbols, require_bool)
+}
+
+pub(in crate::ast) fn condition_input(
+    config: &mut Config,
+    mut operand: ResolvedOperand,
+    span: Span,
+    symbols: &dyn Resolution,
+    require_bool: bool,
+) -> Result<(OperandInput, crate::ast::statement::BranchRecipe), EirError> {
     if require_bool && !matches!(operand.source, Some(OperandSource::Todo { .. })) {
         let boolean = symbols.get_base(crate::ast::types::base_type::DataType::Boolean, 1, false);
         if operand.ty.is_empty() || !operand.ty.type_check(false, &boolean, symbols) {
@@ -240,6 +250,51 @@ impl Access<'_> {
             Self::Read | Self::Write => *self,
             _ => Access::Element(self),
         }
+    }
+}
+
+pub(in crate::ast) fn binding_input(
+    config: &mut Config,
+    symbols: &dyn Resolution,
+    context: Option<&StatementContext>,
+    variable: &crate::ast::statement::Binding,
+    global: bool,
+    span: Span,
+) -> ResolvedOperand {
+    let declaration = variable.declaration_span;
+    let kind = if context.is_some_and(|context| context.is_parameter(&variable.name)) {
+        "parameter"
+    } else {
+        "variable"
+    };
+    crate::ast::semantic::value(
+        config,
+        symbols,
+        span,
+        variable.var_type,
+        kind,
+        Some(declaration),
+    );
+    let id = variable.into();
+    let value = if global {
+        ExprResult::Global { id, span }
+    } else {
+        ExprResult::Variable { id, span }
+    };
+    ResolvedOperand {
+        source: Some(OperandSource::Result { value, span }),
+        ty: variable.var_type,
+        writable: !variable.var_type.is_immutable(symbols),
+        initializer: false,
+        constant: variable
+            .constant_value()
+            .cloned()
+            .map(ConstantValue::Immediate)
+            .or_else(|| {
+                (variable.is_constant()
+                    && ((config.ctfe_worker && !global) || config.semantic.is_some()))
+                .then_some(ConstantValue::Deferred)
+            }),
     }
 }
 
@@ -348,41 +403,7 @@ fn resolve_access(
                 }), span);
                 return Err(EirError { span });
             }
-            let declaration = variable.declaration_span;
-            let kind = if context.is_some_and(|context| context.is_parameter(&variable.name)) {
-                "parameter"
-            } else {
-                "variable"
-            };
-            crate::ast::semantic::value(
-                config,
-                symbols,
-                span,
-                variable.var_type,
-                kind,
-                Some(declaration),
-            );
-            let id = variable.as_ref().into();
-            let value = if global {
-                ExprResult::Global { id, span }
-            } else {
-                ExprResult::Variable { id, span }
-            };
-            ResolvedOperand {
-                source: Some(OperandSource::Result { value, span }),
-                ty: variable.var_type,
-                writable: !variable.var_type.is_immutable(symbols),
-                initializer: false,
-                constant: variable
-                    .constant_value()
-                    .cloned()
-                    .map(ConstantValue::Immediate)
-                    .or_else(|| {
-                        (variable.is_constant()
-                            && ((config.ctfe_worker && !global) || config.semantic.is_some()))
-                        .then_some(ConstantValue::Deferred)
-                    }),
-            }
+            binding_input(config, symbols, context, &variable, global, span)
         }
         TempExpr::Path(path) => {
             let (ty, mut value) =
@@ -578,12 +599,28 @@ fn resolve_access(
         TempExpr::Call { callee, args } => {
             return resolve_call_expression(config, callee, args, None, span, symbols, context);
         }
-        TempExpr::MacroRequire { .. } | TempExpr::MacroContain { .. } => {
-            config.submit_error(
-                CompileError::Resolve(crate::diagnostic::error::ResolveError::UnknownConstraint),
+        TempExpr::MacroRequire {
+            value,
+            requirement,
+            allow_reference,
+        } => {
+            let operand = resolve(config, *value, symbols, context)?;
+            operand.shared_read(context);
+            let matched = crate::ast::constraints::probe(
+                config,
+                symbols,
+                &requirement,
+                operand.ty,
+                allow_reference,
                 span,
-            );
-            return Err(EirError { span });
+            )
+            .ok_or(EirError { span })?;
+            boolean_constant(matched, span, symbols)
+        }
+        TempExpr::MacroContain { left, right } => {
+            let matched = crate::ast::constraints::contains(config, symbols, &left, &right, span)
+                .ok_or(EirError { span })?;
+            boolean_constant(matched, span, symbols)
         }
         TempExpr::MacroCall { .. } | TempExpr::MacroMember { .. } => {
             return Err(illegal(

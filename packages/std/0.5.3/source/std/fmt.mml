@@ -40,7 +40,11 @@ pub FormatWriter::func new(pattern: 'str, output: '$mut String) -> 'FormatWriter
     return FormatWriter {output, pattern, 0, 0, 0};
 }
 
-pub FormatWriter::func<E> append_to($mut self, end: u64, escapes: $E, count: u64) {
+generic Indexed(A, T) = interface A {
+    #[operator(Index)]# func index($self, i:u64) -> T;
+};
+
+pub FormatWriter::func<E:Indexed<u64>> append_to($mut self, end: u64, escapes: $E, count: u64) {
     val data = str::as_ptr(self -> pattern);
     while self -> escape_index < count {
         val escape = ($escapes)[self -> escape_index];
@@ -61,11 +65,11 @@ pub FormatWriter::func<E> append_to($mut self, end: u64, escapes: $E, count: u64
     self -> offset = end;
 }
 
-pub FormatWriter::func<K> current_kind($self, kinds:$K) -> u8 {
+pub FormatWriter::func<K:Indexed<u8>> current_kind($self, kinds:$K) -> u8 {
     return ($kinds)[self->argument_index];
 }
 
-pub FormatWriter::func<P, E> format($mut self, fragment: String, positions: $P, escapes: $E, count: u64, kind:u8) {
+pub FormatWriter::func<P:Indexed<u64>, E:Indexed<u64>> format($mut self, fragment: String, positions: $P, escapes: $E, count: u64, kind:u8) {
     val end = ($positions)[self -> argument_index];
     self -> append_to(end, escapes, count);
     self -> output -> append(fragment.view());

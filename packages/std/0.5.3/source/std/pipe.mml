@@ -19,7 +19,7 @@ import std::utils;
 export using _ = std::collection::iter::Lazy;
 using _ = {std::utils::Option, std::utils::None, std::utils::CallableMut, std::meta::Tuple};
 
-export unit Map<I, F:CallableMut, T> {
+export unit Map<I, F:CallableMut<std::meta::return_of<F>, T>, T> {
     pub using Item = std::meta::return_of<F>;
     source: I;
     callback: F;
@@ -28,7 +28,7 @@ export unit Map<I, F:CallableMut, T> {
 doc {
     summary: "Transform each element when it is requested.",
 }
-export func<I:Lazy<T>, F:CallableMut, T> map(source: I, callback: F) -> Map<I, F, T> {
+export func<I:Lazy<T>, F:CallableMut<std::meta::return_of<F>, T>, T> map(source: I, callback: F) -> Map<I, F, T> {
     return Map<I, F, T>::new(source, callback);
 }
 
@@ -36,7 +36,7 @@ Map<I, F, T>::func new(source: I, callback: F) -> Map<I, F, T> {
     return Map<I, F, T>{source, callback};
 }
 
-api Map<I, F, T>::func<I:Lazy<T>, F:CallableMut> next($mut self) -> Option<std::meta::return_of<F>> {
+api Map<I, F, T>::func<I:Lazy<T>, F:CallableMut<std::meta::return_of<F>, T>> next($mut self) -> Option<std::meta::return_of<F>> {
     val item = self->source.next()?;
     return (self->callback)(item);
 }
@@ -50,7 +50,7 @@ export unit Filter<I, F, T> {
 doc {
     summary: "Keep elements for which the predicate returns true.",
 }
-export func<I:Lazy<T>, F:CallableMut, T> filter(source: I, predicate: F) -> Filter<I, F, T> {
+export func<I:Lazy<T>, F:CallableMut<bool, $T>, T> filter(source: I, predicate: F) -> Filter<I, F, T> {
     return Filter<I, F, T>::new(source, predicate);
 }
 
@@ -58,7 +58,7 @@ Filter<I, F, T>::func new(source: I, predicate: F) -> Filter<I, F, T> {
     return Filter<I, F, T>{source, predicate};
 }
 
-api Filter<I, F, T>::func<I:Lazy<T>, F:CallableMut> next($mut self) -> Option<T> {
+api Filter<I, F, T>::func<I:Lazy<T>, F:CallableMut<bool, $T>> next($mut self) -> Option<T> {
     while true {
         val item = self->source.next()?;
         if (self->predicate)(@item) {

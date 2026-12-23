@@ -351,7 +351,14 @@ impl UnitType {
         let binding = crate::ast::function::InstantiationActives::default();
         let temp_actives = actives.unwrap_or(&binding);
         for (name, &argument) in self.generics.iter().zip(&arguments) {
-            if !self.generic_map[name].check_argument(argument, config, symbols, span) {
+            if !crate::ast::constraints::validate(
+                config,
+                symbols,
+                self.generic_map[name],
+                argument,
+                params,
+                span,
+            ) {
                 return None;
             }
         }

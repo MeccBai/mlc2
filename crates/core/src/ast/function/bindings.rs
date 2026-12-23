@@ -67,24 +67,24 @@ pub(crate) fn generics(
         indices.insert(parameter.name.clone(), index);
         names.push(parameter.name.clone());
     }
-    for parameter in parameters {
+    // Register packs first so earlier bounds may refer to the trailing pack.
+    for parameter in &parameters {
         if config.is_poisoned() {
             break;
         }
-        let Some((path, span)) = parameter.constraint else {
+        let Some((path, span)) = &parameter.constraint else {
             continue;
         };
-        if crate::ast::dispatch::builtin(config, &path, symbols)
+        if crate::ast::dispatch::builtin(config, path, symbols)
             != Some(crate::ast::builtins::Builtin::Types)
         {
-            config.submit_error(CompileError::Resolve(ResolveError::UnknownConstraint), span);
-            break;
+            continue;
         }
         if names.last() != Some(&parameter.name) || !parameter.constraint_args.is_empty() {
             super::super::const_generic::invalid(
                 config,
                 "std::meta::Types must be the final generic parameter and takes no arguments",
-                span,
+                *span,
             );
             break;
         }
@@ -92,6 +92,21 @@ pub(crate) fn generics(
         let mut parameter = symbols.get_generic(id).clone();
         parameter.type_pack = true;
         symbols.local_mut().generics.parameters.set(&id, parameter);
+    }
+    for parameter in &parameters {
+        if config.is_poisoned() {
+            break;
+        }
+        let id = indices[&parameter.name];
+        if parameter.constraint.is_none() || symbols.get_generic(id).type_pack {
+            continue;
+        }
+        let Some(bound) = crate::ast::constraints::bind(config, symbols, parameter, &types) else {
+            break;
+        };
+        let mut slot = symbols.get_generic(id).clone();
+        slot.bound = Some(bound);
+        symbols.local_mut().generics.parameters.set(&id, slot);
     }
     (names, indices, types)
 }
@@ -116,6 +131,7 @@ pub(super) fn args_parameter(
         return;
     }
     generics.push(TempGenericParam {
+        receiver_slot: None,
         specialization: None,
         name: format!("$args:{}", p.name),
         name_span: p.name_span,
@@ -127,7 +143,7 @@ pub(super) fn args_parameter(
             *span,
         )),
         constraint_args: vec![],
-        allow_reference: false,
+        argument_owner: None,
     });
 }
 

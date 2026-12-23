@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExportSymbol {
+    Capability(crate::ast::GenericIndex),
     Type(TypeIndex),
     GenericUnit(ArenaIndex<UnitType>),
     Function {
@@ -60,6 +61,13 @@ pub(crate) fn collect(
 ) -> ExportTable {
     let file = package.file(config.file_id()).expect("prepared file");
     let mut out = ExportTable::empty(config.file_id());
+    for (&id, declaration) in &file.capabilities {
+        out.insert(
+            config.symbol_name(&declaration.syntax.name),
+            ExportSymbol::Capability(id),
+            declaration.exported,
+        );
+    }
     for (name, index, _) in file.types.entries() {
         out.insert(
             name.clone(),

@@ -28,7 +28,7 @@ fn owned_method_cannot_take_a_borrowed_receiver_or_reuse_a_moved_resource() {
             "moved value",
         ),
         (
-            "import std::meta;generic G{func take(self);};unit P{};pub P::func take(self){}global const Tab=std::meta::VTable(G,P);func main(){}",
+            "import std::meta;generic G(T) = interface T {func take(self);};unit P{};pub P::func take(self){}global const Tab=std::meta::VTable(G,P);func main(){}",
             "virtual method must borrow",
         ),
     ] {

@@ -35,11 +35,14 @@ pub enum TempVisibility {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TempGenericParam {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver_slot: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub specialization: Option<TempPath>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub const_type: Option<Spanned<TempType>>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub allow_reference: bool,
+    /// Original caller of a macro Args operand, including through re-exports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub argument_owner: Option<usize>,
     pub name: String,
     pub name_span: Span,
     pub constraint: Option<Spanned<TempPath>>,
@@ -54,7 +57,13 @@ impl TempGenericParam {
         }
         match &self.constraint {
             Some((path, _)) => {
-                let name = path.segments.join("::");
+                let name = format!(
+                    "{}{}",
+                    self.receiver_slot
+                        .map(TempType::slot_prefix)
+                        .unwrap_or_default(),
+                    path.segments.join("::")
+                );
                 if self.constraint_args.is_empty() {
                     format!("{}: {name}", self.name)
                 } else {
@@ -74,7 +83,11 @@ impl TempGenericParam {
     pub fn dump_with_span(&self) -> String {
         let mut output = format!("{} @ {:?}", self.name, self.name_span);
         if let Some((path, span)) = &self.constraint {
-            output.push_str(&format!(": {} @ {span:?}", path.segments.join("::")));
+            let slot = self
+                .receiver_slot
+                .map(TempType::slot_prefix)
+                .unwrap_or_default();
+            output.push_str(&format!(": {slot}{} @ {span:?}", path.segments.join("::")));
         }
         output
     }
@@ -254,6 +267,85 @@ impl TempConstraints {
     }
 }
 
+/// Positive capability expressions keep disjunctions intact for later verification.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "data")]
+pub enum CapabilityExpr {
+    And(Box<Spanned<Self>>, Box<Spanned<Self>>),
+    Or(Box<Spanned<Self>>, Box<Spanned<Self>>),
+    Equal(Spanned<TempType>, Spanned<TempType>),
+    Call(TempPath, Vec<Spanned<TempType>>),
+    All {
+        source: Spanned<TempType>,
+        members: bool,
+        predicate: Spanned<TempType>,
+    },
+    Interface {
+        target: Spanned<TempType>,
+        parameters: Vec<TempGenericParam>,
+        requirements: Vec<Spanned<TempConstraints>>,
+    },
+}
+
+impl CapabilityExpr {
+    pub fn dump(&self) -> String {
+        match self {
+            Self::And(left, right) | Self::Or(left, right) => {
+                let op = if matches!(self, Self::And(..)) {
+                    "&&"
+                } else {
+                    "||"
+                };
+                format!("({} {op} {})", left.0.dump(), right.0.dump())
+            }
+            Self::Equal(left, right) => format!("{} == {}", left.0.dump(), right.0.dump()),
+            Self::Call(path, args) => format!(
+                "{}({})",
+                path.segments.join("::"),
+                args.iter()
+                    .map(|arg| arg.0.dump())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Self::All {
+                source,
+                members,
+                predicate,
+            } => {
+                let mut input = source.0.dump();
+                if *members {
+                    input = format!("std::meta::members_of<{input}>()");
+                }
+                format!("all({input}, {})", predicate.0.dump())
+            }
+            Self::Interface {
+                target,
+                parameters,
+                requirements,
+            } => {
+                let params = if parameters.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "<{}>",
+                        parameters
+                            .iter()
+                            .map(TempGenericParam::dump)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                };
+                let items = requirements
+                    .iter()
+                    .map(|r| r.0.dump())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                format!("interface{params} {} {{ {items} }}", target.0.dump())
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempGeneric {
     pub visibility: TempVisibility,
@@ -262,10 +354,42 @@ pub struct TempGeneric {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parameters: Vec<TempGenericParam>,
     pub requirements: Vec<Spanned<TempConstraints>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expression: Option<Spanned<CapabilityExpr>>,
     pub attributes: Vec<String>,
 }
 
 impl TempGeneric {
+    /// Enumerate declared interface scopes in source order, including alternatives.
+    /// This is a syntax query, not a list of guaranteed methods.
+    pub fn visit_interfaces<'a>(
+        &'a self,
+        mut visit: impl FnMut(Span, &'a [TempGenericParam], &'a [Spanned<TempConstraints>]),
+    ) {
+        fn walk<'a>(
+            (node, span): &'a Spanned<CapabilityExpr>,
+            visit: &mut impl FnMut(Span, &'a [TempGenericParam], &'a [Spanned<TempConstraints>]),
+        ) {
+            match node {
+                CapabilityExpr::And(a, b) | CapabilityExpr::Or(a, b) => {
+                    walk(a, visit);
+                    walk(b, visit);
+                }
+                CapabilityExpr::Interface {
+                    parameters,
+                    requirements,
+                    ..
+                } => visit(*span, parameters, requirements),
+                _ => {}
+            }
+        }
+        if let Some(expression) = &self.expression {
+            walk(expression, &mut visit);
+        } else {
+            visit(self.name_span, &[], &self.requirements);
+        }
+    }
+
     pub fn dump(&self) -> String {
         self.dump_impl(false)
     }
@@ -278,7 +402,16 @@ impl TempGeneric {
         let mut output = format!(
             "Generic: {}{}\n    Visibility: {:?}\n    Attributes: {:?}",
             self.name,
-            if self.parameters.is_empty() {
+            if self.expression.is_some() {
+                format!(
+                    "({})",
+                    self.parameters
+                        .iter()
+                        .map(TempGenericParam::dump)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            } else if self.parameters.is_empty() {
                 String::new()
             } else {
                 format!(
@@ -293,6 +426,13 @@ impl TempGeneric {
             self.visibility,
             self.attributes
         );
+        if let Some((expression, span)) = &self.expression {
+            output.push_str("\n    ");
+            output.push_str(&expression.dump().replace('\n', "\n    "));
+            if with_span {
+                output.push_str(&format!("\n        Position: {span:?}"));
+            }
+        }
         for (requirement, span) in &self.requirements {
             output.push_str("\n    ");
             output.push_str(&requirement.dump().replace('\n', "\n    "));

@@ -1,6 +1,32 @@
 use super::{AtomicOp, Builtin, BuiltinDefinition};
 
+macro_rules! predicate {
+    ($name:literal, $arity:literal) => {
+        BuiltinDefinition {
+            name: concat!("std::meta::", $name),
+            kind: Builtin::Predicate($name),
+            requires_unsafe: false,
+            type_arguments: 0,
+            arguments: $arity,
+        }
+    };
+}
+
 pub const FUNCTIONS: &[BuiltinDefinition] = &[
+    predicate!("copy_able", 1),
+    predicate!("move_able", 1),
+    predicate!("send_able", 1),
+    predicate!("is_ref", 1),
+    predicate!("is_res", 1),
+    predicate!("is_unit", 1),
+    predicate!("is_union", 1),
+    predicate!("is_enum", 1),
+    predicate!("is_array", 1),
+    predicate!("is_integer", 1),
+    predicate!("is_float", 1),
+    predicate!("is_signed", 1),
+    predicate!("min_bits", 2),
+    predicate!("max_bits", 2),
     BuiltinDefinition {
         name: "std::meta::return_of",
         kind: Builtin::ReturnOf,

@@ -32,6 +32,7 @@ pub enum AtomicInstruction {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Builtin {
+    Predicate(&'static str),
     ReturnOf,
     ArgsOf,
     Types,
@@ -307,6 +308,7 @@ impl BuiltinModule {
                                     | Builtin::ReturnOf
                                     | Builtin::ArgsOf
                                     | Builtin::Types
+                                    | Builtin::Predicate(_)
                                     | Builtin::Tuple
                                     | Builtin::VTable
                                     | Builtin::ResVTable
@@ -316,12 +318,13 @@ impl BuiltinModule {
                         name_span: span,
                         generics: (0..definition.type_arguments)
                             .map(|_| TempGenericParam {
+                                receiver_slot: None,
                                 specialization: None,
                                 const_type: None,
                                 name: "T".into(),
                                 name_span: span,
                                 constraint: None,
-                                allow_reference: false,
+                                argument_owner: None,
                                 constraint_args: vec![],
                             })
                             .collect(),

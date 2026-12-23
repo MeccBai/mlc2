@@ -66,7 +66,7 @@ fn export_keeps_private_generic_templates_but_does_not_build_bodies() {
     assert!(
         file.function_templates
             .values()
-            .all(|template| template.gir.is_some())
+            .all(|template| template.gir().is_some())
     );
     assert!(exports.lookup("unit::helper", FileId::new(8)).is_none());
     assert!(exports.lookup("unit::helper", FileId::new(7)).is_some());
@@ -94,14 +94,14 @@ fn bind_generic_functions_and_methods_once_before_instance_analysis() {
     module.export(&mut package);
     let file = package.file(FileId::new(7)).unwrap();
     let method = file.interface_templates.values().next().unwrap().clone();
-    assert_eq!(method.gir.as_ref().unwrap().parameters(), &["self", "x"]);
+    assert_eq!(method.gir().unwrap().parameters(), &["self", "x"]);
     assert_eq!(file.function_templates.len(), 2);
     assert_eq!(
         file.function_templates
             .values()
-            .filter(|t| t.gir.is_some())
+            .filter(|t| t.gir().is_some())
             .count(),
-        1
+        2
     );
     module.analysis(&mut package);
     assert!(

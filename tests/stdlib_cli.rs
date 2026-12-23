@@ -566,14 +566,15 @@ func main() -> i32 {{ if (ready<Cursor>(Cursor{{0}})) {{ return 0; }} return 1; 
 fn parameterized_requirements_instantiate_iterator_and_nested_bounds() {
     let source = r#"
 import std::collection;
-generic Integer { generic_is_int; };
-generic Item<T: Integer> { func get($self) -> T; };
-generic Wrapped<I: Item<T>, T> { func inner($self) -> I; };
+import std::meta;
+generic Integer(T) = std::meta::is_integer(T);
+generic Item(S, T) = Integer(T) && interface S { func get($self) -> T; };
+generic Wrapped(S, I, T) = Item(I, T) && interface S { func inner($self) -> I; };
 unit Counter { pub current:i32; };
 pub Counter::func has_next($self) -> bool { return true; }
 pub Counter::func to_next($mut self) { self->current = self->current + 1; }
 pub Counter::func get_ref($self) -> $i32 { return @self->current; }
-pub Counter::func get_value($mut self) -> i32 { return self->current; }
+pub Counter::func get_value('$mut self) -> 'i32 { return self->current; }
 pub Counter::func get($self) -> i32 { return self->current; }
 unit Outer { pub counter: Counter; };
 pub Outer::func inner($self) -> Counter { return self->counter; }
@@ -584,18 +585,18 @@ func main() -> i32 { return read<i32, Counter>(Counter{42}) + valid<Outer>(Outer
     success(&compile(source, true).1);
 
     for (source, message) in [
-        (source.replace("IterValue<T>", "IterMut<T>"), "get_mut"),
+        (source.replace("IterValue<T>", "IterMut<T>"), "get_value"),
         (
             source.replace("read<i32, Counter>", "read<i64, Counter>"),
-            "return type",
+            "expected `i64`",
         ),
         (
             source.replace("Wrapped<Counter, i32>", "Wrapped<Counter, f64>"),
-            "an integer type is required",
+            "is_integer",
         ),
         (source.replace("IterValue<T>", "IterValue"), "generic"),
         (
-            "generic A<T:B<T>>; generic B<T:A<T>>; func main() {}".into(),
+            "generic A(T) = B(T); generic B(T) = A(T); func<T:A> use_a(x:T){} func main(){use_a(1);}".into(),
             "cyclic",
         ),
     ] {
@@ -948,9 +949,10 @@ fn composed_numeric_and_display_constraints_run() {
         r#"
 import std;
 import std::fmt;
-generic PrintableInteger = std::fmt::Display && (Wide && Integer);
-generic Integer {generic_is_int;}
-generic Wide {generic_min_bits<32>;}
+import std::meta;
+generic PrintableInteger(T) = std::fmt::Display(T) && (Wide(T) && Integer(T));
+generic Integer(T) = std::meta::is_integer(T);
+generic Wide(T) = std::meta::min_bits(T, 32);
 func<T:PrintableInteger> twice(value:T)->T{return value+value;}
 func main()->i32 {
     std::println!("answer={}",twice(21));
@@ -1486,7 +1488,7 @@ fn homogeneous_pack_runs_in_order_and_accepts_typed_empty_pack() {
     let (_, output) = compile(
         r#"
 import std::meta;
-generic Integer { generic_is_int; };
+generic Integer(T) = std::meta::is_integer(T);
 macro func<T:Integer> digits!(args:std::meta::Pack<T>)->T {
     var n:T=0;
     static for d in args { n=n*10+d; }
@@ -1571,7 +1573,7 @@ fn operator_constraint_dispatches_in_homogeneous_pack() {
     let (_, output) = compile(
         r#"
 import std::meta;
-generic Addable { generic_operator<Add>; };
+generic Addable(T) = interface T { #[operator(Add)]# func add($self, other:$T)->T; };
 unit Amount { pub n:i32; };
 #[operator(Add)]#
 pub Amount::func plus($self, other:$Amount)->Amount {return Amount{self->n+other->n};}

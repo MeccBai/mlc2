@@ -229,11 +229,17 @@ impl Writer<'_> {
             self.text(
                 &arg.constraint
                     .as_ref()
-                    .map(|p| self.path_with_args(&p.0, &arg.constraint_args))
+                    .map(|p| {
+                        let slot = arg
+                            .receiver_slot
+                            .map(TempType::slot_prefix)
+                            .unwrap_or_default();
+                        format!("{slot}{}", self.path_with_args(&p.0, &arg.constraint_args))
+                    })
                     .unwrap_or_default(),
             );
             self.optional(&arg.const_type);
-            self.flag(arg.allow_reference);
+            self.flag(arg.argument_owner.is_some());
         }
     }
     fn params(&mut self, params: &[TempParam]) {
@@ -452,11 +458,17 @@ impl Writer<'_> {
             Item::Generic(g) => {
                 self.named(&g.name, exported(g.visibility));
                 self.generics(&g.parameters);
-                let (types, methods): (Vec<_>, Vec<_>) = g
+                let types: Vec<_> = g
                     .requirements
                     .iter()
-                    .partition(|(r, _)| !matches!(r, TempConstraints::Interface(_)));
-                self.count(types.len());
+                    .filter(|(r, _)| !matches!(r, TempConstraints::Interface(_)))
+                    .collect();
+                // Preserve grouping and disjunctions in one entry of Generic.types.
+                // Use the same attribute filtering as reflected method bodies.
+                self.count(types.len() + usize::from(g.expression.is_some()));
+                if let Some((_, span)) = &g.expression {
+                    self.text(&self.tokens(*span, false)?);
+                }
                 for (r, _) in types {
                     let text = match r {
                         TempConstraints::Type { path, argument } => {
@@ -476,11 +488,17 @@ impl Writer<'_> {
                     };
                     self.text(&text);
                 }
-                self.count(methods.len());
-                for (r, _) in methods {
-                    if let TempConstraints::Interface(s) = r {
-                        self.interface(s, None)?
+                let mut methods = Vec::new();
+                g.visit_interfaces(|_, _, requirements| {
+                    for (r, _) in requirements {
+                        if let TempConstraints::Interface(method) = r {
+                            methods.push(method);
+                        }
                     }
+                });
+                self.count(methods.len());
+                for method in methods {
+                    self.interface(method, None)?
                 }
                 self.attrs(&g.attributes)
             }
@@ -499,6 +517,29 @@ mod tests {
         let (items, errors) = mlc_syntax::parser::parse(&lexed.tokens, source.len());
         assert!(errors.is_empty(), "{errors:?}");
         items.unwrap()
+    }
+
+    #[test]
+    fn generic_wire_keeps_alternatives_and_filters_nested_attributes() {
+        let source = r#"generic Both(T) = Read(T) || interface<R:Numeric> T {
+            #[other::private("hidden"),my::flag("visible")]#
+            func get($self) -> R;
+        };"#;
+        let bytes = reflect(
+            &parse(source),
+            source,
+            "demo",
+            "Both",
+            "my",
+            "Generic",
+            &UsingTable::default(),
+        )
+        .unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("Read ( T ) || interface"), "{text}");
+        assert!(text.contains("visible"));
+        assert!(!text.contains("hidden"));
+        assert!(text.contains("demo::get"));
     }
 
     #[test]

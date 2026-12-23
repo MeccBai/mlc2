@@ -10,7 +10,8 @@ valid_case!(
 );
 valid_case!(
     generic_addition_is_resolved_for_each_numeric_type,
-    "func<T> twice(x:T)->T { return x+x; } func main() { val a:i32=twice(1); val b:f64=twice(1.5); }"
+    "import std::meta; generic Number(T) = std::meta::is_integer(T) || std::meta::is_float(T);
+    func<T:Number> twice(x:T)->T { return x+x; } func main() { val a:i32=twice(1); val b:f64=twice(1.5); }"
 );
 valid_case!(
     generic_numeric_substitution_preserves_width,
@@ -46,7 +47,8 @@ valid_case!(
 );
 valid_case!(
     generic_control_flow,
-    "func<T> run(value:T) { if (value == value) { for i in test_range(0, 2) { match (value) { cast<T>(1) => { var copy:T = value; }, _ => {} } } } } func main() { run<i32>(1); }"
+    "import std::meta; generic Integer(T) = std::meta::is_integer(T);
+        func<T:Integer> run(value:T) { if (value == value) { for i in test_range(0, 2) { match (value) { cast<T>(1) => { var copy:T = value; }, _ => {} } } } } func main() { run<i32>(1); }"
 );
 
 semantic_case!(unknown_generic_constraint, "func<T:Missing> wrong(a:T) {}");
@@ -69,7 +71,8 @@ semantic_case!(
 );
 semantic_case!(
     generic_numeric_body_rejects_non_numeric_operand,
-    "unit P{} func<T> twice(x:T)->T { return x+x; } func main() { twice(P{}); }"
+    "import std::meta; generic Number(T) = std::meta::is_integer(T) || std::meta::is_float(T);
+    unit P{} func<T:Number> twice(x:T)->T { return x+x; } func main() { twice(P{}); }"
 );
 semantic_case!(
     generic_unit_argument_count,

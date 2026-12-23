@@ -2,22 +2,14 @@
 // Run: mlc run constraints.mml
 // Expected output: answer=42
 import std;
+import std::meta;
 
 using _ = std::println;
 
-generic Integer {
-    generic_is_int;
-};
-
-generic Signed {
-    generic_is_signed;
-};
-
-generic Wide {
-    generic_min_bits < 32 >;
-};
-
-generic SignedInteger = Wide && Integer && Signed;
+generic Integer(T) = std::meta::is_integer(T);
+generic Signed(T) = std::meta::is_signed(T);
+generic Wide(T) = std::meta::min_bits(T, 32);
+generic SignedInteger(T) = Wide(T) && Integer(T) && Signed(T);
 
 func<T: SignedInteger> twice(value: T) -> T {
     return value + value;
@@ -29,7 +21,6 @@ func main() -> i32 {
     // twice(1.5) fails: f64 is not an integer.
     // twice(cast<u32>(21)) fails: u32 is not signed.
     // twice(cast<i16>(21)) fails: i16 has fewer than 32 bits.
-    // Integer && Float would fail when declared if Float required is_float.
     println!("answer={}", answer);
     return 0;
 }

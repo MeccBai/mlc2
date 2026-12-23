@@ -1,10 +1,56 @@
 use super::*;
 
 #[test]
+fn capability_result_pattern_infers_a_nested_unit_argument() {
+    valid(
+        "unit Wrapper<V> {pub value:V;}
+         generic Source(I, Element) = interface I {func take($mut self)->Wrapper<Element>;};
+         generic Wrapped(S, Data)=Source(S, Data);
+         unit MySource {}
+         pub MySource::func take($mut self)->Wrapper<i32> {return Wrapper<i32>{42};}
+         func<I:Wrapped<T>,T> use_item(source:I) {}
+         func main(){use_item(MySource{});}",
+    );
+}
+
+#[test]
+fn call_operator_and_function_pointer_infer_arguments_and_result() {
+    valid(
+        "import std::meta;
+         generic Invoke(F, Out, Args:std::meta::Types)=interface F {
+             #[operator(Call)]# func invoke($self,args:Args)->Out;
+         };
+         unit Predicate {}
+         #[operator(Call)]# pub Predicate::func test($self,x:i32)->bool {return true;}
+         func pred(x:i32)->bool {return false;}
+         func<F:Invoke<R,T>,R,T> accept(f:F) {}
+         func<F:Invoke<std::meta::return_of<F>,T>,T> infer_input(f:F) {}
+         func main(){accept(Predicate{});accept(function_get(pred));infer_input(Predicate{});}",
+    );
+}
+
+#[test]
+fn optional_method_and_conflicting_results_cannot_supply_inferred_arguments() {
+    for bound in [
+        "interface I {func first($self)->V;} || interface I {func second($self)->V;}",
+        "interface I {func first($self)->V;func second($self)->V;}",
+    ] {
+        invalid_semantics(&format!(
+            "generic Source(I,V) = {bound};
+             unit S {{}}
+             pub S::func first($self)->i32 {{return 1;}}
+             pub S::func second($self)->bool {{return false;}}
+             func<I:Source<T>,T> accept(x:I) {{}}
+             func main(){{accept(S{{}});}}"
+        ));
+    }
+}
+
+#[test]
 fn expected_types_flow_through_named_fields_and_calls() {
     valid(
         "unit Box<T> { pub value:T; };
-         func<T> make() -> T { return 42; }
+         generic Int(T)=T==i32; func<T:Int> make() -> T { return 42; }
          func<T> identity(value:T) -> T { return value; }
          func build() -> Box<Box<i32>> { return Box { Box { make() } }; }
          func main() {
@@ -24,7 +70,7 @@ fn inferred_results_are_local_and_do_not_override_explicit_types() {
         "var x:Box<i32> = Box { true };",
     ] {
         invalid_semantics(&format!(
-            "unit Box<T> {{ pub value:T; }}; func<T> make() -> T {{ return 42; }} func main() {{ {body} }}"
+            "unit Box<T> {{ pub value:T; }}; generic Int(T)=T==i32; func<T:Int> make() -> T {{ return 42; }} func main() {{ {body} }}"
         ));
     }
 }

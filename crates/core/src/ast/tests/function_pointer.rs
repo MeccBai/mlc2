@@ -38,7 +38,7 @@ fn explicit_function_addresses_and_indirect_calls_are_checked() {
         "func<T> max(a:T,b:T)->T { return a; } func main()->u32 { var p = function_get<u32>(max); return function_call(p,cast<u32>(1),cast<u32>(2)); }",
         "func a(x:i32)->i32{return x;} func b(x:i32)->i32{return x;} func main(){var p=function_get(a);p=function_get(b);function_call(p,1);}",
         "func a(x:i32)->i32{return x;} func main()->i32 {var p=[function_get(a)];return function_call(p[0],4);}",
-        "func a(x:i32)->i32{return x;} func<F> invoke(f:F)->i32{return function_call(f,3);} func main()->i32 {return invoke(function_get(a));}",
+        "func a(x:i32)->i32{return x;} generic Invoke(F)=interface F {#[operator(Call)]# func call($self,n:i32)->i32;};func<F:Invoke> invoke(f:F)->i32{return function_call(f,3);} func main()->i32 {return invoke(function_get(a));}",
     ] {
         valid(source);
     }

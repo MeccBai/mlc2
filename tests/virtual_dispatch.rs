@@ -23,7 +23,7 @@ fn run(main: &str, others: &[(&str, &str)], mode: &str) -> Output {
 fn generic_implementation() {
     let result = run(
         r#"import std::meta;
-generic Get<T> {func get($self)->T;};
+generic Get(S, T) = interface S {func get($self)->T;};
 unit<T> Wrapper {pub data:T;};
 pub Wrapper<T>::func get($self)->T{return self->data;}
 global const Table=std::meta::VTable(Get<i32>,Wrapper<i32>);
@@ -39,7 +39,7 @@ func main()->i32 {
 }
 
 const SAMPLE: &str = r#"import std::meta;
-generic Able<T> {
+generic Able(S, T) = interface S {
     func get($self) -> T;
     func set($mut self, n:T);
 };
@@ -61,7 +61,7 @@ func main()->i32 {
 }"#;
 const MEM: &str = r#"import std::meta;
 import std::mem;
-generic Able<T> {
+generic Able(S, T) = interface S {
     func get($self) -> T;
     func set($mut self, n:T);
 };
@@ -100,7 +100,7 @@ func main()->i32{
         &[
             (
                 "contract.mml",
-                r#"export generic Able<T> { func get($self)->T; func set($mut self,n:T); };"#,
+                r#"export generic Able(S, T) = interface S { func get($self)->T; func set($mut self,n:T); };"#,
             ),
             (
                 "one.mml",
@@ -124,7 +124,7 @@ import std::mem;
 import c_std::io;
 resource File:i32{null=-1;deconstruct=close(self);}
 #[unsafe]# func close(fd:i32){ c_std::io::putchar(48 + fd); }
-generic Able { func get($self)->i32; };
+generic Able(T) = interface T { func get($self)->i32; };
 unit A {pub file:res<File>;};
 pub A::func get($self)->i32{return 42;}
 global const Owners=std::meta::ResVTable(Mem,Able,A);
@@ -157,7 +157,7 @@ func main()->i32 {exercise();return 0;}"#,
 fn read_only_resource_policy() {
     let result = run(
         r#"import std::meta;
-generic Able<T> {
+generic Able(S, T) = interface S {
     func get($self) -> T;
     func set($mut self, n:T);
 };
@@ -197,8 +197,8 @@ fn rejects_invalid_dispatch() {
         (
             SAMPLE
                 .replace(
-                    "generic Able<T>",
-                    "generic Other {func get($self)->i32;}; generic Able<T>",
+                    "generic Able(S, T) = interface S",
+                    "generic Other(T) = interface T {func get($self)->i32;}; generic Able(S, T) = interface S",
                 )
                 .replace("VPtr<Able<i32>>", "VPtr<Other>"),
             "Type mismatch",
@@ -222,7 +222,7 @@ fn rejects_invalid_dispatch() {
         ),
         (
             String::from(
-                "import std::meta; resource File:i32{no_send=true;null=-1;deconstruct=close(self);} func close(fd:i32){} unit Bad{pub f:res<File>;}; generic Empty{}; global const T=std::meta::VTable(Empty,Bad); func main()->i32{return 0;}",
+                "import std::meta; resource File:i32{no_send=true;null=-1;deconstruct=close(self);} func close(fd:i32){} unit Bad{pub f:res<File>;}; generic Empty(T) = interface T {}; global const T=std::meta::VTable(Empty,Bad); func main()->i32{return 0;}",
             ),
             "thread-local",
         ),

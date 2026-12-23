@@ -294,12 +294,63 @@ impl Statement {
                 );
                 Self::Poison
             }
-            TempStmt::MacroContain { .. } | TempStmt::MacroSelect { .. } => {
-                config.submit_error(
-                    CompileError::Resolve(crate::diagnostic::error::ResolveError::UnknownConstraint),
-                    span,
-                );
-                Self::Poison
+            TempStmt::MacroContain {
+                left,
+                right,
+                then_scope,
+                else_scope,
+            } => {
+                let Some(matched) =
+                    crate::ast::constraints::contains(config, symbols, &left, &right, span)
+                else {
+                    return Self::Poison;
+                };
+                let selected = if matched { then_scope } else { else_scope };
+                Self::new(
+                    config,
+                    (TempStmt::Anonymous(selected), span),
+                    symbols,
+                    context,
+                )
+            }
+            TempStmt::MacroSelect {
+                value,
+                allow_reference,
+                cases,
+                fallback,
+            } => {
+                let Some(context) = context else {
+                    return Self::Poison;
+                };
+                let operand = match build::resolve(config, value, symbols, Some(context)) {
+                    Ok(value) => value,
+                    Err(e) => return Self::LoweringError(e),
+                };
+                operand.shared_read(Some(context));
+                let mut selected = fallback;
+                for (path, scope) in cases {
+                    match crate::ast::constraints::probe(
+                        config,
+                        symbols,
+                        &path,
+                        operand.ty,
+                        allow_reference,
+                        span,
+                    ) {
+                        Some(true) => {
+                            selected = scope;
+                            break;
+                        }
+                        Some(false) => (),
+                        None => return Self::Poison,
+                    }
+                }
+                Self::new(
+                    config,
+                    (TempStmt::Anonymous(selected), span),
+                    symbols,
+                    Some(context),
+                )
             }
             TempStmt::CompoundAssignment { target, op, value } => {
                 let mut child = context

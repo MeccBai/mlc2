@@ -140,7 +140,7 @@ func main() -> i32 {
 ```text
 import std::meta;
 
-generic Integer { generic_is_int; };
+generic Integer(T) = std::meta::is_integer(T);
 
 macro func<T:Integer> sum!(values:std::meta::Pack<T>) -> T {
     var total:T = 0;
@@ -237,9 +237,11 @@ func main() -> i32 {
 
 | 构造函数 | 返回类型 | 回调约束 | 调用方式 |
 |---|---|---|---|
-| `std::lambda` | `std::Lambda` | `std::Callable` | 共享借用，可用 `val` 重复调用 |
-| `std::lambda_mut` | `std::LambdaMut` | `std::CallableMut` | 独占借用，用 `var` 保存可变状态 |
-| `std::lambda_once` | `std::LambdaOnce` | `std::CallableOnce` | 按值传入，可移动绑定的资源 |
+| `std::lambda` | `std::Lambda` | `std::Callable<R, ...>` | 共享借用，可用 `val` 重复调用 |
+| `std::lambda_mut` | `std::LambdaMut` | `std::CallableMut<R, ...>` | 独占借用，用 `var` 保存可变状态 |
+| `std::lambda_once` | `std::LambdaOnce` | `std::CallableOnce<R, ...>` | 按值传入，可移动绑定的资源 |
+
+`R` 为回调返回类型，无返回值时写 `void`。省略号表示依次列出回调的参数类型，包括绑定的参数。
 
 `CallOnce` 遵循普通的按值传参规则。绑定了资源时，调用会移走资源，再次使用原值会报错。整个对象可复制时，每次调用可以使用一份副本。
 

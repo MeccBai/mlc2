@@ -5,7 +5,7 @@
 ```mml
 import std::meta;
 
-generic Able<T> {
+generic Able(U, T) = interface U {
     func get($self) -> T;
     func set($mut self, n: T);
 };

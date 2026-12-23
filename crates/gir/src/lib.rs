@@ -1,29 +1,61 @@
-//! Generic bodies bind once to formal parameter slots. Interpretation builds
-//! both control-flow arms for a concrete signature, without executing the
-//! user's program or retaining target-specific type and variable identifiers.
+//! Generic bodies bind lexical slots and control flow once. Expressions
+//! whose types depend on specialization remain explicit resolution requests.
+//! No target-specific symbols or concrete variable IDs live in the program.
 
 use mlc_syntax::parser::{
     Scope,
-    out::{Span, Spanned, TempExpr, TempStmt},
+    out::{Span, Spanned, TempExpr, TempStmt, TempVar},
 };
-
+mod bind;
 #[cfg(test)]
 mod tests;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Operand {
+    Read { slot: usize, span: Span },
+    Resolve(Box<Spanned<TempExpr>>),
+}
+
+impl Operand {
+    pub fn span(&self) -> Span {
+        match self {
+            Self::Read { span, .. } => *span,
+            Self::Resolve(value) => value.1,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Read {
-    slot: usize,
-    span: Span,
+pub enum Region {
+    Branch,
+    Loop,
+    Anonymous,
+}
+
+/// The declaration carries an unresolved initializer and optional type.
+/// Existing scope-aware lowering owns assignments, match, for, env and
+/// other operations requiring concrete types or their own local binders.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Operation {
+    Declare { slot: usize, variable: Box<TempVar> },
+    Return(Option<Operand>),
+    Evaluate(Operand),
+    Lower(Box<TempStmt>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Instruction {
-    Return(Read),
+    Emit(Operation),
     Branch {
-        condition: Read,
+        condition: Operand,
         yes: Block,
         no: Option<Block>,
     },
+    Loop {
+        condition: Operand,
+        body: Block,
+    },
+    Scope(Block),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,89 +63,46 @@ struct Block(Vec<Spanned<Instruction>>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Body {
-    names: Vec<String>,
+    parameters: Vec<String>,
+    slots: usize,
     block: Block,
 }
 
-impl Body {
-    pub fn bind(scope: &Scope, names: &[String]) -> Option<Self> {
-        Some(Self {
-            block: Block::bind(scope, names)?,
-            names: names.to_vec(),
-        })
-    }
-}
-
-impl Block {
-    /// Selection is all-or-nothing. Do not register reads, publish diagnostics
-    /// or mutate the instance while deciding whether a template is supported.
-    fn bind(scope: &Scope, parameters: &[String]) -> Option<Self> {
-        if scope.origin.is_some() {
-            return None;
-        }
-        let read = |(value, span): &Spanned<TempExpr>| {
-            let TempExpr::Path(path) = value else {
-                return None;
-            };
-            let [name] = &path.segments[..] else {
-                return None;
-            };
-            Some(Read {
-                slot: parameters.iter().position(|p| p == name)?,
-                span: *span,
-            })
-        };
-        let mut instructions = Vec::new();
-        for (stmt, span) in &scope.statements {
-            let op = match stmt {
-                TempStmt::Return(Some(value)) => Instruction::Return(read(value)?),
-                TempStmt::If {
-                    condition,
-                    then_scope,
-                    else_scope,
-                } => Instruction::Branch {
-                    condition: read(condition)?,
-                    yes: Self::bind(then_scope, parameters)?,
-                    no: match else_scope {
-                        Some(scope) => Some(Self::bind(scope, parameters)?),
-                        None => None,
-                    },
-                },
-                _ => return None,
-            };
-            instructions.push((op, *span));
-        }
-        Some(Self(instructions))
-    }
-}
-
-/// The caller supplies type resolution, conversions and structured operations.
-/// Errors are already diagnosed by the target. Each independent statement is
-/// still visited. A failed interpretation must never be retried as syntax.
+/// Interpret both arms in lexical order, without running the user program.
+/// A failed operation has already emitted a diagnostic. Independent statements
+/// are still visited, but the partial result is never published.
 pub trait Target {
-    type Value;
     type Condition;
     type Statement;
 
-    fn read(&mut self, slot: usize, span: Span) -> Self::Value;
-    fn transfer(&mut self, value: Self::Value, span: Span) -> Option<Self::Statement>;
-    fn condition(&mut self, value: Self::Value, span: Span) -> Option<Self::Condition>;
+    fn emit(&mut self, operation: &Operation, span: Span) -> Option<Self::Statement>;
+    fn condition(&mut self, value: &Operand) -> Option<Self::Condition>;
+    fn enter(&mut self, region: Region);
+    fn leave(&mut self);
     fn branch(
         &mut self,
         condition: Self::Condition,
         yes: Vec<Self::Statement>,
         no: Option<Vec<Self::Statement>>,
     ) -> Self::Statement;
+    fn while_loop(
+        &mut self,
+        condition: Self::Condition,
+        body: Vec<Self::Statement>,
+    ) -> Self::Statement;
+    fn anonymous(&mut self, body: Vec<Self::Statement>) -> Self::Statement;
     fn position(&mut self, _span: Span) -> Option<Self::Statement> {
         None
     }
 }
 
 impl Body {
-    /// A pack expansion can change the calling convention. The client must
-    /// verify the slot names against the specialized parameter list first.
     pub fn parameters(&self) -> &[String] {
-        &self.names
+        &self.parameters
+    }
+
+    pub fn slots(&self) -> usize {
+        self.slots
     }
 
     pub fn tail(&self) -> Option<Span> {
@@ -126,6 +115,13 @@ impl Body {
 }
 
 impl Block {
+    fn nested<T: Target>(&self, target: &mut T, region: Region) -> Option<Vec<T::Statement>> {
+        target.enter(region);
+        let body = self.interpret(target);
+        target.leave();
+        body
+    }
+
     fn interpret<T: Target>(&self, target: &mut T) -> Option<Vec<T::Statement>> {
         let mut statements = Vec::with_capacity(self.0.len());
         let mut failed = false;
@@ -133,7 +129,7 @@ impl Block {
             if let Some(position) = target.position(*span) {
                 statements.push(position);
             }
-            match instruction.interpret(target) {
+            match instruction.interpret(target, *span) {
                 Some(stmt) => statements.push(stmt),
                 None => failed = true,
             }
@@ -143,21 +139,26 @@ impl Block {
 }
 
 impl Instruction {
-    fn interpret<T: Target>(&self, target: &mut T) -> Option<T::Statement> {
+    fn interpret<T: Target>(&self, target: &mut T, span: Span) -> Option<T::Statement> {
         match self {
-            Self::Return(read) => {
-                let input = target.read(read.slot, read.span);
-                target.transfer(input, read.span)
-            }
+            Self::Emit(op) => target.emit(op, span),
             Self::Branch { condition, yes, no } => {
-                let input = target.read(condition.slot, condition.span);
-                let test = target.condition(input, condition.span)?;
-                let yes = yes.interpret(target)?;
+                let test = target.condition(condition)?;
+                let yes = yes.nested(target, Region::Branch)?;
                 let no = match no {
-                    Some(block) => Some(block.interpret(target)?),
+                    Some(block) => Some(block.nested(target, Region::Branch)?),
                     None => None,
                 };
                 Some(target.branch(test, yes, no))
+            }
+            Self::Loop { condition, body } => {
+                let test = target.condition(condition)?;
+                let body = body.nested(target, Region::Loop)?;
+                Some(target.while_loop(test, body))
+            }
+            Self::Scope(block) => {
+                let body = block.nested(target, Region::Anonymous)?;
+                Some(target.anonymous(body))
             }
         }
     }

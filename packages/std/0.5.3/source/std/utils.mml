@@ -8,27 +8,24 @@ import std::meta;
 doc {
     summary: "Values that do not own resources, including ordinary shared and mutable references.",
 }
-export generic Copy {
-    generic_is_copy;
-}
+export generic Copy(T) = std::meta::copy_able(T);
 
 doc {
     summary: "Values that do not contain or reference a thread-local resource.",
 }
-export generic Send {
-    generic_is_send;
-}
+export generic Send(T) = std::meta::send_able(T);
 
-export generic Callable {
-    generic_operator<Call>;
-}
+export generic Callable(F, R, Args:std::meta::Types) = interface F {
+    #[operator(Call)]#
+    func invoke($self, args:Args) -> R;
+};
 
-export unit<F: Callable, C> Lambda {
+export unit<F: Callable<std::meta::return_of<F>, std::meta::args_of<F>>, C> Lambda {
     f: F;
     cap: C;
 }
 
-export func<F: Callable, T: std::meta::Types> lambda(
+export func<F: Callable<std::meta::return_of<F>, std::meta::args_of<F>>, T: std::meta::Types> lambda(
     f: 'F,
     cap: 'std::meta::Tuple<T>
 ) -> 'Lambda<F, std::meta::Tuple<T>> {
@@ -40,23 +37,24 @@ Lambda<F, C>::func new(f: 'F, cap: 'C) -> 'Lambda<F, C> {
 }
 
 #[operator(Call)]#
-api Lambda<F, C>::func<F: Callable> call(
+api Lambda<F, C>::func<F: Callable<std::meta::return_of<F>, std::meta::args_of<F>>> call(
     $self,
     args: std::meta::Args
 ) -> std::meta::return_of<F> {
     return self->f(std::meta::Args(self->cap), args);
 }
 
-export generic CallableMut {
-    generic_operator<CallMut>;
-}
+export generic CallableMut(F, R, Args:std::meta::Types) = interface F {
+    #[operator(CallMut)]#
+    func invoke($mut self, args:Args) -> R;
+};
 
-export unit<F: CallableMut, C> LambdaMut {
+export unit<F: CallableMut<std::meta::return_of<F>, std::meta::args_of<F>>, C> LambdaMut {
     f: F;
     cap: C;
 }
 
-export func<F: CallableMut, T: std::meta::Types> lambda_mut(
+export func<F: CallableMut<std::meta::return_of<F>, std::meta::args_of<F>>, T: std::meta::Types> lambda_mut(
     f: 'F,
     cap: 'std::meta::Tuple<T>
 ) -> 'LambdaMut<F, std::meta::Tuple<T>> {
@@ -68,23 +66,24 @@ LambdaMut<F, C>::func new(f: 'F, cap: 'C) -> 'LambdaMut<F, C> {
 }
 
 #[operator(CallMut)]#
-api LambdaMut<F, C>::func<F: CallableMut> call(
+api LambdaMut<F, C>::func<F: CallableMut<std::meta::return_of<F>, std::meta::args_of<F>>> call(
     $mut self,
     args: std::meta::Args
 ) -> std::meta::return_of<F> {
     return self->f(std::meta::Args(self->cap), args);
 }
 
-export generic CallableOnce {
-    generic_operator<CallOnce>;
-}
+export generic CallableOnce(F, R, Args:std::meta::Types) = interface F {
+    #[operator(CallOnce)]#
+    func invoke(self, args:Args) -> R;
+};
 
-export unit<F: CallableOnce, C> LambdaOnce {
+export unit<F: CallableOnce<std::meta::return_of<F>, std::meta::args_of<F>>, C> LambdaOnce {
     f: F;
     cap: C;
 }
 
-export func<F: CallableOnce, T: std::meta::Types> lambda_once(
+export func<F: CallableOnce<std::meta::return_of<F>, std::meta::args_of<F>>, T: std::meta::Types> lambda_once(
     f: 'F,
     cap: 'std::meta::Tuple<T>
 ) -> 'LambdaOnce<F, std::meta::Tuple<T>> {
@@ -96,7 +95,7 @@ LambdaOnce<F, C>::func new(f: 'F, cap: 'C) -> 'LambdaOnce<F, C> {
 }
 
 #[operator(CallOnce)]#
-api LambdaOnce<F, C>::func<F: CallableOnce> call(
+api LambdaOnce<F, C>::func<F: CallableOnce<std::meta::return_of<F>, std::meta::args_of<F>>> call(
     mut self,
     args: std::meta::Args
 ) -> std::meta::return_of<F> {
@@ -111,50 +110,44 @@ export macro func tuple!(args: std::meta::Args) -> std::meta::Tuple<args> {
 doc {
     summary: "An integer of any width or signedness.",
 }
-export generic Integer {
-    generic_is_int;
-};
+export generic Integer(T) = std::meta::is_integer(T);
 
 doc {
     summary: "A floating-point number.",
 }
-export generic Float {
-    generic_is_float;
-};
+export generic Float(T) = std::meta::is_float(T);
 
 doc {
     summary: "A type supporting addition with another value of the same type.",
 }
-export generic Addable {
-    generic_operator<Add>;
+export generic Addable(T) = interface T {
+    #[operator(Add)]# func add($self, other:$T) -> T;
 };
 
 doc {
     summary: "A type supporting addition, subtraction, multiplication and division.",
 }
-export generic Arithmetic {
-    Addable;
-    generic_operator<Sub>;
-    generic_operator<Mul>;
-    generic_operator<Div>;
+export generic Arithmetic(T) = Addable(T) && interface T {
+    #[operator(Sub)]# func sub($self, other:$T) -> T;
+    #[operator(Mul)]# func mul($self, other:$T) -> T;
+    #[operator(Div)]# func div($self, other:$T) -> T;
 };
 
 doc {
     summary: "A type supporting equality comparison.",
 }
-export generic Equatable {
-    generic_operator<Eq>;
+export generic Equatable(T) = interface T {
+    #[operator(Eq)]# func eq($self, other:$T) -> bool;
 };
 
 doc {
     summary: "A type supporting equality and ordering comparisons.",
 }
-export generic Comparable {
-    Equatable;
-    generic_operator<Less>;
-    generic_operator<LessEq>;
-    generic_operator<Great>;
-    generic_operator<GreatEq>;
+export generic Comparable(T) = Equatable(T) && interface T {
+    #[operator(Less)]# func less($self, other:$T) -> bool;
+    #[operator(LessEq)]# func lesseq($self, other:$T) -> bool;
+    #[operator(Great)]# func great($self, other:$T) -> bool;
+    #[operator(GreatEq)]# func greateq($self, other:$T) -> bool;
 };
 
 doc {

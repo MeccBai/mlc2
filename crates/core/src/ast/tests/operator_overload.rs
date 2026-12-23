@@ -131,7 +131,7 @@ fn call_operator_uses_method_receivers_and_arguments() {
         "unit A{}#[operator(CallOnce)]# pub A::func run(self){} func main(){val a=A{};a();}",
         "unit A{}#[operator(CallMut)]# pub A::func run($mut self,env key:i32)->i32{return key;}func main(){var a=A{};anonymous env(key=2){a();}}",
         "unit A{}#[operator(Call)]# pub A::func<T> run($self,x:T)->T{return x;}func main(){val a=A{};a(2);}",
-        "func<F> apply(f:F)->i32{return f(2);}func id(n:i32)->i32{return n;}func main()->i32{return apply(function_get(id));}",
+        "generic Invoke(F)=interface F {#[operator(Call)]# func run($self,n:i32)->i32;};func<F:Invoke> apply(f:F)->i32{return f(2);}func id(n:i32)->i32{return n;}func main()->i32{return apply(function_get(id));}",
     ] {
         valid(source);
     }
@@ -222,13 +222,14 @@ pub Table::func at($self, i:i32, env offset:i32) -> i32 {
 fn generic_operators_resolve_on_concrete_instances() {
     valid(&format!(
         r#"{ADD}
-        func<T> sum(a:T,b:T)->T{{return a+b;}}
-        func<T> twice(a:T)->T{{return a+a;}}
+        generic Addable(S)=interface S {{#[operator(Add)]# func add($self,other:$S)->S;}};
+        func<T:Addable> sum(a:T,b:T)->T{{return a+b;}}
+        func<T:Addable> twice(a:T)->T{{return a+a;}}
         func main(){{val p=sum(Point{{1}},Point{{2}});val f=sum(1.0,2.0);val n=twice(3);}}"#
     ));
     valid(
-        "func<T> read(x:T)->i32{return x[0];} func<T> write(var x:T){x[0]=1;}
-           func main(){var a:[i32:2]=[1,2];read(a);write(a);}",
+        "func<T> read(x:[T:2])->T{return x[0];} func<T> write(var x:[T:2],v:T){x[0]=v;}
+           func main(){var a:[i32:2]=[1,2];read(a);write(a,1);}",
     );
     for expr in ["x+x", "x==x", "x[0]"] {
         invalid_semantics(&format!(
@@ -291,7 +292,8 @@ fn generic_deref_accepts_environment() {
 unit Cell { pub x:i32; };
 #[operator(Deref)]#
 pub Cell::func read($self, env scale:i32)->$i32 { return @self->x; }
-func<T> value(c:T)->i32 { anonymous env(scale=2) {return $c;} }
+generic Readable(T)=interface T {#[operator(Deref)]# func read($self,env scale:i32)->$i32;};
+func<T:Readable> value(c:T)->i32 { anonymous env(scale=2) {return $c;} }
 func main()->i32 {return value(Cell{1});}
 "#,
     );
@@ -299,11 +301,12 @@ func main()->i32 {return value(Cell{1});}
 
 #[test]
 fn generic_call_respects_concrete_receiver_mutability() {
-    let method = "unit A{} #[operator(CallMut)]# pub A::func run($mut self){}";
+    let method = "generic Invoke(F)=interface F {#[operator(CallMut)]# func run($mut self);};
+        unit A{} #[operator(CallMut)]# pub A::func run($mut self){}";
     valid(&format!(
-        "{method} func<F> apply(var f:F){{f();}}func main(){{apply(A{{}});}}"
+        "{method} func<F:Invoke> apply(var f:F){{f();}}func main(){{apply(A{{}});}}"
     ));
     invalid_semantics(&format!(
-        "{method} func<F> apply(f:F){{f();}}func main(){{apply(A{{}});}}"
+        "{method} func<F:Invoke> apply(f:F){{f();}}func main(){{apply(A{{}});}}"
     ));
 }

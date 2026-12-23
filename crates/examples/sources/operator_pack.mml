@@ -14,8 +14,8 @@ pub Count::func plus($self, other: $Count) -> Count {
 }
 
 
-generic Addable {
-    generic_operator<Add>;
+generic Addable(T) = interface T {
+    #[operator(Add)]# func add($self, other:$T) -> T;
 };
 
 macro func<T:Addable> total!(first: T, rest: std::meta::Pack<T>) -> T {

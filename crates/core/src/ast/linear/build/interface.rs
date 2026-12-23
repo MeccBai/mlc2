@@ -255,7 +255,9 @@ pub(super) fn member(
         config.submit_error(CompileError::Resolve(ResolveError::UnknownInterface), span);
         return Err(EirError { span });
     };
-    if !interface_accessible(config, symbols, index, generic, is_receiver(&base, context)) {
+    if !interface_accessible(config, symbols, index, generic, is_receiver(&base, context))
+        && !crate::ast::symbols::resolver::guaranteed(context, symbols, owner, index, generic)
+    {
         return Err(illegal(
             config,
             IllegalUseError::MemberAccessViolation,
@@ -312,7 +314,11 @@ pub(super) fn auto_call(
     }
     let accessible = candidate.is_some_and(|(index, generic)| {
         symbols.get_interface(index, generic).receiver.present()
-            && interface_accessible_from(call_site, symbols, index, generic, false)
+            && (interface_accessible_from(call_site, symbols, index, generic, false)
+                || argument_owner.is_none()
+                    && crate::ast::symbols::resolver::guaranteed(
+                        context, symbols, original, index, generic,
+                    ))
     });
     if let Some(previous) = previous {
         symbols.restore_scope(previous);

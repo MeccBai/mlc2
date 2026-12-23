@@ -3,7 +3,7 @@ import std::utils;
 using _ = {std::collection::iter::Lazy, std::utils::Option, std::utils::None};
 using _ = std::utils::CallableMut;
 
-export func<I:Lazy<T>,F:CallableMut,T> find(var source:I, var predicate:F) -> Option<T> {
+export func<I:Lazy<T>,F:CallableMut<bool,$T>,T> find(var source:I, var predicate:F) -> Option<T> {
     while true {
         val item = source.next()?;
         if predicate(@item) {
@@ -12,7 +12,7 @@ export func<I:Lazy<T>,F:CallableMut,T> find(var source:I, var predicate:F) -> Op
     }
 }
 
-export func<I:Lazy<T>,F:CallableMut,T> any(var source:I, var predicate:F) -> bool {
+export func<I:Lazy<T>,F:CallableMut<bool,$T>,T> any(var source:I, var predicate:F) -> bool {
     while true {
         match item = source.next() {
             T => { if predicate(@item) { return true; } },
@@ -21,7 +21,7 @@ export func<I:Lazy<T>,F:CallableMut,T> any(var source:I, var predicate:F) -> boo
     }
 }
 
-export func<I:Lazy<T>,F:CallableMut,T> all(var source:I, var predicate:F) -> bool {
+export func<I:Lazy<T>,F:CallableMut<bool,$T>,T> all(var source:I, var predicate:F) -> bool {
     while true {
         match item = source.next() {
             T => { if !predicate(@item) { return false; } },
@@ -30,7 +30,7 @@ export func<I:Lazy<T>,F:CallableMut,T> all(var source:I, var predicate:F) -> boo
     }
 }
 
-export func<I:Lazy<T>,F:CallableMut,T> for_each(var source:I, var callback:F) {
+export func<I:Lazy<T>,F:CallableMut<void,T>,T> for_each(var source:I, var callback:F) {
     while true {
         match item = source.next() {
             T => { callback(item); },
@@ -39,7 +39,7 @@ export func<I:Lazy<T>,F:CallableMut,T> for_each(var source:I, var callback:F) {
     }
 }
 
-export func<I:Lazy<T>,A,F:CallableMut,T> fold(var source:I, var initial:A, var combine:F) -> A {
+export func<I:Lazy<T>,A,F:CallableMut<A,A,T>,T> fold(var source:I, var initial:A, var combine:F) -> A {
     while true {
         match item = source.next() {
             T => { initial = combine(initial, item); },
@@ -48,7 +48,7 @@ export func<I:Lazy<T>,A,F:CallableMut,T> fold(var source:I, var initial:A, var c
     }
 }
 
-export func<I:Lazy<T>,F:CallableMut,T> reduce(var source:I, var combine:F) -> Option<T> {
+export func<I:Lazy<T>,F:CallableMut<T,T,T>,T> reduce(var source:I, var combine:F) -> Option<T> {
     var result = source.next()?;
     while true {
         match item = source.next() {
