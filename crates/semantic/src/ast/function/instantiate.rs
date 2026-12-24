@@ -65,6 +65,7 @@ fn instantiate_in_owner<T>(
     span: Span,
     instantiate: impl FnOnce(&mut Config, &mut dyn Resolution) -> T,
 ) -> Option<T> {
+    let local = symbols.current_symbols().file_id() == owner;
     crate::ast::symbols::owner::in_owner(
         config,
         symbols,
@@ -73,7 +74,11 @@ fn instantiate_in_owner<T>(
         span,
         |config, symbols| {
             crate::ast::const_generic::with_arguments(config, constants, |config| {
-                instantiate(config, symbols)
+                if local {
+                    config.with_instance_site(span, |c| instantiate(c, symbols))
+                } else {
+                    instantiate(config, symbols)
+                }
             })
         },
     )

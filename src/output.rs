@@ -220,6 +220,13 @@ pub fn finish(command: &str, result: Result<i32, Report>) -> i32 {
                 value["line"] = json!(line);
                 value["column"] = json!(column);
             }
+            if !d.related.is_empty() {
+                value["relatedInformation"]=json!(d.related.iter().map(|(message,s)| json!({
+                    "message":mlc_diagnostic::display_paths(message),
+                    "file":mlc_diagnostic::display_paths(&s.file),
+                    "span":{"start":s.span.start,"end":s.span.end}
+                })).collect::<Vec<_>>());
+            }
             value
         })
         .collect::<Vec<_>>();

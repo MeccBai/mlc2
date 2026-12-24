@@ -4,7 +4,13 @@
 import std;
 import std::builtin;
 
+generic UnsignedCursor(I) = interface I {
+    using Value = I::Item;
+    func get_value($mut self) -> Value;
+} && Value == u64;
+
 unit Cursor {
+    pub using Item = u64;
     value: $u64;
     pending: bool;
 };
@@ -25,10 +31,16 @@ func<T, I: std::collection::iter::IterValue<T>> first(var iter: 'I) -> 'T {
     return iter.get_value();
 }
 
+// The projected return type needs no second type parameter.
+func<I: UnsignedCursor> read(var iter: I) -> I::Item {
+    return iter.get_value();
+}
+
 func main() -> i32 {
     val value: u64 = 7;
     val iter = Cursor::new(@value);
     val value_read: u64 = first(iter);
+    if read(Cursor::new(@value)) != value_read { return 1; }
     std::println!("first={}", value_read);
     return 0;
 }

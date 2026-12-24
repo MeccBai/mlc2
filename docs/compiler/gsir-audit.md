@@ -210,7 +210,7 @@ func main() -> i32 { return 0; }
 | 给 `source.next()` 的中间值标注 `Option<T>`，再用 `?` 解包 | 仍然通过 |
 | 在 main 中用 `RangeIter` 和 `u64` 实例化原模板 | 实例化时报 `Unknown interface` |
 
-在 [terminal.mml](../../packages/std/0.5.3/source/std/pipe/terminal.mml) 的独立副本中也能复现。给 `find` 的 `item` 添加同样的错误调用会通过，显式标注 `item:T` 后被拒绝。在 `any` 的 `T` 分支插入同样的调用会直接被拒绝。原库没有添加这些错误调用。
+在 [terminal.mml](../../packages/std/0.5.4/source/std/pipe/terminal.mml) 的独立副本中也能复现。给 `find` 的 `item` 添加同样的错误调用会通过，显式标注 `item:T` 后被拒绝。在 `any` 的 `T` 分支插入同样的调用会直接被拒绝。原库没有添加这些错误调用。
 
 探针中 `source.next()` 得到了类型。[表达式检查器](../../crates/gsir/src/verify/expression.rs) 对 `ConditionalReturn` 访问操作数后返回 `None`。接下来接收者类型缺失，方法调用无法进入能力检查。标准库记录到 11 处 `next()?` 没有得到结果类型，其中管道 9 处、HashSet 2 处。这些表达式和上表的成员调用属于不同统计口径，不能相加。
 
@@ -220,9 +220,9 @@ func main() -> i32 { return 0; }
 
 | 标准库位置 | 原调用 | 替换调用 |
 | --- | --- | --- |
-| [Vec::from_iter](../../packages/std/0.5.3/source/std/collection/vec.mml#L30) | `result.push(item)` | `result.not_present(item)` |
-| [HashMap::from_iter](../../packages/std/0.5.3/source/std/collection/hash_map.mml#L94) | `result.insert(item._0, item._1)` | `result.not_present(item._0, item._1)` |
-| [BinaryHeap](../../packages/std/0.5.3/source/std/collection/binary_heap.mml#L27) | `get(index).unwrap()` | `get(index).not_present()` |
-| [Channel](../../packages/std/0.5.3/source/std/sync/channel.mml#L25) | `guard.get_mut()` | `guard.not_present()` |
+| [Vec::from_iter](../../packages/std/0.5.4/source/std/collection/vec.mml#L30) | `result.push(item)` | `result.not_present(item)` |
+| [HashMap::from_iter](../../packages/std/0.5.4/source/std/collection/hash_map.mml#L94) | `result.insert(item._0, item._1)` | `result.not_present(item._0, item._1)` |
+| [BinaryHeap](../../packages/std/0.5.4/source/std/collection/binary_heap.mml#L27) | `get(index).unwrap()` | `get(index).not_present()` |
+| [Channel](../../packages/std/0.5.4/source/std/sync/channel.mml#L25) | `guard.get_mut()` | `guard.not_present()` |
 
 对 Vec 显式写出 `var result:Vec<T> = Vec<T>::new();` 仍然漏报。这与显式写出 `item:T` 可以恢复检查的情况不同。

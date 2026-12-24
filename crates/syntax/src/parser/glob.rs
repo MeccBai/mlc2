@@ -585,7 +585,7 @@ where
                     ParsedItem::Aliases(_) => Vec::new(),
                 };
                 module.extend(extra.state().drain(..).map(|(f, span)| {
-                    (None, (conditions.clone(), (TempGlobalStmt::Func(f), span)))
+                    (None, (conditions.clone(), (f, span)))
                 }));
             }
             match item {

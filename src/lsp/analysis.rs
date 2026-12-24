@@ -7,6 +7,7 @@ use mlc_builder::{
     paths::PathResolver,
     plan::{BuildPlan, TargetInput},
 };
+use mlc_diagnostic::{Diagnostic, Report};
 use mlc_semantic::{
     ast::{
         config::FileId,
@@ -15,7 +16,6 @@ use mlc_semantic::{
     },
     parser::out::*,
 };
-use mlc_diagnostic::{Diagnostic, Report};
 use mlc_syntax::lexer::{self, Lexed, TokenPack};
 use mlc_syntax::parser::documentation::{DocBlock, DocKey};
 use serde_json::{Value, json};
@@ -114,9 +114,12 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
     paths.resolve_index_packages()?;
     // Resolve non-entry modules in their consumer's context, including ordinary
     // targets. A successful isolated lookup need not select the same package.
-    if target.is_none() && let Some(project) = &project {
+    if target.is_none()
+        && let Some(project) = &project
+    {
         for candidate in &project.project.targets {
-            let Ok(mut owner) = PathResolver::new(&exe, root, Some(&candidate.name), &global) else {
+            let Ok(mut owner) = PathResolver::new(&exe, root, Some(&candidate.name), &global)
+            else {
                 continue;
             };
             let source = candidate.source_path(root);
@@ -1168,7 +1171,15 @@ pub fn diagnostic_report(report: &Report, path: &Path, text: &str) -> Value {
             (positions::range(text, 0, 0), None)
         };
         let mut item = json!({"range":range,"severity":if d.severity==mlc_diagnostic::Severity::Error{1}else{2},"source":"mlc","message":message});
-        if let Some(related) = related {
+        let mut related = related.unwrap_or_else(|| json!([]));
+        for (note, location) in &d.related {
+            related.as_array_mut().unwrap().push(json!({
+                "location":{"uri":positions::uri(Path::new(&location.file)),
+                    "range":positions::range(&location.text,location.span.start,location.span.end)},
+                "message":mlc_diagnostic::display_paths(note)
+            }));
+        }
+        if !related.as_array().unwrap().is_empty() {
             item["relatedInformation"] = related;
         }
         if !items.contains(&item) {

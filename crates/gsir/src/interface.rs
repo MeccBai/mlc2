@@ -179,6 +179,7 @@ fn compare<M: Model, H: Host<M>>(
             expected.inputs.push(marks);
         }
     }
+    let invocation = crate::capability::tag(method)?.is_some_and(|op| op.is_call());
     let mut actual = sig.params.iter().copied();
     for p in &method.params {
         let ty = p.ty.as_ref().ok_or("missing required parameter type")?;
@@ -191,8 +192,13 @@ fn compare<M: Model, H: Host<M>>(
         {
             for (i, item) in items.iter().enumerate() {
                 let t = actual.next().ok_or("too few arguments")?;
-                if !host.same_argument(*item, t) {
-                    return Err("type pack argument mismatch".into());
+                if !host.same_argument(*item, t) && !(invocation && host.accepts(t, *item)) {
+                    let arena = host.arena();
+                    return Err(format!(
+                        "type pack argument mismatch at {i}: expected {}, found {}",
+                        arena.get_type(*item).format(arena),
+                        arena.get_type(t).format(arena)
+                    ));
                 }
                 expected
                     .inputs

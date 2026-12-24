@@ -183,6 +183,14 @@ fn void_calls_are_forwarded_and_not_dropped() {
 }
 
 #[test]
+fn uninstantiated_aggregate_ownership_depends_on_the_concrete_element() {
+    let ast = analyze("unit Box<T>{ pub value:T; }
+         func<T> twice(x:Box<T>)->Box<T> { val a:Box<T> = x; val b = a; return a; }");
+    assert!(!ast.config.is_poisoned());
+    assert!(ast.symbols.instances.functions.is_empty());
+}
+
+#[test]
 fn unused_templates_validate_opaque_types_without_instantiation() {
     for source in [
         "func<T> field(v:T) {val x=v.value;}",
@@ -193,8 +201,6 @@ fn unused_templates_validate_opaque_types_without_instantiation() {
         "func<T> missing(x:T){val a:Missing=x;}",
         "func<T> missing(x:T){val a:T::Item=x;}",
         "func<T> sum(v:T) {val y=v+v;}",
-        "unit Box<T>{ pub value:T; }
-         func<T> twice(x:Box<T>)->Box<T> { val a:Box<T> = x; val b = a; return a; }",
         "unit Box<T>{ pub value:T; }
          func<T> missing(x:Box<T>) { val a:Box<T> = x; a.not_present(); }",
     ] {

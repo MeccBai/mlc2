@@ -12,6 +12,25 @@ fn listing_contains_each_unique_example() {
 }
 
 #[test]
+fn guide_lists_the_full_catalog_in_cli_order() {
+    let guide = include_str!("../../../docs/language/examples.md");
+    let listed: Vec<_> = guide
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix("| ")?
+                .split_once(" | [")?
+                .1
+                .split_once("](")
+        })
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(
+        listed,
+        catalog().map(|(name, _, _)| name).collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn example_headers_match_cli_names_and_source_files() {
     let mut files = std::collections::HashSet::new();
     for example in EXAMPLES {

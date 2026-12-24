@@ -135,7 +135,7 @@ fn symbol<Id: Identity>(t: &TempType, names: &Names, s: &dyn Environment<Id>) ->
             nested(&inner.0)
         ),
         TempType::Resource { inner } => format!("res<{}>", nested(&inner.0)),
-        TempType::Generic { base, args } if args.len() == 1 && s.is_return_projection(base) => {
+        TempType::Generic { base, args } if !args.is_empty() && s.is_return_projection(base) => {
             format!("{}::{CALL_RESULT}", nested(&args[0].0))
         }
         TempType::Generic { base, args } => format!(

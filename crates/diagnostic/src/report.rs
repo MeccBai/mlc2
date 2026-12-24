@@ -24,6 +24,7 @@ pub struct Diagnostic {
     pub severity: Severity,
     pub message: String,
     pub source: Option<Source>,
+    pub related: Vec<(String, Source)>,
 }
 impl Diagnostic {
     pub fn error(message: impl Into<String>) -> Self {
@@ -31,6 +32,7 @@ impl Diagnostic {
             severity: Severity::Error,
             message: message.into(),
             source: None,
+            related: Vec::new(),
         }
     }
     pub fn warning(message: impl Into<String>) -> Self {
@@ -38,6 +40,7 @@ impl Diagnostic {
             severity: Severity::Warning,
             message: message.into(),
             source: None,
+            related: Vec::new(),
         }
     }
     pub fn at(
@@ -69,6 +72,19 @@ impl Diagnostic {
         ))
     }
     pub fn render(&self) -> String {
+        let mut output = self.render_primary();
+        for (message, source) in &self.related {
+            output.push('\n');
+            output.push_str(&super::error::note(
+                &source.file,
+                &source.text,
+                source.span.clone(),
+                &super::display_paths(message),
+            ));
+        }
+        output
+    }
+    fn render_primary(&self) -> String {
         let message = super::display_paths(&self.message);
         if let Some(source) = &self.source {
             match self.severity {

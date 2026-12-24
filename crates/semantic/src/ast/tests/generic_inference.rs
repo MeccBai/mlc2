@@ -24,7 +24,7 @@ fn call_operator_and_function_pointer_infer_arguments_and_result() {
          #[operator(Call)]# pub Predicate::func test($self,x:i32)->bool {return true;}
          func pred(x:i32)->bool {return false;}
          func<F:Invoke<R,T>,R,T> accept(f:F) {}
-         func<F:Invoke<std::meta::return_of<F>,T>,T> infer_input(f:F) {}
+         func<F:Invoke<std::meta::return_of<F,T>,T>,T> infer_input(f:F) {}
          func main(){accept(Predicate{});accept(function_get(pred));infer_input(Predicate{});}",
     );
 }

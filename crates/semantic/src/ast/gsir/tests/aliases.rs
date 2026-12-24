@@ -119,7 +119,7 @@ fn projected_result_flows_into_other_capabilities() {
             &format!(
                 "generic Numeric(T)=std::meta::is_integer(T) || std::meta::is_float(T);
             generic Transform(F)=interface F {{
-                using R=std::meta::return_of<F>;
+                using R=std::meta::return_of<F,i32>;
                 #[operator(CallMut)]# func invoke($mut self,x:i32)->R;
             }} && Numeric(R);
             func<F:Transform> probe(var f:F) {{val y=f(1)+1;}}

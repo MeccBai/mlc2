@@ -63,7 +63,7 @@ impl Context<'_> {
             let Some(owner) = projection.callable_owner() else {
                 break;
             };
-            if projection.args || projection.types.len() != 1 {
+            if projection.args {
                 break;
             }
             if !visited.insert(id) {
@@ -79,7 +79,6 @@ impl Context<'_> {
     pub(super) fn projected_summary(&self, t: TypeIndex) -> Option<&Summary> {
         let projection = self.s.get_generic(self.generic(t)?).projection.as_ref()?;
         if !projection.args
-            && projection.types.len() == 1
             && let Some(owner) = projection.callable_owner()
         {
             return self.summary(owner)?.call_result();

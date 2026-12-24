@@ -183,7 +183,7 @@ fn checking_a_self_projected_call_bound_does_not_invent_a_fixed_args_list() {
         };
         unit Forward {}
         #[operator(Call)]# pub Forward::func invoke($self,args:std::meta::Args)->i32{return 42;}
-        func<F:Invoke<std::meta::return_of<F>,std::meta::args_of<F>>> wrap(f:F)->std::meta::return_of<F>{
+        func<F:Invoke<std::meta::return_of<F,i32,bool>,i32,bool>> wrap(f:F)->std::meta::return_of<F,i32,bool>{
             return f(1,true);
         }";
     analyze(

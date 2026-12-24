@@ -59,6 +59,10 @@ mlc fmt main.mml --json
 源码诊断另含 `file`、`span.start`、`span.end`、`line`、`column`。
 span 是从 0 开始的 UTF-8 字节范围，结束位置不包含在内；行列从 1 开始，列按 Unicode
 字符计算。文件不存在、链接失败等没有源码范围的错误只提供 severity 和 message。
+泛型实例的安全检查失败时，主错误指向触发实例化的最外层调用。一次检查中多个调用点共用同一个失败实例时，按文件路径和源码位置选出第一个，其余调用点、中间实例化位置和函数体内的出错位置以 `note` 列出。定义期错误仍指向定义处。
+
+JSON 诊断有附加位置时会包含 `relatedInformation` 数组，每项含 `message`、`file` 和 `span`。编辑器通过 LSP 的关联信息跳转到对应位置。
+
 `run --json` 将程序输出收进 run 字段，程序输出不会混入顶层 JSON；程序返回非零值时
 success 为 false，退出码保持该值。
 
@@ -121,7 +125,7 @@ mlc example ffi-resource > ffi_resource.mml
 mlc run ffi_resource.mml
 mlc ll main.mml             # 仅生成 LLVM IR，默认 build/ll/<mode>/<triplet>
 mlc ll main.mml -o ir       # 指定 .ll 输出目录
-mlc symbols packages/c_std/0.5.3/source/c_std/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
+mlc symbols packages/c_std/0.5.4/source/c_std/io.h --module c_std::io --triplet universal  # 输出同名 io.sym
 mlc symbols c_api.toml -o declarations/c_api.sym
 mlc symbols native.h       # 固定宽度 C 声明 → native.sym
 mlc symbols native.h --module c_std::native --triplet x86_64-pc-windows-msvc

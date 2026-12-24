@@ -373,11 +373,18 @@ pub(super) fn anonymous<'tokens, I>()
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
-    use super::{Expr, Path, out::TempCallee};
-    parameters_and_return()
-        .try_map(|(params, ret), _| Ok((function_params(params)?, ret)))
+    use super::{
+        Expr, Path,
+        out::{ReceiverKind, TempCallee, TempGlobalStmt, TempType, TempUnit, TempVisibility},
+    };
+    keyword(Token::Function)
+        .ignore_then(super::split::declaration_params())
+        .or_not()
+        .then(
+            parameters_and_return().try_map(|(params, ret), _| Ok((function_params(params)?, ret))),
+        )
         .then(custom(|input| input.parse(scope_parser())))
-        .map_with(|((params, return_type), body), extra| {
+        .map_with(|((generics, (params, return_type)), body), extra| {
             let span: Span = extra.span();
             let name = format!("$lambda${}", span.start);
             let path = |name: String| {
@@ -388,8 +395,61 @@ where
                     (span.start..span.start).into(),
                 )
             };
+            if let Some(generics) = generics.filter(|g| !g.is_empty()) {
+                let name_span = (span.start..span.start).into();
+                let owner = Path {
+                    segments: vec![name.clone()],
+                };
+                extra.state().push((
+                    TempGlobalStmt::Unit(TempUnit {
+                        primary: false,
+                        resource: None,
+                        macro_units: vec![],
+                        is_union: false,
+                        propagate: false,
+                        // The synthesized name cannot be spelled by source code. Its Call
+                        // implementation must travel with the value across modules.
+                        visibility: TempVisibility::Export,
+                        name,
+                        name_span,
+                        generics: vec![],
+                        aliases: vec![],
+                        members: vec![],
+                        attributes: vec![],
+                    }),
+                    span,
+                ));
+                extra.state().push((
+                    TempGlobalStmt::Interface(TempInterface {
+                        symbol: TempInterfaceSymbol {
+                            macro_generated: false,
+                            visibility: TempVisibility::Api,
+                            owner: Some((owner.clone(), name_span)),
+                            owner_args: vec![],
+                            receiver_slot: None,
+                            receiver: ReceiverKind::Shared,
+                            receiver_span: Some(name_span),
+                            name: "call".into(),
+                            name_span,
+                            generics,
+                            params,
+                            return_type,
+                            attributes: vec!["operator(Call)".into()],
+                        },
+                        body: Some(body),
+                    }),
+                    span,
+                ));
+                return (
+                    Expr::Init {
+                        target: Some((TempType::Path(owner), name_span)),
+                        values: vec![],
+                    },
+                    span,
+                );
+            }
             extra.state().push((
-                FunctionDecl {
+                TempGlobalStmt::Func(FunctionDecl {
                     symbol: TempFuncSymbol {
                         primary: false,
                         constant: false,
@@ -402,7 +462,7 @@ where
                         attributes: vec![],
                     },
                     body: Some(body),
-                },
+                }),
                 span,
             ));
             (

@@ -162,6 +162,7 @@ impl Dependencies {
         };
         let config = semantic_hash(&(
             "project-triplet-universal-v7-constraint-reads",
+            super::SEMANTIC_REVISION,
             mlc_ctfe::HOST_ABI,
             mlc_builder::paths::HOST_TRIPLET,
             roots,

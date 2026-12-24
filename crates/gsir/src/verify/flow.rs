@@ -41,16 +41,9 @@ impl<H: Host> Verifier<'_, H> {
     }
 
     pub(super) fn finish_flow(&mut self) {
-        for (place, span) in self.flow.graph.conflicts() {
-            let mut name = self.flow.name(place.slot).to_owned();
-            for field in place.fields {
-                name.push('.');
-                name.push_str(&field);
-            }
-            self.error(
-                span,
-                format!("Repeated use of moved `{name}` requires a Copy constraint"),
-            );
+        // A repeated read becomes a move error only for a concrete resource.
+        for (_, span) in self.flow.graph.conflicts() {
+            self.host.defer(DeferredReason::ResourceBinding, span);
         }
     }
 

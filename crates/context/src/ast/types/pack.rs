@@ -104,6 +104,21 @@ pub fn resolve_slots(
 ) -> Option<Vec<TypeIndex>> {
     let mut out = Vec::new();
     for arg in args {
+        if let TempType::ConstArgument(expr) = &arg.0
+            && let crate::parser::out::TempExpr::Member {
+                base,
+                name,
+                indirect: false,
+                ..
+            } = expr.as_ref()
+            && name == "types"
+            && let crate::parser::out::TempExpr::Path(path) = &base.0
+            && let [pack] = path.segments.as_slice()
+            && let Some(id) = ctx.and_then(|cx| cx.resolve_generic(&format!("$args:{pack}"), s))
+        {
+            out.push(id);
+            continue;
+        }
         if let Some(result) = super::callable::query(config, &arg, s, ctx, true, false) {
             out.push(result?);
             continue;

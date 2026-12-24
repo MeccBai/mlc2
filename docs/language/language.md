@@ -2,7 +2,7 @@
 
 本文描述当前编译器已经支持的源码语法，不把设计草案当作已实现功能。
 源码文件使用 `.mml` 后缀。
-标为 `rust` 的代码块是可独立检查的完整模块；标为 `text` 的代码块是语法片段、跨文件片段或故意错误的示例。
+标为 `mml standalone` 的代码块可以单独保存为 `.mml` 文件，用 `mlc ll 文件名.mml` 检查。其余示例可能省略上下文、依赖其他模块或演示错误。
 构建与 CLI 参数见 [CLI 文档](cli.md)。
 
 ## 1. 最小程序
@@ -10,7 +10,7 @@
 入口通常为无参数、返回 i32 的 main，由构建端生成入口适配。
 普通 main 不需要为了成为入口而加 C ABI attribute。
 
-```rust
+```mml standalone
 import std;
 
 func main() -> i32 {
@@ -31,7 +31,7 @@ func main() -> i32 {
 声明与普通语句通常以分号结束。`unit`、`enum` 和块形式的 `generic` 右花括号后可省略分号。`generic A(T) = ...;` 必须带分号。
 union、import、using、变量声明必须带分号。控制流及函数体不需要末尾分号。
 
-```rust
+```mml standalone
 // 注释必须独占一行。
 func main() -> i32 {
     // 默认 i32
@@ -133,7 +133,7 @@ func destroy(lock: $mut u64) {}
 局部 val 引用自身不可重绑，但若其 pointee 为可变，仍可通过引用修改 pointee。
 const 不是任意函数的编译期执行；普通用户函数调用不能作为 const 初始化器。
 
-```rust
+```mml standalone
 global val start:i32 = 1;
 global const limit:i32 = 10;
 
@@ -165,7 +165,7 @@ func main() -> i32 {
 整数赋值同样遵循这条规则。例如 `i32` 可以直接赋给 `i64`，反向赋值需要显式写 `cast<i32>(value)`。
 普通函数实参仍遵循参数类型检查，不能假设初始化宽容适用于所有调用。
 
-```rust
+```mml standalone
 func main() -> i32 {
     var positive:u32 = 10;
     var exact:f32 = cast<f32>(1.5);
@@ -205,7 +205,7 @@ cast<T>(value) 表示主动转换，不按目标数值范围拒绝输入；它�
 不同运算符仍要求合法操作数类型，不因共享表格就允许任意类型运算。
 赋值是语句，不是可嵌入其他表达式的赋值表达式；不提供 ++、--、+= 或三元 ?:。
 
-```rust
+```mml standalone
 import std::bit;
 
 func main() -> i32 {
@@ -237,7 +237,7 @@ func main() -> i32 {
 显式容量的数组允许少填元素：给出 warning，未填部分清零；多填报错。
 这是初始化规则，不代表不同长度数组可以任意互相赋值。
 
-```rust
+```mml standalone
 func main() -> i32 {
     var inferred = [1,2,3];
     // warning，后面三个元素补 0
@@ -260,7 +260,7 @@ func main() -> i32 {
 
 ## 7. Ref、取引用、解引用与索引
 
-```rust
+```mml standalone
 func main() -> i32 {
     var value = 10;
     var readonly:$i32 = @value;
@@ -300,7 +300,7 @@ Unit 可以像函数一样调用。每个 Unit 只能从下表中选择一种运
 
 方法名自定，参数数量、泛型、尾部 `env` 参数和返回类型沿用普通方法的规则。
 
-```rust
+```mml standalone
 unit Counter { pub count: i32; }
 
 #[operator(CallMut)]#
@@ -340,7 +340,7 @@ pub Holder<T>::func write($mut self) -> $mut T { return @mut self->item; }
 
 `Index` 接收 `$self`，`IndexMut` 接收 `$mut self`。两者都要求一个整数下标，之后可声明任意个 `env` 参数。可写接收者优先使用 `IndexMut`，缺少该重载时使用 `Index`。只读接收者只使用 `Index`。选中的标签有多个候选时必须显式调用方法。方法必须返回值，类型自定。下面的 `t[2]` 等价于 `t.at(2)`，结果遵循普通方法调用的赋值规则。`Vec<T>` 和 `String` 的下标返回引用，读写元素需要显式解引用，例如 `$v[0] = 42;`。两者支持 `==` 和 `+`，向量比较要求元素支持 `==`，拼接要求元素提供 `clone(self)`。
 
-```rust
+```mml standalone
 unit Table { pub x:i32; };
 
 #[operator(Index)]#
@@ -358,7 +358,7 @@ func main() -> i32 {
 
 带 ENV 的重载仅在 `anonymous env(...)` 中可使用运算符写法。普通方法调用可以显式传入全部 ENV 实参。
 
-```rust
+```mml standalone
 unit Point { pub x:i32; }
 
 #[operator(Add)]#
@@ -381,7 +381,7 @@ func main() -> i32 {
 `doc` 可以紧贴在函数、interface、宏函数、Unit、Union、Enum 或泛型约束声明之前。每个声明
 可以有一个文档块，条目以逗号分隔，允许尾逗号。
 
-```rust
+```mml standalone
 doc {
     summary: "返回两个整数的较大值",
     param @1: "第一个整数",
@@ -407,7 +407,7 @@ func main() -> i32 {
 文档保存为独立的紧凑 JSON `.mdoc` 文件，与生成的 `.sym` 同目录。没有文档的
 模块省略 `.mdoc`。
 
-```rust
+```mml standalone
 unit Point {
     pub x:i32;
     pub y:i32;
@@ -432,7 +432,7 @@ self 的访问必须使用 ->，不能使用 .；self 可访问私有字段，�
 
 ## 9. 普通函数、返回与可变参数
 
-```rust
+```mml standalone
 func add(a:i32,b:i32) -> i32 {
     return a + b;
 }
@@ -456,7 +456,7 @@ C 外部声明来自符号描述文件，不通过无 body 源码函数导入。
 Interface 是绑定在类型上的可调用接口，不是 Rust trait；目前 owner 语法使用类型路径，支持基本类型、Unit 和 Union。
 有 self 时调用传入实例；无 self 时为类型关联调用。泛型列表位于 func 后、名称前。
 
-```rust
+```mml standalone
 unit Counter { value:i32; }
 
 pub Counter::func read($self) -> i32 {
@@ -502,7 +502,7 @@ Interface 可以带普通参数、泛型和返回类型；没有继承或虚方�
 - 泛型函数可以通过已验证的接口约束调用实参类型的方法。若实现定义在另一模块，该实现需要 `api`。
 - 导出 Unit 的字段类型必须对外可见。字段本身仍遵循 `pub` 访问规则。Union 可以包含未导出的变体类型，但此时只能在定义模块内按类型进行 `match`。
 
-```rust
+```mml standalone
 export unit Device { value:i32; }
 Device::func new(value:i32) -> Device { return Device{value}; }
 api Device::func read($self) -> i32 { return self->value; }
@@ -519,7 +519,7 @@ func main() -> i32 {
 管道是普通调用的语法糖，不创建独立的运行时对象。
 单值置于显式参数之前；无类型 {...} 会拆成多个调用参数。可以连续连接。
 
-```rust
+```mml standalone
 func add(a:i32,b:i32) -> i32 { return a + b; }
 func twice(value:i32) -> i32 { return value * 2; }
 func main() -> i32 {
@@ -643,7 +643,7 @@ func make() -> std::Option<std::Vec<i32>> {
 
 这里的 `std::Option` 从返回类型得到 `std::Vec<i32>`，再由这个候选类型确定 `std::Vec::new()` 的元素类型。若多个候选使用同一个泛型模板，需显式写出足以区分它们的参数。推断不会回看后续语句，因此单独写 `var v = std::Vec::new();` 时，之后的 `v.push(1)` 无法补全元素类型。
 
-即使没有调用点，编译器也会检查泛型函数体中的名称、可确定的调用签名、类型要求和重复消费。方法同时拥有所属 Unit 和方法自己声明的约束。使用 `A(T) || B(T)` 时，只能直接调用两个分支都保证且签名一致的方法。
+即使没有调用点，编译器也会检查泛型函数体中的名称、可确定的调用签名和操作所需的能力。方法同时拥有所属 Unit 和方法自己声明的约束。使用 `A(T) || B(T)` 时，只能直接调用两个分支都保证且签名一致的方法。
 
 ```mml
 generic Readable(T) = interface T { func read($self) -> i32; };
@@ -658,13 +658,13 @@ func<T> select(x:T, flag:bool) -> T {
 }
 ```
 
-上例的两条返回路径互斥，每条路径只消费一次 `x`。如果一条路径需要重复消费同一个值，请显式要求 `std::utils::Copy` 或改为借用。对一个字段的移动不影响它的兄弟字段，循环还要考虑下一次迭代。
+上例的两条返回路径互斥，每条路径只消费一次 `x`。Move 和 Copy 由实例化后的具体类型决定，无需给每个参数手写约束。若同一路径重复按值使用 `x`，传入 `i32` 可以通过，传入已被移走的资源会报错。要在接口上排除资源，可显式要求 `std::utils::Copy`。对一个字段的移动不影响它的兄弟字段，循环还要考虑下一次迭代。
 
 依赖宏展开、实际类型包、具体借用关系或析构行为的错误仍可能在实例化时报告。
 
 方法可以声明常量泛型参数。调用时把编译期常量放在方法名后的尖括号中，普通参数仍放在圆括号中。`.` 和 `->` 都支持这种写法。
 
-```mlc
+```mml
 enum Mode { First, Second };
 unit Example {};
 
@@ -682,7 +682,7 @@ func main() -> i32 {
 
 约束可以声明类型参数。使用带参数的约束时显式提供类型实参，例如 `I: std::collection::iter::IterValue<T>`。
 
-```mlc
+```mml
 import std::collection;
 
 func<T, I: std::collection::iter::IterValue<T>> current(var iter: I) -> T {
@@ -719,6 +719,8 @@ generic Addable(T) = interface T {
 ```
 
 `interface` 按结构匹配，类型无需登记实现。`NumberCell` 的 `R` 由方法签名推断，读写两处必须是同一种数值类型。普通方法按名称匹配，运算符按标签匹配。签名检查包含接收者、参数、返回类型和引用来源。用 `||` 组合时，只有各分支都保证的方法才能用于反推类型。
+
+写泛型函数时，应让约束覆盖函数体用到的能力。比如 `T == i32 || T == bool` 可以证明 `T` 是 `union Choice = i32 | bool;` 的候选。只要求整数则不够，因为 `i64` 也满足整数约束。即使暂时没有调用，编译器也会在定义处拒绝这种无法证明的转换。具体类型确定后，还会检查实际调用是否满足约束。
 
 ### 关联类型与成员约束
 
@@ -813,7 +815,7 @@ func main() -> i32 {
 
 用分号声明主模板。普通类型参数放在前面，后面的 `const` 参数必须全部是枚举。带花括号的声明仍是普通定义，即使内容为空。
 
-```rust
+```mml standalone
 enum Mode(i32) { Fast(0), Small(1) }
 
 unit<T, const M: Mode> Buffer;
@@ -837,7 +839,7 @@ func main() -> i32 {
 
 ## 14. Enum
 
-```rust
+```mml standalone
 enum State(i32) { Waiting(0),Running(1),Stopped(2) };
 func main() -> i32 {
     var state:State = State::Running;
@@ -862,7 +864,7 @@ func main() -> i32 {
 
 ## 15. Union / Variant
 
-```rust
+```mml standalone
 unit<T> Success { pub value:T; };
 unit<E> Failed { pub error:E; };
 union<T,E> Result = Success<T> | Failed<E>;
@@ -920,7 +922,7 @@ Union 支持 Interface，但不支持 C ABI。
 
 ## 16. 函数指针
 
-```rust
+```mml standalone
 func max(a:i32,b:i32) -> i32 {
     if (a > b) { return a; }
     return b;
@@ -951,7 +953,7 @@ func(T)->T 中的泛型随外层声明实例化，也参与泛型函数调用推
 
 匿名函数直接产生函数指针。参数和返回类型沿用普通函数的写法，省略返回类型表示无返回值。函数体不能捕获外层局部变量。需要保存参数时，用 `std::lambda` 将元组中的值绑定到前几个参数。
 
-```rust
+```mml standalone
 import std;
 
 func main() -> i32 {
@@ -1016,7 +1018,7 @@ func classify(x:i32) -> i32 {
 else if 自动等价于 else { if (...) {...} }。
 作用域内变量不向外泄露；独立作用域使用 anonymous {...}，不能裸写 {...} 当语句。
 
-```rust
+```mml standalone
 import std;
 
 func main() -> i32 {
@@ -1054,7 +1056,7 @@ return 只能位于函数或 Interface 内。
 
 ### 普通值 match
 
-```rust
+```mml standalone
 func classify(value:i32) -> i32 {
     const one = 1;
     match (value) {
@@ -1077,7 +1079,7 @@ func main() -> i32 { return classify(3); }
 
 用 `resource` 声明底层句柄类型、空值和释放函数。下面的示例打印关闭的文件句柄，句柄 0 有效，-1 表示无资源。
 
-```rust
+```mml standalone
 import std;
 
 resource File: i32 {
@@ -1099,7 +1101,7 @@ func main() {
 
 泛型策略接受一个类型参数，匹配模式为 `T`、`$T` 或 `$mut T`。实际句柄必须是整数或普通引用。使用 `res<策略, 句柄类型>` 指定具体类型。
 
-```rust
+```mml standalone
 resource<T> Handle: $T {
     null = null;
     deconstruct = release<T>(self);
@@ -1121,7 +1123,7 @@ func main() {
 
 调用 `std::mem` 需要导入模块并获得授权。给普通函数或单个 Interface 添加 `#[unsafe]#` 即可授权函数体。也可以在导入 `std::meta` 后给 Unit 派生 `std::meta::Unsafe`，授权定义该 Unit 的模块内的所有实例方法和静态方法。泛型实例沿用定义处的授权，其他模块的扩展方法需要单独授权。
 
-```rust
+```mml standalone
 import std::meta;
 import std::mem;
 
@@ -1140,7 +1142,7 @@ func main() {
 
 调用已授权的函数不要求调用方具有权限，也不会把权限传给调用方。宏展开后的内存操作由所在函数授权。该授权不关闭类型、移动或其他安全检查。
 
-```rust
+```mml standalone
 import std::mem;
 
 unit Buffer { pub memory:res $mut i32; }
@@ -1226,7 +1228,7 @@ func main() -> i32 {
 
 函数签名中完全没有 `'` 时，调用方把每个输入引用都视为每个返回引用的可能来源。即使函数体只返回第一个参数，第二个参数的借用也会持续到结果的最后一次使用。要缩小这个范围，可以在类型前加 `'`。
 
-```rust
+```mml standalone
 func first(a: '7 $i32, b: '3 $i32) -> '7 $i32 {
     return a;
 }
@@ -1381,7 +1383,7 @@ alloc 是低层内存分配，不初始化元素；调用方须先写入再读�
 这不是有容量检查的安全动态数组，也不提供可恢复的 try_alloc 接口。
 通常依靠自动析构即可；显式 dealloc 后不能再使用所有者，不会重复自动释放。
 
-```rust
+```mml standalone
 import std::mem;
 import std;
 
@@ -1401,7 +1403,7 @@ func main() -> i32 {
 格式字符串、可变参数正确性及目标 CRT 的可用性由调用者负责，不能代替类型安全的格式化库。
 输入接口仍依赖目标 CRT；普通输出推荐使用 std::println!。
 
-```rust
+```mml standalone
 import c_std::io;
 import std;
 #[unsafe]# func main() -> i32 {
@@ -1441,7 +1443,7 @@ export import module; 转导出依赖的可搜索符号，例如第三个文件�
 using 为类型或符号指定别名。也可以用枚举类型的别名访问枚举项。
 别名查询优先级低于实际符号；不能借别名绕过可见性或把 Enum 值变成无前缀名称。
 
-```rust
+```mml standalone
 using Number = i32;
 func identity(value:Number) -> Number { return value; }
 func main() -> i32 {
@@ -1631,7 +1633,7 @@ if (keep_result) {
 
 ### C 调用约定
 
-```rust
+```mml standalone
 #[c_abi]#
 export unit CPoint { pub x:i32; pub y:i32; }
 
@@ -1775,7 +1777,7 @@ resource-owning elements. It expands automatically when pushed past capacity.
 `vec.iter_mut()` also lets you update elements in place with `for $mut`.
 Keep the vector alive and finish iterating before calling `push()`.
 
-```mlc
+```mml
 for $mut item in values.iter_mut() {
     $item = $item + 1;
 }
@@ -1788,7 +1790,7 @@ for $item in values.iter() {
 
 Import `std::builtin` (also exported by `std`) to use these termination helpers:
 
-```mlc
+```mml
 std::eprintln!("{}: invalid index {}", std::builtin::source_location(), index);
 std::builtin::abort();
 ```

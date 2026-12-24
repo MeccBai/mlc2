@@ -25,7 +25,7 @@ fn opaque_call_results_cannot_supply_undeclared_capabilities() {
         ("val x = f(1);", true),
     ] {
         check(
-            &format!("func<F:Invoke<std::meta::return_of<F>>> probe(var f:F) {{ {operation} }}"),
+            &format!("func<F:Invoke<std::meta::return_of<F,i32>>> probe(var f:F) {{ {operation} }}"),
             valid,
         );
     }
@@ -39,7 +39,7 @@ fn explicit_output_projections_reuse_the_bound_call_signature() {
         ("needs(x);", true),
     ] {
         check(
-            &format!("func<F:Invoke<R>,R:Read> probe(x:std::meta::return_of<F>) {{ {op} }}"),
+            &format!("func<F:Invoke<R>,R:Read> probe(x:std::meta::return_of<F,i32>) {{ {op} }}"),
             valid,
         );
     }
@@ -48,17 +48,17 @@ fn explicit_output_projections_reuse_the_bound_call_signature() {
 #[test]
 fn result_constraints_must_hold_in_every_branch() {
     for (clause, op, valid) in [
-        ("Numeric(Output<F>)", "val x = f(1)+1;", true),
-        ("Numeric(Output<F>)", "needs(f(1));", false),
-        ("Read(Output<F>)", "f(1).read();", true),
-        ("Read(Output<F>)", "needs(f(1));", true),
+        ("Numeric(Output<F,i32>)", "val x = f(1)+1;", true),
+        ("Numeric(Output<F,i32>)", "needs(f(1));", false),
+        ("Read(Output<F,i32>)", "f(1).read();", true),
+        ("Read(Output<F,i32>)", "needs(f(1));", true),
         (
-            "Read(Output<F>) || Numeric(Output<F>)",
+            "Read(Output<F,i32>) || Numeric(Output<F,i32>)",
             "f(1).read();",
             false,
         ),
         (
-            "Read(Output<F>) || Numeric(Output<F>)",
+            "Read(Output<F,i32>) || Numeric(Output<F,i32>)",
             "val x = f(1)+1;",
             false,
         ),
@@ -67,7 +67,7 @@ fn result_constraints_must_hold_in_every_branch() {
             &format!(
                 "using Output = std::meta::return_of;
              generic Numeric(T)=std::meta::is_integer(T) || std::meta::is_float(T);
-             generic Transform(F)=Invoke(F,Output<F>) && ({clause});
+             generic Transform(F)=Invoke(F,Output<F,i32>) && ({clause});
              func<F:Transform> probe(var f:F) {{ {op} }}"
             ),
             valid,
@@ -81,7 +81,7 @@ fn projected_results_follow_the_same_contract_at_instantiation() {
         let ast = analyze(&format!(
             "{INVOKE}
              generic Numeric(T)=std::meta::is_integer(T) || std::meta::is_float(T);
-             generic Transform(F)=Invoke(F,std::meta::return_of<F>) && Numeric(std::meta::return_of<F>);
+             generic Transform(F)=Invoke(F,std::meta::return_of<F,i32>) && Numeric(std::meta::return_of<F,i32>);
              func<F:Transform> probe(var f:F) {{val y=f(1)+1;}}
              func caller() {{probe((x:i32)->{result} {{return {};}});}}",
             if valid {"x"} else {"true"}
@@ -97,8 +97,8 @@ fn union_injection_compares_projection_owners_across_distinct_type_entries() {
         check(
             &format!(
                 "union Maybe<T> = T | bool;
-                 func<F:Invoke<std::meta::return_of<F>>,G:Invoke<std::meta::return_of<G>>>
-                 probe(var f:F) -> Maybe<std::meta::return_of<{owner}>> {{ return f(1); }}"
+                 func<F:Invoke<std::meta::return_of<F,i32>>,G:Invoke<std::meta::return_of<G,i32>>>
+                 probe(var f:F) -> Maybe<std::meta::return_of<{owner},i32>> {{ return f(1); }}"
             ),
             valid,
         );

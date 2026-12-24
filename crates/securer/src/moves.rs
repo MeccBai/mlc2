@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use mlc_semantic::ast::linear::{
     Callee, ConstantData, Expr, ExprInst, ExprResult, GlobalInitializers, Intrinsic, LinearBody,
@@ -283,6 +283,9 @@ impl Checker<'_> {
 #[derive(Default)]
 struct Facts<'a> {
     places: HashMap<usize, Place>,
+    // An immutable owned binding can move. Only a shared indirection
+    // restricts ownership, including projections of unnamed return values.
+    shared: HashSet<usize>,
     indexes: HashMap<usize, Element>,
     counter: Option<Counter<'a>>,
 }
@@ -314,6 +317,14 @@ impl Facts<'_> {
         element.unwrap_or(Element::Unknown)
     }
 
+    fn shared_place(&self, source: &ExprResult) -> bool {
+        match source {
+            ExprResult::TypedPlace(t) => self.shared.contains(&t.id.0),
+            ExprResult::Place(t) => self.shared.contains(&t.0),
+            _ => false,
+        }
+    }
+
     fn save_place(&mut self, dst: TempId, place: Option<Place>) {
         if let Some(place) = place {
             self.places.insert(dst.0, place);
@@ -336,6 +347,12 @@ impl Facts<'_> {
         match inst {
             ExprInst::Move { source, span, .. } => {
                 self.read(source, moved, *span)?;
+                if self.shared_place(source) {
+                    return Err(SafetyError {
+                        kind: SafetyErrorKind::MoveShared,
+                        span: *span,
+                    });
+                }
                 if let Some(place) = self.place(source) {
                     if place.global {
                         return Err(SafetyError {
@@ -357,6 +374,9 @@ impl Facts<'_> {
                 if *through_ref {
                     self.read(base, moved, *span)?;
                 }
+                if self.shared_place(base) || (*through_ref && !dst.writable) {
+                    self.shared.insert(dst.id.0);
+                }
                 let place = self.place(base).map(|place| {
                     let place = if *through_ref {
                         place.project(Projection::Indirect(Element::Fixed(0)))
@@ -368,6 +388,9 @@ impl Facts<'_> {
                 self.save_place(dst.id, place);
             }
             ExprInst::DerefAddress { dst, source, span } => {
+                if self.shared_place(source) || !dst.writable {
+                    self.shared.insert(dst.id.0);
+                }
                 self.read(source, moved, *span)?;
                 let place = self
                     .place(source)
@@ -382,6 +405,9 @@ impl Facts<'_> {
                 if *through_ref {
                     self.read(source, moved, fallback)?;
                 }
+                if self.shared_place(source) {
+                    self.shared.insert(dst.0);
+                }
                 self.save_place(*dst, self.place(source));
             }
             ExprInst::IndexAddress {
@@ -393,6 +419,9 @@ impl Facts<'_> {
                 ..
             } => {
                 self.read(index, moved, *span)?;
+                if self.shared.contains(&pointer.0) || (*through_ref && !dst.writable) {
+                    self.shared.insert(dst.id.0);
+                }
                 let element = self.index(index);
                 let projection = if *through_ref {
                     Projection::Indirect(element)

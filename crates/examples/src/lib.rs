@@ -290,7 +290,7 @@ pub const EXAMPLES: &[Example] = &[
     ),
     example!(
         "macros",
-        "Define and call a macro with an argument pack",
+        "Project Args.types, build a Tuple and forward its values",
         "macros",
         "Macros",
         "item=42\nitem=true\nitem=hello\n"
@@ -367,7 +367,7 @@ pub const EXAMPLES: &[Example] = &[
     ),
     example!(
         "iterator-constraints",
-        "Use a parameterized IterValue<T> constraint",
+        "Compare IterValue<T> with an associated Item and a local alias",
         "iterator_constraints",
         "Standard library",
         "first=7\n"

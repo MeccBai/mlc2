@@ -149,3 +149,120 @@ func main(){val x=bad!(1);}"#,
         Some("items.types"),
     );
 }
+
+#[test]
+fn resource_spreads_follow_the_receivers_ownership() {
+    let shared = "Cannot move a resource through a shared reference";
+    let source = r#"import std;
+global val closed_count: i32 = 0;
+resource Token: i32 {
+    null = -1;
+    deconstruct = close_token(self);
+}
+func close_token(fd: i32) {
+    std::println!("closed={}", fd);
+}
+func main() -> i32 {
+    val tok: res<Token> = 7;
+    val tl = std::lambda(
+        (t: res<Token>, flag: bool) -> i32 {
+            if flag {
+                return 1;
+            }
+            return 2;
+        },
+        std::tuple!(tok)
+    );
+    return tl(true) - 1;
+}"#;
+    check(source, Some(shared));
+    check(
+        &source
+            .replace("std::lambda(", "std::lambda_mut(")
+            .replace("val tl", "var tl"),
+        None,
+    );
+    check(&source.replace("std::lambda(", "std::lambda_once("), None);
+    for arg in ["p->_0", "std::meta::Args($p)"] {
+        let direct = format!(
+            r#"import std::meta;
+resource Token:i32 {{ null = -1; deconstruct = close_token(self); }}
+func close_token(fd:i32) {{}}
+func take(t:res<Token>) {{}}
+func consume(p:$std::meta::Tuple<res<Token>>) {{ take({arg}); }}
+func main()->i32 {{return 0;}}"#
+        );
+        check(&direct, Some(shared));
+        check(&direct.replace("p:$", "p:$mut "), None);
+    }
+}
+
+#[test]
+fn nested_lambda_accepts_copyable_capture() {
+    check(
+        r#"import std;
+import std::meta;
+func main() -> i32 {
+    val inner = std::lambda(
+        (base:i32, x:i32) -> i32 {return base+x;},
+        std::tuple!(10)
+    );
+    val outer = std::lambda(
+        (f:std::Lambda<func(i32,i32)->i32, std::meta::Tuple<i32>>, x:i32) -> i32 {
+            return f(x)*2;
+        },
+        std::tuple!(inner)
+    );
+    return outer(5) - 30;
+}"#,
+        None,
+    );
+}
+
+#[test]
+fn instance_diagnostic_lambda_capture() {
+    let source = r#"import std;
+resource Token:i32 {null=-1;deconstruct=close(self);}
+func close(n:i32){}
+func main()->i32{
+    val t:res<Token> = 7;
+    val f=std::lambda((x:res<Token>,flag:bool)->i32{return 1;},std::tuple!(t));
+    return f(true) + f(false);
+}"#;
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("main.mml"), source).unwrap();
+    fs::write(root.path().join("config.toml"), "").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_mlc"))
+        .current_dir(root.path())
+        .env("MLC", support::library())
+        .args(["build", "main.mml", "--config", "config.toml", "--json"])
+        .output()
+        .unwrap();
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let errors: Vec<_> = doc["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["severity"] == "error")
+        .collect();
+    assert_eq!(errors.len(), 1, "{doc}");
+    let d = errors[0];
+    assert!(
+        d["message"]
+            .as_str()
+            .unwrap()
+            .contains("Cannot move a resource"),
+        "{doc}"
+    );
+    let snippet = |d: &serde_json::Value| {
+        &source[d["span"]["start"].as_u64().unwrap() as usize
+            ..d["span"]["end"].as_u64().unwrap() as usize]
+    };
+    assert_eq!(snippet(d), "f(true)", "{doc}");
+    let notes = &d["relatedInformation"];
+    assert_eq!(snippet(&notes[0]), "f(false)", "{doc}");
+    assert!(
+        notes[1]["file"].as_str().unwrap().ends_with("utils.mml"),
+        "{doc}"
+    );
+}

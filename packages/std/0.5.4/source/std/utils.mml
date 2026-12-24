@@ -20,12 +20,12 @@ export generic Callable(F, R, Args:std::meta::Types) = interface F {
     func invoke($self, args:Args) -> R;
 };
 
-export unit<F: Callable<std::meta::return_of<F>, std::meta::args_of<F>>, C> Lambda {
+export unit<F, C> Lambda {
     f: F;
     cap: C;
 }
 
-export func<F: Callable<std::meta::return_of<F>, std::meta::args_of<F>>, T: std::meta::Types> lambda(
+export func<F, T: std::meta::Types> lambda(
     f: 'F,
     cap: 'std::meta::Tuple<T>
 ) -> 'Lambda<F, std::meta::Tuple<T>> {
@@ -37,10 +37,10 @@ Lambda<F, C>::func new(f: 'F, cap: 'C) -> 'Lambda<F, C> {
 }
 
 #[operator(Call)]#
-api Lambda<F, C>::func<F: Callable<std::meta::return_of<F>, std::meta::args_of<F>>> call(
+api Lambda<F, C>::func<F: Callable<std::meta::return_of<F, C::Types, args.types>, C::Types, args.types>> call(
     $self,
     args: std::meta::Args
-) -> std::meta::return_of<F> {
+) -> std::meta::return_of<F, C::Types, args.types> {
     return self->f(std::meta::Args(self->cap), args);
 }
 
@@ -49,12 +49,12 @@ export generic CallableMut(F, R, Args:std::meta::Types) = interface F {
     func invoke($mut self, args:Args) -> R;
 };
 
-export unit<F: CallableMut<std::meta::return_of<F>, std::meta::args_of<F>>, C> LambdaMut {
+export unit<F, C> LambdaMut {
     f: F;
     cap: C;
 }
 
-export func<F: CallableMut<std::meta::return_of<F>, std::meta::args_of<F>>, T: std::meta::Types> lambda_mut(
+export func<F, T: std::meta::Types> lambda_mut(
     f: 'F,
     cap: 'std::meta::Tuple<T>
 ) -> 'LambdaMut<F, std::meta::Tuple<T>> {
@@ -66,10 +66,10 @@ LambdaMut<F, C>::func new(f: 'F, cap: 'C) -> 'LambdaMut<F, C> {
 }
 
 #[operator(CallMut)]#
-api LambdaMut<F, C>::func<F: CallableMut<std::meta::return_of<F>, std::meta::args_of<F>>> call(
+api LambdaMut<F, C>::func<F: CallableMut<std::meta::return_of<F, C::Types, args.types>, C::Types, args.types>> call(
     $mut self,
     args: std::meta::Args
-) -> std::meta::return_of<F> {
+) -> std::meta::return_of<F, C::Types, args.types> {
     return self->f(std::meta::Args(self->cap), args);
 }
 
@@ -78,12 +78,12 @@ export generic CallableOnce(F, R, Args:std::meta::Types) = interface F {
     func invoke(self, args:Args) -> R;
 };
 
-export unit<F: CallableOnce<std::meta::return_of<F>, std::meta::args_of<F>>, C> LambdaOnce {
+export unit<F, C> LambdaOnce {
     f: F;
     cap: C;
 }
 
-export func<F: CallableOnce<std::meta::return_of<F>, std::meta::args_of<F>>, T: std::meta::Types> lambda_once(
+export func<F, T: std::meta::Types> lambda_once(
     f: 'F,
     cap: 'std::meta::Tuple<T>
 ) -> 'LambdaOnce<F, std::meta::Tuple<T>> {
@@ -95,10 +95,10 @@ LambdaOnce<F, C>::func new(f: 'F, cap: 'C) -> 'LambdaOnce<F, C> {
 }
 
 #[operator(CallOnce)]#
-api LambdaOnce<F, C>::func<F: CallableOnce<std::meta::return_of<F>, std::meta::args_of<F>>> call(
+api LambdaOnce<F, C>::func<F: CallableOnce<std::meta::return_of<F, C::Types, args.types>, C::Types, args.types>> call(
     mut self,
     args: std::meta::Args
-) -> std::meta::return_of<F> {
+) -> std::meta::return_of<F, C::Types, args.types> {
     return self.f(std::meta::Args(self.cap), args);
 }
 

@@ -126,7 +126,11 @@ func main()->i32 {
 #[test]
 fn assertion_failures_are_reported_at_instantiation() {
     for (alias, expected, message) in [
-        ("using Item=i32;", "T::Item == i32", "public associated type"),
+        (
+            "using Item=i32;",
+            "T::Item == i32",
+            "public associated type",
+        ),
         ("pub using Item=i32;", "T::Item == i64", " == "),
         ("pub using Item=$mut i32;", "T::Item == $i32", " == "),
         ("pub using Item=mut str;", "T::Item == str", " == "),
@@ -551,8 +555,8 @@ pub Offset::func add($self,a:i32,b:bool)->i32{if b{return self->n+a;}return 0;}
 unit Identity {}
 #[operator(Call)]#
 pub Identity::func<T> take($self,x:T)->T{return x;}
-func<F:Callable<std::meta::return_of<F>,std::meta::args_of<F>>> invoke(f:F,args:std::meta::Args)->std::meta::return_of<F>{return f(args);}
-func<F:Callable<std::meta::return_of<F>,std::meta::args_of<F>>> apply(f:F,x:std::meta::Tuple<std::meta::args_of<F>>)->std::meta::return_of<F>{return f(std::meta::Args(x));}
+func<F:Callable<std::meta::return_of<F,std::meta::args_of<F>>,std::meta::args_of<F>>> invoke(f:F,args:std::meta::Args)->std::meta::return_of<F,std::meta::args_of<F>>{return f(args);}
+func<F:Callable<std::meta::return_of<F,std::meta::args_of<F>>,std::meta::args_of<F>>> apply(f:F,x:std::meta::Tuple<std::meta::args_of<F>>)->std::meta::return_of<F,std::meta::args_of<F>>{return f(std::meta::Args(x));}
 func plus(a:i32,b:bool)->i32{if b{return a+1;}return 0;}
 func done(){}
 func finish()->std::meta::return_of<func()>{done();}
@@ -688,6 +692,113 @@ func main()->i32{
     val once=std::lambda_once((n:i32)->i32{return n;},std::tuple!(42));
     return once()-42;
 }"#,
+        None,
+    );
+}
+
+#[test]
+fn anonymous_generic_invocation() {
+    check(
+        r#"import std;
+import std::meta;
+func main()->i32 {
+    val id = func<T>(x:T)->T {return x;};
+    if !id(true) {return 1;}
+    if id(42)!=42 {return 2;}
+    val inner = std::lambda((base:i32,x:i32)->i32{return base+x;}, std::tuple!(10));
+    val outer = std::lambda(
+        func<F:std::Callable<i32,i32>>(f:F,x:i32)->i32{return f(x)*2;},
+        std::tuple!(inner)
+    );
+    val shared = std::lambda(id, std::tuple!());
+    var exclusive = std::lambda_mut(id, std::tuple!());
+    val once = std::lambda_once(id, std::tuple!(42));
+    if !shared(true) || shared(42)!=42 || exclusive(42)!=42 || once()!=42 {return 3;}
+    return outer(5)-30;
+}"#,
+        None,
+    );
+}
+
+#[test]
+fn return_of_infers_from_argument_structure() {
+    check(
+        r#"import std::meta;
+unit<T> Box {pub value:T;}
+unit Unbox {}
+#[operator(Call)]#
+pub Unbox::func<T> get($self,b:Box<T>)->T{return b.value;}
+func main()->i32{
+    val a:std::meta::return_of<Unbox,Box<i32>> = 42;
+    return a-42;
+}"#,
+        None,
+    );
+}
+
+#[test]
+fn ownership_waits_for_concrete_types() {
+    let source = r#"func<T> duplicate(x:T){val a=x; val b=x;}
+resource Token:i32 {null=-1;deconstruct=close(self);}
+func close(n:i32){}
+func main()->i32{val t:res<Token> = 7;duplicate(42);return 0;}"#;
+    check(source, None);
+    check(
+        &source.replace("duplicate(42)", "duplicate(t)"),
+        Some("moved"),
+    );
+}
+
+#[test]
+fn lambda_checks_arguments_when_called() {
+    let source = r#"import std;
+func main()->i32 {
+    val f=std::lambda((n:i32)->i32{return n;},std::tuple!(true));
+    return 0;
+}"#;
+    check(source, None);
+    check(
+        &source.replace("return 0;", "return f();"),
+        Some("Call argument types"),
+    );
+}
+
+#[test]
+fn return_projection_rejects_wrong_input_and_respects_inference_order() {
+    check(
+        r#"import std::meta;
+unit Second {}
+#[operator(Call)]#
+pub Second::func<A,B> pick($self,b:B,a:A)->A{return a;}
+func main()->i32{
+    val n:std::meta::return_of<Second,bool,i32> = 42;
+    return n-42;
+}"#,
+        None,
+    );
+    check(
+        r#"import std::meta;
+func main()->i32 {
+    val x:std::meta::return_of<func(i32)->i32,bool> = 1;
+    return x;
+}"#,
+        Some("Call argument types"),
+    );
+}
+
+#[test]
+fn macro_return_projection_uses_input_patterns() {
+    check(
+        r#"import std::meta;
+unit<T> Box {pub value:T;}
+unit Unbox {}
+#[operator(Call)]#
+pub Unbox::func<T> get($self,b:Box<T>)->T{return b.value;}
+macro func probe!()->i32{
+    static if std::meta::is_base(std::meta::return_of<Unbox,Box<i32>>()){return 0;}
+    return 1;
+}
+func main()->i32{return probe!();}"#,
         None,
     );
 }

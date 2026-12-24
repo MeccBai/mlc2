@@ -195,6 +195,18 @@ impl ResolveProjection for Projection {
         if let Some(name) = self.associated {
             let mut results = Vec::new();
             for owner in self.types {
+                if name == "Types"
+                    && let CompileType::Unit(unit) = s.get_type(owner).unqualified(s)
+                    && unit.is_tuple()
+                {
+                    let fields = unit
+                        .members
+                        .iter()
+                        .map(|m| m.member_type)
+                        .collect::<Vec<_>>();
+                    results.push(pack::intern(fields, s));
+                    continue;
+                }
                 let Some(item) = associated_type(owner, &name, s, Some(c.file_id())) else {
                     invalid(
                         c,
@@ -219,7 +231,7 @@ impl ResolveProjection for Projection {
             return None;
         };
         let (params, ret) = if let CompileType::Function(f) = s.get_type(owner).unqualified(s) {
-            if !extra.is_empty() || f.variadic {
+            if (self.args && !extra.is_empty()) || f.variadic {
                 invalid(
                     c,
                     "Expected a fixed function signature without extra type arguments",
@@ -261,12 +273,42 @@ impl ResolveProjection for Projection {
                 invalid(c, "Cannot bind Call receiver type", span);
                 return None;
             }
-            // The synthetic Args pack describes call-site values only.
-            // It cannot occur in a declared return type.
+            if !self.args {
+                if !method.const_generics.is_empty()
+                    || (extra.is_empty()
+                        && !method.params.is_empty()
+                        && !method
+                            .params
+                            .last()
+                            .is_some_and(|p| pack::parameter(p.0, s).is_some()))
+                {
+                    invalid(
+                        c,
+                        "Call requires a unique signature matching the argument types",
+                        span,
+                    );
+                    return None;
+                }
+                map = crate::infer::call_bindings(
+                    c,
+                    &method.params,
+                    None,
+                    &method.generics,
+                    &method.generic_map,
+                    map,
+                    HashMap::new(),
+                    extra.iter().copied(),
+                    span,
+                    s,
+                )
+                .ok()?;
+            }
+            // Only args_of takes explicit method type parameters. A call binds the Args tail.
             let required = method
                 .generics
                 .iter()
-                .filter(|n| self.args && !symbolic || !n.starts_with("$args:"));
+                .filter(|n| !self.args || !symbolic || !n.starts_with("$args:"));
+            let explicit = if self.args { extra } else { &[] };
             let names = required
                 .clone()
                 .filter(|n| !map.contains_key(&method.generic_map[*n]))
@@ -274,7 +316,7 @@ impl ResolveProjection for Projection {
                 .collect::<Vec<_>>();
             if !method.const_generics.is_empty()
                 || names.iter().any(|n| n.starts_with("$args:"))
-                || extra.len() != names.len() && !pack::trailing(&names, &method.generic_map, s)
+                || explicit.len() != names.len() && !pack::trailing(&names, &method.generic_map, s)
             {
                 invalid(
                     c,
@@ -285,7 +327,7 @@ impl ResolveProjection for Projection {
             }
             let values = pack::bind(
                 c,
-                extra.to_vec(),
+                explicit.to_vec(),
                 names.len(),
                 pack::trailing(&names, &method.generic_map, s),
                 span,
@@ -324,14 +366,12 @@ impl ResolveProjection for Projection {
                     Some(ty)
                 }
             };
-            let params = if self.args {
+            let params = {
                 method
                     .params
                     .iter()
                     .map(|p| subst(p.0))
                     .collect::<Option<Vec<_>>>()?
-            } else {
-                Vec::new()
             };
             let ret = match method.ret_type {
                 Some(t) => Some(subst(t)?).filter(|t| !t.is_empty()),
@@ -339,6 +379,20 @@ impl ResolveProjection for Projection {
             };
             (params, ret)
         };
+        let params = pack::expand(params, s);
+        if !self.args
+            && (params.len() != extra.len()
+                || params.iter().zip(extra).any(|(&target, &actual)| {
+                    !crate::infer::numeric::accepts_argument(actual, target, false, s)
+                }))
+        {
+            invalid(
+                c,
+                "Call argument types do not match the callable signature",
+                span,
+            );
+            return None;
+        }
         if self.args {
             Some(pack::intern(params, s))
         } else if ret.is_none() && !self.allow_void {

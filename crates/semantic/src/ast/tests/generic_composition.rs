@@ -68,7 +68,7 @@ fn callable_projections_resolve_actual_operator_and_function_signatures() {
          generic Callable(F,R,A:std::meta::Types)=interface F {
              #[operator(Call)]# func invoke($self,args:A)->R;
          };
-         func<F:Callable<i32,i32>> invoke(f:F,x:i32)->std::meta::return_of<F>{return f(x);}
+         func<F:Callable<i32,i32>> invoke(f:F,x:i32)->std::meta::return_of<F,i32>{return f(x);}
          func identity(x:i32)->i32{return x;}
          func main()->i32{
              val a=invoke(Offset{1},41);

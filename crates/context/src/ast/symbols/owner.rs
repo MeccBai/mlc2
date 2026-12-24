@@ -68,8 +68,8 @@ pub fn in_owner<R>(
     symbols.restore_scope(previous);
     // The template spans refer to another source. Report at the instantiation
     // site rather than handing a foreign span to the caller's diagnostic printer.
-    if let Some(error) = definition.error_handle().first_error() {
-        config.submit_error(error, span);
+    if let Some((error, trace)) = definition.error_handle().first_trace() {
+        config.submit_instance_error(error, span, trace);
         None
     } else {
         Some(result)

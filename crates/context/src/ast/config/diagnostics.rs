@@ -13,6 +13,7 @@ pub(super) struct DiagnosticContext {
     suppress_warnings: bool,
     diagnostic_file: Option<String>,
     macro_site: Option<(String, Span)>,
+    instance_sites: Vec<Span>,
 }
 
 impl DiagnosticContext {
@@ -25,6 +26,7 @@ impl DiagnosticContext {
             suppress_warnings: false,
             diagnostic_file: None,
             macro_site: None,
+            instance_sites: Vec::new(),
         }
     }
     pub(super) fn worker(&self) -> Self {
@@ -36,6 +38,7 @@ impl DiagnosticContext {
             suppress_warnings: self.suppress_warnings,
             diagnostic_file: self.diagnostic_file.clone(),
             macro_site: self.macro_site.clone(),
+            instance_sites: self.instance_sites.clone(),
         }
     }
     pub(super) fn merge(&mut self, other: Self) {
@@ -43,7 +46,7 @@ impl DiagnosticContext {
         self.errors.merge(other.errors);
         self.warnings.warnings.extend(other.warnings.warnings);
     }
-    fn error(&mut self, error: error::CompileError, span: Span) {
+    fn error(&mut self, error: error::CompileError, span: Span, mut trace: Vec<(String, Span)>) {
         if self.poisoned {
             return;
         }
@@ -51,7 +54,20 @@ impl DiagnosticContext {
             Some((file, call)) => (Some(file.clone()), *call),
             None => (self.diagnostic_file.clone(), span),
         };
-        self.errors.submit_error_at(error, span, file);
+        if let Some((&root, rest)) = self.instance_sites.split_first() {
+            let mut sites = rest
+                .iter()
+                .copied()
+                .map(|s| (self.errors.file.clone(), s))
+                .collect::<Vec<_>>();
+            sites.push((file.unwrap_or_else(|| self.errors.file.clone()), span));
+            sites.append(&mut trace);
+            sites.dedup();
+            sites.retain(|(path, s)| *path != self.errors.file || *s != root);
+            self.errors.submit_traced(error, root, None, sites);
+        } else {
+            self.errors.submit_traced(error, span, file, trace);
+        }
         self.poisoned = true;
     }
 }
@@ -79,7 +95,21 @@ impl Config {
         self.diagnostics.suppress_pointer_warning = value;
     }
     pub fn submit_error(&mut self, error: error::CompileError, span: Span) {
-        self.diagnostics.error(error, span);
+        self.diagnostics.error(error, span, Vec::new());
+    }
+    pub(crate) fn submit_instance_error(
+        &mut self,
+        error: error::CompileError,
+        span: Span,
+        trace: Vec<(String, Span)>,
+    ) {
+        self.diagnostics.error(error, span, trace);
+    }
+    pub fn with_instance_site<T>(&mut self, span: Span, work: impl FnOnce(&mut Self) -> T) -> T {
+        self.diagnostics.instance_sites.push(span);
+        let result = work(self);
+        self.diagnostics.instance_sites.pop();
+        result
     }
     pub fn with_warning_scope<T>(
         &mut self,

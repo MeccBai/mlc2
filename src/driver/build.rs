@@ -301,7 +301,11 @@ pub(super) fn prepared(
         mode,
         output: paths.output.clone(),
         target: paths.triplet.clone(),
-        compiler_id: format!("mlc-build-{}", mlc_manifest::BUILD_NUMBER),
+        compiler_id: format!(
+            "mlc-build-{}-{}",
+            mlc_manifest::BUILD_NUMBER,
+            super::SEMANTIC_REVISION
+        ),
         compiler_options: vec![format!("kind={kind:?}"), format!("debug-lines-v3={debug}")],
         module_fingerprints,
         workers: rayon::current_num_threads(),

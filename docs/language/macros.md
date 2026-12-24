@@ -63,6 +63,33 @@ func main() -> i32 {
 
 在函数、可调用对象或宏的实参列表中，`std::meta::Args(saved)` 按顺序传入各字段。字段遵循普通的借用和移动规则。宏展开时需要知道字段数，如果无法从表达式确定，可以先用显式 Tuple 类型声明局部变量。
 
+### 从输入类型到输出类型
+
+用 `mlc example macros -o packs` 可以生成一个完整项目。读 [macros.mml](../../crates/examples/sources/macros.mml) 时，可以跟着 `save!(42, true, "hello")` 看同一组实参在不同位置的写法。
+
+| 写法 | 这一例中的含义 |
+|---|---|
+| `args.count` | 实参数量为 3 |
+| `args.types` | 按顺序取出 `i32`、`bool`、`str` |
+| `Tuple<args.types>` | 返回类型为 `Tuple<i32, bool, str>` |
+| `Tuple(args)` | 保存三个值，分别通过 `_0`、`_1`、`_2` 访问 |
+| `std::meta::Args(saved)` | 在调用位置依次传入三个字段 |
+
+[多路分组](collections-extra.md#多路分组)还要区分**迭代器的类型**和**每次产出的类型**。下面节选自 [std::pipe](../../packages/std/0.5.4/source/std/pipe.mml)。
+
+```mml
+generic Source(I) = interface I { using R = I::Item; } && Lazy(I, R);
+generic Sources(I:std::meta::Types) = all(I, Source);
+
+export unit Group<I:Sources> {
+    pub using Item = Tuple<I::Item>;
+    sources: Tuple<I>;
+    done: bool;
+}
+```
+
+`group!` 的返回类型是 `Group<args.types>`。`I` 保存各路迭代器的类型，`all` 逐一检查每路是否能产出自己声明的 `Item`。假设三路分别产出 `i32`、`str`、`u64`，那么一行的类型就是 `Tuple<i32, str, u64>`。使用 `iter()` 时要留意元素可能是引用，需要按值读取时可选 `iter_val()`。
+
 ## 前置检查与自定义诊断
 
 `macro func` 和 `export const func` 可以在函数签名后写 `check`。条件必须是编译期可求值的 `bool`。
@@ -207,12 +234,14 @@ func main() -> i32 {
 
 ### 可调用对象的签名
 
-`std::meta::return_of<F>` 取得返回类型，`std::meta::args_of<F>` 取得参数类型序列，可用在 Tuple 或函数指针参数列表里。签名来自函数指针或 Unit 的 `Call`、`CallMut` 或 `CallOnce` 方法，不包含接收者。两项查询只提取类型，不用于重建生命周期契约。
+`std::meta::return_of<F, A, B>` 取得用 `A`、`B` 两个实参类型调用 `F` 时的返回类型，`return_of<F>` 表示零实参调用，`std::meta::args_of<F>` 取得参数类型序列，可用在 Tuple 或函数指针参数列表里。签名来自函数指针或 Unit 的 `Call`、`CallMut` 或 `CallOnce` 方法，不包含接收者。两项查询只提取类型，不用于重建生命周期契约。
 
 ```mml
+import std;
 import std::meta;
 
-func<F> forward(f: F, args: std::meta::Args) -> std::meta::return_of<F> {
+func<F: std::Callable<std::meta::return_of<F, args.types>, args.types>>
+forward(f: F, args: std::meta::Args) -> std::meta::return_of<F, args.types> {
     return f(args);
 }
 
@@ -229,7 +258,7 @@ func main() -> i32 {
 
 普通函数的 `Args` 只能放在最后，直接用参数名转发，空包传入零个参数。没有返回值时，`-> std::meta::return_of<F>` 展开为空，`return f(args);` 执行调用后退出。
 
-如果 Call 方法自身声明了类型参数，按声明顺序补在 F 后面，例如 `std::meta::return_of<Identity, i32>`。当末尾参数为 `std::meta::Args` 时，仍可用 `return_of` 查询已确定的返回类型。此时参数列表随调用变化，`args_of` 会报错。宏里使用带括号的 `std::meta::args_of<F>()` 遍历参数类型，或把 `std::meta::return_of<F>()` 传给类型谓词。
+`return_of` 后面写调用的实参类型。比如 `Call` 接收 `Box<T>` 并返回 `T`，`return_of<Unbox, Box<i32>>` 就是 `i32`。`args_of` 仍查询固定签名，方法泛型需要显式提供。当末尾参数为 `std::meta::Args` 时，仍可用 `return_of` 查询已确定的返回类型。此时参数列表随调用变化，`args_of` 会报错。宏里使用带括号的 `std::meta::args_of<F>()` 遍历参数类型，或把 `std::meta::return_of<F>()` 传给类型谓词。
 
 ### 手动绑定参数
 
@@ -242,6 +271,55 @@ func main() -> i32 {
 | `std::lambda_once` | `std::LambdaOnce` | `std::CallableOnce<R, ...>` | 按值传入，可移动绑定的资源 |
 
 `R` 为回调返回类型，无返回值时写 `void`。省略号表示依次列出回调的参数类型，包括绑定的参数。
+
+如果回调按值接收绑定的资源，`lambda` 不能从共享借用中移出该资源。`lambda_mut` 允许移出，但不会为下次调用补回资源。只需消费一次时用 `lambda_once`。
+
+### 泛型匿名函数
+
+```mml
+import std;
+
+func main() -> i32 {
+    val identity = func<T>(x: T) -> T { return x; };
+    val inner = std::lambda(
+        (base: i32, x: i32) -> i32 { return base + x; },
+        std::tuple!(10)
+    );
+    val outer = std::lambda(
+        func<F: std::Callable<i32, i32>>(f: F, x: i32) -> i32 {
+            return f(x) * 2;
+        },
+        std::tuple!(inner)
+    );
+    if !identity(true) { return 1; }
+    return identity(outer(5)) - 30;
+}
+```
+
+同一个 `identity` 在两处调用分别推断为 `bool` 和 `i32`。构造三种 Lambda 时只保存回调和前置参数。调用时，`C::Types` 取得捕获 Tuple 的字段类型，`args.types` 取得现场实参类型，`return_of<F, C::Types, args.types>` 按这个顺序推断结果。函数体中对 `f` 的调用由显式 `Callable` 约束保证。
+
+嵌套时，直接把内层对象放进外层的 Tuple。`Lambda<F,C>` 中的 `F` 是绑定前的完整函数类型，`C` 是保存绑定值的 Tuple 类型。`function_get` 要求函数符号，不能把带有捕获值的对象转换为裸函数指针。
+
+```mml
+import std;
+import std::meta;
+func main() -> i32 {
+    val inner = std::lambda(
+        (base:i32, x:i32) -> i32 {return base+x;},
+        std::tuple!(10)
+    );
+    val outer = std::lambda(
+        (f:std::Lambda<func(i32,i32)->i32, std::meta::Tuple<i32>>, x:i32) -> i32 {
+            return f(x)*2;
+        },
+        std::tuple!(inner)
+    );
+    std::println!("{}",outer(5));
+    return 0;
+}
+```
+
+这里 `inner(5)` 得到 15，外层输出 30。参数 `x` 已经是一个整数，直接传给 `f` 即可。
 
 `CallOnce` 遵循普通的按值传参规则。绑定了资源时，调用会移走资源，再次使用原值会报错。整个对象可复制时，每次调用可以使用一份副本。
 

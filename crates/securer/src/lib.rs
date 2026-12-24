@@ -31,6 +31,7 @@ impl Default for SafeConfig {
 pub enum SafetyErrorKind {
     UseAfterMove,
     MoveGlobal,
+    MoveShared,
     BorrowConflict,
     PendingTask,
     LockedTransfer,
@@ -79,6 +80,7 @@ impl fmt::Display for SafetyError {
                 "Cannot store a reference to local storage outside the function"
             }
             SafetyErrorKind::ExpiredBorrow => "The borrowed value has gone out of scope",
+            SafetyErrorKind::MoveShared => "Cannot move a resource through a shared reference",
             SafetyErrorKind::MoveGlobal => "Cannot move a resource out of global storage",
             SafetyErrorKind::UseAfterMove => "Use of a moved value",
             SafetyErrorKind::ReturnContract => {

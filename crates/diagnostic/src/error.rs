@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::ops::Range;
 mod messages;
 mod render;
+pub(crate) use render::note;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ConstraintError {
@@ -211,6 +212,7 @@ pub enum CAbiError {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ErrorInfo {
+    related: Vec<(String, Span)>,
     file: Option<String>,
     error: CompileError,
     span: Span,
@@ -232,6 +234,7 @@ impl ErrorInfo {
     }
     pub fn new(error: CompileError, span: Span) -> Self {
         Self {
+            related: Vec::new(),
             file: None,
             error,
             span,
@@ -339,7 +342,32 @@ impl ErrorHandle {
     }
 
     pub fn submit_error_at(&mut self, error: CompileError, span: Span, file: Option<String>) {
-        let error_info = ErrorInfo { file, error, span };
+        self.submit_traced(error, span, file, Vec::new());
+    }
+
+    pub fn first_trace(&self) -> Option<(CompileError, Vec<(String, Span)>)> {
+        let info = *self.ordered_errors().first()?;
+        let mut trace = vec![(
+            info.file.clone().unwrap_or_else(|| self.file.clone()),
+            info.span,
+        )];
+        trace.extend(info.related.iter().cloned());
+        Some((info.error.clone(), trace))
+    }
+
+    pub fn submit_traced(
+        &mut self,
+        error: CompileError,
+        span: Span,
+        file: Option<String>,
+        related: Vec<(String, Span)>,
+    ) {
+        let error_info = ErrorInfo {
+            file,
+            error,
+            span,
+            related,
+        };
         match error_info.error {
             CompileError::IllegalUse(IllegalUseError::ConstantEvaluation { .. }) => {
                 &mut self.ctfe_errors
@@ -378,11 +406,35 @@ impl ErrorHandle {
                     std::borrow::Cow::Borrowed(_) => source.clone(),
                     std::borrow::Cow::Owned(s) => s.into(),
                 };
-                super::Diagnostic::error(info.error.to_string()).at(
+                let mut diagnostic = super::Diagnostic::error(info.error.to_string()).at(
                     file.to_string(),
                     text,
                     info.span.into_range(),
-                )
+                );
+                for (i, (path, span)) in info.related.iter().enumerate() {
+                    let text = if *path == self.file {
+                        source.clone()
+                    } else {
+                        std::fs::read_to_string(path).unwrap_or_default().into()
+                    };
+                    if span.end > text.len() {
+                        continue;
+                    }
+                    let message = if i + 1 == info.related.len() {
+                        "error in instantiated code"
+                    } else {
+                        "instantiated here"
+                    };
+                    diagnostic.related.push((
+                        message.into(),
+                        super::report::Source {
+                            file: path.clone(),
+                            text,
+                            span: span.into_range(),
+                        },
+                    ));
+                }
+                diagnostic
             })
             .collect()
     }

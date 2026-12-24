@@ -1,14 +1,15 @@
 //! Shared semantic stages. Each client chooses its module order, diagnostics
 //! and cache policy. All exports must precede body analysis.
 use crate::elir;
+mod trace;
 use crate::plan::{BuildPlan, TargetIndex, TargetInput};
+use mlc_diagnostic::{Report, error::ErrorHandle, warning::WarningHandle};
 use mlc_semantic::ast::{
     AbstractSyntaxTree, Function,
     config::{Config, FileId, GlobalConfig, TargetLayout},
     linear::Callable,
     symbols::PackageSymbolTable,
 };
-use mlc_diagnostic::{Report, error::ErrorHandle, warning::WarningHandle};
 use mlc_syntax::parser::out::TempModule;
 use std::collections::{HashMap, HashSet};
 
@@ -169,14 +170,33 @@ impl<'a> Pipeline<'a> {
         {
             errors.extend(report.diagnostics);
         }
-        for f in bodies {
-            if let Err(report) = elir::check_function(f, package, path(Callable::of(f).file())) {
+        let mut traces = None;
+        for &f in &bodies {
+            let node = Callable::of(f);
+            if let Err(mut report) = elir::check_function(f, package, path(node.file())) {
+                if self.instances.contains(&node) {
+                    let graph = traces.get_or_insert_with(|| {
+                        trace::Calls::collect(
+                            &bodies,
+                            module.map(|m| m.0),
+                            package,
+                            &self.instances,
+                            self.plan,
+                        )
+                    });
+                    graph.annotate(node, &mut report);
+                }
                 errors.extend(report.diagnostics);
             }
         }
         if errors.is_empty() {
             Ok(())
         } else {
+            errors.sort_by_key(|d| {
+                d.source
+                    .as_ref()
+                    .map(|s| (s.file.clone(), s.span.start, s.span.end, d.message.clone()))
+            });
             Err(Report::new(errors))
         }
     }

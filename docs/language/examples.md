@@ -35,6 +35,7 @@ mlc run swap.mml
 | 函数与泛型 | [const-functions](../../crates/examples/sources/const_functions.mml) | 编译期求值、循环与递归 |
 | 函数与泛型 | [aliases](../../crates/examples/sources/aliases.mml) | 类型别名与函数别名 |
 | 函数与泛型 | [pipelines](../../crates/examples/sources/pipelines.mml) | 单值传入、参数拆分与连续调用 |
+| 函数与泛型 | [lazy-pipes](../../crates/examples/sources/lazy_pipes.mml) | 惰性映射、过滤、截取、双路 zip 与容器收集 |
 | 函数与泛型 | [function-pointers](../../crates/examples/sources/function_pointers.mml) | function_get 与回调 |
 | 函数与泛型 | [generics](../../crates/examples/sources/generics.mml) | 普通泛型函数的推断与显式参数 |
 | 函数与泛型 | [associated-generics](../../crates/examples/sources/associated_generics.mml) | 从两组引用参数推断 Base::swap 的类型 |
@@ -61,7 +62,7 @@ mlc run swap.mml
 | 并发 | [threads](../../crates/examples/sources/threads.mml) | 显式原子内存序、线程启动和 join |
 | 并发 | [shared-owners](../../crates/examples/sources/shared_owners.mml) | `Rc` 的局部共享、`Arc` 跨线程共享和引用计数 |
 | 并发 | [mutex](../../crates/examples/sources/mutex.mml) | 在同一个 `MutexRef` 作用域内更新两个字段 |
-| 宏 | [macros](../../crates/examples/sources/macros.mml) | 自定义 `macro func`、固定参数、异构参数包和 `static for` |
+| 宏 | [macros](../../crates/examples/sources/macros.mml) | `args.types`、`Tuple(args)`、`Args(saved)` 和 `static for` |
 | 宏 | [type-bound-macros](../../crates/examples/sources/type_bound_macros.mml) | `macro<T>`、字段反射、接口绑定和 `macro unit` |
 | 宏 | [operator-pack](../../crates/examples/sources/operator_pack.mml) | Add 重载和带约束的 Pack |
 | 宏 | [meta-options](../../crates/examples/sources/meta_options.mml) | 遍历 union 候选和枚举字面量 |
@@ -72,7 +73,7 @@ mlc run swap.mml
 | 标准库 | [display](../../crates/examples/sources/display.mml) | 自定义 format 接口与 Display 约束 |
 | 标准库 | [ranges](../../crates/examples/sources/ranges.mml) | 半开区间、步长、只读引用绑定 |
 | 标准库 | [mutable-iterator](../../crates/examples/sources/mutable_iterator.mml) | 自定义迭代器、可写引用绑定 |
-| 标准库 | [iterator-constraints](../../crates/examples/sources/iterator_constraints.mml) | 带类型参数的 `IterValue<T>` 约束 |
+| 标准库 | [iterator-constraints](../../crates/examples/sources/iterator_constraints.mml) | 比较 `IterValue<T>` 和 `I::Item`，在约束中给关联类型取别名 |
 | 标准库 | [native-str](../../crates/examples/sources/native_str.mml) | 只读字符串、可写视图、UTF-8 首字节 |
 | 标准库 | [bit-operations](../../crates/examples/sources/bit_operations.mml) | std::bit、位标志、整数类型上限 |
 | 标准库 | [option](../../crates/examples/sources/option.mml) | 处理 get 的有值和空值分支 |
@@ -81,9 +82,26 @@ mlc run swap.mml
 | 标准库 | [standard-packs](../../crates/examples/sources/standard_packs.mml) | 同构参数包构造向量及求和 |
 | 互操作 | [ffi-resource](../../crates/examples/sources/ffi_resource.mml) | 用 `ffi = only` 接管 C 分配的指针，移动后只释放一次 |
 | 互操作 | [c-interop](../../crates/examples/sources/c_interop.mml) | 在 `#[unsafe]#` 函数中调用 C 的 `printf`，传递 NUL 终止字符串 |
+| 项目 | [specialization](../../crates/examples/sources/specialization/src/main.mml) | 枚举常量特化、显式导入实现与 Lambda 绑定 |
 | 项目 | [multi-module](../../crates/examples/sources/multi-module/src/main.mml) | 通过三个模块比较气象站读数，演示导入、批量转导出与泛型推断 |
 | 项目 | [embedded](embedded.md) | STM32F103C8T6 固件。运行 `mlc example embedded -o firmware`，进入目录后执行 `mlc build --release` |
 | 项目 | [driver](../../crates/examples/sources/driver) | 反射枚举并为每个成员生成名称匹配分支 |
+
+## 从约束到特化
+
+- `mlc example constraints` 用 `&&` 组合整数、有符号和最小位宽要求。把 `twice(21)` 改成 `twice(cast<u32>(21))`，可观察有符号要求如何排除无符号整数。
+- `mlc example iterator-constraints` 用两种方式读取同一个值。`first` 从 `IterValue<T>` 得到元素类型，`read` 则直接返回 `I::Item`。`using Value = I::Item;` 只在约束中引入一个名字，调用方无需再提供 `Value`。
+- `mlc example macros` 展示异构值怎样保存和再次展开。`save!` 用 `args.types` 确定返回类型，用 `Tuple(args)` 保存值，最后由 `show_each!` 逐个格式化。尝试把 `save!` 的第二个参数换成字符串，观察输出顺序。
+
+### 枚举特化项目
+
+```powershell
+mlc example specialization -o discounts
+cd discounts
+mlc run
+```
+
+输出为 `Fixed: 175, Percent: 170`。[pricing.mml](../../crates/examples/sources/specialization/src/pricing.mml) 声明模板，另两个模块分别实现固定折扣和有上限的百分比折扣。入口用 `std::lambda` 绑定原价。删掉 `import percent;` 再构建，可以看到只导入模板时缺少特化的诊断。
 
 ## 多模块项目
 
@@ -125,7 +143,7 @@ mlc run mutex.mml
 
 ## 组合标准库模块
 
-`mlc example lazy-pipes -o lazy-pipes` 生成一个从数据源构造惰性管道的项目。可以尝试把 `zip` 换成 `enumerate`，直接用序号作为键。想观察结果时，导入 `std::reflect`，将 `table.iter()` 传给 `std::reflect::dump_items`。
+`mlc example lazy-pipes -o lazy-pipes` 生成一个从数据源构造惰性管道的项目。要用序号作为键，可以把构造 `table` 的整条管道换成 `items.iter() | std::pipe::enumerate | std::HashMap::from_iter`。需要三路或更多输入时，参见 [group!](collections-extra.md#多路分组)。想观察结果时，导入 `std::reflect`，将 `table.iter()` 传给 `std::reflect::dump_items`。
 
 - [集合](collections-extra.md)收录不同访问模式、元素约束和遍历顺序。
 - [文件系统](fs.md)展示如何在返回 `Result` 的函数中打开、读取和自动关闭文件。

@@ -23,3 +23,26 @@ constraint evidence, then maps failures to source diagnostics.
 [Constant evaluation](../../crates/context/src/constant_eval.rs) materializes values during semantic analysis.
 The ELIR builder supplies source spans and emits the resulting operands. These stages share the
 package type pool and do not maintain a separate inference cache.
+
+## Callable result types
+
+[Callable projections](../../crates/context/src/ast/types/callable.rs) bind the
+receiver first. For `return_of<F, A, B>`, the call adapter then matches the input
+sequence `A, B` against the method parameters and validates the inferred bounds.
+A type query neither emits a call nor consumes its inputs. `args_of` still requires
+a known signature and uses explicit method type parameters.
+
+A generic anonymous function contributes a zero-field Unit and a generic shared
+Call method to the enclosing declaration group. A non-generic anonymous function
+continues to produce a function pointer. Tuple field types and the trailing Args
+pack supply the two input sequences used by partial application. The call method
+declares its own capability bound, so constructing a wrapper does not require a
+concrete callback signature.
+
+The macro evaluator runs before typed symbol resolution. Its syntax-level
+reflection matches argument patterns and substitutes the captured type names.
+Only the typed call resolver has access to the full capability solver.
+
+GSIR records repeated uses of abstract values as deferred ownership checks.
+After substitution, the ELIR move checker decides whether a use consumes the
+value. Explicit Copy bounds still restrict which types may enter a template.

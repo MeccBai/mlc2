@@ -43,7 +43,7 @@ fn standalone_language_documentation_examples_compile() {
     let mut example = None;
     let mut examples = Vec::new();
     for line in document.lines() {
-        if line == "```rust" {
+        if line == "```mml standalone" {
             example = Some(String::new());
         } else if line == "```" {
             if let Some(source) = example.take() {

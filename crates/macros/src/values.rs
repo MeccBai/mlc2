@@ -247,6 +247,61 @@ impl Evaluator<'_> {
         }
     }
 
+    // Macro evaluation precedes symbol construction. Match the syntax of
+    // the supplied arguments, then use the ordinary syntax substitution pass.
+    fn bind_input<'a>(
+        pattern: &'a TempType,
+        actual: &'a TempType,
+        parameters: &'a [TempGenericParam],
+        bindings: &mut HashMap<&'a str, &'a TempType>,
+    ) -> Result<(), String> {
+        use TempType::*;
+        match (pattern, actual) {
+            (Path(p), _)
+                if p.segments.len() == 1 && parameters.iter().any(|g| g.name == p.segments[0]) =>
+            {
+                let entry = bindings.entry(&p.segments[0]).or_insert(actual);
+                if entry.dump() == actual.dump() {
+                    return Ok(());
+                }
+            }
+            (Generic { base: a, args: xs }, Generic { base: b, args: ys })
+                if a == b && xs.len() == ys.len() =>
+            {
+                for (x, y) in xs.iter().zip(ys) {
+                    Self::bind_input(&x.0, &y.0, parameters, bindings)?;
+                }
+                return Ok(());
+            }
+            (
+                Reference {
+                    inner: x,
+                    mutable: a,
+                },
+                Reference {
+                    inner: y,
+                    mutable: b,
+                },
+            ) if a == b => return Self::bind_input(&x.0, &y.0, parameters, bindings),
+            (
+                Array {
+                    element: x,
+                    length: a,
+                },
+                Array {
+                    element: y,
+                    length: b,
+                },
+            ) if a == b => return Self::bind_input(&x.0, &y.0, parameters, bindings),
+            (Resource { inner: x }, Resource { inner: y }) => {
+                return Self::bind_input(&x.0, &y.0, parameters, bindings);
+            }
+            _ if pattern.dump() == actual.dump() => return Ok(()),
+            _ => {}
+        }
+        Err("Call argument type mismatch".into())
+    }
+
     fn callable(
         &self,
         callee: &TempCallee,
@@ -265,12 +320,24 @@ impl Evaluator<'_> {
         let Some(((ty, _), extra)) = types.split_first() else {
             return Err("Expected a callable type".into());
         };
+        let inputs = intrinsic(callee) == Some("args_of");
         let (params, ret) = match ty {
             TempType::Function {
                 params,
                 returns,
                 variadic: false,
-            } if extra.is_empty() => (params.clone(), returns.as_deref().cloned()),
+            } if !inputs || extra.is_empty() => {
+                if !inputs
+                    && (extra.len() != params.len()
+                        || params
+                            .iter()
+                            .zip(extra)
+                            .any(|(x, y)| x.0.dump() != y.0.dump()))
+                {
+                    return Err("Call argument types do not match the function pointer".into());
+                }
+                (params.clone(), returns.as_deref().cloned())
+            }
             TempType::Path(path) | TempType::Generic { base: path, .. } => {
                 let (key, _) = self.aliases.resolve(self.module, path)?;
                 let Some([method]) = self.calls.get(&key).map(Vec::as_slice) else {
@@ -298,14 +365,31 @@ impl Evaluator<'_> {
                     .iter()
                     .filter(|p| !bindings.contains_key(p.name.as_str()))
                     .collect::<Vec<_>>();
-                if missing.len() != extra.len() {
+                if !inputs {
+                    if method.params.len() != extra.len() {
+                        return Err("Call argument count mismatch".into());
+                    }
+                    for (param, (actual, _)) in method.params.iter().zip(extra) {
+                        let (pattern, _) =
+                            param.ty.as_ref().ok_or("Expected a fixed Call signature")?;
+                        Self::bind_input(pattern, actual, &method.generics, &mut bindings)?;
+                    }
+                    if missing
+                        .iter()
+                        .any(|p| !bindings.contains_key(p.name.as_str()))
+                    {
+                        return Err("Cannot infer Call method type arguments".into());
+                    }
+                } else if missing.len() != extra.len() {
                     return Err(
                         "Call requires a unique signature with all method type arguments supplied"
                             .into(),
                     );
                 }
-                for (p, (t, _)) in missing.into_iter().zip(extra) {
-                    bindings.insert(p.name.as_str(), t);
+                if inputs {
+                    for (p, (t, _)) in missing.into_iter().zip(extra) {
+                        bindings.insert(p.name.as_str(), t);
+                    }
                 }
                 let subst = |mut t: Spanned<TempType>| {
                     super::substitute_type(&mut t, &|n| bindings.get(n).copied());

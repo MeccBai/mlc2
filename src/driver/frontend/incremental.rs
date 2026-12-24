@@ -74,6 +74,7 @@ impl Session {
             .collect::<Vec<_>>();
         let key = semantic_hash(&(
             "project-macro-helpers-v5-macro-warnings",
+            super::super::SEMANTIC_REVISION,
             mlc_ctfe::HOST_ABI,
             artifacts::FORMAT_VERSION,
             options,

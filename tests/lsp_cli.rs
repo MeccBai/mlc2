@@ -1203,7 +1203,9 @@ fn reflected_return_alias_preserves_method_in_index() {
 fn ordinary_module_inherits_its_importing_targets_packages() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
-    fs::write(root.join("Project.toml"), r#"[Project]
+    fs::write(
+        root.join("Project.toml"),
+        r#"[Project]
 Name="demo"
 Version="1.0.0"
 OutputDir="build"
@@ -1216,13 +1218,49 @@ Name="app"
 Entry="app.mml"
 Type="bin"
 Requires=[{Name="std",Version="Latest",Type="Source"}]
-"#).unwrap();
+"#,
+    )
+    .unwrap();
     fs::write(root.join("other.mml"), "func main(){}").unwrap();
-    fs::write(root.join("app.mml"), "import helper; func main(){helper::show();}").unwrap();
+    fs::write(
+        root.join("app.mml"),
+        "import helper; func main(){helper::show();}",
+    )
+    .unwrap();
     let file = root.join("helper.mml");
     let text = r#"import std; export func show(){std::println!("hello");}"#;
     fs::write(&file, text).unwrap();
     let mut client = Client::new();
     let hover = hover_value(&mut client, &uri(&file), text, "println!(");
     assert!(hover.contains("macro func println!"), "{hover}");
+}
+
+#[test]
+fn instance_diagnostic_nested_calls() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let text = r#"func<T> duplicate(x:T){val a=x;val b=x;}
+func<T> wrap(x:T){duplicate(x);}
+resource Token:i32 {null=-1;deconstruct=close(self);}
+func close(n:i32){}
+func main()->i32{
+    val a:res<Token> = 7;
+    val b:res<Token> = 8;
+    wrap(a);
+    wrap(b);
+    return 0;
+}"#;
+    fs::write(&path, text).unwrap();
+    let diagnostics = Client::new().request(
+        "textDocument/diagnostic",
+        json!({"textDocument":{"uri":uri(&path)}}),
+    );
+    let d = &diagnostics["items"][0];
+    assert_eq!(d["range"]["start"]["line"], 7, "{diagnostics}");
+    for (i, line) in [8, 1, 0].into_iter().enumerate() {
+        assert_eq!(
+            d["relatedInformation"][i]["location"]["range"]["start"]["line"], line,
+            "{diagnostics}"
+        );
+    }
 }

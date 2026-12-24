@@ -6,6 +6,9 @@ mod clean;
 mod deps;
 mod embedded;
 mod frontend;
+
+// Invalidate successful checks without changing the package symbol format.
+const SEMANTIC_REVISION: &str = "shared-moves-v1";
 mod initialize;
 mod ir_dump;
 mod link;

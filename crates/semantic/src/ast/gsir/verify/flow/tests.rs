@@ -47,14 +47,14 @@ fn bare_return_preserves_void_and_dependent_callable_returns() {
 }
 
 #[test]
-fn moves_only_meet_at_reachable_joins() {
+fn generic_branch_moves_wait_for_instantiation() {
     check(
         "func<T> choose(x:T,b:bool)->T {if b {return x;}return x;}",
         None,
     );
     check(
         "func<T> choose(x:T,b:bool)->T {if b {val a=x;}return x;}",
-        Some("Copy"),
+        None,
     );
     check(
         "func<T> choose(x:T,b:bool)->T {return if b {x} else {x};}",
@@ -63,12 +63,12 @@ fn moves_only_meet_at_reachable_joins() {
 }
 
 #[test]
-fn loops_join_continue_but_not_break_or_return() {
+fn generic_loop_moves_wait_for_instantiation() {
     for (exit, expected) in [
         ("break;", None),
         ("return;", None),
-        ("continue;", Some("Copy")),
-        ("", Some("Copy")),
+        ("continue;", None),
+        ("", None),
     ] {
         check(
             &format!("func<T> run(x:T,b:bool){{while b {{val a=x;{exit}}}}}"),
@@ -77,7 +77,7 @@ fn loops_join_continue_but_not_break_or_return() {
     }
     check(
         "func<T> run(x:T,b:bool)->T {while b {val a=x;break;}return x;}",
-        Some("Copy"),
+        None,
     );
 }
 
@@ -89,14 +89,14 @@ fn overwrite_initializes_a_fresh_value_on_every_back_edge() {
     );
     check(
         "func<T> run(var x:T,b:bool)->T {while b {val a=x;if b {x=a;}}return x;}",
-        Some("Copy"),
+        None,
     );
 }
 
 #[test]
-fn sibling_fields_are_independent_but_a_whole_read_overlaps_them() {
+fn generic_field_moves_wait_for_instantiation() {
     let pair = "unit Pair<T> {pub a:T;pub b:T;};";
-    for (last, expected) in [("p.b", None), ("p.a", Some("Copy")), ("p", Some("Copy"))] {
+    for (last, expected) in [("p.b", None), ("p.a", None), ("p", None)] {
         check(
             &format!("{pair}func<T> split(p:Pair<T>){{val first=p.a;val second={last};}}"),
             expected,
@@ -163,7 +163,7 @@ fn propagation_reuses_the_success_type_for_move_checking() {
             val moved = item;
             return item;
         }",
-        Some("Copy"),
+        None,
     );
 }
 

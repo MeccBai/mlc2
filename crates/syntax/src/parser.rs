@@ -29,7 +29,7 @@ pub type ParseError<'tokens> = Rich<'tokens, TokenPack, Span>;
 
 // Chumsky restores this list on backtracking, including failed alternatives
 // that have already parsed a nested anonymous function.
-type Lifted = chumsky::inspector::TruncateState<Spanned<FunctionDecl>>;
+type Lifted = chumsky::inspector::TruncateState<Spanned<TempGlobalStmt>>;
 type ParseExtra<'tokens> = extra::Full<ParseError<'tokens>, Lifted, ()>;
 
 fn stack_check<'tokens, I>() -> impl Parser<'tokens, I, (), ParseExtra<'tokens>> + Clone

@@ -1,10 +1,14 @@
-// macros: Expand heterogeneous Args and homogeneous Pack<T> at compile time.
+// macros: Project Args.types, store values in a Tuple and forward them as Args.
 // Run: mlc run macros.mml
 // Expected output (one value per line): item=42, item=true, item=hello
 import std;
 import std::fmt;
 import std::meta;
 
+// The type list describes the result. The argument pack supplies its values.
+macro func save!(args:std::meta::Args) -> std::meta::Tuple<args.types> {
+    return std::meta::Tuple(args);
+}
 
 func emit(label:str, text:std::String) {
     std::println!("{}={}", label, text.view());
@@ -18,7 +22,6 @@ macro func show_each!(label:str, values:std::meta::Args<std::fmt::Display>) {
     }
 }
 
-
 generic Integer(T) = std::meta::is_integer(T);
 
 macro func<T:Integer> sum!(values:std::meta::Pack<T>) -> T {
@@ -29,10 +32,9 @@ macro func<T:Integer> sum!(values:std::meta::Pack<T>) -> T {
     return total;
 }
 
-
 func main() -> i32 {
     // Store heterogeneous values now and expand them when the callback runs.
-    val saved = std::tuple!(42, true, "hello");
+    val saved = save!(42, true, "hello");
     show_each!("item", std::meta::Args(saved));
     // An empty pack emits no lines.
     show_each!("unused");

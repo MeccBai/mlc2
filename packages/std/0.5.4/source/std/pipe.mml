@@ -19,8 +19,8 @@ import std::utils;
 export using _ = std::collection::iter::Lazy;
 using _ = {std::utils::Option, std::utils::None, std::utils::CallableMut, std::meta::Tuple};
 
-export unit Map<I, F:CallableMut<std::meta::return_of<F>, T>, T> {
-    pub using Item = std::meta::return_of<F>;
+export unit Map<I, F:CallableMut<std::meta::return_of<F, T>, T>, T> {
+    pub using Item = std::meta::return_of<F, T>;
     source: I;
     callback: F;
 }
@@ -28,7 +28,7 @@ export unit Map<I, F:CallableMut<std::meta::return_of<F>, T>, T> {
 doc {
     summary: "Transform each element when it is requested.",
 }
-export func<I:Lazy<T>, F:CallableMut<std::meta::return_of<F>, T>, T> map(source: I, callback: F) -> Map<I, F, T> {
+export func<I:Lazy<T>, F:CallableMut<std::meta::return_of<F, T>, T>, T> map(source: I, callback: F) -> Map<I, F, T> {
     return Map<I, F, T>::new(source, callback);
 }
 
@@ -36,7 +36,7 @@ Map<I, F, T>::func new(source: I, callback: F) -> Map<I, F, T> {
     return Map<I, F, T>{source, callback};
 }
 
-api Map<I, F, T>::func<I:Lazy<T>, F:CallableMut<std::meta::return_of<F>, T>> next($mut self) -> Option<std::meta::return_of<F>> {
+api Map<I, F, T>::func<I:Lazy<T>, F:CallableMut<std::meta::return_of<F, T>, T>> next($mut self) -> Option<std::meta::return_of<F, T>> {
     val item = self->source.next()?;
     return (self->callback)(item);
 }

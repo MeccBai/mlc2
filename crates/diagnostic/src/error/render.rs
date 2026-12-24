@@ -20,6 +20,10 @@ pub(super) fn warning(file: &str, source: &str, span: Range<usize>, message: &st
     diagnostic_with_color(file, source, span, message, "warning", Color::Yellow)
 }
 
+pub(crate) fn note(file: &str, source: &str, span: Range<usize>, message: &str) -> String {
+    diagnostic_with_color(file, source, span, message, "note", Color::Cyan)
+}
+
 fn diagnostic_with_color(
     file: &str,
     source: &str,
