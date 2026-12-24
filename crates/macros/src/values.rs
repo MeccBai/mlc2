@@ -58,6 +58,12 @@ impl MacroValue {
             (Self::Value(value), "literal") => Ok(Self::Literal(value.literal)),
             (Self::Value(value), "type") => Ok(Self::ConcreteType(value.ty)),
             (Self::Args(args), "count") => Ok(Self::Count(args.len() as u64)),
+            (Self::Args(MacroArgs::Variadic { types, .. }), "types") => {
+                Ok(Self::Types(types.to_vec()))
+            }
+            (Self::Args(MacroArgs::Reflected(fields)), "types") => Ok(Self::Types(
+                fields.iter().map(|field| field.ty.clone()).collect(),
+            )),
             (Self::Arg(field), "type") => Ok(Self::Type(field)),
             (Self::Arg(field), "require") => Ok(Self::Generic(
                 reflection.and_then(|r| r.requirement(&field)),

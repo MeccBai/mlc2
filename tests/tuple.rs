@@ -63,7 +63,7 @@ func make(n:$mut i32)->Tuple<i32,i32>{
     $n+=1;
     return std::tuple!(3,4);
 }
-macro func pack!(args:std::meta::Args)->Tuple<args>{
+macro func pack!(args:std::meta::Args)->Tuple<args.types>{
     return Tuple(args);
 }
 func main()->i32 {
@@ -113,5 +113,39 @@ func main()->i32 {sink(std::meta::Args(10));return 0;}"#,
         r#"import std::meta;
 func main()->i32 {val t=std::meta::Tuple(1,2);return 0;}"#,
         Some("std::meta::Tuple"),
+    );
+}
+
+#[test]
+fn macro_args_require_explicit_type_projection() {
+    check(
+        r#"import std::meta;
+using _ = std::meta::Tuple;
+macro func save!(xs:std::meta::Args)->Tuple<xs.types>{
+    val saved:Tuple<xs.types> = Tuple(xs);
+    return saved;
+}
+macro func count!(xs:std::meta::Args)->u64 {return xs.types.count;}
+func main()->i32 {
+    val empty:Tuple<> = save!();
+    val pair:Tuple<i32,bool> = save!(42,true);
+    if count!() != 0 || count!(42,true) != 2 {return 1;}
+    if !pair._1 {return 2;}
+    return pair._0-42;
+}"#,
+        None,
+    );
+    check(
+        r#"import std::meta;
+macro func bad!(xs:std::meta::Args)->std::meta::Tuple<xs>{return std::meta::Tuple(xs);}
+func main(){val x=bad!(1);}"#,
+        Some("xs.types"),
+    );
+    check(
+        r#"import std::meta;
+unit<T:std::meta::Types> Bag {}
+macro func bad!(items:std::meta::Args)->Bag<items>{return Bag{};}
+func main(){val x=bad!(1);}"#,
+        Some("items.types"),
     );
 }

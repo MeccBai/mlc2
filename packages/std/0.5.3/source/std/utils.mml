@@ -102,7 +102,7 @@ api LambdaOnce<F, C>::func<F: CallableOnce<std::meta::return_of<F>, std::meta::a
     return self.f(std::meta::Args(self.cap), args);
 }
 
-export macro func tuple!(args: std::meta::Args) -> std::meta::Tuple<args> {
+export macro func tuple!(args: std::meta::Args) -> std::meta::Tuple<args.types> {
     return std::meta::Tuple(args);
 }
 

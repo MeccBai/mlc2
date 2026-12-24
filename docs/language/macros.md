@@ -42,7 +42,7 @@ import std;
 import std::meta;
 using _ = std::meta::Tuple;
 
-macro func pack!(args: std::meta::Args) -> Tuple<args> {
+macro func pack!(args: std::meta::Args) -> Tuple<args.types> {
     return Tuple(args);
 }
 
@@ -59,7 +59,7 @@ func main() -> i32 {
 }
 ```
 
-`Tuple<args>` 取参数包对应的类型，`Tuple(args)` 将包中的值保存为该类型的实例。圆括号形式仅用于参数包。普通值可写成 `Tuple { 1, "item" }`，空包可写成 `std::tuple!()`，对应的类型为 `Tuple<>`。
+`args.types` 从参数描述中按顺序提取类型，得到 `std::meta::Types`。类型实参列表必须显式写出这个投影，例如 `Tuple<args.types>` 和 `Group<args.types>`，不能直接传入参数包名。`Tuple(args)` 则将各实参的值保存为一个 Tuple 实例。圆括号形式仅用于参数包。普通值可写成 `Tuple { 1, "item" }`，空包可写成 `std::tuple!()`，对应的类型为 `Tuple<>`。
 
 在函数、可调用对象或宏的实参列表中，`std::meta::Args(saved)` 按顺序传入各字段。字段遵循普通的借用和移动规则。宏展开时需要知道字段数，如果无法从表达式确定，可以先用显式 Tuple 类型声明局部变量。
 

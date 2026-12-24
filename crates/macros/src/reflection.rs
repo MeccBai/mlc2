@@ -69,7 +69,51 @@ impl Expander<'_> {
             None,
         ))
     }
-    pub(super) fn expand_array_lengths(
+    fn expand_type_arguments(
+        &self,
+        args: &mut Vec<Spanned<TempType>>,
+        constants: &HashMap<String, Spanned<TempExpr>>,
+        owner: usize,
+    ) -> Result<(), String> {
+        let mut index = 0;
+        while index < args.len() {
+            let (ty, span) = &args[index];
+            match ty {
+                TempType::Path(path)
+                    if self
+                        .pack
+                        .as_ref()
+                        .is_some_and(|(name, _)| path.segments.as_slice() == [name.as_str()]) =>
+                {
+                    let name = &path.segments[0];
+                    return Err(format!(
+                        "Use `{name}.types` instead of `{name}` in a type argument list"
+                    ));
+                }
+                TempType::ConstArgument(expr)
+                    if matches!(expr.as_ref(),
+                    TempExpr::Member { name, indirect:false, .. } if name == "types") =>
+                {
+                    let value = self
+                        .macro_evaluator(constants, owner)
+                        .evaluate(&((**expr).clone(), *span), 0)?;
+                    let MacroValue::Types(types) = value else {
+                        return Err(value.expected("std::meta::Types", "type argument expansion"));
+                    };
+                    let count = types.len();
+                    args.splice(index..=index, types);
+                    index += count;
+                }
+                _ => {
+                    self.expand_type_metadata(&mut args[index], constants, owner)?;
+                    index += 1;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn expand_type_metadata(
         &self,
         ty: &mut Spanned<TempType>,
         constants: &HashMap<String, Spanned<TempExpr>>,
@@ -89,7 +133,7 @@ impl Expander<'_> {
                 }
             }
             TempType::MetaArray { element, length } => {
-                self.expand_array_lengths(element, constants, owner)?;
+                self.expand_type_metadata(element, constants, owner)?;
                 let span = length.1;
                 let expression = match &length.0 {
                     TempArrayLength::Path(path) => TempExpr::Path(path.clone()),
@@ -123,30 +167,23 @@ impl Expander<'_> {
                 };
             }
             TempType::Associated(_, inner)
+            | TempType::Projection(inner, _)
             | TempType::Reference { inner, .. }
             | TempType::Resource { inner }
             | TempType::Array { element: inner, .. } => {
-                self.expand_array_lengths(inner, constants, owner)?
+                self.expand_type_metadata(inner, constants, owner)?
             }
             TempType::Generic { args, .. } => {
-                if let Some((name, MacroArgs::Variadic { types, .. })) = &self.pack
-                    && let [(TempType::Path(arg), _)] = args.as_slice()
-                    && arg.segments.as_slice() == [name.as_str()]
-                {
-                    *args = types.to_vec();
-                }
-                for arg in args {
-                    self.expand_array_lengths(arg, constants, owner)?;
-                }
+                self.expand_type_arguments(args, constants, owner)?;
             }
             TempType::Function {
                 params, returns, ..
             } => {
                 for param in params {
-                    self.expand_array_lengths(param, constants, owner)?;
+                    self.expand_type_metadata(param, constants, owner)?;
                 }
                 if let Some(returns) = returns {
-                    self.expand_array_lengths(returns, constants, owner)?;
+                    self.expand_type_metadata(returns, constants, owner)?;
                 }
             }
             _ => {}
@@ -323,10 +360,14 @@ impl Expander<'_> {
                 };
             }
             TempExpr::Call { callee, args } => {
-                if let TempCallee::GenericPath { args, .. } = callee {
-                    for ty in args {
-                        self.expand_array_lengths(ty, constants, owner)?;
+                match callee {
+                    TempCallee::GenericPath { args, .. } => {
+                        self.expand_type_arguments(args, constants, owner)?
                     }
+                    TempCallee::Associated { owner: ty, .. } => {
+                        self.expand_type_metadata(ty, constants, owner)?
+                    }
+                    _ => {}
                 }
                 if let Some(operation @ ("insert" | "value_check")) = intrinsic(callee) {
                     let evaluator = self.macro_evaluator(constants, owner);
@@ -468,7 +509,11 @@ impl Expander<'_> {
                     }
                 }
             }
+            TempExpr::Member { generics, .. } => {
+                self.expand_type_arguments(generics, constants, owner)?;
+            }
             TempExpr::MacroCall { generics, .. } => {
+                self.expand_type_arguments(generics, constants, owner)?;
                 if let Some(reflection) = &self.reflection {
                     for ty in generics {
                         reflection.substitute_type(ty);
@@ -479,7 +524,7 @@ impl Expander<'_> {
                 target: Some(target),
                 ..
             } => {
-                self.expand_array_lengths(target, constants, owner)?;
+                self.expand_type_metadata(target, constants, owner)?;
                 if let Some(reflection) = &self.reflection {
                     reflection.substitute_type(target);
                 }

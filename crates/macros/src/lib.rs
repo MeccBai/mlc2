@@ -391,7 +391,7 @@ impl Expander<'_> {
         match statement {
             TempStmt::Variable(v) => {
                 if let Some(ty) = &mut v.ty {
-                    self.expand_array_lengths(ty, constants, owner)?;
+                    self.expand_type_metadata(ty, constants, owner)?;
                 }
                 if matches!(
                     self.macro_evaluator(constants, owner)

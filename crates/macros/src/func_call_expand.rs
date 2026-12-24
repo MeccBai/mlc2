@@ -394,11 +394,11 @@ impl Expander<'_> {
         let result = (|| {
             for parameter in &mut parameters {
                 if let Some(ty) = &mut parameter.ty {
-                    self.expand_array_lengths(ty, &helper_constants, def.owner)?;
+                    self.expand_type_metadata(ty, &helper_constants, def.owner)?;
                 }
             }
             if let Some(ty) = &mut return_type {
-                self.expand_array_lengths(ty, &helper_constants, def.owner)?;
+                self.expand_type_metadata(ty, &helper_constants, def.owner)?;
             }
             self.scope(&mut body, def.owner, &helper_constants, depth + 1)
         })();

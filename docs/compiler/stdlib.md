@@ -6,7 +6,8 @@
 
 - `std::collection::iter` 定义结构化的迭代协议。`IterRef<T>` 使用游标和短期共享引用，`Lazy<T>` 每次请求返回一个 Option。容器迭代器可以同时满足两种约束。`std::reflect::ItemIter` 复用前者，管道适配器复用后者。
 - `std::pipe::adapters` 保存惰性状态，`std::pipe::terminal` 消费输入。`chain` 从左侧切换到右侧一次，`flatten` 只保存当前内层迭代器。组合调用通过泛型和函数调用完成。
-- `std::pipe::group!` 用 `Tuple<I>` 持有输入，用 `Tuple<I::Item>` 表示一行。实例化后，表达式列表中的 `static for` 根据 `members_of` 逐字段展开。每次取值前先设置结束标志，只有整行构造成功才清除。中途由 `?` 返回时保留结束标志。
+- 宏的 `args.types` 通过宏解释器投影为 `Types`，在泛型实参列表中按顺序展开。空包贡献零个类型。值构造 `Tuple(args)` 同时使用各实参及其类型，保持求值顺序。
+- `std::pipe::group!` 的返回类型为 `Group<args.types>`，用 `Tuple<I>` 持有输入，用 `Tuple<I::Item>` 表示一行。实例化后，表达式列表中的 `static for` 根据 `members_of` 逐字段展开。每次取值前先设置结束标志，只有整行构造成功才清除。中途由 `?` 返回时保留结束标志。
 - `HashMap` 分离探测表与连续条目。删除时重插冲突簇，移动尾条目并修复索引。`HashSet` 复用键的哈希、相等性和删除逻辑。`LinkedList` 用索引连接可复用槽位，扩容不要求节点地址稳定。
 - `std::fmt::display` 单独定义展示契约。这样 Pair 可以按键和值的约束实现展示，容器模块无需依赖控制台和浮点转换所用的 CRT。扫描、进制转换、浮点转换分别在 `plan`、`radix`、`float` 中实现。另见[格式化实现](formatting-implementation.md)。
 - `std::fs` 将 C 流的读写与平台目录操作分开。流由资源策略关闭，系统 API 声明放在 `system` 的目标目录。新增目标时应核对句柄宽度、目录记录的字段偏移和字符编码。

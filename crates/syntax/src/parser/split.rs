@@ -260,6 +260,21 @@ pub(super) fn const_argument<'tokens, I>()
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
+    // Keep metadata projections as expressions until the macro environment
+    // can distinguish an argument sequence from an ordinary name.
+    let types = spanned_ident()
+        .then_ignore(operator(Token::Dot))
+        .then(spanned_ident().filter(|(name, _)| name == "types"))
+        .map_with(|((root, at), (name, name_span)), extra| {
+            let member = super::Expr::Member {
+                base: Box::new((super::Expr::Path(Path { segments: vec![root] }), at)),
+                generics: vec![],
+                indirect: false,
+                name,
+                name_span,
+            };
+            (TypeExpr::ConstArgument(Box::new(member)), extra.span())
+        });
     operator(Token::Minus)
         .or_not()
         .then(select! { TokenPack::Data { kind, text } => (kind, text) })
@@ -286,6 +301,8 @@ where
                 span,
             ))
         })
+        .or(types)
+        .boxed()
 }
 
 pub fn type_parser<'tokens, I>()

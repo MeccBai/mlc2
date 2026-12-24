@@ -129,7 +129,7 @@ export unit Group<I:Sources> {
 doc {
     summary: "Pull a flat tuple from two or more iterators, stopping at the shortest.",
 }
-export macro func group!(args: std::meta::Args) -> Group<args>
+export macro func group!(args: std::meta::Args) -> Group<args.types>
     check args.count >= 2
     override {
         std::ctfe::println!("group! requires at least two iterators");
