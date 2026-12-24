@@ -1,29 +1,21 @@
 //! Generic bodies bind lexical slots and control flow once. Expressions
-//! whose types depend on specialization remain explicit resolution requests.
+//! whose types depend on specialization retain their symbolic structure.
 //! No target-specific symbols or concrete variable IDs live in the program.
 
-use mlc_syntax::parser::{
-    Scope,
-    out::{Span, Spanned, TempExpr, TempStmt, TempVar},
+use mlc_syntax::{
+    operators::Operator,
+    parser::{
+        Scope,
+        out::{Span, Spanned, TempForBinding, TempType},
+    },
 };
 mod bind;
+mod expression;
+
+pub use expression::{Callee, EnvBinding, Expr, Operand, Pattern, Variable, members_argument};
+
 #[cfg(test)]
 mod tests;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Operand {
-    Read { slot: usize, span: Span },
-    Resolve(Box<Spanned<TempExpr>>),
-}
-
-impl Operand {
-    pub fn span(&self) -> Span {
-        match self {
-            Self::Read { span, .. } => *span,
-            Self::Resolve(value) => value.1,
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Region {
@@ -32,19 +24,50 @@ pub enum Region {
     Anonymous,
 }
 
-/// The declaration carries an unresolved initializer and optional type.
-/// Existing scope-aware lowering owns assignments, match, for, env and
-/// other operations requiring concrete types or their own local binders.
+/// Type-directed statements keep syntax only for their type
+/// inputs. Every lexical body is already bound, including match arms.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Operation {
-    Declare { slot: usize, variable: Box<TempVar> },
+    Declare {
+        slot: usize,
+        variable: Box<Variable>,
+    },
     Return(Option<Operand>),
     Evaluate(Operand),
-    Lower(Box<TempStmt>),
+    Tail(Operand),
+    Assign {
+        target: Box<Operand>,
+        op: Option<Operator>,
+        value: Operand,
+    },
+    Yield(Operand),
+    Break,
+    Continue,
+    For {
+        slot: usize,
+        binding: Spanned<String>,
+        mode: TempForBinding,
+        iterator: Operand,
+        body: Block,
+    },
+    Match {
+        value: Operand,
+        branches: Vec<(Pattern, Block)>,
+    },
+    VariantMatch {
+        slot: usize,
+        binding: Spanned<String>,
+        value: Operand,
+        branches: Vec<(Option<Spanned<TempType>>, Block)>,
+    },
+    Environment {
+        bindings: Vec<EnvBinding>,
+        body: Block,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Instruction {
+pub enum Instruction {
     Emit(Operation),
     Branch {
         condition: Operand,
@@ -59,12 +82,12 @@ enum Instruction {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Block(Vec<Spanned<Instruction>>);
+pub struct Block(Vec<Spanned<Instruction>>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Body {
-    parameters: Vec<String>,
-    slots: usize,
+    parameters: usize,
+    slots: Vec<String>,
     block: Block,
 }
 
@@ -98,11 +121,15 @@ pub trait Target {
 
 impl Body {
     pub fn parameters(&self) -> &[String] {
-        &self.parameters
+        &self.slots[..self.parameters]
     }
 
     pub fn slots(&self) -> usize {
-        self.slots
+        self.slots.len()
+    }
+
+    pub fn slot_names(&self) -> &[String] {
+        &self.slots
     }
 
     pub fn tail(&self) -> Option<Span> {
@@ -115,6 +142,19 @@ impl Body {
 }
 
 impl Block {
+    pub fn instructions(&self) -> &[Spanned<Instruction>] {
+        &self.0
+    }
+    fn mark_tail(&mut self) {
+        if let Some((mut i, span)) = self.0.pop() {
+            if let Instruction::Emit(Operation::Tail(value)) = i {
+                i = Instruction::Emit(Operation::Yield(value));
+            } else {
+                i.mark_value()
+            }
+            self.0.push((i, span));
+        }
+    }
     fn nested<T: Target>(&self, target: &mut T, region: Region) -> Option<Vec<T::Statement>> {
         target.enter(region);
         let body = self.interpret(target);
@@ -122,7 +162,7 @@ impl Block {
         body
     }
 
-    fn interpret<T: Target>(&self, target: &mut T) -> Option<Vec<T::Statement>> {
+    pub fn interpret<T: Target>(&self, target: &mut T) -> Option<Vec<T::Statement>> {
         let mut statements = Vec::with_capacity(self.0.len());
         let mut failed = false;
         for (instruction, span) in &self.0 {
@@ -139,7 +179,30 @@ impl Block {
 }
 
 impl Instruction {
-    fn interpret<T: Target>(&self, target: &mut T, span: Span) -> Option<T::Statement> {
+    // Only the final position of a value-producing arm supplies its result.
+    fn mark_value(&mut self) {
+        match self {
+            Self::Scope(b) => b.mark_tail(),
+            Self::Branch { yes, no, .. } => {
+                yes.mark_tail();
+                if let Some(b) = no {
+                    b.mark_tail()
+                }
+            }
+            Self::Emit(Operation::Match { branches, .. }) => {
+                for (_, b) in branches {
+                    b.mark_tail()
+                }
+            }
+            Self::Emit(Operation::VariantMatch { branches, .. }) => {
+                for (_, b) in branches {
+                    b.mark_tail()
+                }
+            }
+            _ => {}
+        }
+    }
+    pub fn interpret<T: Target>(&self, target: &mut T, span: Span) -> Option<T::Statement> {
         match self {
             Self::Emit(op) => target.emit(op, span),
             Self::Branch { condition, yes, no } => {
@@ -164,6 +227,7 @@ impl Instruction {
     }
 }
 
+pub mod aliases;
 pub mod capability;
 pub mod constraints;
 pub mod evaluate;

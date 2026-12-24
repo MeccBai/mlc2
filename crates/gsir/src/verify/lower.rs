@@ -1,29 +1,19 @@
-//! Operations which still carry syntax share the same lexical scope and
-//! control-flow graph as instructions emitted directly by the GSIR binder.
+//! Structured statements and expression-local syntax share flow and pattern checks.
 use super::*;
 
 impl<H: Host> Verifier<'_, H> {
-    fn block(&mut self, scope: &TempScope) -> Ty<H> {
-        let mut result = None;
-        for (stmt, span) in &scope.statements {
-            let value = self.lower(stmt, *span);
-            if matches!(stmt, TempStmt::Tail(_) | TempStmt::Yield(_)) {
-                result = value;
-            }
-        }
-        result
-    }
-
     fn arm(
         &mut self,
-        scope: &TempScope,
+        scope: &Block,
         binding: Option<(&Spanned<String>, Ty<H>)>,
     ) -> (Option<usize>, Ty<H>) {
         self.flow.begin(Region::Branch);
         if let Some((name, ty)) = binding {
             self.local(&name.0, ty, name.1);
         }
-        let result = self.block(scope);
+        let result = scope
+            .interpret(self)
+            .and_then(|body| body.last().copied().flatten());
         (self.flow.end(), result)
     }
 
@@ -92,190 +82,205 @@ impl<H: Host> Verifier<'_, H> {
         }
         Some(item)
     }
-    pub(super) fn lower(&mut self, stmt: &TempStmt, span: Span) -> Ty<H> {
-        use TempStmt::*;
-        match stmt {
-            Variable(var) => self.variable(var),
-            Expression(expr) => {
-                self.expr(expr, false);
+
+    fn assignment(&mut self, target: &Operand, op: Option<&Operator>, span: Span, value: &Operand) {
+        let expected = self.operand(target, false);
+        if let Some(op) = op {
+            let actual = self.operand(value, false);
+            if let Some(owner) = expected {
+                self.host.operator(owner, op, &[actual], span);
             }
-            Tail(value) | Yield(value) => return self.expr(value, true),
-            Return(value) => {
-                if let Some(expr) = value {
-                    let ty = self.expr(expr, true);
-                    self.host.compatible(self.returns, ty, expr.1);
+            return;
+        }
+        let place = self.flow.place(&target.0, self.slot_names);
+        if let Some(p) = &place {
+            self.flow.graph.project(target.1, p);
+        }
+        let actual = self.operand_as(value, true, expected);
+        self.host.compatible_operand(expected, actual, value);
+        if let Some(p) = place {
+            self.flow.graph.emit(Event::Initialize(p));
+        }
+    }
+
+    fn for_loop(
+        &mut self,
+        binding: &Spanned<String>,
+        mode: TempForBinding,
+        ty: Ty<H>,
+        at: Span,
+        scope: &Block,
+    ) {
+        let item = self.iterator_item(ty, mode, at);
+        let start = self.flow.graph.emit(Event::Join);
+        self.flow.begin(Region::Loop);
+        self.local(&binding.0, item, binding.1);
+        let _ = scope.interpret(self);
+        let exit = self.flow.end();
+        self.flow.end_loop(start, exit);
+    }
+
+    fn match_value(&mut self, ty: Ty<H>, branches: &[(Pattern, Block)], span: Span) -> Ty<H> {
+        let mut arms = Vec::new();
+        let mut default = false;
+        let mut labels = Vec::new();
+        for (pattern, scope) in branches {
+            match pattern {
+                Pattern::Default => {
+                    if default {
+                        self.error(span, "Duplicate default branch");
+                    }
+                    default = true;
+                }
+                Pattern::Expression(expr) => {
+                    let pattern = self.operand(expr, false);
+                    self.host.compatible(ty, pattern, expr.1);
+                    if let Expr::Path(p) = &expr.0
+                        && let Some(label) = self.host.enum_label(p)
+                    {
+                        labels.push(label);
+                    }
+                }
+            }
+            arms.push(self.arm(scope, None));
+        }
+        if !default
+            && let Some(t) = ty.filter(|t| !self.host.empty(*t))
+            && labels.len() == branches.len()
+            && self.host.missing_enum_label(t, &labels)
+        {
+            self.error(span, "Enum match must be exhaustive");
+        }
+        self.merge_arms(arms, span)
+    }
+
+    fn match_variant(
+        &mut self,
+        binding: &Spanned<String>,
+        ty: Ty<H>,
+        branches: &[(Option<Spanned<TempType>>, Block)],
+        span: Span,
+    ) -> Ty<H> {
+        let mut reference = None;
+        let count = ty.filter(|t| !self.host.empty(*t)).and_then(|ty| {
+            let owner = match self.host.shape(ty) {
+                Shape::Reference { base, mutable, .. } => {
+                    reference = Some(mutable);
+                    base
+                }
+                _ => ty,
+            };
+            self.host.variant_count(owner)
+        });
+        let mut arms = Vec::new();
+        let mut default = false;
+        let mut seen = HashSet::new();
+        for (candidate, scope) in branches {
+            let local = if let Some((pattern, at)) = candidate {
+                let mut ty = self.host.resolve(pattern);
+                if let Some(t) = ty {
+                    if !seen.insert(t) {
+                        self.error(*at, "Duplicate union match branch");
+                    }
+                    if let Some(mutable) = reference {
+                        ty = Some(self.host.make_ref(t, mutable));
+                    }
+                }
+                Some((binding, ty))
+            } else {
+                if default {
+                    self.error(span, "Duplicate default branch");
+                }
+                default = true;
+                None
+            };
+            arms.push(self.arm(scope, local));
+        }
+        if !default && count.is_some_and(|n| n > branches.len()) {
+            self.error(span, "Union match must be exhaustive");
+        }
+        self.merge_arms(arms, span)
+    }
+
+    fn environment(&mut self, bindings: &[EnvBinding], scope: &Block) -> Ty<H> {
+        for entry in bindings {
+            self.operand(&entry.value, true);
+        }
+        let (exit, result) = self.arm(scope, None);
+        self.flow.graph.tail = exit;
+        result
+    }
+
+    fn loop_control(&mut self, is_break: bool, span: Span) {
+        if !self.flow.loop_exit(is_break) {
+            self.error(span, "Loop control outside loop");
+        }
+    }
+
+    pub(super) fn operation(&mut self, op: &Operation, span: Span) -> Ty<H> {
+        match op {
+            Operation::Declare { variable, slot } => {
+                if matches!(
+                    variable.value_type,
+                    mlc_syntax::language::ValueType::Constant
+                ) {
+                    self.host.constant_slot(*slot);
+                }
+                self.variable(variable);
+            }
+            Operation::Return(value) => {
+                if let Some(value) = value {
+                    let actual = self.operand_as(value, true, self.returns);
+                    self.host.compatible_operand(self.returns, actual, value);
+                } else if let Some(expected) = self.returns {
+                    self.host.check_bare_return(expected, span);
                 }
                 self.flow.graph.tail = None;
             }
-            Assignment { target, value } => {
-                let expected = self.expr(target, false);
-                let place = self.flow.place(&target.0);
-                if let Some(p) = &place {
-                    self.flow.graph.project(target.1, p);
+            Operation::Evaluate(value) => {
+                self.operand(value, false);
+            }
+            Operation::Tail(value) => return self.operand(value, true),
+            Operation::Yield(value) => {
+                let actual = self.operand_as(value, true, self.result);
+                self.host.compatible_operand(self.result, actual, value);
+                if self.result.is_none() {
+                    self.result = actual.filter(|&t| !self.host.empty(t));
                 }
-                let actual = self.expr(value, true);
-                self.host.compatible(expected, actual, value.1);
-                if let Some(p) = place {
-                    self.flow.graph.emit(Event::Initialize(p));
-                }
+                return self.result;
             }
-            CompoundAssignment { target, op, value } => {
-                self.expr(
-                    &(
-                        TempExpr::Binary {
-                            operands: vec![target.clone(), value.clone()],
-                            operators: vec![op.clone()],
-                        },
-                        span,
-                    ),
-                    false,
-                );
+            Operation::Assign { target, op, value } => {
+                self.assignment(target, op.as_ref(), span, value)
             }
-            If {
-                condition,
-                then_scope,
-                else_scope,
-            } => {
-                let ty = self.expr(condition, false);
-                self.host.boolean(ty, condition.1);
-                let yes = self.arm(then_scope, None);
-                let no = match else_scope {
-                    Some(scope) => self.arm(scope, None),
-                    None => (self.flow.graph.tail, None),
-                };
-                return self.merge_arms(vec![yes, no], span);
-            }
-            While { condition, scope } => {
-                let start = self.flow.graph.emit(Event::Join);
-                let ty = self.expr(condition, false);
-                self.host.boolean(ty, condition.1);
-                self.flow.begin(Region::Loop);
-                self.block(scope);
-                let exit = self.flow.end();
-                self.flow.end_loop(start, exit);
-            }
-            For {
+            Operation::For {
                 binding,
                 mode,
                 iterator,
-                scope,
+                body,
+                ..
             } => {
-                let ty = self.expr(iterator, true);
-                let item = self.iterator_item(ty, *mode, iterator.1);
-                let start = self.flow.graph.emit(Event::Join);
-                self.flow.begin(Region::Loop);
-                self.local(&binding.0, item, binding.1);
-                self.block(scope);
-                let exit = self.flow.end();
-                self.flow.end_loop(start, exit);
+                let ty = self.operand(iterator, true);
+                self.for_loop(binding, *mode, ty, iterator.1, body);
             }
-            Match { value, branches } => {
-                let ty = self.expr(value, false);
-                let mut arms = Vec::new();
-                let mut default = false;
-                let mut labels = Vec::new();
-                for (pattern, scope) in branches {
-                    match pattern {
-                        TempMatchPattern::Default => {
-                            if default {
-                                self.error(span, "Duplicate default branch");
-                            }
-                            default = true;
-                        }
-                        TempMatchPattern::Expression(expr) => {
-                            let pattern = self.expr(expr, false);
-                            self.host.compatible(ty, pattern, expr.1);
-                            if let TempExpr::Path(p) = &expr.0
-                                && let Some(label) = self.host.enum_label(p)
-                            {
-                                labels.push(label);
-                            }
-                        }
-                    }
-                    arms.push(self.arm(scope, None));
-                }
-                if !default
-                    && let Some(t) = ty.filter(|t| !self.host.empty(*t))
-                    && labels.len() == branches.len()
-                    && self.host.missing_enum_label(t, &labels)
-                {
-                    self.error(span, "Enum match must be exhaustive");
-                }
-                return self.merge_arms(arms, span);
+            Operation::Match { value, branches } => {
+                let ty = self.operand(value, false);
+                return self.match_value(ty, branches, span);
             }
-            VariantMatch {
+            Operation::VariantMatch {
                 binding,
                 value,
                 branches,
+                ..
             } => {
-                let ty = self.expr(value, true);
-                let mut reference = None;
-                let count = ty.filter(|t| !self.host.empty(*t)).and_then(|ty| {
-                    let owner = match self.host.shape(ty) {
-                        Shape::Reference { base, mutable, .. } => {
-                            reference = Some(mutable);
-                            base
-                        }
-                        _ => ty,
-                    };
-                    self.host.variant_count(owner)
-                });
-                let mut arms = Vec::new();
-                let mut default = false;
-                let mut seen = HashSet::new();
-                for (candidate, scope) in branches {
-                    let local = if let Some((pattern, at)) = candidate {
-                        let mut ty = self.host.resolve(pattern);
-                        if let Some(t) = ty {
-                            if !seen.insert(t) {
-                                self.error(*at, "Duplicate union match branch");
-                            }
-                            if let Some(mutable) = reference {
-                                ty = Some(self.host.make_ref(t, mutable));
-                            }
-                        }
-                        Some((binding, ty))
-                    } else {
-                        if default {
-                            self.error(span, "Duplicate default branch");
-                        }
-                        default = true;
-                        None
-                    };
-                    arms.push(self.arm(scope, local));
-                }
-                if !default && count.is_some_and(|n| n > branches.len()) {
-                    self.error(span, "Union match must be exhaustive");
-                }
-                return self.merge_arms(arms, span);
+                let ty = self.operand(value, true);
+                return self.match_variant(binding, ty, branches, span);
             }
-            Environment { bindings, scope } => {
-                for entry in bindings {
-                    self.expr(&entry.value, true);
-                }
-                let (exit, result) = self.arm(scope, None);
-                self.flow.graph.tail = exit;
-                return result;
+            Operation::Environment { bindings, body } => {
+                return self.environment(bindings, body);
             }
-            Anonymous(scope) => {
-                let (exit, result) = self.arm(scope, None);
-                self.flow.graph.tail = exit;
-                return result;
+            Operation::Break | Operation::Continue => {
+                self.loop_control(matches!(op, Operation::Break), span)
             }
-            Break | Continue => {
-                if !self.flow.loop_exit(matches!(stmt, Break)) {
-                    self.error(span, "Loop control outside loop");
-                }
-            }
-            // Compile-time branches must only visit the selected expansion.
-            StaticIf { .. }
-            | StaticMatch { .. }
-            | MacroSelect { .. }
-            | MacroContain { .. }
-            | MacroPanic(_)
-            | Precheck { .. }
-            | MacroAssert(_)
-            | MacroFor { .. } => {}
         }
         None
     }

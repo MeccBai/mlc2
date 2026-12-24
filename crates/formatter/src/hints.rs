@@ -206,8 +206,10 @@ impl<'a> Hints<'a> {
                 self.generics(parameters);
                 self.ty(target);
                 for (item, _) in requirements {
-                    if let TempConstraints::Interface(method) = item {
-                        self.interface(method);
+                    match item {
+                        TempConstraints::Interface(method) => self.interface(method),
+                        TempConstraints::Alias(_, target) => self.ty(target),
+                        _ => {}
                     }
                 }
             }

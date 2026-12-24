@@ -6,7 +6,7 @@ use crate::constant_eval::check_integer_range;
 
 pub(super) fn resolve_binary(
     config: &mut Config,
-    operands: Vec<Spanned<TempExpr>>,
+    operands: Vec<crate::Input<'_>>,
     operators: Vec<Operator>,
     span: Span,
     symbols: &mut dyn Resolution,
@@ -40,7 +40,7 @@ pub(super) fn resolve_native(
 
 pub(super) fn compound_rhs(
     config: &mut Config,
-    value: Spanned<TempExpr>,
+    value: crate::Input<'_>,
     target: TypeIndex,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
@@ -64,7 +64,7 @@ impl Host<CompilerModel, CompilerTypes> for Scope<'_> {
     fn resolve(
         &mut self,
         config: &mut Config,
-        expr: Spanned<TempExpr>,
+        expr: crate::Input<'_>,
     ) -> Result<ResolvedOperand, ElirError> {
         resolve(config, expr, self.symbols, self.context)
     }

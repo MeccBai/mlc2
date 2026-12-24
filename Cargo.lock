@@ -836,6 +836,7 @@ dependencies = [
  "mlc_diagnostic",
  "mlc_elir",
  "mlc_eval",
+ "mlc_gsir",
  "mlc_manifest",
  "mlc_symbols",
  "mlc_syntax",
@@ -917,6 +918,7 @@ dependencies = [
 name = "mlc_semantic"
 version = "0.5.3"
 dependencies = [
+ "mlc_builtin",
  "mlc_context",
  "mlc_core",
  "mlc_diagnostic",

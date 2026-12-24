@@ -14,6 +14,7 @@ pub trait Environment<Id: Identity> {
     fn declaration(&self, id: Id) -> &Declaration<Id>;
     fn find(&self, path: &TempPath) -> Option<Id>;
     fn predicate(&self, path: &TempPath) -> Option<&'static str>;
+    fn is_return_projection(&self, path: &TempPath) -> bool;
 
     fn in_scope(
         &mut self,
@@ -117,7 +118,8 @@ pub fn bind<Id: Identity>(
 }
 
 type Names = HashMap<String, String>;
-fn symbol(t: &TempType, names: &Names) -> String {
+fn symbol<Id: Identity>(t: &TempType, names: &Names, s: &dyn Environment<Id>) -> String {
+    let nested = |t| symbol(t, names, s);
     match t {
         TempType::Path(p) if !p.segments.is_empty() => {
             let mut path = p.segments.clone();
@@ -126,23 +128,26 @@ fn symbol(t: &TempType, names: &Names) -> String {
             }
             path.join("::")
         }
-        TempType::Projection(base, name) => format!("{}::{name}", symbol(&base.0, names)),
+        TempType::Projection(base, name) => format!("{}::{name}", nested(&base.0)),
         TempType::Reference { inner, mutable } => format!(
             "${}{}",
             if *mutable { "mut " } else { "" },
-            symbol(&inner.0, names)
+            nested(&inner.0)
         ),
-        TempType::Resource { inner } => format!("res<{}>", symbol(&inner.0, names)),
+        TempType::Resource { inner } => format!("res<{}>", nested(&inner.0)),
+        TempType::Generic { base, args } if args.len() == 1 && s.is_return_projection(base) => {
+            format!("{}::{CALL_RESULT}", nested(&args[0].0))
+        }
         TempType::Generic { base, args } => format!(
             "{}<{}>",
             base.segments.join("::"),
             args.iter()
-                .map(|a| symbol(&a.0, names))
+                .map(|a| nested(&a.0))
                 .collect::<Vec<_>>()
                 .join(",")
         ),
-        TempType::Array { element, length } => format!("[{}:{length}]", symbol(&element.0, names)),
-        TempType::Associated(slot, inner) => format!("'{} {}", slot, symbol(&inner.0, names)),
+        TempType::Array { element, length } => format!("[{}:{length}]", nested(&element.0)),
+        TempType::Associated(slot, inner) => format!("'{} {}", slot, nested(&inner.0)),
         _ => t.dump(),
     }
 }
@@ -208,7 +213,7 @@ fn collect<Id: Identity>(
             let raw_args = args;
             let mut args = args
                 .iter()
-                .map(|(t, _)| symbol(t, names))
+                .map(|(t, _)| symbol(t, names, s))
                 .collect::<Vec<_>>();
             match lookup(s, path, args.len())? {
                 Target::Generic(id) => {
@@ -224,7 +229,11 @@ fn collect<Id: Identity>(
         Expr::Equal(a, b) => {
             ensure_projection(&a.0, names, available)?;
             ensure_projection(&b.0, names, available)?;
-            Proof::Atom(Fact::new(symbol(&a.0, names), "==", symbol(&b.0, names)))
+            Proof::Atom(Fact::new(
+                symbol(&a.0, names, s),
+                "==",
+                symbol(&b.0, names, s),
+            ))
         }
         Expr::All {
             source,
@@ -237,11 +246,30 @@ fn collect<Id: Identity>(
                 Target::Generic(id) => Some(id),
                 Target::Predicate(_) => None,
             };
-            Proof::Atom(Fact::new(
-                symbol(&source.0, names),
+            let owner = symbol(&source.0, names, s);
+            let requirement = Proof::Atom(Fact::new(
+                owner.clone(),
                 if *members { "all members" } else { "all" },
-                format!("{id:?}:{}", symbol(&predicate.0, names)),
-            ))
+                format!("{id:?}:{}", symbol(&predicate.0, names, s)),
+            ));
+            // all(P, C) guarantees exactly the associated names common to every
+            // branch of C on each element. Do not grant methods of an element
+            // to the pack, or project constraints on members_of onto the owner.
+            let Some(id) = id.filter(|_| !members) else {
+                return Ok(requirement);
+            };
+            let element = format!("{owner}::#element");
+            let inputs = std::iter::once(element.clone())
+                .chain(args.iter().map(|(ty, _)| symbol(ty, names, s)))
+                .collect();
+            let (guaranteed, _) = describe(s, id, inputs, active)?.facts()?;
+            let mut proofs = vec![requirement];
+            for fact in guaranteed {
+                if fact.target == element && fact.key.starts_with("using ") {
+                    proofs.push(Proof::Atom(Fact::new(owner.clone(), fact.key, "")));
+                }
+            }
+            Proof::All(proofs)
         }
         Expr::Interface {
             target,
@@ -249,7 +277,7 @@ fn collect<Id: Identity>(
             requirements,
         } => {
             ensure_projection(&target.0, names, available)?;
-            let owner = symbol(&target.0, names);
+            let owner = symbol(&target.0, names, s);
             let mut context = names.clone();
             context.insert("Self".into(), owner.clone());
             for (i, p) in parameters.iter().enumerate() {
@@ -269,6 +297,20 @@ fn collect<Id: Identity>(
             let mut scope = available.to_vec();
             for (rule, _) in requirements {
                 let fact = match rule {
+                    TempConstraints::Alias(_, rhs) => {
+                        for path in crate::aliases::projections(&rhs.0) {
+                            let Some(mut root) = context.get(&path.segments[0]).cloned() else {
+                                continue;
+                            };
+                            for member in &path.segments[1..] {
+                                let fact = Fact::new(root.clone(), format!("using {member}"), "");
+                                scope.push(fact.clone());
+                                facts.push(Proof::Atom(fact));
+                                root = format!("{root}::{member}");
+                            }
+                        }
+                        continue;
+                    }
                     TempConstraints::Using(name) => {
                         context.insert(name.clone(), format!("{owner}::{name}"));
                         aliases.push(name.clone());
@@ -297,12 +339,12 @@ fn collect<Id: Identity>(
                         for p in &m.params {
                             let ty = &p.ty.as_ref().ok_or("missing interface parameter type")?.0;
                             ensure_projection(ty, &context, &scope)?;
-                            params.push(symbol(ty, &context));
+                            params.push(symbol(ty, &context, s));
                         }
                         if let Some((ty, _)) = &m.return_type {
                             ensure_projection(ty, &context, &scope)?
                         }
-                        let result = m.return_type.as_ref().map(|t| symbol(&t.0, &context));
+                        let result = m.return_type.as_ref().map(|t| symbol(&t.0, &context, s));
                         let mut fact = Fact::new(
                             owner.clone(),
                             method_key(m),

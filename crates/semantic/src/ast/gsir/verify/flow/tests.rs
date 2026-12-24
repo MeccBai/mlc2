@@ -23,6 +23,30 @@ fn check(src: &str, expected: Option<&str>) {
 }
 
 #[test]
+fn bare_return_requires_a_value_in_unused_nonvoid_templates() {
+    for source in [
+        "func<T> probe(x:T)->T {return;}",
+        "unit Writer {} Writer::func<K> kind(x:K)->u8 {return;}",
+        "export union Maybe<T> = T | bool; api Maybe<T>::func unwrap('self)->'T {return;}",
+        "func<const N:u64> probe()->u64 {if true {return;} return N;}",
+    ] {
+        check(source, Some("ReturnValueRequired"));
+    }
+}
+
+#[test]
+fn bare_return_preserves_void_and_dependent_callable_returns() {
+    check("func<T> probe(x:T) {return;}", None);
+    check("func done() {} func<T> probe(x:T) {return done();}", None);
+    check(
+        "import std::meta;
+         generic Invoke(F,R) = interface F {#[operator(Call)]# func invoke($self)->R;};
+         func<F:Invoke<std::meta::return_of<F>>> probe(f:F)->std::meta::return_of<F> {return;}",
+        None,
+    );
+}
+
+#[test]
 fn moves_only_meet_at_reachable_joins() {
     check(
         "func<T> choose(x:T,b:bool)->T {if b {return x;}return x;}",
@@ -153,5 +177,71 @@ fn propagation_substitutes_nested_success_types() {
             return item;
         }",
         Some("requires method `not_present`"),
+    );
+}
+
+#[test]
+fn propagation_checks_the_failure_type_before_instantiation() {
+    let decl = "unit End{}; union Step<V,E> = V ? E;";
+    for (out, expected) in [
+        ("Step<bool,End>", None),
+        ("Step<bool,i32>", Some("must exactly match")),
+        ("bool", Some("requires a propagation union")),
+    ] {
+        check(
+            &format!("{decl} func<T> probe(input:Step<T,End>)->{out}{{val v=input?;return true;}}"),
+            expected,
+        );
+    }
+    check(
+        "func<T> probe(input:i32)->i32{ return input?; }",
+        Some("requires a union or enum"),
+    );
+}
+
+#[test]
+fn nested_value_scopes_restore_the_enclosing_type() {
+    check(
+        "func<T> probe(b:bool,x:T)->T {return if b { val y=if b {1} else {2}; x } else {x};}",
+        None,
+    );
+    check(
+        "func<T> probe(b:bool,x:T)->T {return if b { val y=if b {1} else {2}; x } else {false};}",
+        Some("Expected"),
+    );
+}
+#[test]
+fn unused_signatures_preserve_nested_type_identity() {
+    for (ty, other) in [
+        ("[T:2]", "[U:2]"),
+        ("[T:2]", "[T:3]"),
+        ("Box<T>", "Box<U>"),
+        ("Box<[T:2]>", "Box<[U:2]>"),
+    ] {
+        check(
+            &format!(
+                "unit Box<V>{{pub value:V;}} func<T,U> probe(input:{ty})->{other}{{return input;}}"
+            ),
+            Some("Expected"),
+        );
+    }
+    check(
+        "unit Box<V>{pub value:V;} func<T> probe(input:Box<[T:2]>)->Box<[T:2]>{return input;}",
+        None,
+    );
+}
+#[test]
+fn function_addresses_preserve_parameter_and_return_types() {
+    for (arg, expected) in [("1", None), ("true", Some("Expected"))] {
+        check(
+            &format!(
+                "func even(i:i32)->bool{{return true;}} func<T> probe(){{val f=function_get(even);if f({arg}) {{}}}}"
+            ),
+            expected,
+        );
+    }
+    check(
+        "func id(i:i32)->i32{return i;} func<T> probe(){val f=function_get(id);if f(1){}}",
+        Some("Expected"),
     );
 }

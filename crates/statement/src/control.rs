@@ -8,7 +8,7 @@ use crate::ast::{
     types::{self, CompileType},
 };
 use mlc_diagnostic::error::{CompileError, IllegalUseError};
-use mlc_syntax::parser::out::{Span, Spanned, TempExpr, TempMatchPattern, TempScope};
+use mlc_syntax::parser::out::{Span, Spanned, TempExpr, TempScope};
 
 pub(super) fn child_context(
     context: Option<&dyn StatementView>,
@@ -118,10 +118,10 @@ impl super::StatementBuilder {
         })
     }
 
-    pub(super) fn create_match(
+    pub fn create_match<B: super::StatementBody>(
         config: &mut Config,
-        prototype: Spanned<TempExpr>,
-        branches: Vec<(TempMatchPattern, TempScope)>,
+        prototype: mlc_expression::Input<'_>,
+        branches: Vec<(Option<mlc_expression::Input<'_>>, B)>,
         symbols: &mut dyn Resolution,
         context: Option<&dyn StatementView>,
     ) -> Statement {
@@ -166,7 +166,7 @@ impl super::StatementBuilder {
         let mut parsed = Vec::new();
         for (pattern, scope) in branches {
             let pattern = match pattern {
-                TempMatchPattern::Default => {
+                None => {
                     if default_seen {
                         config.submit_error(
                             CompileError::IllegalUse(IllegalUseError::DuplicateDefaultBranch),
@@ -177,7 +177,7 @@ impl super::StatementBuilder {
                     default_seen = true;
                     None
                 }
-                TempMatchPattern::Expression(prototype) => {
+                Some(prototype) => {
                     let span = prototype.1;
                     let pattern =
                         match ast::linear::build::resolve(config, prototype, symbols, context) {
@@ -197,9 +197,8 @@ impl super::StatementBuilder {
                     Some((pattern, span))
                 }
             };
-            let body = Self::parse_scope(
+            let body = scope.lower(
                 config,
-                scope,
                 symbols,
                 &mut child_context(context, crate::ast::symbols::SupperScopeType::Match),
             );

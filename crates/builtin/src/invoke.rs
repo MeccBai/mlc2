@@ -36,6 +36,14 @@ pub fn accepts_types(def: &BuiltinDefinition, count: usize) -> bool {
         || (count == 0 && matches!(def.kind, Builtin::UnsafeCreate | Builtin::UnsafeDelete))
 }
 
+/// Bit operations reinterpret every base scalar at the common operand width.
+pub fn bit_arguments<'a>(mut args: impl Iterator<Item = Option<&'a mlc_core::BaseType>>) -> bool {
+    let Some(Some(first)) = args.next() else {
+        return false;
+    };
+    args.all(|base| base.is_some_and(|b| b.bits() == first.bits()))
+}
+
 pub trait Host<M: Model> {
     fn types(&self) -> &dyn Lookup<M>;
     fn base(&self, kind: DataType, bits: usize, signed: bool) -> M::TypeIndex;

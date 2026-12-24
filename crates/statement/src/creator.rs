@@ -7,7 +7,8 @@ use crate::ast::linear::{ConstantData, build};
 use crate::ast::symbols::{Resolution, StatementContext};
 use crate::ast::types;
 use mlc_diagnostic::error::{CompileError, IllegalUseError};
-use mlc_syntax::parser::out::{Spanned, TempStmt};
+use mlc_expression::{Input, syntax};
+use mlc_syntax::parser::out::{Span, Spanned, TempMatchPattern, TempStmt};
 
 impl super::StatementBuilder {
     fn reject_check(span: mlc_syntax::lexer::Span) -> Statement {
@@ -275,6 +276,57 @@ impl super::StatementBuilder {
         (statements, tail)
     }
 
+    pub fn create_variable(
+        config: &mut Config,
+        temp_var: super::variable::Variable<'_>,
+        symbols: &mut dyn Resolution,
+        context: Option<&mut dyn StatementScope>,
+    ) -> Statement {
+        let view = context.as_deref().map(|c| c as &dyn StatementView);
+        let span = temp_var.name_span;
+        let name = temp_var.name.clone();
+        let Some(declaration) = super::variable::declare(config, temp_var, symbols, view) else {
+            if let Some(context) = context {
+                context.remember_failed_binding(name, span);
+            }
+            return Statement::Poison;
+        };
+        if let Some(context) = context {
+            if !context.declare(config, declaration.binding.clone(), span) {
+                return Statement::Poison;
+            }
+        }
+        Self::declare_operand(declaration.binding, declaration.initializer)
+    }
+
+    pub fn create_loop_exit(
+        config: &mut Config,
+        is_break: bool,
+        context: Option<&dyn StatementView>,
+        span: Span,
+    ) -> Statement {
+        if context.and_then(|c| c.loop_scope()).is_none() {
+            config.submit_error(
+                CompileError::IllegalUse(IllegalUseError::LoopControlOutsideLoop),
+                span,
+            );
+            Statement::Poison
+        } else if is_break {
+            Statement::Break
+        } else {
+            Statement::Continue
+        }
+    }
+
+    pub fn create_yield(
+        config: &mut Config,
+        expr: Input<'_>,
+        symbols: &mut dyn Resolution,
+        context: Option<&dyn StatementView>,
+    ) -> Statement {
+        build::control::initialize(config, expr, symbols, context.unwrap())
+    }
+
     fn create(
         config: &mut Config,
         prototype: Spanned<TempStmt>,
@@ -350,56 +402,24 @@ impl super::StatementBuilder {
                     Some(context),
                 )
             }
-            TempStmt::CompoundAssignment { target, op, value } => {
-                let mut child = StatementContext::fork_from(view);
-                child.push_frame();
-                let (binding, target) =
-                    match super::compound::lower(config, target, symbols, &mut child, span) {
-                        Ok(binding) => binding,
-                        Err(error) => return Statement::LoweringError(error),
-                    };
-                let assignment = Self::create_assignment(
-                    config,
-                    target,
-                    value,
-                    symbols,
-                    Some(&child),
-                    span,
-                    Some(op),
-                );
-                let statements = if config.statement_locations() {
-                    vec![
-                        Statement::SourcePosition(span),
-                        binding,
-                        Statement::SourcePosition(span),
-                        assignment,
-                    ]
-                } else {
-                    vec![binding, assignment]
-                };
-                Statement::AnonymousBlock(super::AnonymousBlock { statements })
-            }
+            TempStmt::CompoundAssignment { target, op, value } => Self::create_assignment(
+                config,
+                syntax(target),
+                syntax(value),
+                symbols,
+                view,
+                span,
+                Some(op),
+            ),
             TempStmt::VariantMatch {
                 binding,
                 value,
                 branches,
-            } => Self::create_variant_match(config, binding, value, branches, symbols, view),
+            } => {
+                Self::create_variant_match(config, binding, syntax(value), branches, symbols, view)
+            }
             TempStmt::Variable(temp_var) => {
-                let span = temp_var.name_span;
-                let name = temp_var.name.clone();
-                let Some(declaration) = super::variable::declare(config, temp_var, symbols, view)
-                else {
-                    if let Some(context) = context {
-                        context.remember_failed_binding(name, span);
-                    }
-                    return Statement::Poison;
-                };
-                if let Some(context) = context {
-                    if !context.declare(config, declaration.binding.clone(), span) {
-                        return Statement::Poison;
-                    }
-                }
-                Self::declare_operand(declaration.binding, declaration.initializer)
+                Self::create_variable(config, temp_var.into(), symbols, context)
             }
             TempStmt::MacroFor { .. }
             | TempStmt::MacroAssert(_)
@@ -412,12 +432,16 @@ impl super::StatementBuilder {
                 );
                 Statement::Poison
             }
-            TempStmt::Assignment { target, value } => {
-                Self::create_assignment(config, target, value, symbols, view, span, None)
-            }
-            TempStmt::Yield(expr) => {
-                build::control::initialize(config, expr, symbols, view.unwrap())
-            }
+            TempStmt::Assignment { target, value } => Self::create_assignment(
+                config,
+                syntax(target),
+                syntax(value),
+                symbols,
+                view,
+                span,
+                None,
+            ),
+            TempStmt::Yield(expr) => Self::create_yield(config, syntax(expr), symbols, view),
             TempStmt::Tail(expr) | TempStmt::Expression(expr) => {
                 match crate::ast::linear::build::evaluate(config, expr, symbols, view) {
                     Ok(input) => Statement::Evaluate(input),
@@ -437,7 +461,9 @@ impl super::StatementBuilder {
                 statements.push(Self::reject_check(span));
                 Statement::AnonymousBlock(super::AnonymousBlock { statements })
             }
-            TempStmt::Return(expr) => Self::create_return(config, expr, symbols, view, span),
+            TempStmt::Return(expr) => {
+                Self::create_return(config, expr.map(syntax), symbols, view, span)
+            }
             TempStmt::If {
                 condition,
                 then_scope,
@@ -447,15 +473,36 @@ impl super::StatementBuilder {
                 Self::create_while(config, condition, scope, symbols, view)
             }
             TempStmt::Match { value, branches } => {
-                Self::create_match(config, value, branches, symbols, view)
+                let branches = branches
+                    .into_iter()
+                    .map(|(pattern, block)| {
+                        let value = match pattern {
+                            TempMatchPattern::Default => None,
+                            TempMatchPattern::Expression(expr) => Some(syntax(expr)),
+                        };
+                        (value, block)
+                    })
+                    .collect();
+                Self::create_match(config, syntax(value), branches, symbols, view)
             }
             TempStmt::For {
                 binding,
                 mode,
                 iterator,
                 scope,
-            } => Self::create_for(config, binding, mode, iterator, scope, symbols, view),
+            } => Self::create_for(
+                config,
+                binding,
+                mode,
+                syntax(iterator),
+                scope,
+                symbols,
+                view,
+            ),
             TempStmt::Environment { bindings, scope } => {
+                let bindings = bindings
+                    .into_iter()
+                    .map(|b| ((b.name, b.name_span), syntax(b.value)));
                 super::environment::build(config, bindings, scope, symbols, view, span)
             }
             TempStmt::Anonymous(scope) => {
@@ -466,21 +513,7 @@ impl super::StatementBuilder {
                 })
             }
             TempStmt::Break | TempStmt::Continue => {
-                if context
-                    .as_deref()
-                    .and_then(|context| context.loop_scope())
-                    .is_none()
-                {
-                    config.submit_error(
-                        CompileError::IllegalUse(IllegalUseError::LoopControlOutsideLoop),
-                        span,
-                    );
-                    Statement::Poison
-                } else if matches!(stmt, TempStmt::Break) {
-                    Statement::Break
-                } else {
-                    Statement::Continue
-                }
+                Self::create_loop_exit(config, matches!(stmt, TempStmt::Break), view, span)
             }
         }
     }

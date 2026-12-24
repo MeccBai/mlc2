@@ -27,7 +27,11 @@ where
         });
     let alias = keyword(Token::Using)
         .ignore_then(spanned_ident())
-        .map(|(name, _)| TempConstraints::Using(name));
+        .then(operator(Token::Assign).ignore_then(type_parser()).or_not())
+        .map(|((name, _), target)| match target {
+            Some(ty) => TempConstraints::Alias(name, ty),
+            None => TempConstraints::Using(name),
+        });
     let requirements = alias
         .or(method)
         .then_ignore(keyword(Token::Semicolon))

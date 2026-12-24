@@ -22,6 +22,65 @@ fn analyze(source: &str) -> AnalyzedAst {
 }
 
 #[test]
+fn spreads_resolve_fixed_names_but_defer_member_selection() {
+    for (expr, error) in [
+        (
+            "absent(x.std::meta::replace(field.name))",
+            Some(ResolveError::UnknownFunction),
+        ),
+        (
+            "identity(absent(x.std::meta::replace(field.name)))",
+            Some(ResolveError::UnknownFunction),
+        ),
+        (
+            "identity(missing.std::meta::replace(field.name))",
+            Some(ResolveError::UnknownVariable),
+        ),
+        ("identity(x.std::meta::replace(field.name))", None),
+        ("x.std::meta::replace(field.name).dependent()", None),
+    ] {
+        let source = format!(
+            "import std::meta;
+             func<U> identity(value:U)->U {{return value;}}
+             func<I:std::meta::Types> transform(x:std::meta::Tuple<I>) {{
+                 val row = std::meta::Tuple<I>{{
+                     static for field in std::meta::members_of<std::meta::Tuple<I>>() {{ {expr} }}
+                 }};
+             }}"
+        );
+        let ast = analyze(&source);
+        assert_eq!(
+            ast.config.error_handle().first_error(),
+            error.map(CompileError::Resolve),
+            "{source:?}"
+        );
+        assert!(
+            ast.config.error_handle().errors.len() <= 1,
+            "{:?}",
+            ast.config.error_handle()
+        );
+    }
+}
+
+#[test]
+fn spread_width_and_move_count_depend_on_specialization() {
+    let source = "import std::meta;
+        func sink(a:i32,b:i32) {}
+        func<U> consume(x:U)->i32 {return 0;}
+        func<T,U> probe(x:U,field:i32)->U {
+            sink(static for field in std::meta::members_of<T>() { consume(x) });
+            sink(field,field);
+            return x;
+        }";
+    let ast = analyze(source);
+    assert!(
+        ast.config.error_handle().is_empty(),
+        "{:?}",
+        ast.config.error_handle()
+    );
+}
+
+#[test]
 fn symbolic_call_results_keep_nested_owners_and_parameter_identity() {
     for (binding, operation, valid) in [
         ("Box<T>::new(x)", "read", true),
@@ -208,4 +267,73 @@ fn a_function_field_forwards_a_symbolic_type_pack() {
         "{:?}",
         ast.config.error_handle()
     );
+}
+
+#[test]
+fn spread_arguments_are_checked_from_both_ends() {
+    for (body, valid) in [
+        ("sink(1,ROW,true);", true),
+        ("sink(true,ROW,true);", false),
+        ("sink(1,ROW,1);", false),
+        ("sink(1,ROW,true,ROW,true);", false),
+        ("sink(1,ROW,2,ROW,true);", true),
+        ("sink(ROW,true,ROW);", true),
+        ("std::bit::and(ROW,1);", true),
+        ("std::bit::and(ROW,\"value\");", false),
+        ("std::bit::and(1,2,ROW,3);", false),
+        ("sink(1,2,ROW,3,true);", false),
+        ("caller.call(1,ROW,true);", true),
+        ("caller.call(1,ROW,2);", false),
+        ("fp(1,ROW,true);", true),
+        ("fp(1,ROW,2);", false),
+        // The last argument may be either the ordinary value or the
+        // environment. Two fixed values require an explicit environment.
+        ("with_env(ROW,1);", true),
+        ("with_env(ROW,true);", true),
+        ("with_env(1,ROW,2);", false),
+        ("with_env(1,ROW,true);", true),
+        ("with_env(true,ROW);", false),
+    ] {
+        let source = format!(
+            "import std::meta; import std::bit;
+            generic Caller(C) = interface C {{ func call($self,a:i32,b:i32,c:bool); }};
+            func sink(a:i32,b:i32,c:bool) {{}}
+            func with_env(a:i32,env flag:bool) {{}}
+            func<T,C:Caller> probe(caller:C,fp:func(i32,i32,bool)) {{ {body} }}"
+        )
+        .replace(
+            "ROW",
+            "static for field in std::meta::members_of<T>() { 1 }",
+        );
+        let ast = analyze(&source);
+        let errors = ast.config.error_handle();
+        assert_eq!(errors.is_empty(), valid, "{source}: {errors:?}");
+    }
+}
+
+#[test]
+fn symbolic_signatures_reject_fixed_conflicts_during_forwarding() {
+    for (head, ret, valid) in [
+        ("bool", "i32", true),
+        ("i32", "i32", false),
+        ("bool", "bool", false),
+    ] {
+        let src = format!(
+            "import std::meta;
+            generic Shared(F, P:std::meta::Types)=interface F {{
+                #[operator(Call)]# func invoke($self,head:{head},args:P)->{ret};
+            }};
+            generic Exclusive(F,P:std::meta::Types)=interface F {{
+                #[operator(CallMut)]# func invoke($mut self,head:bool,args:P)->i32;
+            }};
+            func<T:Exclusive<P>,P:std::meta::Types> needs(x:T){{}}
+            func<T:Shared<P>,P:std::meta::Types> pass(x:T){{needs<T,P>(x);}}"
+        );
+        let ast = analyze(&src);
+        let errors = ast.config.error_handle();
+        assert_eq!(errors.is_empty(), valid, "{src}: {errors:?}");
+        if !valid {
+            assert!(format!("{errors:?}").contains("must satisfy"), "{errors:?}");
+        }
+    }
 }

@@ -68,7 +68,8 @@ fn local_type(
     local: &TempGenericParam,
 ) -> Result<TypeIndex, String> {
     let name = format!("$interface:{owner:?}:{declaration:?}:{:?}", local.name_span);
-    let mut parameter = GenericParameter::empty(name.clone());
+    // Keep the unique interning key separate from the source spelling.
+    let mut parameter = GenericParameter::empty(local.name.clone());
     parameter.bound = constraints::bind(c, s, local, map);
     if local.constraint.is_some() && parameter.bound.is_none() {
         return Err("Invalid local interface constraint".into());
@@ -131,18 +132,13 @@ impl Context<'_> {
             let Some(projection) = &parameter.projection else {
                 break;
             };
-            root = projection.associated_owner()?.0;
+            root = *projection.types.first()?;
         }
         let Some(m) = self
             .summary(owner)
             .and_then(|summary| summary.invocation(name, op))
         else {
-            let subject = self
-                .types
-                .iter()
-                .find(|(_, t)| self.generic(**t) == self.generic(root))
-                .map(|(n, _)| n.as_str())
-                .unwrap_or("Self");
+            let subject = self.display(owner);
             let what = op.map_or_else(
                 || format!("method `{name}`"),
                 |op| format!("operator `{op:?}`"),
@@ -167,19 +163,26 @@ impl Context<'_> {
         wanted: &capability::Method,
         args: Vec<TypeIndex>,
         span: Span,
-    ) -> Option<bool> {
+    ) -> ProofResult {
         let op = Some(&Operator::Call);
-        let have = self.summary(owner)?.invocation("", op)?;
+        let Some(have) = self.summary(owner).and_then(|s| s.invocation("", op)) else {
+            return ProofResult::Rejected;
+        };
         if !wanted.accepts_call(&have) {
-            return Some(false);
+            return ProofResult::Rejected;
         }
-        let given = self.requirement(owner, "", op, span)?;
+        let Some(given) = self.requirement(owner, "", op, span) else {
+            return ProofResult::Rejected;
+        };
         let values = std::iter::once(owner).chain(args).collect();
-        let need = self.bind_signature(owner, wanted, values, span)?;
-        if pack::unresolved(&given.params, self.s) || pack::unresolved(&need.params, self.s) {
-            return None;
-        }
-        Some(given.matches(need, |a, b| a.same_argument(b, self.s)))
+        let Some(need) = self.bind_signature(owner, wanted, values, span) else {
+            return ProofResult::Rejected;
+        };
+        given.prove(
+            need,
+            |t| self.is_spread(t),
+            |a, b| a.same_argument(b, self.s),
+        )
     }
 
     fn bind_signature(

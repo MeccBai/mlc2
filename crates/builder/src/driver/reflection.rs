@@ -479,6 +479,9 @@ impl Writer<'_> {
                             ty
                         }
                         TempConstraints::Using(name) => format!("using {name}"),
+                        TempConstraints::Alias(name, target) => {
+                            format!("using {name} = {}", self.ty(&target.0))
+                        }
                         TempConstraints::Assert(pair) => format!(
                             "generic_assert({}, {})",
                             self.ty(&pair.0.0),

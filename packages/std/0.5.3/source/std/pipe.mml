@@ -117,7 +117,10 @@ api First<I, T>::func<I:Lazy<T>> next($mut self) -> Option<T> {
     return self->source.next();
 }
 
-export unit Group<I:std::meta::Types> {
+generic Source(I) = interface I { using R = I::Item; } && Lazy(I, R);
+generic Sources(I:std::meta::Types) = all(I, Source);
+
+export unit Group<I:Sources> {
     pub using Item = Tuple<I::Item>;
     sources: Tuple<I>;
     done: bool;
@@ -135,7 +138,7 @@ export macro func group!(args: std::meta::Args) -> Group<args>
     return Group::new(std::meta::Tuple(args));
 }
 
-Group<I>::func<I:std::meta::Types> new(sources: Tuple<I>) -> Group<I> {
+Group<I>::func<I:Sources> new(sources: Tuple<I>) -> Group<I> {
     return Group<I>{sources, false};
 }
 
@@ -143,7 +146,7 @@ func<I:Lazy<T>, T> pull(source: $mut I) -> Option<T> {
     return source->next();
 }
 
-api Group<I>::func<I:std::meta::Types> next($mut self) -> Option<Tuple<I::Item>> {
+api Group<I>::func<I:Sources> next($mut self) -> Option<Tuple<I::Item>> {
     if self->done {
         return None{};
     }

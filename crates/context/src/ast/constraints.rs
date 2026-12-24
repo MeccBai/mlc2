@@ -64,9 +64,18 @@ fn is_pack(c: &Config, s: &dyn SymbolLookup, p: &TempGenericParam) -> bool {
         .as_ref()
         .is_some_and(|(path, _)| super::dispatch::builtin(c, path, s) == Some(Builtin::Types))
 }
+// Only capabilities whose subject *itself* is variadic bind a pack. A
+// callable with a trailing variadic argument still constrains one function.
+pub(super) fn pack_subject(c: &Config, s: &dyn SymbolLookup, path: &TempPath) -> bool {
+    super::dispatch::builtin(c, path, s) == Some(Builtin::Types)
+        || find(c, path, s).is_some_and(|id| {
+            let d = declaration(id, s);
+            d.variadic && d.syntax.parameters.len() == 1
+        })
+}
 pub fn declare(c: &mut Config, s: &mut dyn Resolution, items: Vec<TempGeneric>) {
     let mut ids = Vec::with_capacity(items.len());
-    for syntax in items {
+    for mut syntax in items {
         let mut errors = Vec::new();
         let variadic = gsir::validate_header(
             &syntax,
@@ -91,6 +100,10 @@ pub fn declare(c: &mut Config, s: &mut dyn Resolution, items: Vec<TempGeneric>) 
             }
         }
         let Some(variadic) = variadic else { continue };
+        if let Err((span, reason)) = mlc_gsir::aliases::expand(&mut syntax) {
+            error(c, span, reason);
+            continue;
+        }
         let exported = syntax.visibility.normal_export(c, &syntax.name_span);
         let name = c.symbol_name(&syntax.name);
         let id = s

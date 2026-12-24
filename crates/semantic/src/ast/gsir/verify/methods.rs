@@ -1,5 +1,6 @@
 //! Abstract member access uses guaranteed interface signatures only. A target
 //! may still choose a different concrete implementation in each instance.
+use super::calls::CallPlan;
 use super::*;
 use crate::ast::{arena::InterfaceIndex, symbols::resolver, types::pack};
 use crate::infer::{Bindings, generics::infer};
@@ -50,8 +51,39 @@ impl Properties for Context<'_> {
 }
 
 impl Context<'_> {
+    // Only the declared Call signature supplies evidence about return_of<F>.
+    // In particular a self-projected result is opaque, not another F.
+    pub(super) fn callable_result(&mut self, ty: TypeIndex, span: Span) -> Ty {
+        let mut current = ty;
+        let mut visited = std::collections::HashSet::new();
+        while let Some(id) = self.generic(current) {
+            let Some(projection) = self.s.get_generic(id).projection.as_ref() else {
+                break;
+            };
+            let Some(owner) = projection.callable_owner() else {
+                break;
+            };
+            if projection.args || projection.types.len() != 1 {
+                break;
+            }
+            if !visited.insert(id) {
+                return None;
+            }
+            let op = Some(&Operator::Call);
+            self.summary(owner)?.invocation("", op)?;
+            current = self.requirement(owner, "", op, span)?.result?;
+        }
+        (current != ty).then_some(current)
+    }
+
     pub(super) fn projected_summary(&self, t: TypeIndex) -> Option<&Summary> {
         let projection = self.s.get_generic(self.generic(t)?).projection.as_ref()?;
+        if !projection.args
+            && projection.types.len() == 1
+            && let Some(owner) = projection.callable_owner()
+        {
+            return self.summary(owner)?.call_result();
+        }
         let (owner, member) = projection.associated_owner()?;
         self.summary(owner)?.projected(member)
     }
@@ -82,6 +114,16 @@ impl Context<'_> {
         args: &[Ty],
         span: Span,
     ) -> Ty {
+        let plan = self.plan_known(owner, index, generic)?;
+        self.finish_call(plan, &[], args, span)
+    }
+
+    fn plan_known(
+        &mut self,
+        owner: TypeIndex,
+        index: InterfaceIndex,
+        generic: bool,
+    ) -> Option<CallPlan> {
         let method = self.s.get_interface(index, generic).clone();
         let mut bindings = Bindings::new();
         if generic
@@ -96,43 +138,80 @@ impl Context<'_> {
         {
             return None;
         }
-        self.signature_call(
-            &method.params,
-            method.environment,
-            &method.generic_map,
-            method.ret_type,
+        Some(CallPlan::Direct {
+            params: method.params,
+            environment: method.environment,
+            names: method.generic_map,
+            result: method.ret_type,
             bindings,
-            args,
-            span,
-        )
+            hints: Bindings::new(),
+        })
     }
 
     pub(super) fn method(&mut self, owner: TypeIndex, name: &str, args: &[Ty], span: Span) -> Ty {
+        let plan = self.plan_method(owner, name, args.len(), false, span)?;
+        self.finish_call(plan, &[], args, span)
+    }
+
+    pub(super) fn plan_method(
+        &mut self,
+        owner: TypeIndex,
+        name: &str,
+        count: usize,
+        receiver: bool,
+        span: Span,
+    ) -> Option<CallPlan> {
         if owner.is_empty() {
             return None;
         }
+        let owner = self.callable_result(owner, span).unwrap_or(owner);
         if self.generic(owner).is_some() {
             let sig = self.requirement(owner, name, None, span)?;
-            return self.apply_requirement(sig, None, args, span);
+            return Some(CallPlan::Requirement(sig));
         }
-        if let Some((index, generic)) = resolver::associated_candidate(owner, name, self.s) {
-            return self.known_method(owner, index, generic, args, span);
-        }
-        if let CompileType::Unit(unit) = self.s.get_type(owner).unqualified(self.s) {
-            // A declared field may still have an unresolved callable type.
-            let declaration = unit
-                .application
-                .as_ref()
-                .filter(|app| !app.concrete)
-                .map_or(unit, |app| self.s.get_generic_unit(app.template));
-            if declaration.get_member(name).is_some() {
-                let field = self.field(owner, name, span);
-                return self.indirect_call(field, args, span);
+        use crate::diagnostic::error::{CompileError, IllegalUseError, ResolveError};
+        use mlc_expression::interface::{Member, member};
+        // A pending application keeps its fields on its declaration. Callable
+        // fields shadow methods just as they do in the concrete resolver.
+        let template_field = matches!(self.s.get_type(owner).unqualified(self.s),CompileType::Unit(u)
+           if u.application.as_ref().is_some_and(|a| !a.concrete && self.s.get_generic_unit(a.template).get_member(name).is_some()));
+        let member = if template_field {
+            Some(Member::Field)
+        } else {
+            member::<crate::ast::types::CompilerTypes>(self.s, owner, name, false, false, count)
+        };
+        match member {
+            None => {
+                self.arity_error(span);
+                return None;
             }
-            use crate::diagnostic::error::{CompileError, ResolveError};
-            self.c
-                .submit_error(CompileError::Resolve(ResolveError::UnknownInterface), span);
+            Some(Member::EnumValue(ty)) => return Some(CallPlan::Value(Some(ty))),
+            Some(Member::FirstByte) => {
+                return Some(CallPlan::Value(Some(self.s.get_base(
+                    DataType::Integer,
+                    8,
+                    false,
+                ))));
+            }
+            Some(Member::Field) => {
+                let field = self.field_on(owner, name, receiver, span);
+                return Some(CallPlan::Indirect(field?));
+            }
+            Some(Member::Method) => {}
         }
+        let owner = owner.unqualified_index(self.s);
+        if let Some((index, generic)) = resolver::associated_candidate(owner, name, self.s) {
+            if !resolver::interface_accessible(self.c, self.s, index, generic, receiver) {
+                self.c.submit_error(
+                    CompileError::IllegalUse(IllegalUseError::MemberAccessViolation),
+                    span,
+                );
+                return None;
+            }
+            return self.plan_known(owner, index, generic);
+        }
+        self.c
+            .submit_error(CompileError::Resolve(ResolveError::UnknownInterface), span);
         None
     }
 
@@ -146,32 +225,45 @@ impl Context<'_> {
         if owner.is_empty() {
             return None;
         }
+        let owner = self.callable_result(owner, span).unwrap_or(owner);
         let boolean = self.s.get_base(DataType::Boolean, 8, false);
+        let numeric = |ty: TypeIndex| {
+            ty.is_integer(self.s)
+                || ty.is_float(self.s)
+                || self.summary(ty).is_some_and(Summary::numeric)
+        };
+        if (op.is_comparison()
+            || matches!(
+                op,
+                Operator::Add
+                    | Operator::Subtract
+                    | Operator::Multiply
+                    | Operator::Divide
+                    | Operator::Remainder
+                    | Operator::Negate
+            ))
+            && numeric(owner)
+        {
+            if let [Some(rhs)] = args
+                && !rhs.is_empty()
+            {
+                if !numeric(*rhs) {
+                    self.error(span, "A numeric operator requires a numeric operand");
+                    return None;
+                }
+                if !op.is_comparison()
+                    && self.generic(owner).is_none()
+                    && self.generic(*rhs).is_some()
+                {
+                    // Native integer promotion is value-sensitive. Only the
+                    // specialization knows whether the left side is constant.
+                    return None;
+                }
+            }
+            return Some(if op.is_comparison() { boolean } else { owner });
+        }
         if self.generic(owner).is_some() {
             let summary = self.summary(owner);
-            if summary.is_some_and(Summary::numeric)
-                && (op.is_comparison()
-                    || matches!(
-                        op,
-                        Operator::Add
-                            | Operator::Subtract
-                            | Operator::Multiply
-                            | Operator::Divide
-                            | Operator::Remainder
-                            | Operator::Negate
-                    ))
-            {
-                if let Some(Some(rhs)) = args.first()
-                    && !rhs.is_empty()
-                    && *rhs != owner
-                    && !(rhs.is_integer(self.s)
-                        || rhs.is_float(self.s)
-                        || self.summary(*rhs).is_some_and(Summary::numeric))
-                {
-                    self.error(span, "A numeric operator requires a numeric operand");
-                }
-                return Some(if op.is_comparison() { boolean } else { owner });
-            }
             if *op == Operator::Dereference && summary.is_some_and(|s| s.predicate("is_ref")) {
                 return None;
             }
@@ -185,14 +277,24 @@ impl Context<'_> {
             ) {
                 return self.indirect_call(Some(owner), args, span);
             }
-            let (index, generic) = crate::ast::linear::build::call_target(owner, self.s)?;
+            let Some((index, generic)) = crate::ast::linear::build::call_target(owner, self.s)
+            else {
+                self.error(span, "This value is not callable");
+                return None;
+            };
             return self.known_method(owner, index, generic, args, span);
+        }
+        if matches!(op, Operator::Index | Operator::Dereference) {
+            if crate::ast::dispatch::pointer(owner, self.s).is_some() {
+                return None;
+            }
+            return self.project_operator(owner, op, args, span);
+        }
+        if crate::ast::attribute::validate::unit_origin(owner, self.s).is_some() {
+            return self.project_operator(owner, op, args, span);
         }
         if op.is_comparison() || op.is_logical() {
             return Some(boolean);
-        }
-        if matches!(op, Operator::Index | Operator::Dereference) {
-            return self.project_operator(owner, op, args, span);
         }
         owner.is_base(self.s).then_some(owner)
     }

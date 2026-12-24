@@ -2,12 +2,12 @@ use super::{ReturnStatement, Statement};
 use crate::ast::symbols::StatementView;
 use crate::ast::{config::Config, linear::build, symbols::Resolution};
 use mlc_diagnostic::error::{CompileError, IllegalUseError};
-use mlc_syntax::parser::out::{Span, Spanned, TempExpr};
+use mlc_syntax::parser::out::Span;
 
 impl super::StatementBuilder {
-    pub(super) fn create_return(
+    pub fn create_return(
         config: &mut Config,
-        value: Option<Spanned<TempExpr>>,
+        value: Option<mlc_expression::Input<'_>>,
         symbols: &mut dyn Resolution,
         context: Option<&dyn StatementView>,
         span: Span,
@@ -35,7 +35,7 @@ impl super::StatementBuilder {
             (None, Some(expr)) => {
                 let value_span = expr.1;
                 // A forwarded void call still runs and exits the current scope.
-                if matches!(expr.0, TempExpr::Call { .. }) {
+                if expr.0.is_call() {
                     match build::resolve(config, expr, symbols, context) {
                         Ok(value) if value.ty.is_empty() => {
                             return match value.into_input(value_span) {

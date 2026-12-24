@@ -67,6 +67,18 @@ pub fn verify<M: Model, H: Host<M>>(
     let mut methods = HashMap::new();
     for (rule, _) in requirements {
         match rule {
+            TempConstraints::Alias(_, rhs) => {
+                // Check public visibility even when a nested type would otherwise
+                // resolve with same-module access.
+                for path in crate::aliases::projections(&rhs.0) {
+                    if let Some(mut ty) = host.bindings().types.get(&path.segments[0]).copied() {
+                        for member in &path.segments[1..] {
+                            ty = host.associated(ty, member)?;
+                        }
+                    }
+                }
+                host.resolve(rhs)?;
+            }
             TempConstraints::Using(name) => {
                 let ty = host.associated(owner, name)?;
                 host.bindings_mut().types.insert(name.to_owned(), ty);

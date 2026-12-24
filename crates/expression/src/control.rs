@@ -35,3 +35,15 @@ pub fn mark_branches(stmt: &mut TempStmt) {
         _ => {}
     }
 }
+
+/// Propagation forwards the failure payload without any conversion.
+pub fn same_failure(
+    a: crate::ast::TypeIndex,
+    b: crate::ast::TypeIndex,
+    symbols: &dyn crate::ast::symbols::SymbolLookup,
+) -> bool {
+    use crate::ast::ops::*;
+    a.is_immutable(symbols) == b.is_immutable(symbols)
+        && a.type_check(false, &b, symbols)
+        && b.type_check(false, &a, symbols)
+}

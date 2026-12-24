@@ -40,15 +40,15 @@ fn lookup<'a>(config: &Config, path: &TempPath, s: &'a dyn SymbolLookup) -> Opti
 pub(super) fn construct(
     config: &mut Config,
     kind: Builtin,
-    args: Vec<Spanned<TempExpr>>,
+    args: Vec<crate::Input<'_>>,
     span: Span,
     s: &mut dyn Resolution,
     cx: Option<&dyn StatementView>,
 ) -> Result<ResolvedOperand, ElirError> {
-    let Ok([(TempExpr::Path(path), at), arg]) = <[_; 2]>::try_from(args) else {
-        return Err(invalid(config, span, "expected a table and a reference"));
-    };
-    let table = lookup(config, &path, s)
+    let mut malformed = || invalid(config, span, "expected a table and a reference");
+    let [(expr, at), arg] = <[_; 2]>::try_from(args).map_err(|_| malformed())?;
+    let path = expr.path().ok_or_else(malformed)?;
+    let table = lookup(config, path, s)
         .ok_or_else(|| invalid(config, at, "unknown or inaccessible dispatch table"))?
         .clone();
     let owned = kind == Builtin::ResVPtr;
@@ -89,7 +89,7 @@ pub(super) fn member(
     config: &mut Config,
     base: ResolvedOperand,
     name: &str,
-    args: Vec<Spanned<TempExpr>>,
+    args: Vec<crate::Input<'_>>,
     span: Span,
     s: &mut dyn Resolution,
     cx: Option<&dyn StatementView>,

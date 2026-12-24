@@ -3,6 +3,24 @@ mod layout;
 mod separation;
 
 #[test]
+fn capability_alias_formats_nested_types_and_renames_uses() {
+    let source = "generic reader(t)=interface t{using result_type=Tuple<t::Item,Vec<t>>;func get($self)->result_type;}&&Copy(result_type);";
+    let output = stable(source);
+    assert!(
+        output.contains("using result_type = Tuple<t::Item, Vec<t>>;"),
+        "{output}"
+    );
+    let mut plan = RenamePlan::default();
+    plan.collect(source).unwrap();
+    plan.validate().unwrap();
+    let renamed = plan.rewrite(source).unwrap();
+    for term in ["using ResultType", "-> ResultType", "Copy(ResultType)"] {
+        assert!(renamed.contains(term), "{renamed}");
+    }
+    stable(&renamed);
+}
+
+#[test]
 fn capability_interfaces_keep_generic_delimiters_and_scoped_names() {
     let source = "generic source_type(t)=interface<output:Numeric> t{using field_type;func GetValue($self,env Scale:i32)->output;}&&all(std::meta::members_of<t>(),Display<i32>);";
     let output = stable(source);

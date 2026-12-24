@@ -248,12 +248,14 @@ pub enum TempConstraints {
         argument: Option<String>,
     },
     Interface(TempInterfaceSymbol),
+    Alias(String, Spanned<TempType>),
 }
 
 impl TempConstraints {
     pub fn dump(&self) -> String {
         match self {
             Self::Using(name) => format!("using {name};"),
+            Self::Alias(name, target) => format!("using {name} = {};", target.0.dump()),
             Self::Assert(pair) => {
                 format!("generic_assert({}, {});", pair.0.0.dump(), pair.1.0.dump())
             }

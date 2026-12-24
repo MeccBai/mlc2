@@ -1,5 +1,5 @@
 //! Type projection shared by indexing expressions and capability checking.
-use mlc_core::{Storage,Model,CompileType,DataType,Projection};
+use mlc_core::{CompileType, DataType, Model, Projection, Storage};
 pub trait Project: Model {
     fn read_only(ty: Self::TypeIndex, storage: &mut dyn Storage<Self>) -> Self::TypeIndex;
     fn dereference(ty: Self::TypeIndex, storage: &mut dyn Storage<Self>)
@@ -11,9 +11,22 @@ pub fn index_projection<M: Project>(
     base_writable: bool,
     symbols: &mut dyn Storage<M>,
 ) -> Option<Projection<M::TypeIndex>> {
-    if M::is_empty(base)
+    if M::is_empty(index)
         || !matches!(symbols.get_type(index).unqualified(symbols),CompileType::Base(b) if b.data_type()==DataType::Integer)
     {
+        return None;
+    }
+    indexed_element(base, base_writable, symbols)
+}
+
+/// An index's width and sign do not affect its element. Abstract callers can
+/// project after proving that the index is integral, without inventing a type.
+pub fn indexed_element<M: Project>(
+    base: M::TypeIndex,
+    base_writable: bool,
+    symbols: &mut dyn Storage<M>,
+) -> Option<Projection<M::TypeIndex>> {
+    if M::is_empty(base) {
         return None;
     }
     let (owner, element, writable, through_ref) = match symbols.get_type(base).unqualified(symbols)

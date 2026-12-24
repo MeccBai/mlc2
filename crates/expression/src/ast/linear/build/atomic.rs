@@ -1,9 +1,10 @@
 use super::*;
 use crate::ast::{
-    builtins::{AtomicOp, Builtin, FUNCTIONS, Order},
+    builtins::{AtomicOp, Builtin, BuiltinDefinition, Order},
     types::CompilerTypes,
 };
-use mlc_builtin::invoke::atomic::{self, Error};
+use crate::builtin::atomic_error;
+use mlc_builtin::invoke::atomic;
 
 type Argument = (ResolvedOperand, Span);
 fn order(
@@ -24,37 +25,19 @@ fn order(
 }
 pub(super) fn lower(
     config: &mut Config,
-    op: AtomicOp,
+    def: &BuiltinDefinition,
     order_type: TypeIndex,
     mut args: Vec<Argument>,
     span: Span,
     symbols: &dyn SymbolLookup,
 ) -> Result<ResolvedOperand, ElirError> {
-    let def = FUNCTIONS
-        .iter()
-        .find(|f| f.kind == Builtin::Atomic(op))
-        .unwrap();
-    if args.len() != def.arguments {
-        return Err(illegal(
-            config,
-            IllegalUseError::ArgumentCountMismatch,
-            span,
-        ));
-    }
+    let Builtin::Atomic(op) = def.kind else {
+        unreachable!()
+    };
+    debug_assert_eq!(args.len(), def.arguments);
 
-    let storage = atomic::storage::<CompilerTypes>(args[0].0.ty, symbols).map_err(|error| {
-        illegal(
-            config,
-            match error {
-                Error::InvalidReceiver => IllegalUseError::InvalidBuiltinArgument {
-                    name: def.name.into(),
-                },
-                Error::InvalidStorage => IllegalUseError::InvalidAtomic,
-                _ => unreachable!(),
-            },
-            args[0].1,
-        )
-    })?;
+    let storage = atomic::storage::<CompilerTypes>(args[0].0.ty, symbols)
+        .map_err(|error| illegal(config, atomic_error(def, error), args[0].1))?;
     let last = args.pop().unwrap();
     let at = last.1;
     let ord = order(config, order_type, last, symbols)?;
@@ -63,17 +46,8 @@ pub(super) fn lower(
     } else {
         None
     };
-    let op = atomic::instruction(op, ord, success).map_err(|error| {
-        illegal(
-            config,
-            match error {
-                Error::InvalidOrder => IllegalUseError::InvalidAtomicOrder,
-                Error::InvalidFailure => IllegalUseError::InvalidFailureOrder,
-                _ => unreachable!(),
-            },
-            at,
-        )
-    })?;
+    let op = atomic::instruction(op, ord, success)
+        .map_err(|error| illegal(config, atomic_error(def, error), at))?;
     let ty = storage.ty;
     let mut args = args.into_iter();
     let (receiver, at) = args.next().unwrap();

@@ -38,8 +38,9 @@ generic Readable(T) = interface T { using Item; func read($self)->T::Item; };
 export unit<T> Cell { pub using Item=T; pub value:Item; }
 api Cell<T>::func read($self)->T {return self->value;}
 func<I:Readable> read(c:I)->I::Item {return c.read();}
-unit<I:std::meta::Types> Batch {pub using Row=Tuple<I::Item>;pub row:Row;}
-func<I:std::meta::Types> project(row:Tuple<I::Item>)->Tuple<I::Item>{return row;}
+generic Readers(P:std::meta::Types) = all(P, Readable);
+unit<I:Readers> Batch {pub using Row=Tuple<I::Item>;pub row:Row;}
+func<I:Readers> project(row:Tuple<I::Item>)->Tuple<I::Item>{return row;}
 func main()->i32 {
     val x:Cell<i32>::Item=read(Cell<i32>{42});
     val pair=project<Cell<i32>,Cell<bool>>(Tuple<i32,bool>{x,true});

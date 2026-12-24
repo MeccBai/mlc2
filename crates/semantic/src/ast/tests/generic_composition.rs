@@ -27,13 +27,35 @@ fn associated_types_project_through_constrained_parameters_and_packs() {
          pub Cell<T>::func get(self)->T {return self.value;}
          generic Readable(T)=interface T {using Item; func get(self)->Item;};
          func<I:Readable> read(c:I)->I::Item { return c.get(); }
-         func<I:std::meta::Types> project(row:Tuple<I::Item>)->Tuple<I::Item>{return row;}
+         generic Readers(P:std::meta::Types)=all(P,Readable);
+         func<I:Readers> project(row:Tuple<I::Item>)->Tuple<I::Item>{return row;}
          func main()->i32 {
              val x:i32=read(Cell<i32>{42});
              val row=project<Cell<i32>,Cell<bool>>(Tuple<i32,bool>{x,true});
              return row._0;
          }",
     );
+}
+
+#[test]
+fn pack_capabilities_check_each_concrete_element_and_allow_empty_sequences() {
+    let declarations = "import std::meta;
+        generic Source(I) = interface I { using R = I::Item; };
+        generic Sources(I:std::meta::Types) = all(I, Source);
+        unit A { pub using Item=i32; }
+        unit B { using Item=i32; }
+        func<T,P:Sources> check_pack() {}";
+    valid(&format!(
+        "{declarations} func main(){{check_pack<i32,A,A>();check_pack<i32>();}}"
+    ));
+    for types in ["A,B", "A,i32", "B,A"] {
+        let ast = invalid_semantics(&format!(
+            "{declarations} func main(){{check_pack<i32,{types}>();}}"
+        ));
+        let index = usize::from(types.starts_with('A'));
+        let errors = format!("{:?}", ast.config.error_handle().errors);
+        assert!(errors.contains(&format!("element {index}")), "{errors}");
+    }
 }
 
 #[test]

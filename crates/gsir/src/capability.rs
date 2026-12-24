@@ -77,6 +77,8 @@ pub struct Summary<Id> {
     proof: Proof<Id>,
     projections: HashMap<String, Summary<Id>>,
 }
+// Not a legal associated-type identifier, so the two projection kinds stay distinct.
+pub(crate) const CALL_RESULT: &str = "#return";
 #[derive(Clone, Debug, PartialEq)]
 pub enum Proof<Id> {
     All(Vec<Proof<Id>>),
@@ -111,28 +113,29 @@ impl<Id> PartialEq for Fact<Id> {
     }
 }
 impl<Id: Copy + Eq> Fact<Id> {
-    fn scalar_equality(&self, numeric: bool) -> bool {
+    fn equal_scalar(&self) -> Option<mlc_core::DataType> {
         if self.key != "==" {
-            return false;
+            return None;
         }
         let ty = if self.target == "$arg0" {
             &self.signature
         } else if self.signature == "$arg0" {
             &self.target
         } else {
-            return false;
+            return None;
         };
-        static SCALARS: std::sync::LazyLock<HashSet<String>> = std::sync::LazyLock::new(|| {
-            mlc_core::BaseType::base_types()
-                .into_iter()
-                .map(|(_, ty)| ty.name())
-                .collect()
-        });
-        SCALARS.contains(ty) && (!numeric || ty != "bool")
+        static SCALARS: std::sync::LazyLock<HashMap<String, mlc_core::DataType>> =
+            std::sync::LazyLock::new(|| {
+                mlc_core::BaseType::base_types()
+                    .into_iter()
+                    .map(|(_, ty)| (ty.name(), ty.data_type()))
+                    .collect()
+            });
+        SCALARS.get(ty).cloned()
     }
 
     fn supplies_scalar(&self, predicate: &str) -> bool {
-        self.scalar_equality(false)
+        self.equal_scalar().is_some()
             || (self.target == "$arg0"
                 && self.method.is_none()
                 && (self.key == predicate
@@ -145,6 +148,19 @@ impl<Id: Copy + Eq> Fact<Id> {
     fn implies(&self, required: &Self) -> bool {
         if self == required {
             return true;
+        }
+        // Equalities and built-in predicates provide the same evidence when
+        // forwarding a type to another capability.
+        if required.target == "$arg0" && required.method.is_none() {
+            match required.key.as_str() {
+                "is_integer" if self.equal_scalar() == Some(mlc_core::DataType::Integer) => {
+                    return true;
+                }
+                "is_float" if self.equal_scalar() == Some(mlc_core::DataType::Float) => {
+                    return true;
+                }
+                _ => {}
+            }
         }
         if let (Some(given), Some(wanted)) = (&self.method, &required.method) {
             return self.target == required.target
@@ -292,6 +308,15 @@ impl<Id: Copy + Eq> Summary<Id> {
     pub fn from_proof(proof: Proof<Id>) -> Checked<Self> {
         let (must, may) = proof.facts()?;
         let mut projections = HashMap::new();
+        // A numeric guarantee can come from different facts in each arm.
+        // Project the full proof, rather than intersecting its atoms first.
+        let result = format!("$arg0::{CALL_RESULT}");
+        if may.iter().any(|f| f.target.starts_with(&result)) {
+            projections.insert(
+                CALL_RESULT.into(),
+                Self::from_proof(proof.project(&result))?,
+            );
+        }
         for f in &must {
             if f.target == "$arg0"
                 && let Some(alias) = f.key.strip_prefix("using ")
@@ -314,19 +339,29 @@ impl<Id: Copy + Eq> Summary<Id> {
         self.projections.get(member)
     }
 
+    pub fn call_result(&self) -> Option<&Summary<Id>> {
+        self.projected(CALL_RESULT)
+    }
+
     // Equality is symmetric and transitive. Only edges proven across *all*
     // alternatives may participate in a substitution.
     pub fn equals(&self, symbol: &str) -> bool {
-        if symbol == "$arg0" {
+        self.equals_any(|other| other == symbol)
+    }
+
+    /// A disjunction can guarantee membership without agreeing on a single
+    /// type. Only unconditional equalities may be reused outside their arm.
+    pub fn equals_any(&self, matches: impl Fn(&str) -> bool) -> bool {
+        if matches("$arg0") {
             return true;
         }
-        if !self.must.iter().any(|f| f.key == "==") {
+        if !self.may.iter().any(|f| f.key == "==") {
             return false;
         }
         let mut seen = HashSet::new();
         let mut queue = vec!["$arg0"];
         while let Some(current) = queue.pop() {
-            if current == symbol {
+            if matches(current) {
                 return true;
             }
             if !seen.insert(current) {
@@ -340,7 +375,11 @@ impl<Id: Copy + Eq> Summary<Id> {
                 }
             }
         }
-        false
+        self.proof.guarantees(&|fact| {
+            fact.key == "=="
+                && ((seen.contains(fact.target.as_str()) && matches(&fact.signature))
+                    || (seen.contains(fact.signature.as_str()) && matches(&fact.target)))
+        })
     }
     pub fn predicate(&self, name: &str) -> bool {
         self.must
@@ -353,10 +392,19 @@ impl<Id: Copy + Eq> Summary<Id> {
 
     pub fn numeric(&self) -> bool {
         self.proof.guarantees(&|f| {
-            f.scalar_equality(true)
-                || f.target == "$arg0"
-                    && f.method.is_none()
-                    && matches!(f.key.as_str(), "is_integer" | "is_float")
+            matches!(
+                f.equal_scalar(),
+                Some(mlc_core::DataType::Integer | mlc_core::DataType::Float)
+            ) || f.target == "$arg0"
+                && f.method.is_none()
+                && matches!(f.key.as_str(), "is_integer" | "is_float")
+        })
+    }
+
+    pub fn integer(&self) -> bool {
+        self.proof.guarantees(&|f| {
+            f.equal_scalar() == Some(mlc_core::DataType::Integer)
+                || f.target == "$arg0" && f.method.is_none() && f.key == "is_integer"
         })
     }
 

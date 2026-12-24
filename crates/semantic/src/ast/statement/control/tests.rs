@@ -126,6 +126,19 @@ fn for_captures_the_iterator_and_binds_a_fresh_element() {
 }
 
 #[test]
+fn for_owns_a_value_iterator_but_cannot_mutate_a_shared_reference() {
+    let ast = compile("func main() { val it = test_range(0, 3); for i in it {} }");
+    assert_ok(&ast);
+    let ast = compile("func main() { val it = test_range(0, 3); for i in @it {} }");
+    assert!(matches!(
+        ast.config.error_handle().first_error(),
+        Some(CompileError::IllegalUse(
+            IllegalUseError::InvalidIterator { .. }
+        ))
+    ));
+}
+
+#[test]
 fn for_rejects_noniterators_and_shadowing() {
     let ast = compile("func main() { for i in true {} }");
     assert!(matches!(

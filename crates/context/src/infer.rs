@@ -10,7 +10,8 @@ use crate::ast::{
     types::{CompilerTypes, UnitType, base_type::DataType},
 };
 pub use calls::{
-    Bindings, aggregate_bindings, associated_bindings, call_bindings, result_bindings,
+    Bindings, aggregate_bindings, associated_bindings, call_bindings, infer_requirements,
+    result_bindings,
 };
 pub use mlc_type::infer::ValueCategory;
 pub type Inferred = mlc_type::infer::Inferred<TypeIndex>;

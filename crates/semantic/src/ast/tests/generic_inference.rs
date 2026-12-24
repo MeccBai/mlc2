@@ -77,8 +77,8 @@ fn inferred_results_are_local_and_do_not_override_explicit_types() {
 
 #[test]
 fn union_context_requires_a_named_constructor_and_unique_template() {
-    let declarations = "unit Box<T> { pub value:T; };
-        pub Box<T>::func new() -> Box<T> { return Box<T>{42}; }
+    let declarations = "unit Box<T> {};
+        pub Box<T>::func new() -> Box<T> { return Box<T>{}; }
         union One = Box<i32> | bool;
         union Either = Box<i32> | Box<i64>;";
     valid(&format!(

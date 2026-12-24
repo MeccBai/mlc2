@@ -8,7 +8,7 @@ use crate::ast::{
     types::{self, CompileType, resolve_type},
 };
 use mlc_diagnostic::error::{CompileError, IllegalUseError};
-use mlc_syntax::parser::out::{Spanned, TempExpr, TempScope, TempType};
+use mlc_syntax::parser::out::{Spanned, TempType};
 use std::sync::Arc;
 
 fn resolve_branch(
@@ -70,11 +70,11 @@ fn resolve_branch(
 }
 
 impl super::StatementBuilder {
-    pub(super) fn create_variant_match(
+    pub fn create_variant_match<B: super::StatementBody>(
         config: &mut Config,
         binding: Spanned<String>,
-        value: Spanned<TempExpr>,
-        branches: Vec<(Option<Spanned<TempType>>, TempScope)>,
+        value: mlc_expression::Input<'_>,
+        branches: Vec<(Option<Spanned<TempType>>, B)>,
         symbols: &mut dyn Resolution,
         context: Option<&dyn StatementView>,
     ) -> Statement {
@@ -152,7 +152,7 @@ impl super::StatementBuilder {
                     );
                     return Statement::Poison;
                 }
-                default = Some(Self::parse_scope(config, scope, symbols, &mut child));
+                default = Some(scope.lower(config, symbols, &mut child));
                 if config.is_poisoned() {
                     return Statement::Poison;
                 }
@@ -193,7 +193,7 @@ impl super::StatementBuilder {
             if !child.declare(config, variable.clone(), binding.1) {
                 return Statement::Poison;
             }
-            let body = Self::parse_scope(config, scope, symbols, &mut child);
+            let body = scope.lower(config, symbols, &mut child);
             if config.is_poisoned() {
                 return Statement::Poison;
             }

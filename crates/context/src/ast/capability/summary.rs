@@ -22,6 +22,10 @@ impl Environment<GenericIndex> for Scope<'_> {
     fn predicate(&self, path: &TempPath) -> Option<&'static str> {
         constraints::predicate(self.c, path, self.s)
     }
+    fn is_return_projection(&self, path: &TempPath) -> bool {
+        crate::ast::dispatch::builtin(self.c, path, self.s)
+            == Some(crate::ast::builtins::Builtin::ReturnOf)
+    }
     fn in_scope(
         &mut self,
         id: GenericIndex,

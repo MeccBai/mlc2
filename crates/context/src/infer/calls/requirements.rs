@@ -45,7 +45,7 @@ fn pattern(
 
 /// A later subject can bind an earlier one. Visit each bound subject once,
 /// without speculating about disjunctions or repeatedly instantiating methods.
-pub(super) fn infer(
+pub fn infer(
     config: &mut Config,
     names: &[String],
     parameters: &Parameters,

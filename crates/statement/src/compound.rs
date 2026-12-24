@@ -7,16 +7,16 @@ use crate::ast::{
     symbols::Resolution,
 };
 use mlc_syntax::operators::Operator;
-use mlc_syntax::parser::out::{Span, Spanned, TempExpr, TempPath};
+use mlc_syntax::parser::out::{Span, TempExpr, TempPath};
 use std::sync::Arc;
 
 pub(super) fn lower(
     config: &mut Config,
-    target: Spanned<TempExpr>,
+    target: mlc_expression::Input<'_>,
     symbols: &mut dyn Resolution,
     context: &mut dyn StatementScope,
     span: Span,
-) -> Result<(Statement, Spanned<TempExpr>), crate::ast::linear::ElirError> {
+) -> Result<(Statement, mlc_expression::Input<'static>), crate::ast::linear::ElirError> {
     // '$' cannot occur in a source identifier, so this binding cannot shadow user names.
     let name = "$compound_place".to_owned();
     let place = (
@@ -58,5 +58,5 @@ pub(super) fn lower(
             transfer: None,
         },
     );
-    Ok((declaration, dereference))
+    Ok((declaration, mlc_expression::syntax(dereference)))
 }

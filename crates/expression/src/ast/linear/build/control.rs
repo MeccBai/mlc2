@@ -1,6 +1,6 @@
 use super::*;
 use crate::ast::statement::{Binding, MatchPattern, ResultSlot, Statement};
-use crate::parser::out::TempStmt;
+
 use std::sync::Arc;
 
 mod propagation;
@@ -16,12 +16,13 @@ fn fail(config: &mut Config, span: Span, reason: &str) -> ElirError {
         span,
     )
 }
-pub fn initialize(
+pub fn initialize<'i>(
     config: &mut Config,
-    expr: Spanned<TempExpr>,
+    expr: impl crate::IntoInput<'i>,
     symbols: &mut dyn Resolution,
     context: &dyn StatementView,
 ) -> Statement {
+    let expr = expr.into_input();
     let slot = context.result_slot().unwrap();
     let target = slot.binding.get().map(|b| b.var_type).or(slot.expected);
     let span = expr.1;
@@ -213,13 +214,12 @@ fn recipe(body: &[Statement]) -> Option<ConstantValue> {
 }
 pub(super) fn resolve_control(
     config: &mut Config,
-    mut stmt: TempStmt,
+    stmt: crate::Control<'_>,
     span: Span,
     expected: Option<TypeIndex>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
 ) -> Result<ResolvedOperand, ElirError> {
-    mark_branches(&mut stmt);
     let mut child = StatementContext::fork_from(context);
     let slot = Arc::new(ResultSlot {
         expected,
@@ -228,7 +228,13 @@ pub(super) fn resolve_control(
     });
     child.set_result_slot(slot.clone());
     let lowering = config.lowering();
-    let body = lowering.build_statement(config, (stmt, span), symbols, &mut child);
+    let body = match stmt {
+        crate::Control::Syntax(mut stmt) => {
+            mark_branches(&mut stmt);
+            lowering.build_statement(config, (stmt, span), symbols, &mut child)
+        }
+        crate::Control::Bound(i, b) => (b.lower)(&b, i, span, config, symbols, &mut child),
+    };
     if config.is_poisoned() {
         return Err(ElirError { span });
     }

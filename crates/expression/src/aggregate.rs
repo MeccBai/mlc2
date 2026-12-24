@@ -1,6 +1,6 @@
 //! Aggregate shape, field preparation and direct union injection.
 use mlc_elir::{ElirError, Model, OperandInput, OperandSource};
-use mlc_syntax::parser::out::{Span, TempCallee, TempExpr, TempType};
+use mlc_syntax::parser::out::Span;
 
 pub fn fields<T: Copy>(
     members: &[mlc_core::UnitMember<T>],
@@ -67,32 +67,6 @@ pub fn construct<M: Model, V, C>(
         },
         constants,
     ))
-}
-
-/// Narrow by the written constructor, without instantiating alternatives.
-pub fn constructor(expr: &TempExpr) -> Option<String> {
-    let segments = match expr {
-        TempExpr::Group(inner) => return constructor(&inner.0),
-        TempExpr::Init {
-            target: Some((TempType::Path(path), _)),
-            ..
-        } => path.segments.as_slice(),
-        TempExpr::Call {
-            callee: TempCallee::Expr(callee),
-            ..
-        } => {
-            let TempExpr::Path(path) = &callee.0 else {
-                return None;
-            };
-            path.segments.split_last()?.1
-        }
-        _ => return None,
-    };
-    if segments.is_empty() {
-        return None;
-    }
-
-    Some(segments.join("::"))
 }
 
 /// Compare direct members only, without numeric promotion, reference weakening or recursive injection.

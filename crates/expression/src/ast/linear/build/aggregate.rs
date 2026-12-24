@@ -11,7 +11,7 @@ use crate::parser::out::TempType;
 
 pub(super) fn array(
     config: &mut Config,
-    values: Vec<Spanned<TempExpr>>,
+    values: Vec<crate::Input<'_>>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
@@ -36,7 +36,7 @@ pub(super) fn array(
 pub fn declared_array(
     config: &mut Config,
     owner: TypeIndex,
-    values: Vec<Spanned<TempExpr>>,
+    values: Vec<crate::Input<'_>>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
@@ -90,7 +90,7 @@ pub(super) fn initializer(
     config: &mut Config,
     target: Option<Spanned<TempType>>,
     expected: Option<TypeIndex>,
-    values: Vec<Spanned<TempExpr>>,
+    values: Vec<crate::Input<'_>>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
@@ -188,7 +188,7 @@ fn initialize_as(
     config: &mut Config,
     owner: TypeIndex,
     named: bool,
-    values: Vec<Spanned<TempExpr>>,
+    values: Vec<crate::Input<'_>>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
@@ -276,7 +276,7 @@ type Child = (Span, ResolvedOperand);
 
 fn children(
     config: &mut Config,
-    values: Vec<Spanned<TempExpr>>,
+    values: Vec<crate::Input<'_>>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
 ) -> Result<Vec<Child>, ElirError> {
@@ -319,11 +319,11 @@ fn aggregate(
 // Narrow only by the written constructor, never by instantiating alternatives.
 pub(super) fn union_target(
     config: &Config,
-    expr: &TempExpr,
+    expr: &crate::Node<'_>,
     candidates: &[TypeIndex],
     symbols: &dyn SymbolLookup,
 ) -> Option<TypeIndex> {
-    let path = rules::constructor(expr)?;
+    let path = expr.constructor()?.join("::");
     let template = crate::ast::symbols::resolver::generic_unit(config, &path, symbols);
     match crate::infer::union_template(template, candidates, symbols) {
         crate::infer::UnionTemplate::Unique(tag) => Some(candidates[tag]),
@@ -363,7 +363,7 @@ fn union(
 
 // Compare only the direct members. Numeric promotion and reference weakening
 // must never select a different tag or trigger recursive injection.
-fn candidate_for(
+pub fn candidate_for(
     actual: TypeIndex,
     candidates: &[TypeIndex],
     symbols: &dyn SymbolLookup,
@@ -518,6 +518,13 @@ pub fn prepare_binding(
     prepare(config, value, target, span, symbols)
 }
 
+/// String literals initialize signed byte arrays with room for the decoded UTF-8.
+pub fn accepts_string_literal(target: TypeIndex, value: &str, symbols: &dyn SymbolLookup) -> bool {
+    matches!(symbols.get_type(target).unqualified(symbols), CompileType::List(list)
+        if list.length >= value.len() && matches!(symbols.get_type(list.element_type).unqualified(symbols),
+            CompileType::Base(base) if base.data_type() == crate::ast::types::base_type::DataType::Integer && base.bits() == 8 && base.signed()))
+}
+
 pub fn prepare(
     config: &mut Config,
     mut value: ResolvedOperand,
@@ -603,10 +610,7 @@ pub fn prepare(
     match &mut input.source {
         OperandSource::String {
             value, expected, ..
-        } if matches!(symbols.get_type(target).unqualified(symbols), CompileType::List(list)
-                if list.length >= value.len() && matches!(symbols.get_type(list.element_type).unqualified(symbols),
-                    CompileType::Base(base) if base.data_type() == crate::ast::types::base_type::DataType::Integer && base.bits() == 8 && base.signed())) =>
-        {
+        } if accepts_string_literal(target, value, symbols) => {
             *expected = Some(target);
             let CompileType::List(list) = symbols.get_type(target).unqualified(symbols) else {
                 unreachable!()

@@ -29,10 +29,10 @@ impl route::Lookup<FuncIndex, InterfaceIndex, TypeIndex> for ExpressionHost<'_> 
     }
 }
 
-pub(super) fn resolve_call_expression(
+pub(super) fn resolve_call_expression<'a>(
     config: &mut Config,
-    callee: crate::parser::out::TempCallee,
-    args: Vec<Spanned<TempExpr>>,
+    callee: crate::Callee<'a>,
+    args: Vec<crate::Input<'a>>,
     expected: Option<TypeIndex>,
     span: Span,
     symbols: &mut dyn Resolution,

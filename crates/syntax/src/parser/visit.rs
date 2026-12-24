@@ -169,6 +169,7 @@ impl Visit for TempConstraints {
                 pair.1.visit(v);
             }
             Self::Using(_) => {}
+            Self::Alias(_, ty) => ty.visit(v),
             Self::Interface(i) => i.visit(v),
         }
     }

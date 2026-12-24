@@ -1,9 +1,8 @@
 //! Abstract binding state and control-flow joins. Types are supplied by the host.
 use crate::{
-    Region,
+    Expr, Region,
     flow::{Event, Graph, Place},
 };
-use mlc_syntax::parser::out::TempExpr;
 use std::collections::HashMap;
 #[derive(Default)]
 pub struct Flow<T> {
@@ -11,7 +10,6 @@ pub struct Flow<T> {
     pub graph: Graph,
     names: Vec<String>,
     bindings: HashMap<String, usize>,
-    slots: HashMap<usize, String>,
     scopes: Vec<(Vec<usize>, Option<usize>)>,
     exits: Vec<Option<usize>>,
     loops: Vec<LoopEdges>,
@@ -24,6 +22,20 @@ struct LoopEdges {
 }
 
 impl<T> Flow<T> {
+    /// An expansion can produce zero or many operands. Share lexical types
+    /// with its definition, but never charge a synthetic move to the caller.
+    pub(crate) fn expansion(&self, name: &str) -> Self
+    where
+        T: Clone + Default,
+    {
+        let mut locals = self.locals.clone();
+        locals.insert(name.to_owned(), T::default());
+        Self {
+            locals,
+            ..Default::default()
+        }
+    }
+
     pub fn local(&self, name: &str) -> Option<&T> {
         self.locals.get(name)
     }
@@ -32,12 +44,6 @@ impl<T> Flow<T> {
     }
     pub fn name(&self, slot: usize) -> &str {
         &self.names[slot]
-    }
-    pub fn slot(&self, slot: usize) -> Option<&String> {
-        self.slots.get(&slot)
-    }
-    pub fn bind_slot(&mut self, slot: usize, name: String) {
-        self.slots.insert(slot, name);
     }
     pub fn loop_exit(&mut self, is_break: bool) -> bool {
         let Some(edges) = self.loops.last_mut() else {
@@ -62,21 +68,22 @@ impl<T> Flow<T> {
         self.graph.emit(Event::Initialize(Place::root(slot)));
     }
 
-    pub fn place(&self, expr: &TempExpr) -> Option<Place> {
+    /// GSIR slots identify lexical declarations. A single match binding can
+    /// have a separate flow place in each arm, so use the active declaration.
+    pub fn place(&self, expr: &Expr, names: &[String]) -> Option<Place> {
         match expr {
-            TempExpr::Path(path) if path.segments.len() == 1 => self
-                .bindings
-                .get(&path.segments[0])
-                .copied()
-                .map(Place::root),
-            TempExpr::Group(inner) => self.place(&inner.0),
-            TempExpr::Member {
+            Expr::Read(slot) => self.binding(&names[*slot]).map(Place::root),
+            Expr::Path(path) if path.segments.len() == 1 => {
+                self.binding(&path.segments[0]).map(Place::root)
+            }
+            Expr::Group(inner) => self.place(&inner.0, names),
+            Expr::Member {
                 base,
                 name,
                 indirect: false,
                 ..
             } => {
-                let mut place = self.place(&base.0)?;
+                let mut place = self.place(&base.0, names)?;
                 place.fields.push(name.clone());
                 Some(place)
             }

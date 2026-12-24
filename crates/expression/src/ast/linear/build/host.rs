@@ -5,14 +5,12 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
     fn poisoned(&self) -> bool {
         self.config.is_poisoned()
     }
-    fn expected(&mut self, expr: &TempExpr, target: TypeIndex) -> Option<TypeIndex> {
+    fn expected(&mut self, expr: &crate::Node<'_>, target: TypeIndex) -> Option<TypeIndex> {
         let config = &mut *self.config;
         let symbols = &mut *self.symbols;
         // An open parameter such as Pair<K, V> still identifies the aggregate
         // template. Its fields can supply the missing arguments immediately.
-        if target.is_empty()
-            || (!matches!(expr, TempExpr::Init { .. }) && target.is_generic(symbols))
-        {
+        if target.is_empty() || (!expr.is_init() && target.is_generic(symbols)) {
             return None;
         }
         let target = match symbols.get_type(target).unqualified(symbols) {
@@ -44,7 +42,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
     }
     fn control(
         &mut self,
-        stmt: TempStmt,
+        stmt: crate::Control<'_>,
         span: Span,
         target: Option<TypeIndex>,
     ) -> Result<ResolvedOperand, ElirError> {
@@ -55,7 +53,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
     }
     fn propagate(
         &mut self,
-        value: Spanned<TempExpr>,
+        value: crate::Input<'_>,
         span: Span,
     ) -> Result<ResolvedOperand, ElirError> {
         let config = &mut *self.config;
@@ -138,7 +136,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
     }
     fn binary(
         &mut self,
-        operands: Vec<Spanned<TempExpr>>,
+        operands: Vec<crate::Input<'_>>,
         operators: Vec<Operator>,
         span: Span,
     ) -> Result<ResolvedOperand, ElirError> {
@@ -172,7 +170,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
         &mut self,
         name: Option<Spanned<TempType>>,
         target: Option<TypeIndex>,
-        values: Vec<Spanned<TempExpr>>,
+        values: Vec<crate::Input<'_>>,
         span: Span,
     ) -> Result<ResolvedOperand, ElirError> {
         let config = &mut *self.config;
@@ -182,7 +180,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
     }
     fn array(
         &mut self,
-        values: Vec<Spanned<TempExpr>>,
+        values: Vec<crate::Input<'_>>,
         target: Option<TypeIndex>,
         span: Span,
     ) -> Result<ResolvedOperand, ElirError> {
@@ -194,10 +192,10 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
             None => aggregate::array(config, values, span, symbols, context),
         }
     }
-    fn call(
+    fn call<'a>(
         &mut self,
-        callee: TempCallee,
-        args: Vec<Spanned<TempExpr>>,
+        callee: crate::Callee<'a>,
+        args: Vec<crate::Input<'a>>,
         target: Option<TypeIndex>,
         span: Span,
     ) -> Result<ResolvedOperand, ElirError> {
@@ -225,6 +223,35 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
             ConstantData::Scalar(literal),
             span,
             false,
+        ))
+    }
+    fn local(&mut self, slot: &crate::Slot<'_>, span: Span) -> Result<ResolvedOperand, ElirError> {
+        // A loop item or union payload belongs to the active arm. Its type
+        // may differ between arms even when the lexical slot is shared.
+        let Some(binding) = slot
+            .binding
+            .get()
+            .or_else(|| self.context?.lookup(slot.name))
+        else {
+            return self.path(
+                TempPath {
+                    segments: vec![slot.name.to_owned()],
+                },
+                span,
+            );
+        };
+        if binding.is_poisoned() {
+            self.config.propagate_poison();
+            return Err(ElirError { span });
+        }
+        binding.usage.increment();
+        Ok(binding_input(
+            self.config,
+            self.symbols,
+            self.context,
+            binding,
+            false,
+            span,
         ))
     }
     fn path(&mut self, path: TempPath, span: Span) -> Result<ResolvedOperand, ElirError> {
@@ -315,7 +342,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
     fn macro_literal(
         &mut self,
         target: Spanned<TempType>,
-        literal: Spanned<TempExpr>,
+        literal: crate::Input<'_>,
         check_only: bool,
         span: Span,
     ) -> Result<ResolvedOperand, ElirError> {
@@ -363,7 +390,7 @@ impl crate::Host<TypeIndex, ResolvedOperand> for ExpressionHost<'_> {
     }
     fn auto_call(
         &mut self,
-        value: Spanned<TempExpr>,
+        value: crate::Input<'_>,
         method: String,
         argument_owner: Option<usize>,
         span: Span,

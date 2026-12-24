@@ -73,6 +73,35 @@ fn interface_tracks_local_parameters_associated_types_and_method_metadata() {
 }
 
 #[test]
+fn interface_alias_keeps_full_type_and_rhs_span() {
+    for rhs in [
+        "T::Item",
+        "std::meta::return_of<T>",
+        "std::meta::Tuple<T, U>",
+        "$mut U",
+        "[U: 4]",
+    ] {
+        let source = format!(
+            "generic Reader(T,U) = interface T {{ using R = {rhs}; func read($self)->R; }} && Numeric(R);"
+        );
+        let def = generic(&source);
+        let encoded = serde_json::to_string(&def).unwrap();
+        assert_eq!(serde_json::from_str::<TempGeneric>(&encoded).unwrap(), def);
+        let Some((Cap::And(left, _), _)) = def.expression else {
+            panic!()
+        };
+        let Cap::Interface { requirements, .. } = left.0 else {
+            panic!()
+        };
+        let TempConstraints::Alias(name, (_, span)) = &requirements[0].0 else {
+            panic!()
+        };
+        assert_eq!(name, "R");
+        assert_eq!(&source[span.into_range()], rhs);
+    }
+}
+
+#[test]
 fn all_distinguishes_member_projection_and_explicit_pack() {
     for (input, members) in [
         ("std::meta::members_of<T>()", true),
@@ -131,12 +160,14 @@ fn visiting_capabilities_keeps_scopes_and_all_predicate_paths() {
         }
     }
     let def = generic(
-        "generic A(T) = interface<R:lib::Numeric> T {func get($self)->R;} && all(T, lib::Copy);",
+        "generic A(T) = interface<R:lib::Numeric> T {using X = lib::Value; func get($self)->R;} && all(T, lib::Copy);",
     );
     let mut paths = Paths::default();
     def.visit(&mut paths);
     assert_eq!(paths.depth, 0);
     assert!(paths.names.contains(&(2, "lib::Numeric".into())));
+    assert!(paths.names.contains(&(2, "lib::Value".into())));
+    assert!(def.dump().contains("using X = lib::Value;"));
     assert!(paths.names.contains(&(1, "lib::Copy".into())));
     assert!(def.dump().contains("all(T, lib::Copy)"));
 }
@@ -151,6 +182,8 @@ fn rejects_negation_statements_and_malformed_predicates() {
         "generic A(T) = all(T);",
         "generic A(T) = all(T, Copy, Extra);",
         "generic A(T) = interface T { generic_is_copy; };",
+        "generic A(T) = interface T { using R = ; };",
+        "generic A(T) = interface T { using R = T::Item };",
         "generic A(T) { return Copy(T); return Send(T); }",
         "generic A(T) { var x = Copy(T); return x; }",
         "generic A() = Copy(T);",

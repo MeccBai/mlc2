@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+mlc_builtin.workspace = true
 mlc_context.workspace = true
 mlc_statement.workspace = true
 mlc_expression.workspace = true

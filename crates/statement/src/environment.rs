@@ -8,13 +8,13 @@ use crate::ast::{
     symbols::{Resolution, StatementContext},
 };
 use mlc_diagnostic::error::{CompileError, IllegalUseError};
-use mlc_syntax::parser::out::{Span, TempEnvBinding, TempScope};
+use mlc_syntax::parser::out::{Span, Spanned};
 use std::sync::Arc;
 
-pub(super) fn build(
+pub fn build<'a, B: super::StatementBody>(
     config: &mut Config,
-    bindings: Vec<TempEnvBinding>,
-    scope: TempScope,
+    bindings: impl IntoIterator<Item = (Spanned<String>, mlc_expression::Input<'a>)>,
+    scope: B,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
     span: Span,
@@ -30,9 +30,9 @@ pub(super) fn build(
 
     child.push_frame();
     let mut statements = Vec::new();
-    for entry in bindings {
-        let at = entry.value.1;
-        let result = match build::resolve(config, entry.value, symbols, context) {
+    for ((name, name_span), value) in bindings {
+        let at = value.1;
+        let result = match build::resolve(config, value, symbols, context) {
             Ok(result) => result,
             Err(error) => return Statement::LoweringError(error),
         };
@@ -45,11 +45,10 @@ pub(super) fn build(
             config.submit_error(CompileError::IllegalUse(error), at);
             return Statement::Poison;
         }
-        let name = entry.name;
         let binding = Arc::new(Binding {
             name: format!("$env_{name}"),
             var_type: result.ty.with_immutability(true, symbols),
-            declaration_span: entry.name_span,
+            declaration_span: name_span,
             usage: Default::default(),
             constant: Default::default(),
         });
@@ -59,8 +58,6 @@ pub(super) fn build(
             result.into_input(at),
         ));
     }
-    statements.extend(StatementBuilder::parse_scope(
-        config, scope, symbols, &mut child,
-    ));
+    statements.extend(scope.lower(config, symbols, &mut child));
     Statement::AnonymousBlock(AnonymousBlock { statements })
 }

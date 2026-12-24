@@ -616,7 +616,18 @@ func<I:Readable> read(cell: I) -> I::Item {
 
 `Cell<i32>::Item` 就是 `i32`。满足 `Readable` 的类型必须公开 `Item`，并且 `read` 的返回类型要与它一致。即使在同一模块内，私有 `using` 也不能满足该约束。
 
-当 `I` 是 `std::meta::Types` 类型包时，`std::meta::Tuple<I::Item>` 按原顺序取每一项的关联类型。例如传入 `Cell<i32>, Cell<bool>` 会得到 `std::meta::Tuple<i32, bool>`。每一项都必须提供可访问的 `Item`。
+对类型包做 `I::Item` 投影时，需要用 `all` 要求每一项都公开提供 `Item`。只声明 `I:std::meta::Types` 无法保证这一点。
+
+```mml
+generic HasItem(T) = interface T { using Item; };
+generic Sources(I:std::meta::Types) = all(I, HasItem);
+
+unit Row<I:Sources> {
+    values: std::meta::Tuple<I::Item>;
+}
+```
+
+投影保留原顺序。例如传入 `Cell<i32>, Cell<bool>` 会得到 `std::meta::Tuple<i32, bool>`。
 
 ### 泛型实参推断
 
@@ -726,6 +737,17 @@ generic Copies(T, Args:std::meta::Types) = std::Copy(T) && all(Args, std::Copy);
 ```
 
 先用 `using Item;` 要求存在公开关联类型，再在右侧检查它。`==` 要求类型完全相同，保留限定符、引用可变性和资源策略。`all` 对序列中每个类型应用同一约束，空序列满足要求。`members_of` 检查直接成员，包含私有字段，不授予访问权限。
+
+在 `interface` 内也可以用 `using R = 类型;` 给任意类型表达式取局部别名。下面的 `R` 指向 `T::Item`，因此只要求实现者公开 `Item`，无需再声明名为 `R` 的关联类型。
+
+```mml
+generic IntReader(T) = interface T {
+    using R = T::Item;
+    func read($self) -> R;
+} && R == i32;
+```
+
+别名从声明处开始生效，可用于后续方法、别名和 `&&` 右侧的约束。同一作用域不允许重名。`||` 两侧分别声明，只有两边展开后相同的绑定才能继续使用。右侧可以写 `std::meta::return_of<F>` 或 `std::meta::Tuple<T::Item, bool>` 等类型。即使没有使用别名，嵌套引用的关联类型也必须公开存在。
 
 ### 类型谓词
 
@@ -862,6 +884,19 @@ func main() -> i32 {
 目标类型已知时，直接成员可以赋给 Union。变量初始化、重新赋值、实参、返回值、聚合字段、数组元素以及有期望类型的 `if` 和 `match` 分支都适用。缺少目标类型时，用 `Value{42}` 显式指定 Union。
 
 每次只注入一层。若 `union Outer = Value | bool;`，可以写 `val x: Outer = Value{42};`，不能写 `val x: Outer = 42;`。选择成员时不做数值提升或引用退化，`i32` 不匹配 `i64`，`$mut T` 不匹配 `$T`。取出成员仍需匹配。
+
+泛型函数在定义时就要证明每种允许的输入都能匹配某个成员。显式构造和隐式注入遵守同一条规则。
+
+```mml
+union Choice = bool | i32;
+generic Accepted(T) = T == bool || T == i32;
+
+func<T:Accepted> choose(x:T) -> Choice {
+    return x; // 也可以写 return Choice{x};
+}
+```
+
+去掉 `Accepted` 约束后，编译器无法排除 `T` 是 `str` 的情况。反过来，若要把 `true` 放进 `Option<T>`，则必须证明 `T == bool`。上面的约束还允许 `i32`，因此不够。
 候选类型不允许重复；泛型实例化后重新检查重复。
 按值匹配 `match (p = result)` 会对右侧求值一次，按普通赋值规则复制或移动。分支中的 `p` 是载荷本身，可以直接返回。未移出的资源随分支退出而释放，`_` 分支也会释放被忽略的载荷。
 

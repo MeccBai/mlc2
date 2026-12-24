@@ -4,6 +4,21 @@ use mlc_builtin::{Builtin, invoke};
 use mlc_elir::{ElirError, OperandInput, OperandSource};
 use mlc_eval::ConstantValue;
 use mlc_syntax::{operators::Operator, parser::out::Span};
+
+pub fn validate_counts(
+    definition: &mlc_builtin::BuiltinDefinition,
+    types: usize,
+    arguments: usize,
+) -> Result<(), crate::diagnostic::error::IllegalUseError> {
+    use crate::diagnostic::error::IllegalUseError;
+    if !invoke::accepts_types(definition, types) {
+        return Err(IllegalUseError::GenericCountMismatch);
+    }
+    if arguments != definition.arguments {
+        return Err(IllegalUseError::ArgumentCountMismatch);
+    }
+    Ok(())
+}
 type Inputs<M> = Vec<(ResolvedOperand<M>, Span)>;
 
 pub trait Host<M: OperandModel> {
@@ -116,18 +131,17 @@ pub fn bit_operation<M: OperandModel>(
     host: &mut dyn Host<M>,
     invalid: impl Fn(&mut M::Config) -> ElirError,
 ) -> Result<ResolvedOperand<M>, ElirError> {
-    let mut bits = None;
+    if !invoke::bit_arguments(
+        operands
+            .iter()
+            .map(|(value, _)| M::base(host.symbols(), value.ty)),
+    ) {
+        return Err(invalid(config));
+    }
     let mut sources = Vec::with_capacity(operands.len());
     let mut recipes = Vec::with_capacity(operands.len());
     let mut ty = None;
     for (value, at) in operands {
-        let Some(base) = M::base(host.symbols(), value.ty) else {
-            return Err(invalid(config));
-        };
-        if bits.is_some_and(|bits| bits != base.bits()) {
-            return Err(invalid(config));
-        }
-        bits = Some(base.bits());
         let pattern = host.bit_pattern(value.ty);
         ty = Some(pattern);
         let ty = pattern;
@@ -187,4 +201,20 @@ pub fn bit_operation<M: OperandModel>(
     let mut result = ResolvedOperand::value(source, ty);
     result.constant = recipe;
     Ok(result)
+}
+
+pub fn atomic_error(
+    def: &mlc_builtin::BuiltinDefinition,
+    error: invoke::atomic::Error,
+) -> crate::diagnostic::error::IllegalUseError {
+    use crate::diagnostic::error::IllegalUseError;
+    use invoke::atomic::Error;
+    match error {
+        Error::InvalidReceiver => IllegalUseError::InvalidBuiltinArgument {
+            name: def.name.into(),
+        },
+        Error::InvalidStorage => IllegalUseError::InvalidAtomic,
+        Error::InvalidOrder => IllegalUseError::InvalidAtomicOrder,
+        Error::InvalidFailure => IllegalUseError::InvalidFailureOrder,
+    }
 }

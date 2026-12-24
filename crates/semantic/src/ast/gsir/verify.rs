@@ -3,18 +3,27 @@ use super::*;
 use crate::ast::symbols::SymbolLookup;
 use crate::ast::{capability::Summary, constraints, types::CompileType};
 use crate::parser::out::*;
-use mlc_gsir::verify::{Calls, Host, Projection, Shape, TypeSystem};
+use mlc_gsir::verify::{Calls, DeferredReason, Host, Projection, ProofResult, Shape, TypeSystem};
 use mlc_gsir::verify::{Properties, Property, Template};
 use mlc_syntax::operators::Operator;
+mod aggregate;
 mod calls;
+mod display;
 mod expression;
 mod flow;
 mod methods;
+mod numeric;
+mod structure;
+mod union;
 type Ty = Option<TypeIndex>;
 struct Context<'a> {
+    constant_slots: std::collections::HashSet<usize>,
+    allow_unsafe: bool,
     c: &'a mut Config,
     s: &'a mut dyn Resolution,
 
+    owner: Ty,
+    deferred_return: bool,
     types: HashMap<String, TypeIndex>,
     owner_bounds: HashMap<GenericIndex, constraints::Bound>,
     combined: HashMap<GenericIndex, Summary>,
@@ -36,6 +45,9 @@ pub(in crate::ast) fn definitions(
         };
         let f = s.get_function(*id, true);
         let signature = Definition {
+            allow_unsafe: f
+                .attributes
+                .contains(&crate::ast::attribute::FuncAttribute::Unsafe),
             types: type_slots(s, &f.generic_map),
             constants: f.const_generics.clone(),
             owner: None,
@@ -54,6 +66,9 @@ pub(in crate::ast) fn definitions(
         };
         let f = s.get_interface(*id, true);
         let signature = Definition {
+            allow_unsafe: f
+                .attributes
+                .contains(&crate::ast::attribute::FuncAttribute::Unsafe),
             types: type_slots(s, &f.generic_map),
             constants: f.const_generics.clone(),
             owner: Some(f.owner),
@@ -79,9 +94,25 @@ fn type_slots(
         .collect()
 }
 
+/// Aliases and fields can project a pack even if the Unit has no methods.
+pub(in crate::ast) fn unit_projections(
+    c: &mut Config,
+    s: &mut dyn Resolution,
+    unit: &crate::ast::types::UnitType,
+    span: Span,
+) {
+    let types = type_slots(s, &unit.generic_map);
+    let mut context = Context::new(c, s, types);
+    let mut seen = std::collections::HashSet::new();
+    for member in unit.aliases.iter().chain(&unit.members) {
+        context.check_projection(member.member_type, span, &mut seen);
+    }
+}
+
 // Snapshot only the signature. The shared template remains frozen while
 // resolving projections may intern symbolic types in the worker's arena.
 struct Definition {
+    allow_unsafe: bool,
     types: HashMap<String, TypeIndex>,
     constants: Vec<crate::ast::const_generic::ConstParam>,
     owner: Ty,
@@ -98,6 +129,7 @@ impl Definition {
             return;
         };
         let Self {
+            allow_unsafe,
             types,
             constants,
             owner,
@@ -107,14 +139,10 @@ impl Definition {
             returns,
             span,
         } = self;
-        let mut v = Context {
-            c,
-            s,
-
-            types,
-            owner_bounds: Default::default(),
-            combined: Default::default(),
-        };
+        let mut v = Context::new(c, s, types);
+        v.allow_unsafe = allow_unsafe;
+        v.owner = owner;
+        v.deferred_return = deferred.as_ref().is_some_and(|(_, t)| t.is_some());
         if let Some(t) = owner {
             v.inherit(t, span);
         }
@@ -133,10 +161,29 @@ impl Definition {
     }
 }
 
-impl Context<'_> {
+impl<'a> Context<'a> {
+    fn new(
+        c: &'a mut Config,
+        s: &'a mut dyn Resolution,
+        types: HashMap<String, TypeIndex>,
+    ) -> Self {
+        Self {
+            constant_slots: Default::default(),
+            allow_unsafe: false,
+            c,
+            s,
+            owner: None,
+            deferred_return: false,
+            types,
+            owner_bounds: Default::default(),
+            combined: Default::default(),
+        }
+    }
     // Remap by argument position. A method can rename its owner's parameters.
     fn inherit(&mut self, owner: TypeIndex, span: Span) {
-        let Some(map) = self.application_bindings(owner) else { return };
+        let Some(map) = self.application_bindings(owner) else {
+            return;
+        };
         for (&source, &t) in &map {
             let Some(id) = self.generic(t) else { continue };
             let Some(mut inherited) = self.s.get_generic(source).bound.clone() else {
@@ -186,13 +233,22 @@ impl Context<'_> {
     }
     // A pending application has no materialized fields. Its arguments are
     // indexed by the declaration's parameters, independent of local spelling.
-    fn application_bindings(&self, t: TypeIndex) -> Option<HashMap<GenericIndex,TypeIndex>> {
-        if t.is_empty() { return None; }
-        let CompileType::Unit(unit) = self.s.get_type(t).unqualified(self.s) else { return None };
+    fn application_bindings(&self, t: TypeIndex) -> Option<HashMap<GenericIndex, TypeIndex>> {
+        if t.is_empty() {
+            return None;
+        }
+        let CompileType::Unit(unit) = self.s.get_type(t).unqualified(self.s) else {
+            return None;
+        };
         let app = unit.application.as_ref()?;
         let def = self.s.get_generic_unit(app.template);
-        Some(def.generics.iter().zip(&app.arguments)
-            .map(|(name, &t)| (def.generic_map[name], t)).collect())
+        Some(
+            def.generics
+                .iter()
+                .zip(&app.arguments)
+                .map(|(name, &t)| (def.generic_map[name], t))
+                .collect(),
+        )
     }
     fn generic(&self, t: TypeIndex) -> Option<GenericIndex> {
         if t.is_empty() {
@@ -292,23 +348,70 @@ impl TypeSystem for Context<'_> {
         self.s.named_type(self.c, name)
     }
     fn application(&mut self, base: &TempPath, args: &[Spanned<TempType>]) -> Ty {
-        let index = crate::ast::symbols::resolver::generic_unit(self.c, &base.segments.join("::"), self.s)?;
-        let unit = self.s.get_generic_unit(index);
-        // Constant arguments and unresolved spreads need the specialization context.
-        if !unit.const_generics.is_empty() || args.is_empty() { return None; }
-        let span = args[0].1;
-        let raw = TempType::Generic { base:base.clone(), args:args.to_vec() };
-        crate::ast::types::resolve_type_with_bindings(self.c, (raw,span), self.s, &self.types)
+        let span = args.first()?.1;
+        if let Some(index) =
+            crate::ast::symbols::resolver::generic_unit(self.c, &base.segments.join("::"), self.s)
+        {
+            if !self.s.get_generic_unit(index).const_generics.is_empty() {
+                return None;
+            }
+        } else if !crate::ast::types::unit_type::tuple::is_tuple(self.c, base, self.s) {
+            // Only Tuple selects its Unit template by arity during resolution.
+            return None;
+        }
+        let raw = TempType::Generic {
+            base: base.clone(),
+            args: args.to_vec(),
+        };
+        crate::ast::types::resolve_type_with_bindings(self.c, (raw, span), self.s, &self.types)
     }
     fn bool_type(&self) -> TypeIndex {
         self.s.get_base(DataType::Boolean, 8, false)
     }
+    fn compatible_operand(&mut self, expected: Ty, actual: Ty, value: &mlc_gsir::Operand) {
+        if !self.check_numeric(expected, actual, value) {
+            self.compatible(expected, actual, value.1);
+        }
+    }
+    fn defer(&mut self, reason: DeferredReason, span: Span) {
+        // Errors poison their dependents; they are not specialization obligations.
+        #[cfg(debug_assertions)]
+        {
+            static AUDIT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *AUDIT.get_or_init(|| std::env::var_os("MLC_GSIR_AUDIT").is_some())
+                && !self.c.is_poisoned()
+            {
+                eprintln!(
+                    "GSIR deferred {reason:?} {} {span:?}",
+                    self.c.current_file()
+                );
+            }
+        }
+        #[cfg(not(debug_assertions))]
+        let _ = (reason, span);
+    }
+    fn structural_proof(&self, expected: TypeIndex, actual: TypeIndex) -> ProofResult {
+        self.structure_proof(expected, actual)
+    }
+    fn assignment_proof(
+        &mut self,
+        expected: TypeIndex,
+        actual: TypeIndex,
+        span: Span,
+    ) -> ProofResult {
+        if expected == actual || expected.type_check(true, &actual, self.s) {
+            return ProofResult::Proven;
+        }
+        if self.union_declaration(expected).is_some() {
+            if self.equal_payload(expected, actual) {
+                return ProofResult::Proven;
+            }
+            return self.union_payload_proof(expected, actual, span);
+        }
+        self.type_proof(expected, actual)
+    }
     fn display(&self, t: TypeIndex) -> String {
-        self.types
-            .iter()
-            .find(|(_, v)| **v == t)
-            .map(|(n, _)| n.clone())
-            .unwrap_or_else(|| t.format(self.s))
+        self.diagnostic_type(t)
     }
     fn diagnostic(&mut self, span: Span, message: String) {
         self.error(span, message)

@@ -8,7 +8,7 @@ use crate::ast::{
 // existing match lowering owns evaluation order, moves and branch cleanup.
 pub(in crate::ast::linear::build) fn conditional_return(
     config: &mut Config,
-    expr: Spanned<TempExpr>,
+    expr: crate::Input<'_>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
@@ -71,10 +71,7 @@ pub(in crate::ast::linear::build) fn conditional_return(
                     "`?` requires a propagation union as the return type",
                 ));
             };
-            if err.is_immutable(symbols) != failure.is_immutable(symbols)
-                || !err.type_check(false, failure, symbols)
-                || !failure.type_check(false, err, symbols)
-            {
+            if !crate::control::same_failure(*err, *failure, symbols) {
                 return Err(fail(
                     config,
                     span,

@@ -15,16 +15,16 @@ use crate::ast::{
 use crate::infer::operator_type;
 use mlc_diagnostic::error::{CompileError, IllegalUseError};
 use mlc_syntax::operators::Operator;
-use mlc_syntax::parser::out::{Span, Spanned, TempExpr, TempForBinding, TempScope};
+use mlc_syntax::parser::out::{Span, Spanned, TempForBinding};
 use std::sync::Arc;
 
 impl super::StatementBuilder {
-    pub(super) fn create_for(
+    pub fn create_for<B: super::StatementBody>(
         config: &mut Config,
         binding: Spanned<String>,
         mode: TempForBinding,
-        iterator: Spanned<TempExpr>,
-        scope: TempScope,
+        iterator: mlc_expression::Input<'_>,
+        scope: B,
         symbols: &mut dyn Resolution,
         context: Option<&dyn StatementView>,
     ) -> Statement {
@@ -33,11 +33,12 @@ impl super::StatementBuilder {
             Ok(iterator) => iterator,
             Err(error) => return Statement::LoweringError(error),
         };
-        let ty = iterator.ty;
+        // Resolve methods on the loop's own binding. Dropping the outer val
+        // qualifier does not change the pointee mutability of a borrowed iterator.
+        let ty = iterator.ty.with_immutability(false, symbols);
         let Some((owner, borrowed)) = iterator_owner(ty, symbols) else {
             return invalid_iterator(config, mode, "a mutable iterator is required", span);
         };
-        let ty = ty.with_immutability(false, symbols);
         let iterator_init =
             build::prepare(config, iterator, ty, span, symbols).map(|(input, _)| input);
         let iterator = Arc::new(Binding {
@@ -241,7 +242,7 @@ impl super::StatementBuilder {
             return Statement::Poison;
         }
         let mut stmts = vec![Self::declare_operand(element, element_init)];
-        stmts.extend(Self::parse_scope(config, scope, symbols, &mut child));
+        stmts.extend(scope.lower(config, symbols, &mut child));
         let execution = Statement::Evaluate(OperandInput {
             source: advance,
             target: None,

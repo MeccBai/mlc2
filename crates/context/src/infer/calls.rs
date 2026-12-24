@@ -13,6 +13,7 @@ use mlc_type::infer::generics::{Error, Inference};
 pub type Bindings = mlc_type::infer::generics::Bindings<CompilerTypes>;
 pub(super) type Parameters = mlc_type::infer::generics::Parameters<CompilerTypes>;
 mod requirements;
+pub use requirements::infer as infer_requirements;
 
 fn report(config: &mut Config, error: IllegalUseError, span: Span) -> ElirError {
     config.submit_error(CompileError::IllegalUse(error), span);

@@ -71,9 +71,7 @@ pub fn generics(
         let Some((path, span)) = &parameter.constraint else {
             continue;
         };
-        if crate::ast::dispatch::builtin(config, path, symbols)
-            != Some(crate::ast::builtins::Builtin::Types)
-        {
+        if !crate::ast::constraints::pack_subject(config, symbols, path) {
             continue;
         }
         if names.last() != Some(&parameter.name) || !parameter.constraint_args.is_empty() {
@@ -94,7 +92,13 @@ pub fn generics(
             break;
         }
         let id = indices[&parameter.name];
-        if parameter.constraint.is_none() || symbols.get_generic(id).type_pack {
+        let Some((path, _)) = &parameter.constraint else {
+            continue;
+        };
+        if symbols.get_generic(id).type_pack
+            && crate::ast::dispatch::builtin(config, path, symbols)
+                == Some(crate::ast::builtins::Builtin::Types)
+        {
             continue;
         }
         let Some(bound) = crate::ast::constraints::bind(config, symbols, parameter, &types) else {

@@ -41,8 +41,27 @@ pub trait TypeSystem {
     fn named_type(&self, name: &str) -> Ty<Self>;
     fn application(&mut self, base: &TempPath, args: &[Spanned<TempType>]) -> Ty<Self>;
     fn bool_type(&self) -> Self::Type;
+    fn structural_proof(&self, expected: Self::Type, actual: Self::Type) -> ProofResult;
+    fn assignment_proof(
+        &mut self,
+        expected: Self::Type,
+        actual: Self::Type,
+        span: Span,
+    ) -> ProofResult;
+    fn defer(&mut self, reason: DeferredReason, span: Span);
+    fn rejected(&mut self, proof: ProofResult, span: Span) -> bool {
+        match proof {
+            ProofResult::Proven => false,
+            ProofResult::Rejected => true,
+            ProofResult::Deferred(reason) => {
+                self.defer(reason, span);
+                false
+            }
+        }
+    }
     fn display(&self, t: Self::Type) -> String;
     fn diagnostic(&mut self, span: Span, message: String);
+    fn compatible_operand(&mut self, expected: Ty<Self>, actual: Ty<Self>, value: &Operand);
 
     fn resolve(&mut self, t: &TempType) -> Ty<Self> {
         match t {
@@ -68,7 +87,7 @@ pub trait TypeSystem {
             Shape::Generic {
                 projection: Some(Projection::Associated(owner, name)),
                 ..
-            } if matches!(self.shape(owner), Shape::Generic { pack: false, .. })
+            } if matches!(self.shape(owner), Shape::Generic { .. })
                 && !self.summary(owner).is_some_and(|s| s.associated(name)) =>
             {
                 self.diagnostic(
@@ -94,7 +113,7 @@ pub trait TypeSystem {
             Shape::Reference { base, .. } | Shape::List(base) => {
                 self.check_projection(base, span, seen)
             }
-            Shape::Application(args) => {
+            Shape::Application(args) | Shape::Pack(args) => {
                 let args = args.to_vec();
                 for arg in args {
                     self.check_projection(arg, span, seen);
@@ -112,50 +131,80 @@ pub trait TypeSystem {
         }
     }
     // Equality may be written in either direction and can refer to another bound argument.
-    fn distinct(&self, t: Self::Type, other: Self::Type) -> bool {
-        let Shape::Generic {
-            projection,
-            pack,
-            arguments,
-            ..
-        } = self.shape(t)
-        else {
-            return true;
-        };
-        if projection.is_some() || pack {
+    fn proves_one_of(&self, t: Self::Type, candidates: &[Self::Type]) -> bool {
+        let Shape::Generic { arguments, .. } = self.shape(t) else {
             return false;
-        }
-        let Some(summary) = self.summary(t) else {
-            return true;
         };
-        if let Shape::Base(base) = self.shape(other) {
-            return !summary.equals(&base.name());
-        }
-        !arguments.iter().enumerate().any(|(n, &a)| {
-            !self.empty(a)
-                && self.unqualified(a) == self.unqualified(other)
-                && summary.equals(&format!("$arg{}", n + 1))
+        let Some(summary) = self.summary(t) else {
+            return false;
+        };
+        summary.equals_any(|symbol| {
+            if let Some(slot) = symbol
+                .strip_prefix("$arg")
+                .and_then(|s| s.parse::<usize>().ok())
+            {
+                let Some(&arg) = slot.checked_sub(1).and_then(|i| arguments.get(i)) else {
+                    return false;
+                };
+                return !self.empty(arg)
+                    && candidates
+                        .iter()
+                        .any(|&c| self.unqualified(c) == self.unqualified(arg));
+            }
+            candidates
+                .iter()
+                .any(|&c| matches!(self.shape(c), Shape::Base(base) if base.name() == symbol))
         })
     }
-    fn compatible(&mut self, expected: Ty<Self>, actual: Ty<Self>, span: Span) {
-        let (Some(a), Some(b)) = (expected, actual) else {
-            return;
-        };
-        if self.empty(a) || self.empty(b) || self.unqualified(a) == self.unqualified(b) {
-            return;
+    fn type_proof(&self, a: Self::Type, b: Self::Type) -> ProofResult {
+        use ProofResult::*;
+        if self.empty(a) || self.empty(b) {
+            return Deferred(DeferredReason::PackWidth);
         }
-        let mismatch = match (self.shape(a), self.shape(b)) {
+        if self.unqualified(a) == self.unqualified(b) {
+            return Proven;
+        }
+        match (self.shape(a), self.shape(b)) {
             (Shape::Base(x), Shape::Base(y)) => {
-                (x.data_type() == DataType::Boolean) != (y.data_type() == DataType::Boolean)
+                if (x.data_type() == DataType::Boolean) != (y.data_type() == DataType::Boolean) {
+                    Rejected
+                } else {
+                    Deferred(DeferredReason::ConstantValue)
+                }
             }
-            (Shape::Generic { .. }, Shape::Generic { .. }) => {
-                self.distinct(a, b) && self.distinct(b, a)
+            (Shape::Generic { .. }, Shape::Generic { .. } | Shape::Base(_))
+            | (Shape::Base(_), Shape::Generic { .. }) => {
+                if self.proves_one_of(a, &[b]) || self.proves_one_of(b, &[a]) {
+                    return Proven;
+                }
+                for t in [a, b] {
+                    match self.shape(t) {
+                        Shape::Generic { pack: true, .. } => {
+                            return Deferred(DeferredReason::PackWidth);
+                        }
+                        Shape::Generic {
+                            projection: Some(_),
+                            ..
+                        } => return Deferred(DeferredReason::Projection),
+                        _ => {}
+                    }
+                }
+                Rejected
             }
-            (Shape::Generic { .. }, Shape::Base(_)) => self.distinct(a, b),
-            (Shape::Base(_), Shape::Generic { .. }) => self.distinct(b, a),
-            _ => false,
+            _ => self.structural_proof(a, b),
+        }
+    }
+    fn compatible(&mut self, expected: Ty<Self>, actual: Ty<Self>, span: Span) {
+        // No expected type means there is no contextual obligation.
+        let Some(a) = expected else { return };
+        let Some(b) = actual else {
+            return self.defer(DeferredReason::OperandType, span);
         };
-        if mismatch {
+        if self.empty(a) || self.empty(b) {
+            return self.defer(DeferredReason::PackWidth, span);
+        }
+        let proof = self.assignment_proof(a, b, span);
+        if self.rejected(proof, span) {
             self.diagnostic(
                 span,
                 format!(

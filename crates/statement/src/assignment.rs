@@ -1,14 +1,50 @@
 use super::Statement;
-use crate::ast::symbols::StatementView;
+use crate::ast::symbols::{StatementContext, StatementView};
 use crate::ast::{config::Config, linear::build, symbols::Resolution};
+use mlc_expression::Input;
 use mlc_syntax::operators::Operator;
-use mlc_syntax::parser::out::{Span, Spanned, TempExpr};
+use mlc_syntax::parser::out::Span;
 
 impl super::StatementBuilder {
-    pub(super) fn create_assignment(
+    pub fn create_assignment(
         config: &mut Config,
-        target: Spanned<TempExpr>,
-        value: Spanned<TempExpr>,
+        target: Input<'_>,
+        value: Input<'_>,
+        symbols: &mut dyn Resolution,
+        context: Option<&dyn StatementView>,
+        span: Span,
+        compound: Option<Operator>,
+    ) -> Statement {
+        let Some(op) = compound else {
+            return Self::assign_place(config, target, value, symbols, context, span, None);
+        };
+        // Resolve the compound target once. Its borrow ends with this statement.
+        let mut child = StatementContext::fork_from(context);
+        child.push_frame();
+        let (binding, target) =
+            match super::compound::lower(config, target, symbols, &mut child, span) {
+                Ok(binding) => binding,
+                Err(error) => return Statement::LoweringError(error),
+            };
+        let assignment =
+            Self::assign_place(config, target, value, symbols, Some(&child), span, Some(op));
+        let statements = if config.statement_locations() {
+            vec![
+                Statement::SourcePosition(span),
+                binding,
+                Statement::SourcePosition(span),
+                assignment,
+            ]
+        } else {
+            vec![binding, assignment]
+        };
+        Statement::AnonymousBlock(super::AnonymousBlock { statements })
+    }
+
+    fn assign_place(
+        config: &mut Config,
+        target: Input<'_>,
+        value: Input<'_>,
         symbols: &mut dyn Resolution,
         context: Option<&dyn StatementView>,
         span: Span,

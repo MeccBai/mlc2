@@ -64,6 +64,20 @@ mlc_core → mlc_syntax / mlc_diagnostic
 
 定义期由 GSIR [校验约束声明](../../crates/gsir/src/constraints.rs)，[能力求解器](../../crates/gsir/src/solver.rs) 区分所有分支都保证的能力和仅部分分支提供的能力。反向推断只能使用前者。
 
+[GSIR 绑定器](../../crates/gsir/src/bind.rs) 在定义处为参数、声明、循环元素和 Union 分支绑定分配词法槽位。赋值和复合赋值共享一条带可选运算符的指令。`for`、两种 `match` 和环境作用域持有递归绑定的 `Block`。循环控制、返回和 `yield` 都有显式操作。新增语法语句时，绑定器必须明确选择对应操作或宏处理路径。
+
+[定义期检查器](../../crates/gsir/src/verify/lower.rs) 和[实例化适配器](../../crates/semantic/src/ast/gsir/body.rs) 读取同一份语句结构。实例化时，[StatementBody](../../crates/statement/src/lib.rs) 让普通源码和 GSIR 复用作用域构造、类型检查及 ELIR 生成。语句构造器先建立子作用域并装入循环元素或分支变量，再解释子块。各 Union 分支的同名变量可以拥有不同类型，绑定只在当前分支有效。
+
+宏来源的作用域和需要宏展开的语句由宏路径处理。[表达式绑定器](../../crates/gsir/src/bind/expression.rs) 递归绑定初始化器、赋值目标、模式和调用实参。局部读取记录词法槽位，外部名称保留路径。值分支使用同一套指令和子块，列表中的静态展开单独绑定循环变量。定义期检查直接遍历这些节点。类型标注仍由共享类型解析器处理。
+
+[定义期类型传播](../../crates/gsir/src/verify/expression.rs) 从声明、赋值、返回位置和已知形参取得期望类型。值表达式单独保存结果类型，缺少上下文时由第一个能确定类型的产值分支提供。嵌套表达式结束后恢复外层期望。数组、Unit 字段和具名 Union 构造继续向内传递类型。只有一个候选匹配所写构造器时，Union 才提供该候选的期望类型。
+
+[调用检查](../../crates/semantic/src/ast/gsir/verify/calls.rs) 先定位目标和签名，再访问实参，最后合并绑定并证明约束。实参的已知类型优先于返回位置的提示。能力反推、泛型聚合推断、数组初始化、成员和下标投影复用普通推断器及表达式构建器的规则。检查器不能为了获取一个类型重复消费实参，也不能凭借析取约束中某一个分支的能力通过检查。
+
+[定义期与实例化的边界](gsir-audit.md) 取决于可用证据。未知长度的展开会使后续实参位置不确定。宏产生的值、仍未绑定的投影、依赖常量求值的签名和具体数值转换由后续阶段继续处理。
+
+普通函数和泛型实例共用[表达式推断器](../../crates/expression/src/lib.rs)。[共享输入](../../crates/expression/src/input.rs) 逐节点取出 Syntax IR 的自有数据或借用 GSIR 的子节点。实例化期间不重建语法树。局部读取使用实例内的词法槽位，循环和 Union 分支绑定从当前作用域取得。值分支使用各自的语句入口，共享结果槽位、类型检查和控制流完整性检查。静态成员展开按槽位绑定字段名。
+
 实例化时，[具体求值器](../../crates/gsir/src/evaluate.rs) 对实际类型验证原始约束。[证明环境](../../crates/gsir/src/proof.rs) 维护 Self、类型包和关联类型的绑定，合并分支时只保留一致的绑定。GSIR 负责[内建谓词](../../crates/gsir/src/predicate.rs)和[接口签名匹配](../../crates/gsir/src/interface.rs)，包括接收者与引用来源契约。
 
 [语义层适配器](../../crates/context/src/ast/capability.rs) 提供定义模块的解析环境、可见方法和关联类型查询，负责具体实例化及诊断。GSIR 与 ELIR 彼此独立。mlc_expression 完成重载选择并向 [ELIR 线性化器](../../crates/elir/src/lower.rs) 提交已解析的操作数。

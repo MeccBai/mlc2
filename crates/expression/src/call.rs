@@ -1,6 +1,7 @@
 //! Call classification, generic prefix planning, argument expansion and call operands.
-use mlc_elir::{Callee, ElirError, Model, OperandInput, OperandSource};
-use mlc_syntax::parser::out::{Span, Spanned, TempCallee, TempExpr, TempPath, TempType};
+use crate::{Callee, Input, Kind, Node};
+use mlc_elir::{Callee as ElirCallee, ElirError, Model, OperandInput, OperandSource};
+use mlc_syntax::parser::out::{Span, Spanned, TempPath, TempType};
 
 /// Validate the full call and return the number of named, non-receiver parameters.
 pub fn fixed_params<T>(params: &[(T, String)], receiver: bool, supplied: usize) -> Option<usize> {
@@ -26,24 +27,19 @@ pub enum Target<I> {
 }
 
 pub fn target<I>(
-    callee: &TempCallee,
+    callee: &Callee<'_>,
     lookup: impl FnOnce(&TempPath) -> Option<(I, bool)>,
 ) -> Option<Target<I>> {
     let path = match callee {
-        TempCallee::GenericPath { path, .. } | TempCallee::PartialPath { path, .. } => path,
-        TempCallee::Expr(expr) => {
-            let TempExpr::Path(path) = &expr.0 else {
-                return None;
-            };
-            path
-        }
+        Callee::GenericPath { path, .. } | Callee::PartialPath { path, .. } => path,
+        Callee::Expr(expr) => expr.0.path()?,
         _ => return None,
     };
     let (index, generic) = lookup(path)?;
     match (callee, generic) {
-        (TempCallee::GenericPath { .. }, true) => Some(Target::Explicit(index)),
+        (Callee::GenericPath { .. }, true) => Some(Target::Explicit(index)),
         (_, true) => Some(Target::Inferred(index)),
-        (TempCallee::Expr(_), false) => Some(Target::Direct(index)),
+        (Callee::Expr(_), false) => Some(Target::Direct(index)),
         _ => None,
     }
 }
@@ -58,13 +54,13 @@ pub struct Plan<I> {
 /// Reject prefixes that consume every parameter of an inferred call.
 pub fn plan<I: Copy>(
     target: Target<I>,
-    callee: TempCallee,
+    callee: Callee<'_>,
     span: Span,
     generics: impl FnOnce(I) -> (usize, bool),
 ) -> Option<Plan<I>> {
-    let pipeline = matches!(&callee, TempCallee::Expr(callee) if callee.1.start > span.start);
+    let pipeline = matches!(&callee, Callee::Expr(callee) if callee.1.start > span.start);
     let types = match callee {
-        TempCallee::GenericPath { args, .. } | TempCallee::PartialPath { args, .. } => args,
+        Callee::GenericPath { args, .. } | Callee::PartialPath { args, .. } => args,
         _ => {
             return Some(Plan {
                 target,
@@ -94,14 +90,11 @@ pub fn plan<I: Copy>(
 
 pub fn specialize_params<T: Copy>(
     params: &mut [T],
-    args: &[Spanned<TempExpr>],
+    args: &[Input<'_>],
     mut specialize: impl FnMut(T, Span) -> Result<T, ElirError>,
 ) -> Result<(), ElirError> {
     for (ty, (expr, span)) in params.iter_mut().zip(args) {
-        if matches!(
-            expr,
-            TempExpr::Call { .. } | TempExpr::Group(_) | TempExpr::Init { .. } | TempExpr::Array(_)
-        ) {
+        if expr.is_call() || expr.is_group() || expr.is_init() || expr.is_array() {
             *ty = specialize(*ty, *span)?;
         }
     }
@@ -137,41 +130,37 @@ impl<T> EmptySpreads<T> {
 pub type Arguments<V, E> = (Vec<(Span, V)>, EmptySpreads<E>);
 pub trait ArgumentHost<T, V, E> {
     fn pack_len(&self, name: &str) -> Option<usize>;
-    fn resolve(&mut self, arg: Spanned<TempExpr>, expected: Option<T>) -> Result<V, ElirError>;
+    fn resolve(&mut self, arg: Input<'_>, expected: Option<T>) -> Result<V, ElirError>;
     fn spread(&mut self, value: V, span: Span, out: &mut Arguments<V, E>) -> Result<(), ElirError>;
     fn invalid_count(&mut self, span: Span) -> ElirError;
 }
 
-pub fn arguments<T: Copy, V, E>(
+pub fn arguments<'a, T: Copy, V, E>(
     host: &mut dyn ArgumentHost<T, V, E>,
-    args: impl IntoIterator<Item = Spanned<TempExpr>>,
+    args: impl IntoIterator<Item = Input<'a>>,
     params: &[T],
 ) -> Result<Arguments<V, E>, ElirError> {
     let mut out = (Vec::new(), EmptySpreads::default());
     for arg in args {
         let span = arg.1;
-        if let TempExpr::Path(path) = &arg.0
+        if let Some(path) = arg.0.path()
             && let [name] = path.segments.as_slice()
             && let Some(count) = host.pack_len(name)
         {
             for i in 0..count {
-                let expr = TempExpr::Path(TempPath {
+                let expr = Node::from_kind(Kind::Path(TempPath {
                     segments: vec![format!("$args:{name}:{i}")],
-                });
+                }));
                 out.0.push((span, host.resolve((expr, span), None)?));
             }
             continue;
         }
-        if let TempExpr::Call {
-            callee: TempCallee::Expr(callee),
-            args,
-        } = &arg.0
-            && matches!(&callee.0,TempExpr::Path(path) if path.segments==["$tuple_args"])
-        {
-            let [tuple] = args.as_slice() else {
-                return Err(host.invalid_count(span));
+        if arg.0.is_named_call("$tuple_args") {
+            let Kind::Call { args, .. } = arg.0.into_kind() else {
+                unreachable!()
             };
-            let value = host.resolve(tuple.clone(), None)?;
+            let [tuple]: [_; 1] = args.try_into().map_err(|_| host.invalid_count(span))?;
+            let value = host.resolve(tuple, None)?;
             host.spread(value, span, &mut out)?;
             continue;
         }
@@ -246,7 +235,7 @@ pub fn source<M: Model>(
         },
         None => OperandSource::Call {
             result_type,
-            callee: Callee::Function(index),
+            callee: ElirCallee::Function(index),
             pipeline,
             values,
             span,
@@ -260,7 +249,7 @@ mod tests {
 
     #[test]
     fn explicit_path_requires_template_and_infers_its_trailing_pack() {
-        let callee = TempCallee::GenericPath {
+        let callee = Callee::GenericPath {
             path: TempPath {
                 segments: vec!["f".into()],
             },

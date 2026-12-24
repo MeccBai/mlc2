@@ -18,9 +18,13 @@ use mlc_syntax::operators::Operator;
 mod aggregate;
 mod atomic;
 mod expand;
-pub use aggregate::{declared_array, prepare, prepare_binding};
+pub use aggregate::{
+    accepts_string_literal, candidate_for as union_candidate, declared_array, prepare,
+    prepare_binding,
+};
 mod binary;
 mod builtin;
+pub use builtin::{BuiltinPlanner, address_type};
 pub mod call;
 pub mod control;
 mod dispatch;
@@ -32,21 +36,23 @@ use crate::parser::out::{Span, Spanned, TempExpr, TempLiteralKind, TempType};
 pub use interface::infer_instance as infer_interface;
 pub use overload::call_target;
 
-pub fn evaluate(
+pub fn evaluate<'i>(
     config: &mut Config,
-    expr: Spanned<TempExpr>,
+    expr: impl crate::IntoInput<'i>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
 ) -> Result<OperandInput, ElirError> {
+    let expr = expr.into_input();
     build(config, expr, symbols, context, false).map(|(input, _)| input)
 }
 
-pub fn condition(
+pub fn condition<'i>(
     config: &mut Config,
-    expr: Spanned<TempExpr>,
+    expr: impl crate::IntoInput<'i>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
 ) -> Result<(OperandInput, crate::ast::statement::BranchRecipe), ElirError> {
+    let expr = expr.into_input();
     build(config, expr, symbols, context, true)
 }
 
@@ -78,13 +84,14 @@ impl OperandModel for CompilerModel {
     }
 }
 
-fn build(
+fn build<'i>(
     config: &mut Config,
-    expr: Spanned<TempExpr>,
+    expr: impl crate::IntoInput<'i>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
     require_bool: bool,
 ) -> Result<(OperandInput, crate::ast::statement::BranchRecipe), ElirError> {
+    let expr = expr.into_input();
     let span = expr.1;
     let operand = resolve(config, expr, symbols, context)?;
     condition_input(config, operand, span, symbols, require_bool)
@@ -112,7 +119,7 @@ pub fn condition_input(
 }
 
 use crate::Access;
-use crate::parser::out::{TempCallee, TempPath, TempStmt};
+use crate::parser::out::TempPath;
 
 pub fn binding_input(
     config: &mut Config,
@@ -159,22 +166,24 @@ pub fn binding_input(
     }
 }
 
-pub fn resolve(
+pub fn resolve<'i>(
     config: &mut Config,
-    expr: Spanned<TempExpr>,
+    expr: impl crate::IntoInput<'i>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
 ) -> Result<ResolvedOperand, ElirError> {
+    let expr = expr.into_input();
     resolve_access(config, expr, Access::Read, symbols, context)
 }
 
-fn resolve_access(
+fn resolve_access<'i>(
     config: &mut Config,
-    expr: Spanned<TempExpr>,
+    expr: impl crate::IntoInput<'i>,
     access: Access<'_>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
 ) -> Result<ResolvedOperand, ElirError> {
+    let expr = expr.into_input();
     crate::resolve(
         &mut ExpressionHost {
             config,
@@ -242,13 +251,14 @@ fn scalar_constant(literal: ConstValue, span: Span) -> ResolvedOperand {
     ResolvedOperand::scalar_constant(literal, span)
 }
 
-pub fn resolve_as(
+pub fn resolve_as<'i>(
     config: &mut Config,
-    expr: Spanned<TempExpr>,
+    expr: impl crate::IntoInput<'i>,
     target: TypeIndex,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
 ) -> Result<ResolvedOperand, ElirError> {
+    let expr = expr.into_input();
     crate::resolve(
         &mut ExpressionHost {
             config,
@@ -261,16 +271,17 @@ pub fn resolve_as(
     )
 }
 
-pub fn compound_value(
+pub fn compound_value<'i>(
     config: &mut Config,
     place: &OperandInput,
     target: TypeIndex,
     op: Operator,
-    value: Spanned<TempExpr>,
+    value: impl crate::IntoInput<'i>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
     span: Span,
 ) -> Result<OperandInput, ElirError> {
+    let value = value.into_input();
     use crate::ast::types::{CompileType, base_type::DataType};
     if overload::unit(target, symbols) {
         let at = value.1;
@@ -310,13 +321,14 @@ pub fn compound_value(
     })
 }
 
-pub fn place(
+pub fn place<'i>(
     config: &mut Config,
-    target: Spanned<TempExpr>,
+    target: impl crate::IntoInput<'i>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
     assignment_span: Span,
 ) -> Result<(OperandInput, TypeIndex), ElirError> {
+    let target = target.into_input();
     let span = target.1;
     let operand = resolve_access(config, target, Access::Write, symbols, context)?;
     if operand.ty.is_empty() || !operand.is_writable(symbols) {

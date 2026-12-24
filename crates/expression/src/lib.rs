@@ -2,9 +2,7 @@
 use mlc_elir::ElirError;
 use mlc_syntax::{
     operators::Operator,
-    parser::out::{
-        Span, Spanned, TempCallee, TempExpr, TempLiteralKind, TempPath, TempStmt, TempType,
-    },
+    parser::out::{Span, Spanned, TempLiteralKind, TempPath, TempType},
 };
 pub mod aggregate;
 pub mod binary;
@@ -45,17 +43,18 @@ impl Access<'_> {
         }
     }
 }
-type Expr = Spanned<TempExpr>;
+mod input;
+pub use input::{Bound, Callee, Control, Input, IntoInput, Kind, Node, Slot, syntax};
 type ResultOf<V> = Result<V, ElirError>;
 
 /// Host operations requiring concrete types, local bindings or diagnostics.
 pub trait Host<T, V> {
     fn poisoned(&self) -> bool;
-    fn expected(&mut self, expr: &TempExpr, target: T) -> Option<T>;
+    fn expected(&mut self, expr: &Node<'_>, target: T) -> Option<T>;
     fn list(&self, ty: T) -> bool;
     fn group(&self, value: V, span: Span) -> V;
-    fn control(&mut self, stmt: TempStmt, span: Span, target: Option<T>) -> ResultOf<V>;
-    fn propagate(&mut self, value: Expr, span: Span) -> ResultOf<V>;
+    fn control(&mut self, stmt: Control<'_>, span: Span, target: Option<T>) -> ResultOf<V>;
+    fn propagate(&mut self, value: Input<'_>, span: Span) -> ResultOf<V>;
     fn unary(
         &mut self,
         op: Operator,
@@ -72,7 +71,12 @@ pub trait Host<T, V> {
         index_span: Span,
         span: Span,
     ) -> ResultOf<V>;
-    fn binary(&mut self, operands: Vec<Expr>, operators: Vec<Operator>, span: Span) -> ResultOf<V>;
+    fn binary(
+        &mut self,
+        operands: Vec<Input<'_>>,
+        operators: Vec<Operator>,
+        span: Span,
+    ) -> ResultOf<V>;
     fn member(
         &mut self,
         base: V,
@@ -87,19 +91,20 @@ pub trait Host<T, V> {
         &mut self,
         name: Option<Spanned<TempType>>,
         target: Option<T>,
-        values: Vec<Expr>,
+        values: Vec<Input<'_>>,
         span: Span,
     ) -> ResultOf<V>;
-    fn array(&mut self, values: Vec<Expr>, target: Option<T>, span: Span) -> ResultOf<V>;
-    fn call(
+    fn array(&mut self, values: Vec<Input<'_>>, target: Option<T>, span: Span) -> ResultOf<V>;
+    fn call<'a>(
         &mut self,
-        callee: TempCallee,
-        args: Vec<Expr>,
+        callee: Callee<'a>,
+        args: Vec<Input<'a>>,
         target: Option<T>,
         span: Span,
     ) -> ResultOf<V>;
     fn string_literal(&mut self, value: String, span: Span) -> ResultOf<V>;
     fn literal(&mut self, kind: TempLiteralKind, text: String, span: Span) -> ResultOf<V>;
+    fn local(&mut self, slot: &Slot<'_>, span: Span) -> ResultOf<V>;
     fn path(&mut self, path: TempPath, span: Span) -> ResultOf<V>;
     fn require(
         &mut self,
@@ -112,13 +117,13 @@ pub trait Host<T, V> {
     fn macro_literal(
         &mut self,
         target: Spanned<TempType>,
-        literal: Expr,
+        literal: Input<'_>,
         check_only: bool,
         span: Span,
     ) -> ResultOf<V>;
     fn auto_call(
         &mut self,
-        value: Expr,
+        value: Input<'_>,
         method: String,
         argument_owner: Option<usize>,
         span: Span,
@@ -130,7 +135,7 @@ pub trait Host<T, V> {
 /// Resolve the subscript before its base, matching MLC evaluation order.
 pub fn resolve<T: Copy, V>(
     host: &mut dyn Host<T, V>,
-    (expr, span): Expr,
+    (expr, span): Input<'_>,
     access: Access<'_>,
     expected: Option<T>,
 ) -> ResultOf<V> {
@@ -138,17 +143,17 @@ pub fn resolve<T: Copy, V>(
     if target.is_none() && host.poisoned() {
         return Err(ElirError { span });
     }
-    match expr {
-        TempExpr::Group(inner) => {
+    match expr.into_kind() {
+        Kind::Group(inner) => {
             let v = resolve(host, *inner, access, target)?;
             Ok(host.group(v, span))
         }
-        TempExpr::Control(stmt) => host.control(*stmt, span, target),
-        TempExpr::Unary {
+        Kind::Control(stmt) => host.control(*stmt, span, target),
+        Kind::Unary {
             op: Operator::ConditionalReturn,
             value,
         } => host.propagate(*value, span),
-        TempExpr::Unary { op, value } => {
+        Kind::Unary { op, value } => {
             let at = value.1;
             let inner = if op == Operator::MutOf {
                 Access::Write
@@ -158,7 +163,7 @@ pub fn resolve<T: Copy, V>(
             let input = resolve(host, *value, inner, None)?;
             host.unary(op, input, at, access, span)
         }
-        TempExpr::Binary {
+        Kind::Binary {
             mut operands,
             operators,
         } if operators == [Operator::Index] && operands.len() == 2 => {
@@ -170,11 +175,11 @@ pub fn resolve<T: Copy, V>(
             let base = resolve(host, base, access.through_element(), None)?;
             host.index(base, start, index, at, span)
         }
-        TempExpr::Binary {
+        Kind::Binary {
             operands,
             operators,
         } => host.binary(operands, operators, span),
-        TempExpr::Member {
+        Kind::Member {
             base,
             name,
             indirect,
@@ -191,16 +196,16 @@ pub fn resolve<T: Copy, V>(
             )?;
             host.member(base, at, next, &name, name_span, indirect, span)
         }
-        TempExpr::Init {
+        Kind::Init {
             target: name,
             values,
         } => host.init(name, target, values, span),
-        TempExpr::Array(values) => {
+        Kind::Array(values) => {
             let list = target.filter(|t| host.list(*t));
             host.array(values, list, span)
         }
-        TempExpr::Call { callee, args } => host.call(callee, args, target, span),
-        TempExpr::Literal {
+        Kind::Call { callee, args } => host.call(callee, args, target, span),
+        Kind::Literal {
             kind: TempLiteralKind::String,
             text,
         } => {
@@ -208,9 +213,10 @@ pub fn resolve<T: Copy, V>(
                 .ok_or_else(|| host.invalid(Invalid::String, span))?;
             host.string_literal(value, span)
         }
-        TempExpr::Literal { kind, text } => host.literal(kind, text, span),
-        TempExpr::Path(path) => host.path(path, span),
-        TempExpr::MacroRequire {
+        Kind::Literal { kind, text } => host.literal(kind, text, span),
+        Kind::Local(slot) => host.local(slot, span),
+        Kind::Path(path) => host.path(path, span),
+        Kind::MacroRequire {
             value,
             requirement,
             allow_reference,
@@ -218,16 +224,16 @@ pub fn resolve<T: Copy, V>(
             let operand = resolve(host, *value, Access::Read, None)?;
             host.require(operand, requirement, allow_reference, span)
         }
-        TempExpr::MacroContain { left, right } => host.contains(left, right, span),
-        TempExpr::MacroCall { .. } | TempExpr::MacroMember { .. } => {
+        Kind::MacroContain { left, right } => host.contains(left, right, span),
+        Kind::UnexpandedSpread | Kind::MacroCall { .. } | Kind::MacroMember { .. } => {
             Err(host.invalid(Invalid::UnexpandedMacro, span))
         }
-        TempExpr::MacroLiteral {
+        Kind::MacroLiteral {
             target,
             literal,
             check_only,
         } => host.macro_literal(*target, *literal, check_only, span),
-        TempExpr::MacroAutoCall {
+        Kind::MacroAutoCall {
             value,
             method,
             argument_owner,

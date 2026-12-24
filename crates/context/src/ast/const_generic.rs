@@ -20,8 +20,7 @@ pub fn split(
     for (i, param) in params.into_iter().enumerate() {
         if i + 1 < count
             && let Some((path, span)) = &param.constraint
-            && super::dispatch::builtin(config, path, symbols)
-                == Some(super::builtins::Builtin::Types)
+            && super::constraints::pack_subject(config, symbols, path)
         {
             invalid(
                 config,

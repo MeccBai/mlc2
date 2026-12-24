@@ -68,7 +68,9 @@ impl RenamePlan {
                         for (r, _) in items {
                             match r {
                                 TempConstraints::Interface(i) => self.interface(i),
-                                TempConstraints::Using(name) => self.add(name, Case::Pascal),
+                                TempConstraints::Using(name) | TempConstraints::Alias(name, _) => {
+                                    self.add(name, Case::Pascal)
+                                }
                                 _ => {}
                             }
                         }

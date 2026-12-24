@@ -2,7 +2,7 @@ use super::*;
 use crate::ast::symbols::SymbolLookup;
 use crate::ast::types::CompileType;
 use crate::ast::{FuncIndex, attribute::FuncAttribute, symbols::PathSymbol};
-use crate::parser::out::TempCallee;
+
 use mlc_symbols::resolution::SymbolLookup as _;
 
 use crate::call as calls;
@@ -15,7 +15,7 @@ pub(super) type IndirectTarget = calls::IndirectTarget<Model>;
 pub(super) fn specialize_params(
     config: &mut Config,
     params: &mut [TypeIndex],
-    args: &[Spanned<TempExpr>],
+    args: &[crate::Input<'_>],
     bindings: &crate::infer::Bindings,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
@@ -56,7 +56,7 @@ impl calls::ArgumentHost<TypeIndex, ResolvedOperand, OperandInput> for ArgumentH
 
     fn resolve(
         &mut self,
-        arg: Spanned<TempExpr>,
+        arg: crate::Input<'_>,
         expected: Option<TypeIndex>,
     ) -> Result<ResolvedOperand, ElirError> {
         match expected {
@@ -89,9 +89,9 @@ impl calls::ArgumentHost<TypeIndex, ResolvedOperand, OperandInput> for ArgumentH
     }
 }
 
-pub(super) fn arguments(
+pub(super) fn arguments<'a>(
     config: &mut Config,
-    args: impl IntoIterator<Item = Spanned<TempExpr>>,
+    args: impl IntoIterator<Item = crate::Input<'a>>,
     params: &[TypeIndex],
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
@@ -184,11 +184,11 @@ fn spread(
     Ok(())
 }
 
-pub(super) fn resolve_call(
+pub(super) fn resolve_call<'a>(
     config: &mut Config,
     target: Target,
-    args: Vec<Spanned<TempExpr>>,
-    callee: TempCallee,
+    args: Vec<crate::Input<'a>>,
+    callee: crate::Callee<'a>,
     expected: Option<TypeIndex>,
     span: Span,
     symbols: &mut dyn Resolution,
@@ -266,7 +266,7 @@ pub(super) fn resolve_call(
 
 pub(super) fn indirect(
     config: &mut Config,
-    args: Vec<Spanned<TempExpr>>,
+    args: Vec<crate::Input<'_>>,
     pipeline: bool,
     span: Span,
     symbols: &mut dyn Resolution,
@@ -295,7 +295,7 @@ pub(super) fn value(
     callee: ResolvedOperand,
     callee_span: Span,
     explicit: Vec<Spanned<crate::parser::out::TempType>>,
-    args: Vec<Spanned<TempExpr>>,
+    args: Vec<crate::Input<'_>>,
     pipeline: bool,
     span: Span,
     symbols: &mut dyn Resolution,
@@ -348,11 +348,11 @@ pub(super) fn value(
         context,
     )
 }
-fn pointer_call(
+fn pointer_call<'a>(
     config: &mut Config,
     pointer: ResolvedOperand,
     pointer_span: Span,
-    args: impl IntoIterator<Item = Spanned<TempExpr>>,
+    args: impl IntoIterator<Item = crate::Input<'a>>,
     pipeline: bool,
     span: Span,
     symbols: &mut dyn Resolution,

@@ -62,32 +62,54 @@ pub fn storage<M: Model>(
     source: M::TypeIndex,
     symbols: &dyn Lookup<M>,
 ) -> Result<Storage<M::TypeIndex>, Error> {
+    let base = receiver::<M>(source, symbols)?;
+    let CompileType::Unit(unit) = symbols.get_type(base).unqualified(symbols) else {
+        return Err(Error::InvalidReceiver);
+    };
+    layout::<M>(member::<M>(unit)?, symbols)
+}
+
+// A definition can validate the reference and the declaration before the
+// actual storage type has a layout. Only materialized calls need all three.
+pub fn receiver<M: Model>(
+    source: M::TypeIndex,
+    symbols: &dyn Lookup<M>,
+) -> Result<M::TypeIndex, Error> {
     if M::is_empty(source) {
         return Err(Error::InvalidReceiver);
     }
     let CompileType::Ref(reference) = symbols.get_type(source).unqualified(symbols) else {
         return Err(Error::InvalidReceiver);
     };
-    let CompileType::Unit(unit) = symbols.get_type(reference.base).unqualified(symbols) else {
+    if reference.level != 1 || reference.ownership {
         return Err(Error::InvalidReceiver);
-    };
+    }
+    Ok(reference.base)
+}
+
+pub fn member<M: Model>(unit: &M::UnitType) -> Result<M::TypeIndex, Error> {
     let unit = M::unit(unit);
-    if reference.level != 1 || reference.ownership || !unit.atomic {
+    if !unit.atomic {
         return Err(Error::InvalidReceiver);
     }
     // A union starts with its discriminant, not the storage of its first candidate.
-    let ty = unit
-        .members
+    if unit.variant.is_some() {
+        return Err(Error::InvalidStorage);
+    }
+    unit.members
         .first()
-        .ok_or(Error::InvalidStorage)?
-        .member_type;
+        .map(|m| m.member_type)
+        .ok_or(Error::InvalidStorage)
+}
+
+pub fn layout<M: Model>(
+    ty: M::TypeIndex,
+    symbols: &dyn Lookup<M>,
+) -> Result<Storage<M::TypeIndex>, Error> {
     let CompileType::Base(base) = symbols.get_type(ty).unqualified(symbols) else {
         return Err(Error::InvalidStorage);
     };
-    if unit.variant.is_some()
-        || base.data_type() != DataType::Integer
-        || !matches!(base.size(), 1 | 2 | 4 | 8)
-    {
+    if base.data_type() != DataType::Integer || !matches!(base.size(), 1 | 2 | 4 | 8) {
         return Err(Error::InvalidStorage);
     }
     Ok(Storage {

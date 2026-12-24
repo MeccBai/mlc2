@@ -86,7 +86,7 @@ pub(super) fn associated(
     config: &mut Config,
     owner: Spanned<TempType>,
     name: &str,
-    args: Vec<Spanned<TempExpr>>,
+    args: Vec<crate::Input<'_>>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
@@ -105,7 +105,7 @@ pub(super) fn associated_owner(
     config: &mut Config,
     owner: TypeIndex,
     name: &str,
-    args: Vec<Spanned<TempExpr>>,
+    args: Vec<crate::Input<'_>>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
@@ -269,12 +269,12 @@ impl rules::Host<ResolvedOperand> for Methods<'_> {
 }
 pub(super) fn member(
     config: &mut Config,
-    base: Spanned<TempExpr>,
+    base: crate::Input<'_>,
     name: &str,
     name_span: Span,
     indirect: bool,
     constants: Vec<Spanned<TempType>>,
-    args: Vec<Spanned<TempExpr>>,
+    args: Vec<crate::Input<'_>>,
     callee_span: Span,
     span: Span,
     symbols: &mut dyn Resolution,
@@ -412,7 +412,7 @@ pub(super) fn member(
 
 pub(super) fn auto_call(
     config: &mut Config,
-    value: Spanned<TempExpr>,
+    value: crate::Input<'_>,
     name: &str,
     argument_owner: Option<crate::ast::config::FileId>,
     span: Span,
@@ -484,7 +484,7 @@ pub(super) fn method(
     generic: bool,
     indirect: bool,
     constants: Vec<Spanned<TempType>>,
-    args: Vec<Spanned<TempExpr>>,
+    args: Vec<crate::Input<'_>>,
     pipeline: bool,
     span: Span,
     symbols: &mut dyn Resolution,
@@ -540,7 +540,7 @@ pub(super) fn path_call(
     index: InterfaceIndex,
     generic: bool,
     explicit: Option<Vec<Spanned<TempType>>>,
-    args: Vec<Spanned<TempExpr>>,
+    args: Vec<crate::Input<'_>>,
     pipeline: bool,
     span: Span,
     symbols: &mut dyn Resolution,
@@ -649,7 +649,7 @@ fn instantiate(
 
 fn resolve_arguments(
     config: &mut Config,
-    args: Vec<Spanned<TempExpr>>,
+    args: Vec<crate::Input<'_>>,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
     index: InterfaceIndex,

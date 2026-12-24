@@ -105,7 +105,10 @@ pub(super) fn parse(
                     UnitType::check_layout(unit_index, config, symbols, span);
                 }
                 EnumBool::False(unit_index) => {
-                    let (unit, _span) = UnitType::finalize(&mut config, temp, &mut symbols);
+                    let (unit, span) = UnitType::finalize(&mut config, temp, &mut symbols);
+                    if !config.is_poisoned() {
+                        crate::ast::gsir::verify::unit_projections(config, symbols, &unit, span);
+                    }
                     symbols.edit_symbols().set_unit(&unit_index, unit);
                 }
             }

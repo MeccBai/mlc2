@@ -14,3 +14,4 @@ mlc_context.workspace = true
 mlc_diagnostic.workspace = true
 mlc_symbols.workspace = true
 mlc_manifest.workspace = true
+mlc_gsir.workspace = true

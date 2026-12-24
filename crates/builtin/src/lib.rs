@@ -268,6 +268,23 @@ pub fn lookup(name: &str) -> Option<&'static BuiltinDefinition> {
     FUNCTIONS.iter().find(|definition| definition.name == name)
 }
 
+/// Only native spellings bypass module lookup. Imported functions, including
+/// aliases, carry the builtin identity of their resolved declaration.
+pub fn call_definition(
+    path: &[String],
+    shadowed: bool,
+    resolved: Option<Builtin>,
+) -> Option<&'static BuiltinDefinition> {
+    if !shadowed
+        && (path.len() == 1 || path.first().is_some_and(|p| p == "str"))
+        && let Some(def) = lookup(&path.join("::"))
+    {
+        return Some(def);
+    }
+    let kind = resolved?;
+    FUNCTIONS.iter().find(|d| d.kind == kind)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

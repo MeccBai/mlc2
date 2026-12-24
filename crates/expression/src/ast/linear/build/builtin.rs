@@ -8,10 +8,16 @@ use crate::ast::{
 };
 use crate::parser::out::TempType;
 
+/// Intern a known signature without compiling or executing the function.
+pub fn address_type(index: crate::ast::FuncIndex, symbols: &mut dyn Resolution) -> TypeIndex {
+    let signature = FunctionType::new(index, symbols.get_function_regular(index));
+    symbols.insert_type(signature.format(symbols), CompileType::Function(signature))
+}
+
 pub(super) fn function_address(
     config: &mut Config,
     generics: Vec<Spanned<TempType>>,
-    args: Vec<Spanned<TempExpr>>,
+    args: Vec<crate::Input<'_>>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
@@ -19,11 +25,12 @@ pub(super) fn function_address(
     let [arg]: [_; 1] = args
         .try_into()
         .map_err(|_| illegal(config, IllegalUseError::ArgumentCountMismatch, span))?;
-    let (TempExpr::Path(path), arg_span) = arg else {
+    let (expr, arg_span) = arg;
+    let Some(path) = expr.path() else {
         return Err(illegal(config, IllegalUseError::SymbolNotCallable, span));
     };
     let Some(PathSymbol::Function { mut index, generic }) =
-        symbols.resolve_path(config, &path, context)
+        symbols.resolve_path(config, path, context)
     else {
         return Err(illegal(
             config,
@@ -53,9 +60,7 @@ pub(super) fn function_address(
     } else if !generics.is_empty() {
         return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
     }
-    let signature = FunctionType::new(index, symbols.get_function_regular(index));
-    let name = signature.format(symbols);
-    let ty = symbols.insert_type(name, CompileType::Function(signature));
+    let ty = address_type(index, symbols);
     Ok(ResolvedOperand::value(
         OperandSource::FunctionAddress {
             function: index,
@@ -71,7 +76,7 @@ pub(super) fn resolve_builtin(
     index: Option<crate::ast::FuncIndex>,
     definition: &BuiltinDefinition,
     types: Vec<Spanned<TempType>>,
-    args: Vec<Spanned<TempExpr>>,
+    args: Vec<crate::Input<'_>>,
     span: Span,
     symbols: &mut dyn Resolution,
     context: Option<&dyn StatementView>,
@@ -103,17 +108,9 @@ pub(super) fn resolve_builtin(
         context.map(|cx| cx as &dyn TypeContext),
     )
     .ok_or(ElirError { span })?;
-    if !invoke::accepts_types(definition, types.len()) {
-        return Err(illegal(config, IllegalUseError::GenericCountMismatch, span));
-    }
+    crate::builtin::validate_counts(definition, types.len(), args.len())
+        .map_err(|error| illegal(config, error, span))?;
     let target = types.into_iter().next();
-    if args.len() != definition.arguments {
-        return Err(illegal(
-            config,
-            IllegalUseError::ArgumentCountMismatch,
-            span,
-        ));
-    }
     let invalid = |config: &mut Config| {
         illegal(
             config,
@@ -123,12 +120,6 @@ pub(super) fn resolve_builtin(
             span,
         )
     };
-    let str_type = symbols.local_type("str").expect("native str");
-    let uintptr = symbols.get_base(
-        DataType::Integer,
-        config.target_layout().ptr_size * 8,
-        false,
-    );
     match kind {
         Builtin::IsDebug => return Ok(boolean_constant(!config.release_build(), span, symbols)),
         Builtin::HostOs => {
@@ -157,11 +148,16 @@ pub(super) fn resolve_builtin(
                 return Err(invalid(config));
             }
             let value = target.size(symbols).to_string();
+            let uintptr = symbols.get_base(
+                DataType::Integer,
+                config.target_layout().ptr_size * 8,
+                false,
+            );
             return Ok(scalar_constant(ConstValue { ty: uintptr, value }, span));
         }
         Builtin::SourceLocation => {
             return Ok(ResolvedOperand::string(
-                str_type,
+                symbols.local_type("str").expect("native str"),
                 location(config, span, true),
                 span,
             ));
@@ -189,7 +185,11 @@ pub(super) fn resolve_builtin(
         .collect::<Result<Vec<_>, _>>()?;
     if kind == Builtin::Abort {
         operands.push((
-            ResolvedOperand::string(str_type, location(config, span, true), span),
+            ResolvedOperand::string(
+                symbols.local_type("str").expect("native str"),
+                location(config, span, true),
+                span,
+            ),
             span,
         ));
     }
@@ -200,31 +200,28 @@ pub(super) fn resolve_builtin(
         return lowering::bit_operation(config, op, operands, span, &mut Lower(symbols), invalid);
     }
 
-    if let Builtin::Atomic(op) = kind {
+    if let Builtin::Atomic(_) = kind {
         let function = symbols.get_function_regular(index.expect("resolved atomic builtin"));
         let order = function.params.last().expect("atomic order parameter").0;
-        return super::atomic::lower(config, op, order, operands, span, symbols);
+        return super::atomic::lower(config, definition, order, operands, span, symbols);
     }
-    let plan = invoke::plan::<CompilerTypes, CompilerModel>(
-        &mut Host {
-            config,
-            symbols,
-            first: &operands[0],
-        },
-        kind,
+    let count = if matches!(kind, Builtin::Alloc | Builtin::NullAlloc) {
+        lowering::inline_integer(&operands[0].0, config, symbols).map(|n| (n, operands[0].1))
+    } else {
+        None
+    };
+    let plan = BuiltinPlanner {
+        config,
+        symbols,
+        count,
+    }
+    .plan(
+        definition,
         target,
         operands.iter().map(|(v, _)| v.ty),
         operands[0].0.constant.is_some(),
-        str_type,
-        uintptr,
-    )
-    .map_err(|error| match error {
-        invoke::Error::Invalid => invalid(config),
-        invoke::Error::CountOverflow => ElirError { span },
-        invoke::Error::ResourceAggregate => {
-            illegal(config, IllegalUseError::ResourceAggregateUnsupported, span)
-        }
-    })?;
+        span,
+    )?;
     lowering::lower(
         config,
         &mut Lower(symbols),
@@ -279,12 +276,55 @@ use crate::ast::types::FunctionBinding;
 
 use mlc_builtin::invoke;
 
-struct Host<'a> {
-    config: &'a mut Config,
-    symbols: &'a mut dyn Resolution,
-    first: &'a (ResolvedOperand, Span),
+/// Shared by definition-time checks and lowering. No resolved operand or
+/// executable expression is needed to validate a builtin's type contract.
+pub struct BuiltinPlanner<'a> {
+    pub config: &'a mut Config,
+    pub symbols: &'a mut dyn Resolution,
+    pub count: Option<(i128, Span)>,
 }
-impl invoke::Host<CompilerTypes> for Host<'_> {
+impl BuiltinPlanner<'_> {
+    pub fn plan(
+        &mut self,
+        definition: &BuiltinDefinition,
+        target: Option<TypeIndex>,
+        args: impl Iterator<Item = TypeIndex>,
+        constant: bool,
+        span: Span,
+    ) -> Result<invoke::Plan<CompilerModel>, ElirError> {
+        let str_type = self.symbols.local_type("str").expect("native str");
+        let uintptr = self.symbols.get_base(
+            DataType::Integer,
+            self.config.target_layout().ptr_size * 8,
+            false,
+        );
+        invoke::plan::<CompilerTypes, CompilerModel>(
+            self,
+            definition.kind,
+            target,
+            args,
+            constant,
+            str_type,
+            uintptr,
+        )
+        .map_err(|error| match error {
+            invoke::Error::Invalid => illegal(
+                self.config,
+                IllegalUseError::InvalidBuiltinArgument {
+                    name: definition.name.into(),
+                },
+                span,
+            ),
+            invoke::Error::CountOverflow => ElirError { span },
+            invoke::Error::ResourceAggregate => illegal(
+                self.config,
+                IllegalUseError::ResourceAggregateUnsupported,
+                span,
+            ),
+        })
+    }
+}
+impl invoke::Host<CompilerTypes> for BuiltinPlanner<'_> {
     fn types(&self) -> &dyn mlc_core::Lookup<CompilerTypes> {
         self.symbols
     }
@@ -315,14 +355,8 @@ impl invoke::Host<CompilerTypes> for Host<'_> {
         ty.is_async(self.symbols)
     }
     fn count_fits(&mut self, uintptr: TypeIndex) -> bool {
-        lowering::inline_integer(&self.first.0, self.config, self.symbols).is_none_or(|n| {
-            crate::constant_eval::check_integer_range(
-                n,
-                uintptr,
-                self.config,
-                self.symbols,
-                self.first.1,
-            )
+        self.count.is_none_or(|(n, at)| {
+            crate::constant_eval::check_integer_range(n, uintptr, self.config, self.symbols, at)
         })
     }
 }

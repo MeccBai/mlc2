@@ -3,10 +3,7 @@ use crate::operand::{OperandModel, ResolvedOperand};
 use mlc_core::{CompileType, DataType, Lookup, Model};
 use mlc_elir::{ConstantData, ElirError, OperandSource};
 use mlc_eval::{ConstantValue, Diagnostics};
-use mlc_syntax::{
-    operators::Operator,
-    parser::out::{Span, Spanned, TempExpr},
-};
+use mlc_syntax::{operators::Operator, parser::out::Span};
 use mlc_type::infer::{self, Facts, numeric};
 
 type Value<M> = ResolvedOperand<M>;
@@ -23,7 +20,7 @@ pub enum Invalid<T> {
 /// The host supplies the lexical scope, mutable type interning, and concrete statement lowering.
 pub trait Host<M: OperandModel, T: Model<TypeIndex = M::TypeIndex>> {
     fn symbols(&self) -> &M::Symbols<'_>;
-    fn resolve(&mut self, config: &mut M::Config, expr: Spanned<TempExpr>) -> ResultOf<M>;
+    fn resolve(&mut self, config: &mut M::Config, expr: crate::Input<'_>) -> ResultOf<M>;
     fn infix(
         &mut self,
         config: &mut M::Config,
@@ -67,7 +64,7 @@ where
 {
     pub fn resolve(
         &mut self,
-        expressions: Vec<Spanned<TempExpr>>,
+        expressions: Vec<crate::Input<'_>>,
         operators: Vec<Operator>,
         span: Span,
         target: Option<M::TypeIndex>,
@@ -231,31 +228,33 @@ where
         Ok(())
     }
 
-    pub fn compound_rhs(&mut self, value: Spanned<TempExpr>, target: M::TypeIndex) -> ResultOf<M> {
+    pub fn compound_rhs(&mut self, value: crate::Input<'_>, target: M::TypeIndex) -> ResultOf<M> {
         let span = value.1;
         let value = self.compound_inner(value, target)?;
         self.normalize(value, target, span)
     }
     fn compound_inner(
         &mut self,
-        (expr, span): Spanned<TempExpr>,
+        (expr, span): crate::Input<'_>,
         target: M::TypeIndex,
     ) -> ResultOf<M> {
-        match expr {
-            TempExpr::Group(inner) => {
+        match expr.into_kind() {
+            crate::Kind::Group(inner) => {
                 let mut operand = self.compound_inner(*inner, target)?;
                 if let Some(source) = &mut operand.source {
                     source.set_span(span);
                 }
                 Ok(operand)
             }
-            TempExpr::Binary {
+            crate::Kind::Binary {
                 operands,
                 operators,
             } if operators != [Operator::Index] => {
                 self.resolve(operands, operators, span, Some(target))
             }
-            expr => self.host.resolve(self.config, (expr, span)),
+            expr => self
+                .host
+                .resolve(self.config, (crate::Node::from_kind(expr), span)),
         }
     }
     fn normalize(&mut self, value: Value<M>, target: M::TypeIndex, span: Span) -> ResultOf<M> {
