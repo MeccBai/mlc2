@@ -1,6 +1,8 @@
 //! Shared semantic stages. Each client chooses its module order, diagnostics
 //! and cache policy. All exports must precede body analysis.
 use crate::elir;
+#[cfg(test)]
+mod tests;
 mod trace;
 use crate::plan::{BuildPlan, TargetIndex, TargetInput};
 use mlc_diagnostic::{Report, error::ErrorHandle, warning::WarningHandle};
@@ -11,6 +13,7 @@ use mlc_semantic::ast::{
     symbols::PackageSymbolTable,
 };
 use mlc_syntax::parser::out::TempModule;
+use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
 
 /// Policy differences stop at loading and body selection. All modes run
@@ -170,24 +173,34 @@ impl<'a> Pipeline<'a> {
         {
             errors.extend(report.diagnostics);
         }
-        let mut traces = None;
-        for &f in &bodies {
+        // Declarations and source contracts are immutable for this batch. Keep
+        // tracing and publication on the caller after all workers have joined.
+        let check = |f: &Function| {
             let node = Callable::of(f);
-            if let Err(mut report) = elir::check_function(f, package, path(node.file())) {
-                if self.instances.contains(&node) {
-                    let graph = traces.get_or_insert_with(|| {
-                        trace::Calls::collect(
-                            &bodies,
-                            module.map(|m| m.0),
-                            package,
-                            &self.instances,
-                            self.plan,
-                        )
-                    });
-                    graph.annotate(node, &mut report);
-                }
-                errors.extend(report.diagnostics);
+            elir::check_function(f, package, path(node.file()))
+                .err()
+                .map(|report| (node, report))
+        };
+        let failures: Vec<_> = if mlc_instance::parallelism(bodies.len()) > 1 {
+            bodies.par_iter().copied().filter_map(check).collect()
+        } else {
+            bodies.iter().copied().filter_map(check).collect()
+        };
+        let mut traces = None;
+        for (node, mut report) in failures {
+            if self.instances.contains(&node) {
+                let graph = traces.get_or_insert_with(|| {
+                    trace::Calls::collect(
+                        &bodies,
+                        module.map(|m| m.0),
+                        package,
+                        &self.instances,
+                        self.plan,
+                    )
+                });
+                graph.annotate(node, &mut report);
             }
+            errors.extend(report.diagnostics);
         }
         if errors.is_empty() {
             Ok(())

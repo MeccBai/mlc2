@@ -61,9 +61,14 @@ val offset = -0X2A;
 字符串为双引号 UTF-8 文本，支持 `\n`、`\r`、`\t`、`\0`、`\\`、`\"`；
 未知转义报错。字节容量按解码后的 UTF-8 长度计算，而不是字符数。
 
-保留关键字：doc、union、func、var、val、const、mut、res、unit、using、generic、enum、
+以下单词是保留关键字，不能用作标识符。
+
+doc、macro、static、interface、pre、check、override、union、func、var、val、
+const、mut、res、resource、unit、using、generic、enum、
 import、export、pub、global、api、in、true、false、if、else、while、for、break、
-continue、match、return、null、anonymous；`_` 表示 match 默认分支或 using 省略的别名。
+continue、match、return、null、anonymous、env。
+
+`_` 表示 match 默认分支或 using 省略的别名。
 `null` 可以声明引用句柄资源的空值，也可以初始化对应的 `res` 绑定。普通引用禁止在声明、赋值、传参、返回或聚合初始化时直接使用 `null`，即使在 `unsafe` 中也一样。
 
 调用 MLC 函数时，调用方必须保证普通引用参数（包括 `$self` 和 `$mut self`）非空。来自 FFI、裸地址或可空资源的指针必须先确认有效，再作为普通引用传入。共享引用允许指向同一份只读数据，可变引用要求独占访问。`unsafe` 代码也必须遵守这些约定，编译器不会自动插入判空。

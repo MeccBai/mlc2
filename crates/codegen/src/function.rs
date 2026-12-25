@@ -98,6 +98,7 @@ impl<'a> FunctionGenerator<'a> {
             }
         };
         let abi = abi.unwrap_or_else(|error| error.abort_generation());
+        let debug = debug && super::debug::has_source_body(function, abi.name(), package);
         Self::generate_parts(abi, params, elir, package, debug, strings)
     }
 
@@ -504,7 +505,7 @@ impl<'a> FunctionGenerator<'a> {
             ir,
             variables: self.variables,
             exits: self.exits,
-            name: self.abi.name().into(),
+            abi: self.abi,
             calls,
             resources: self.resources,
             intrinsics,
@@ -512,26 +513,59 @@ impl<'a> FunctionGenerator<'a> {
     }
 }
 
-/// Owned instructions with module-local names assigned. No arena or pool references.
+/// Owned instructions. No arena or pool references.
 pub(super) struct LoweredFunction {
     entry: Vec<Instruction>,
     code: Vec<Instruction>,
-    debug: bool,
+    pub(super) debug: bool,
     ir: String,
     pub variables: VariableStack,
     exits: Vec<ScopeExit>,
-    name: String,
+    abi: LlvmFunc,
     pub calls: Vec<LlvmFunc>,
     pub resources: Vec<Instruction>,
     pub intrinsics: Vec<String>,
 }
 
 impl LoweredFunction {
-    pub fn render(self) -> GeneratedFunction {
-        self.render_definition(false)
+    /// Literal pointers are used by GEP (str) and by direct calls (memcpy
+    /// and diagnostics). Relocate typed operands, never user-supplied IR text.
+    pub(super) fn relocate_strings(&mut self, names: std::collections::HashMap<String, String>) {
+        if names.is_empty() {
+            return;
+        }
+        for resource in &mut self.resources {
+            if let Instruction::StringConstant { name, .. } = resource
+                && let Some(new) = names.get(name)
+            {
+                name.clone_from(new);
+            }
+        }
+        let relocate = |value: &mut IrValue| {
+            if let IrValue::Global(name) = value
+                && let Some(new) = names.get(name)
+            {
+                name.clone_from(new);
+            }
+        };
+        for instruction in self.entry.iter_mut().chain(&mut self.code) {
+            match instruction {
+                Instruction::Gep { pointer, .. } => relocate(pointer),
+                Instruction::Call { args, .. } => {
+                    for arg in args {
+                        relocate(&mut arg.value);
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
-    pub(super) fn render_definition(mut self, dll_export: bool) -> GeneratedFunction {
+    pub fn render(self) -> GeneratedFunction {
+        self.render_definition(false).1
+    }
+
+    pub(super) fn render_definition(mut self, dll_export: bool) -> (LlvmFunc, GeneratedFunction) {
         let mut ir = self.ir;
         ir.insert_str(
             0,
@@ -542,7 +576,7 @@ impl LoweredFunction {
             },
         );
         let debug_helpers = if self.debug {
-            super::debug::step_over_calls(&mut self.code, &self.name)
+            super::debug::step_over_calls(&mut self.code, self.abi.name())
         } else {
             String::new()
         };
@@ -557,17 +591,18 @@ impl LoweredFunction {
         }
         .write_with_locations(&mut ir, &mut locations, &mut debug_events);
         ir.push_str("}\n");
-        GeneratedFunction {
+        let generated = GeneratedFunction {
             debug_helpers,
             locations,
             debug_events,
-            name: self.name,
+            name: self.abi.name().into(),
             ir,
             variables: self.variables,
             exits: self.exits,
             calls: self.calls,
             resources: self.resources,
             intrinsics: self.intrinsics,
-        }
+        };
+        (self.abi, generated)
     }
 }

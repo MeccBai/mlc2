@@ -337,7 +337,8 @@ fn imported_associated_types_are_checked_across_arenas() {
 #[test]
 fn foreign_template_failure_restores_scope_and_reports_at_caller_span() {
     let mut package = PackageSymbolTable::new();
-    let mut b = ast(1, "b", "export func<T> bad(x:T) -> T { return missing; }");
+    let source = "export func<T> bad(x:T) -> T { return missing; }";
+    let mut b = ast(1, "b", source);
     publish(&mut package, &mut b);
     let mut a = ast(2, "a", "func main() {}");
     analyze(&mut package, &mut a);
@@ -367,10 +368,14 @@ fn foreign_template_failure_restores_scope_and_reports_at_caller_span() {
             .is_empty()
     );
     assert_eq!(view.scope().current, FileId::new(2));
-    assert!(a.config.error_handle().errors.contains(&ErrorInfo::new(
-        CompileError::Resolve(crate::diagnostic::error::ResolveError::UnknownVariable),
-        span
-    )));
+    let (error, trace) = a.config.error_handle().first_trace().unwrap();
+    assert_eq!(
+        error,
+        CompileError::Resolve(crate::diagnostic::error::ResolveError::UnknownVariable)
+    );
+    assert_eq!(trace[0], ("a.mml".into(), span));
+    assert_eq!(trace[1].0, "b.mml");
+    assert_eq!(&source[trace[1].1.start..trace[1].1.end], "missing");
     assert!(
         !view.file_config(FileId::new(1)).unwrap().is_poisoned(),
         "one failed instance must not poison its definition"

@@ -12,6 +12,18 @@ mod wrap;
 pub use error::{FormatError, FormatIssue};
 use mlc_syntax::{lexer, parser};
 
+// Anonymous functions are lifted before their enclosing declaration. They
+// retain a body span but have no name token in the source.
+fn lifted(item: &parser::TempGlobalStmt) -> bool {
+    let name = match item {
+        parser::TempGlobalStmt::Func(f) => f.symbol.name_span,
+        parser::TempGlobalStmt::Interface(f) => f.symbol.name_span,
+        parser::TempGlobalStmt::Unit(u) => u.name_span,
+        _ => return false,
+    };
+    name.start == name.end
+}
+
 fn lexical_error(error: lexer::TokenError) -> FormatError {
     FormatError::Lexical(FormatIssue {
         message: error.message(),

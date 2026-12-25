@@ -59,7 +59,7 @@ pub fn result_bindings(
 pub fn call_bindings(
     config: &mut Config,
     params: &[(TypeIndex, String)],
-    receiver: Option<TypeIndex>,
+    has_receiver: bool,
     names: &[String],
     parameters: &Parameters,
     bindings: Bindings,
@@ -72,7 +72,7 @@ pub fn call_bindings(
         context: symbols as &mut dyn InferenceContext,
         parameters,
     }
-    .call_bindings(params, receiver, bindings, hints, values)
+    .call_bindings(params, has_receiver, bindings, hints, values)
     .map_err(|e| match e {
         Error::MissingType => {
             config.submit_error(CompileError::Resolve(ResolveError::MissingType), span);

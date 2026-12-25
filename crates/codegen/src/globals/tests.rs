@@ -132,6 +132,46 @@ fn literal_numbers_are_shared_and_deduplicated_across_globals_and_functions() {
     assert_eq!(ir.matches(r#"c"\73\61\6D\65\00""#).count(), 1);
     verify(ir, "literal-numbers");
 }
+
+#[test]
+fn parallel_bodies_preserve_module_order_and_literal_references() {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(2)
+        .build()
+        .unwrap();
+    for debug_info in [false, true] {
+        let emit = || {
+            let (ast, package) = parse(
+                r#"
+                global val text:str = "global";
+                func first()->str { return "first"; }
+                func second()->str { return "second"; }
+                func third()->str { return "first"; }
+                func fourth()->str { return "global"; }
+                func fifth()->str { return "third"; }
+                func sixth()->str { return "second"; }
+                func main() { val a = first(); val b = second(); }
+            "#,
+            );
+            assert!(!ast.config.is_poisoned(), "{:?}", ast.config.error_handle());
+            let mut generator = IrGenerator::with_config(
+                mlc_manifest::Target::default().triplet().into(),
+                crate::CodegenConfig {
+                    debug_info,
+                    optimized: false,
+                },
+            );
+            generator.generate_globals(ast.config.file_id(), &package);
+            generator.generate_module_bodies(&package, ast.body, false);
+            generator.finish().unwrap()
+        };
+        let serial = emit();
+        let parallel = pool.install(emit);
+        assert_eq!(serial, parallel);
+        verify(parallel, "parallel-literals");
+    }
+}
+
 #[test]
 fn static_forward_chain_needs_no_runtime_stores() {
     let (ir, inits) =

@@ -101,8 +101,12 @@ impl Context<'_> {
         } else {
             resolver::associated_candidate(owner, name, self.s)
         };
-        candidate
-            .is_some_and(|(index, generic)| self.s.get_interface(index, generic).receiver.owned())
+        candidate.is_some_and(|(index, generic)| {
+            self.s
+                .get_interface(index, generic)
+                .receiver_kind(self.s)
+                .owned()
+        })
     }
 
     pub(super) fn known_method(
@@ -138,7 +142,7 @@ impl Context<'_> {
             return None;
         }
         Some(CallPlan::Direct {
-            params: method.params,
+            params: method.explicit_params().to_vec(),
             environment: method.environment,
             names: method.generic_map,
             result: method.ret_type,

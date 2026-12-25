@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+mlc_instance.workspace = true
+rayon.workspace = true
 mlc_type.workspace = true
 mlc_manifest.workspace = true
 mlc_semantic.workspace = true

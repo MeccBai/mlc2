@@ -29,20 +29,9 @@ impl FunctionGenerator<'_> {
             };
             self.return_slot = Some(self.storage(ty));
         }
-        let receiver = self
-            .abi
-            .receiver()
-            .map(|r| (r.source, String::from("self")));
-        let mappings = self
-            .abi
-            .receiver()
-            .into_iter()
-            .chain(self.abi.params())
-            .cloned()
-            .collect::<Vec<_>>();
-        for (ordinal, ((ty, name), mapping)) in receiver
+        let mappings = self.abi.params().to_vec();
+        for (ordinal, ((ty, name), mapping)) in params
             .iter()
-            .chain(params)
             .filter(|(_, name)| name != "...")
             .zip(mappings)
             .enumerate()

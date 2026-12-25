@@ -51,7 +51,6 @@ pub(in crate::ast) fn definitions(
             types: type_slots(s, &f.generic_map),
             constants: f.const_generics.clone(),
             owner: None,
-            receiver: None,
             params: f.params.clone(),
             deferred: f.const_signature.clone(),
             returns: f.ret_type,
@@ -72,7 +71,6 @@ pub(in crate::ast) fn definitions(
             types: type_slots(s, &f.generic_map),
             constants: f.const_generics.clone(),
             owner: Some(f.owner),
-            receiver: f.receiver_type,
             params: f.params.clone(),
             deferred: None,
             returns: f.ret_type,
@@ -116,7 +114,6 @@ struct Definition {
     types: HashMap<String, TypeIndex>,
     constants: Vec<crate::ast::const_generic::ConstParam>,
     owner: Ty,
-    receiver: Ty,
     params: Vec<(TypeIndex, String)>,
     deferred: Option<(Vec<TempParam>, Option<Spanned<TempType>>)>,
     returns: Ty,
@@ -133,7 +130,6 @@ impl Definition {
             types,
             constants,
             owner,
-            receiver,
             params,
             deferred,
             returns,
@@ -147,7 +143,6 @@ impl Definition {
             v.inherit(t, span);
         }
         mlc_gsir::verify::Definition {
-            receiver,
             params: &params,
             deferred,
             returns,

@@ -9,6 +9,7 @@ rayon.workspace = true
 mlc_manifest.workspace = true
 ffi_parser.workspace = true
 mlc_semantic.workspace = true
+mlc_instance.workspace = true
 mlc_diagnostic.workspace = true
 mlc_securer.workspace = true
 mlc_optimizer.workspace = true

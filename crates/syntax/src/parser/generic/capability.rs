@@ -39,7 +39,7 @@ where
         .repeated()
         .collect::<Vec<_>>()
         .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace));
-    ident("interface")
+    keyword(Token::Interface)
         .ignore_then(generic_params())
         .then(type_parser())
         .then(requirements)

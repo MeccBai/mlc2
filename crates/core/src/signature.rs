@@ -38,12 +38,9 @@ pub struct InterfaceSymbol {
     pub macro_generated: bool,
     pub span: Span,
     pub public: bool,
-    pub receiver: ReceiverKind,
+    pub has_receiver: bool,
     pub exported: bool,
     pub owner: TypeIndex,
-    /// Implicit first parameter. The owner remains the lookup key.
-    pub receiver_type: Option<TypeIndex>,
-    pub receiver_span: Option<Span>,
     pub attributes: HashSet<FuncAttribute>,
     pub generics: Vec<String>,
     pub generic_map: HashMap<String, GenericIndex>,
@@ -67,6 +64,30 @@ impl FuncSymbol {
     }
 }
 impl InterfaceSymbol {
+    /// The receiver, when present, occupies parameter and binding slot zero.
+    pub fn receiver_type(&self) -> Option<TypeIndex> {
+        self.has_receiver.then(|| self.params[0].0)
+    }
+
+    pub fn explicit_params(&self) -> &[(TypeIndex, String)] {
+        &self.params[usize::from(self.has_receiver)..]
+    }
+
+    pub fn receiver_kind(
+        &self,
+        types: &(impl crate::Lookup<crate::CompilerTypes> + ?Sized),
+    ) -> ReceiverKind {
+        let Some(ty) = self.receiver_type() else {
+            return ReceiverKind::None;
+        };
+        match types.get_type(ty).unqualified(types) {
+            crate::CompileType::Ref(r) if r.mut_base => ReceiverKind::Exclusive,
+            crate::CompileType::Ref(_) => ReceiverKind::Shared,
+            _ if self.parameter_bindings[0].1 == ParamBinding::Var => ReceiverKind::MutableValue,
+            _ => ReceiverKind::Value,
+        }
+    }
+
     pub fn has_generics(&self) -> bool {
         !self.generics.is_empty() || !self.const_generics.is_empty()
     }

@@ -276,9 +276,9 @@ impl ResolveProjection for Projection {
             if !self.args {
                 if !method.const_generics.is_empty()
                     || (extra.is_empty()
-                        && !method.params.is_empty()
+                        && !method.explicit_params().is_empty()
                         && !method
-                            .params
+                            .explicit_params()
                             .last()
                             .is_some_and(|p| pack::parameter(p.0, s).is_some()))
                 {
@@ -291,8 +291,8 @@ impl ResolveProjection for Projection {
                 }
                 map = crate::infer::call_bindings(
                     c,
-                    &method.params,
-                    None,
+                    method.explicit_params(),
+                    false,
                     &method.generics,
                     &method.generic_map,
                     map,
@@ -345,7 +345,7 @@ impl ResolveProjection for Projection {
             // Args slot. Only a real call binds it to concrete arguments.
             // A standalone args_of still requires a fixed signature.
             let symbolic_tail = if self.args && symbolic {
-                method.params.last().map(|p| p.0).filter(|&ty| {
+                method.explicit_params().last().map(|p| p.0).filter(|&ty| {
                     pack::parameter(ty, s).is_some_and(|id| {
                         method
                             .generics
@@ -368,7 +368,7 @@ impl ResolveProjection for Projection {
             };
             let params = {
                 method
-                    .params
+                    .explicit_params()
                     .iter()
                     .map(|p| subst(p.0))
                     .collect::<Option<Vec<_>>>()?

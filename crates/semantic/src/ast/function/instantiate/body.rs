@@ -89,12 +89,8 @@ pub(super) fn instantiate_function(
     span: Span,
 ) -> FuncBody {
     let concrete = symbols.get_function_regular(symbol).clone();
-    let parameters = bindings::source_parameters(
-        &concrete.params,
-        &concrete.parameter_bindings,
-        None,
-        symbols,
-    );
+    let parameters =
+        bindings::source_parameters(&concrete.params, &concrete.parameter_bindings, symbols);
     let generic_map = symbols.get_function(template, true).generic_map.clone();
     let scope = symbols
         .symbols_in(template.file_id())
@@ -129,15 +125,8 @@ pub(super) fn instantiate_interface(
         .symbols_in(template.file_id())
         .interface_template(&template)
         .cloned();
-    let receiver = concrete
-        .receiver_type
-        .map(|ty| (ty, concrete.receiver_span.unwrap_or(concrete.span)));
-    let parameters = bindings::source_parameters(
-        &concrete.params,
-        &concrete.parameter_bindings,
-        receiver,
-        symbols,
-    );
+    let parameters =
+        bindings::source_parameters(&concrete.params, &concrete.parameter_bindings, symbols);
     let (body, tail) = build_body(
         config,
         scope,

@@ -200,7 +200,7 @@ impl IrGenerator {
                 if let Some(ty) = call.result().source {
                     generator.ensure_type(ty, package, &mut visited);
                 }
-                for mapping in call.receiver().into_iter().chain(call.params()) {
+                for mapping in call.params() {
                     generator.ensure_type(mapping.source, package, &mut visited);
                 }
                 generator.add_declaration(call);

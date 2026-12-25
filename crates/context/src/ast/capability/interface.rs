@@ -244,7 +244,12 @@ fn signature(
         FuncAttribute::Operator(tag) => Some(tag),
         _ => None,
     });
-    gsir::check_receiver(method.receiver, op.as_ref(), actual.receiver, actual_op)?;
+    gsir::check_receiver(
+        method.receiver,
+        op.as_ref(),
+        actual.receiver_kind(s),
+        actual_op,
+    )?;
     let mut map = Substitution::new();
     let mut probe = c.worker();
     if generic {
@@ -267,7 +272,7 @@ fn signature(
             }
             let expected = pack::expand(expected, s);
             let mut next = 0;
-            for &(pattern, _) in &actual.params {
+            for &(pattern, _) in actual.explicit_params() {
                 if let Some(id) = pack::parameter(pattern, s) {
                     if next > expected.len() {
                         return Err("too few parameters".into());
@@ -299,7 +304,7 @@ fn signature(
             Ok(ty)
         }
     };
-    let mut params = actual
+    let params = actual
         .params
         .iter()
         .map(|(ty, _)| subst(*ty))
@@ -309,15 +314,9 @@ fn signature(
         .map(&mut subst)
         .transpose()?
         .filter(|t| !t.is_empty());
-    let receiver = actual.receiver_type.map(subst).transpose()?;
     let mut contract = actual.contract;
-    if let Some(r) = receiver {
-        params.insert(0, r)
-    }
     let mut params = pack::expand_params(params, &mut contract, s);
-    if receiver.is_some() {
-        params.remove(0);
-    }
+    let receiver = actual.has_receiver.then(|| params.remove(0));
     Ok(Signature {
         receiver,
         params,

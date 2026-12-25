@@ -2,7 +2,7 @@
 use super::{
     TypeIndex,
     config::{FileId, SemanticRecorder},
-    types::{CompileType, TypeLookup},
+    types::CompileType,
 };
 use crate::ast::ops::*;
 use crate::ast::symbols::SymbolLookup;
@@ -164,32 +164,69 @@ pub fn short_name(text: &str) -> String {
     }
     out
 }
-pub fn display_type(ty: TypeIndex, symbols: &(impl TypeLookup + ?Sized)) -> String {
+pub fn display_type(ty: TypeIndex, symbols: &dyn SymbolLookup) -> String {
     if ty.is_empty() {
         return "void".into();
     }
-    short_name(
-        &symbols
-            .get_type(ty)
-            .without_immutability(symbols)
-            .format(symbols),
+    let ty = symbols.get_type(ty).without_immutability(symbols);
+    if let CompileType::Generic(index) = ty {
+        let name = &symbols.get_generic(*index).name;
+        return name.rsplit("::").next().unwrap().to_owned();
+    }
+    short_name(&ty.format(symbols))
+}
+pub fn interface_signature(
+    symbol: &mlc_core::signature::InterfaceSymbol,
+    symbols: &dyn SymbolLookup,
+) -> String {
+    function_signature(
+        &symbol.name,
+        false,
+        &symbol.generics,
+        &symbol.params,
+        symbol.ret_type,
+        &symbol.contract,
+        symbols,
     )
 }
+
 pub fn function_signature(
     name: &str,
     constant: bool,
     generics: &[String],
     params: &[(TypeIndex, String)],
     returns: Option<TypeIndex>,
-    symbols: &(impl TypeLookup + ?Sized),
+    contract: &mlc_core::SourceSummary,
+    symbols: &dyn SymbolLookup,
 ) -> String {
+    let inferred;
+    let summary = if contract.implicit() && returns.is_some_and(|ty| mlc_core::carries(ty, symbols))
+    {
+        inferred = mlc_core::SourceSummary::new(
+            params.iter().map(|(ty, _)| {
+                if mlc_core::carries(*ty, symbols) {
+                    vec![(0, 0)]
+                } else {
+                    vec![]
+                }
+            }),
+            vec![(0, 0)],
+        );
+        &inferred
+    } else {
+        contract
+    };
     let parameters = params
         .iter()
-        .map(|(ty, name)| {
+        .enumerate()
+        .map(|(i, (ty, name))| {
             if name == "..." {
                 "...".into()
             } else {
-                format!("{name}: {}", display_type(*ty, symbols))
+                format!(
+                    "{name}: {}",
+                    summary.numbered(Some(i), display_type(*ty, symbols))
+                )
             }
         })
         .collect::<Vec<_>>()
@@ -200,7 +237,7 @@ pub fn function_signature(
         format!("<{}>", generics.join(", "))
     };
     let returns = returns
-        .map(|ty| format!(" -> {}", display_type(ty, symbols)))
+        .map(|ty| format!(" -> {}", summary.numbered(None, display_type(ty, symbols))))
         .unwrap_or_default();
     format!(
         "{}func {}{generic}({parameters}){returns}",

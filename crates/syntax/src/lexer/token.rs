@@ -10,6 +10,8 @@ pub enum Token {
     Macro,
     #[token("static")]
     Static,
+    #[token("interface")]
+    Interface,
     #[token("pre")]
     Pre,
     #[token("check")]

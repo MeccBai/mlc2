@@ -23,17 +23,15 @@ pub(super) fn complete(
     arguments: &mut Vec<(Span, ResolvedOperand)>,
     params: &[(TypeIndex, String)],
     count: usize,
-    receiver: bool,
     span: Span,
     symbols: &dyn SymbolLookup,
     context: Option<&dyn crate::ast::symbols::EnvironmentLookup>,
 ) -> Result<(), ElirError> {
-    let receiver = usize::from(receiver);
-    if count == 0 || arguments.len() == params.len() + receiver {
+    if count == 0 || arguments.len() == params.len() {
         return Ok(());
     }
     let fixed = params.len() - count;
-    if arguments.len() != fixed + receiver {
+    if arguments.len() != fixed {
         return Err(illegal(config, IllegalUseError::EnvironmentArguments, span));
     }
     for (expected, name) in &params[fixed..] {

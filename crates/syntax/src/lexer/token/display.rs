@@ -7,6 +7,7 @@ impl std::fmt::Display for Token {
             Self::Doc => "doc",
             Self::Macro => "macro",
             Self::Static => "static",
+            Self::Interface => "interface",
             Self::Pre => "pre",
             Self::Check => "check",
             Self::Override => "override",

@@ -35,7 +35,7 @@ impl rules::Lookup<TypeIndex, Candidate> for Lookup<'_> {
             .then(|| ty.deref(self.symbols).expect("reference base"))
     }
     fn has_receiver(&self, (i, g): Candidate) -> bool {
-        self.symbols.get_interface(i, g).receiver.present()
+        self.symbols.get_interface(i, g).has_receiver
     }
     fn visible(&self, (i, g): Candidate, on_self: bool) -> bool {
         interface_accessible_from(self.site, self.symbols, i, g, on_self)
@@ -173,6 +173,9 @@ impl rules::Host<ResolvedOperand> for Methods<'_> {
     fn symbol(&self, index: InterfaceIndex, generic: bool) -> &InterfaceSymbol {
         self.symbols.get_interface(index, generic)
     }
+    fn receiver_kind(&self, symbol: &InterfaceSymbol) -> mlc_syntax::parser::out::ReceiverKind {
+        symbol.receiver_kind(self.symbols)
+    }
     fn mark_write(&self, base: &ResolvedOperand) {
         base.require_mutable_binding(self.context)
     }
@@ -201,7 +204,6 @@ impl rules::Host<ResolvedOperand> for Methods<'_> {
         index: InterfaceIndex,
         generic: bool,
         args: &mut Vec<(Span, ResolvedOperand)>,
-        explicit_receiver: bool,
     ) -> Result<(), ElirError> {
         let symbol = self.symbols.get_interface(index, generic);
         super::environment::complete(
@@ -209,7 +211,6 @@ impl rules::Host<ResolvedOperand> for Methods<'_> {
             args,
             &symbol.params,
             symbol.environment,
-            explicit_receiver,
             self.span,
             self.symbols,
             self.context
@@ -594,7 +595,7 @@ pub fn infer_instance(
     let bindings = crate::infer::call_bindings(
         config,
         &symbol.params,
-        symbol.receiver_type,
+        symbol.has_receiver,
         &symbol.generics,
         &symbol.generic_map,
         HashMap::new(),
@@ -689,9 +690,7 @@ fn finish(
     {
         return Err(illegal(config, IllegalUseError::InterruptCall, span));
     }
-    let Some(_) =
-        crate::call::fixed_params(&symbol.params, symbol.receiver_type.is_some(), args.len())
-    else {
+    let Some(_) = crate::call::fixed_params(&symbol.params, args.len()) else {
         return Err(illegal(
             config,
             IllegalUseError::ArgumentCountMismatch,
@@ -702,7 +701,7 @@ fn finish(
 
     let (source, parameters) = rules::lower::<CompilerModel, _>(
         index,
-        symbol.receiver_type,
+        symbol.has_receiver,
         &symbol.params,
         symbol.ret_type,
         args,
@@ -722,14 +721,7 @@ fn finish(
         semantic.push(crate::ast::semantic::Occurrence {
             symbol: Some(symbol.name.clone()),
             span,
-            ty: crate::ast::semantic::function_signature(
-                &symbol.name,
-                false,
-                &symbol.generics,
-                &symbol.params,
-                result_type,
-                symbols,
-            ),
+            ty: crate::ast::semantic::interface_signature(symbol, symbols),
             kind: "method",
             definition: Some((index.file_id(), symbol.span)),
             parameters,

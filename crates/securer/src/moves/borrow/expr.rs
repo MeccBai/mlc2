@@ -538,9 +538,7 @@ impl Analysis<'_> {
                             .map(|sig| {
                                 signature::routes(
                                     sig.contract,
-                                    sig.receiver
-                                        .into_iter()
-                                        .chain(sig.params.iter().map(|p| p.0)),
+                                    sig.params.iter().map(|p| p.0),
                                     sig.result,
                                     self.symbols,
                                 )

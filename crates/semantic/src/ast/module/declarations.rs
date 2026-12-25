@@ -155,6 +155,30 @@ pub(super) fn parse(
                     name_span,
                 );
             }
+            if !config.is_poisoned()
+                && let Some(index) = config.semantic_index()
+                && (!symbol.contract.implicit()
+                    || symbol
+                        .ret_type
+                        .is_some_and(|ty| mlc_core::carries(ty, &*symbols)))
+            {
+                index.push(crate::ast::semantic::Occurrence {
+                    symbol: Some(symbol.name.clone()),
+                    span: name_span,
+                    ty: crate::ast::semantic::function_signature(
+                        &symbol.name,
+                        symbol.constant,
+                        &symbol.generics,
+                        &symbol.params,
+                        symbol.ret_type,
+                        &symbol.contract,
+                        &*symbols,
+                    ),
+                    kind: "function",
+                    definition: Some((config.file_id(), name_span)),
+                    parameters: vec![],
+                });
+            }
             symbol.span = source_spans
                 .get(&name_span.start)
                 .copied()
@@ -167,7 +191,7 @@ pub(super) fn parse(
                         let names = params.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
                         TemplateBody::bind_names(scope, &names)
                     } else {
-                        TemplateBody::bind(scope, &symbol.params, false)
+                        TemplateBody::bind(scope, &symbol.params)
                     }
                 });
                 let index = symbols
@@ -254,6 +278,22 @@ pub(super) fn parse(
                     name_span,
                 );
             }
+            if !config.is_poisoned()
+                && let Some(index) = config.semantic_index()
+                && (!symbol.contract.implicit()
+                    || symbol
+                        .ret_type
+                        .is_some_and(|ty| mlc_core::carries(ty, &*symbols)))
+            {
+                index.push(crate::ast::semantic::Occurrence {
+                    symbol: Some(symbol.name.clone()),
+                    span: name_span,
+                    ty: crate::ast::semantic::interface_signature(&symbol, &*symbols),
+                    kind: "method",
+                    definition: Some((config.file_id(), name_span)),
+                    parameters: vec![],
+                });
+            }
             symbol.span = source_spans
                 .get(&name_span.start)
                 .copied()
@@ -261,9 +301,9 @@ pub(super) fn parse(
                 .unwrap_or(name_span);
             let ident = get_ident(&symbol.name);
             let index = if symbol.has_generics() {
-                let template = body.as_ref().map(|scope| {
-                    TemplateBody::bind(scope, &symbol.params, symbol.receiver.present())
-                });
+                let template = body
+                    .as_ref()
+                    .map(|scope| TemplateBody::bind(scope, &symbol.params));
                 let index = symbols
                     .edit_symbols()
                     .insert_generic_interface(ident, symbol);

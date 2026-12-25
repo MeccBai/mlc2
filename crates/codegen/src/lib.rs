@@ -21,6 +21,7 @@ pub mod func;
 pub mod value;
 use mlc_semantic::ast::types;
 pub use value::LlvmValue;
+mod batch;
 mod debug;
 mod deconstruct;
 
@@ -216,110 +217,6 @@ impl IrGenerator {
     /// Emit a body into a supplementary module without re-defining its owner's globals.
     pub fn generate_body(&mut self, package: &PackageSymbolTable, func: Function) {
         self.generate_module_body(package, func, false);
-    }
-
-    /// Only source definitions in the DLL's own modules can be DLL exports.
-    pub fn generate_module_body(
-        &mut self,
-        package: &PackageSymbolTable,
-        func: Function,
-        dll: bool,
-    ) {
-        if let Some((debug, lowered)) = self.lower_body(package, &func) {
-            let export = dll
-                && match &func {
-                    Function::Func(f) => package.get_function(f.symbol, false).exported,
-                    Function::Interface(f) => package.get_interface(f.symbol, false).exported,
-                };
-            self.append_body(package, func, debug, || lowered.render_definition(export));
-        }
-    }
-
-    fn lower_body(
-        &mut self,
-        package: &PackageSymbolTable,
-        func: &Function,
-    ) -> Option<(bool, function::LoweredFunction)> {
-        let task = match func {
-            Function::Func(f) => package.get_function(f.symbol, false).name.clone(),
-            Function::Interface(f) => package.get_interface(f.symbol, false).name.clone(),
-        };
-        self.collect(task, |generator| {
-            if let Ok(body) = func.elir() {
-                generator.declare_globals(body, package);
-            }
-            let abi = match func {
-                Function::Func(f) => package.get_function(f.symbol, false).llvm_func(package),
-                Function::Interface(f) => package.get_interface(f.symbol, false).llvm_func(package),
-            };
-            let abi = abi.unwrap_or_else(|error| error.abort_generation());
-            if !generator.remember_symbol(format!("definition::{}", abi.name())) {
-                return None;
-            }
-            let source_debug =
-                generator.debug.is_some() && debug::has_source_body(func, abi.name(), package);
-            let generated = function::FunctionGenerator::lower(
-                func,
-                func.elir()
-                    .unwrap_or_else(|error| crate::error::fail(&error.to_string())),
-                package,
-                source_debug,
-                &generator.strings,
-            );
-            generator.add_resources(&generated.resources, &generated.intrinsics, package);
-            let mut visited = HashSet::new();
-            if let Some(ty) = abi.result().source {
-                generator.ensure_type(ty, package, &mut visited);
-            }
-            for mapping in abi.receiver().into_iter().chain(abi.params()) {
-                generator.ensure_type(mapping.source, package, &mut visited);
-            }
-            for variable in generated.variables.variables() {
-                generator.ensure_type(variable.ty, package, &mut visited);
-            }
-            for call in &generated.calls {
-                if let Some(ty) = call.result().source {
-                    generator.ensure_type(ty, package, &mut visited);
-                }
-                for mapping in call.receiver().into_iter().chain(call.params()) {
-                    generator.ensure_type(mapping.source, package, &mut visited);
-                }
-                generator.add_declaration(call);
-            }
-            Some((source_debug, generated))
-        })
-        .flatten()
-    }
-
-    fn append_body(
-        &mut self,
-        package: &PackageSymbolTable,
-        func: Function,
-        source_debug: bool,
-        render: impl FnOnce() -> function::GeneratedFunction,
-    ) {
-        let task = match &func {
-            Function::Func(f) => package.get_function(f.symbol, false).name.clone(),
-            Function::Interface(f) => package.get_interface(f.symbol, false).name.clone(),
-        };
-        self.collect(task, |generator| {
-            let generated = render();
-            let ir = match &mut generator.debug {
-                Some(debug) if source_debug => debug.function(
-                    &func,
-                    &generated.name,
-                    &generated.ir,
-                    &generated.locations,
-                    &generated.debug_events,
-                    package,
-                ),
-                _ => generated.ir,
-            };
-            generator.bodies.push(ir);
-            if !generated.debug_helpers.is_empty() {
-                generator.bodies.push(generated.debug_helpers);
-            }
-        });
     }
 
     fn ensure_type(

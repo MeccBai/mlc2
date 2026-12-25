@@ -207,10 +207,7 @@ impl DebugInfoBuilder {
             }
             Function::Interface(body) => {
                 let symbol = package.get_interface(body.symbol, false);
-                let params = symbol
-                    .receiver_type
-                    .into_iter()
-                    .chain(symbol.params.iter().map(|(ty, _)| *ty));
+                let params = symbol.params.iter().map(|(ty, _)| *ty);
                 self.signature(symbol.ret_type, params, package)
             }
         }

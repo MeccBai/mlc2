@@ -261,10 +261,20 @@ impl Executor {
                     optimized: true,
                 },
             );
-            for mut f in functions {
-                mlc_builder::elir::prepare_function(&mut f, &package, Default::default(), true);
-                generator.generate(&package, f);
+            mlc_builder::elir::prepare_functions(
+                &mut functions,
+                &package,
+                Default::default(),
+                true,
+            );
+            let mut owners = HashSet::new();
+            for f in &functions {
+                let file = Callable::of(f).file();
+                if owners.insert(file) {
+                    generator.generate_globals(file, &package);
+                }
             }
+            generator.generate_module_bodies(&package, functions, false);
             let mut ir = generator.finish().map_err(|e| format!("{e:?}"))?;
             ir.push_str(bridge::OUTPUT);
             if let Some(entry) = driver {

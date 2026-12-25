@@ -485,7 +485,6 @@ impl InterfaceInstantiation for InterfaceIndex {
             return InterfaceIndex::empty();
         };
         symbol.owner = owner;
-        symbol.receiver_type = super::receiver_type(symbol.receiver, owner, symbols);
 
         symbol.generics.clear();
         symbol.generic_map.clear();

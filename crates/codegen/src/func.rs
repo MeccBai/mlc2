@@ -40,7 +40,6 @@ pub struct AbiParameter {
 pub struct LlvmFunc {
     name: String,
     result: ReturnMapping,
-    receiver: Option<ParamMapping>,
     params: Vec<ParamMapping>,
     variadic: bool,
 }
@@ -71,7 +70,7 @@ impl DeclarationError {
 
 impl LlvmFunc {
     pub(super) fn apply_borrow_contract(&mut self, symbols: &PackageSymbolTable) {
-        for mapping in self.receiver.iter_mut().chain(&mut self.params) {
+        for mapping in &mut self.params {
             let CompileType::Ref(reference) = symbols.get_type(mapping.source).unqualified(symbols)
             else {
                 continue;
@@ -101,7 +100,6 @@ impl LlvmFunc {
                 hidden: vec![],
                 parts: vec![],
             },
-            receiver: None,
             params: vec![],
             variadic: false,
         }
@@ -117,7 +115,6 @@ impl LlvmFunc {
             &func.attributes,
             &func.params,
             func.ret_type,
-            None,
             symbols,
         )
     }
@@ -132,7 +129,6 @@ impl LlvmFunc {
             &func.attributes,
             &func.params,
             func.ret_type,
-            func.receiver_type,
             symbols,
         )
     }
@@ -143,7 +139,6 @@ impl LlvmFunc {
         attributes: &HashSet<FuncAttribute>,
         params: &[(TypeIndex, String)],
         returns: Option<TypeIndex>,
-        receiver: Option<TypeIndex>,
         symbols: &PackageSymbolTable,
     ) -> Result<Self, DeclarationError> {
         if !generics.is_empty() {
@@ -162,7 +157,6 @@ impl LlvmFunc {
                 hidden: Vec::new(),
                 parts: vec![],
             },
-            receiver: None,
             params: Vec::new(),
             variadic: false,
         };
@@ -202,7 +196,6 @@ impl LlvmFunc {
                 }],
             })
         };
-        result.receiver = receiver.map(mapping).transpose()?;
         for (i, (ty, name)) in params.iter().enumerate() {
             if name == "..." {
                 if i + 1 != params.len() || !ty.is_empty() {
@@ -354,9 +347,6 @@ impl LlvmFunc {
     pub fn result(&self) -> &ReturnMapping {
         &self.result
     }
-    pub fn receiver(&self) -> Option<&ParamMapping> {
-        self.receiver.as_ref()
-    }
     pub fn params(&self) -> &[ParamMapping] {
         &self.params
     }
@@ -368,7 +358,6 @@ impl LlvmFunc {
         self.result
             .hidden
             .iter()
-            .chain(self.receiver.iter().flat_map(|p| p.lowered.iter()))
             .chain(self.params.iter().flat_map(|p| p.lowered.iter()))
     }
 }

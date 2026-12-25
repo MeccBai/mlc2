@@ -1264,3 +1264,83 @@ func main()->i32{
         );
     }
 }
+
+#[test]
+fn hover_generic_anonymous_parameter() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let text = r#"import std;
+func main() -> i32 {
+    val inner = std::lambda((base:i32,x:i32)->i32{return base+x;},std::tuple!(10));
+    val outer = std::lambda(
+        func<F: std::Callable<i32, i32>>(f: F, x: i32) -> i32 {return f(x)*2;},
+        std::tuple!(inner)
+    );
+    return outer(5);
+}"#;
+    fs::write(&path, text).unwrap();
+    let uri = uri(&path);
+    let mut client = Client::new();
+    assert_eq!(hover_value(&mut client, &uri, text, "F, x:"), "F");
+    let hints = client.request(
+        "textDocument/inlayHint",
+        json!({"textDocument":{"uri":uri},"range":{
+            "start":{"line":0,"character":0},"end":{"line":8,"character":1}
+        }}),
+    );
+    for name in ["outer =", "inner ="] {
+        assert_eq!(hover_value(&mut client, &uri, text, name), "Lambda<...>");
+        let mut end = position(text, name);
+        end["character"] = json!(end["character"].as_u64().unwrap() + 5);
+        assert!(
+            hints
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|hint| { hint["position"] == end && hint["label"] == ": Lambda<...>" }),
+            "{hints}"
+        );
+    }
+}
+
+#[test]
+fn hover_shows_effective_source_slots() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let text = r#"func select(a: $i32, b: $i32, t: bool) -> $i32 {
+    return if t { a } else { b };
+}
+func pick(a:'7 $i32,b:'3 $i32)->'3 $i32{return b;}
+func read(a:$i32)->i32{return $a;}
+func main()->i32 {
+    val x=1;
+    val y=2;
+    return read(select(@x,@y,true)) + $pick(@x,@y);
+}
+unit View{pub n:i32;}
+pub View::func get('7 $self,n:'9 $i32)->'7 $i32{return @self->n;}"#;
+    fs::write(&path, text).unwrap();
+    let uri = uri(&path);
+    let mut client = Client::new();
+    let method = hover_value(&mut client, &uri, text, "get('7");
+    assert!(
+        method.contains("self: '0 $View, n: '1 $i32) -> '0 $i32"),
+        "{method}"
+    );
+    for needle in ["select(a", "select(@"] {
+        assert_eq!(
+            hover_value(&mut client, &uri, text, needle),
+            "func select(a: '0 $i32, b: '0 $i32, t: bool) -> '0 $i32"
+        );
+    }
+    for needle in ["pick(a", "pick(@"] {
+        assert_eq!(
+            hover_value(&mut client, &uri, text, needle),
+            "func pick(a: '0 $i32, b: '1 $i32) -> '1 $i32"
+        );
+    }
+    assert_eq!(
+        hover_value(&mut client, &uri, text, "read(select"),
+        "func read(a: $i32) -> i32"
+    );
+}

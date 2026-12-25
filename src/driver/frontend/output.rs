@@ -62,11 +62,11 @@ impl OutputPlan<'_> {
             .iter()
             .filter_map(|target| {
                 let name = match &target.input {
-                    TargetInput::Source { .. } => {
-                        Some(mlc_semantic::ast::symbol_name::SymbolName::module_initializer(
+                    TargetInput::Source { .. } => Some(
+                        mlc_semantic::ast::symbol_name::SymbolName::module_initializer(
                             &target.module_name,
-                        ))
-                    }
+                        ),
+                    ),
                     // Shared libraries run their own module startup via llvm.global_ctors.
                     TargetInput::Declaration(manifest) if manifest.shared => None,
                     TargetInput::Declaration(manifest) => {
@@ -108,7 +108,7 @@ impl OutputPlan<'_> {
                 initializers.push(init_name.clone());
             }
 
-            let (mut generated, regular): (Vec<_>, Vec<_>) = ast
+            let (mut generated, mut regular): (Vec<_>, Vec<_>) = ast
                 .body
                 .into_iter()
                 .filter(|f| !mlc_builder::elir::is_instance(package, f))
@@ -131,42 +131,34 @@ impl OutputPlan<'_> {
             }
             #[cfg(test)]
             incremental::LOWERED.with_borrow_mut(|ids| ids.push(id.0));
-            let mut finalized = Vec::new();
-            for mut function in regular {
-                if id == plan.entry {
-                    if let Function::Func(body) = &function {
-                        let symbol = package.get_function(body.symbol, false);
-                        if kind == TargetKind::Bin
-                            && (symbol.name == "main"
-                                || symbol.name == ast.config.symbol_name("main"))
-                        {
-                            let abi = symbol.llvm_func(package).map_err(|e| e.to_string())?;
-                            if !symbol.params.is_empty()
-                                || abi.is_variadic()
-                                || !matches!(abi.result().ty, LlvmType::Void | LlvmType::Int(32))
-                            {
-                                return Err(
-                                "Executable main must have no parameters and return i32 or void"
-                                    .into(),
-                            );
-                            }
-                            entry = Some((abi.name().to_owned(), abi.result().ty.clone()));
-                        }
+            if id == plan.entry && kind == TargetKind::Bin {
+                let main = ast.config.symbol_name("main");
+                for function in &regular {
+                    let Function::Func(body) = function else {
+                        continue;
+                    };
+                    let symbol = package.get_function(body.symbol, false);
+                    if symbol.name != "main" && symbol.name != main {
+                        continue;
                     }
+                    let abi = symbol.llvm_func(package).map_err(|e| e.to_string())?;
+                    if !symbol.params.is_empty()
+                        || abi.is_variadic()
+                        || !matches!(abi.result().ty, LlvmType::Void | LlvmType::Int(32))
+                    {
+                        return Err(
+                            "Executable main must have no parameters and return i32 or void".into(),
+                        );
+                    }
+                    entry = Some((abi.name().to_owned(), abi.result().ty.clone()));
                 }
-                mlc_builder::elir::prepare_function(
-                    &mut function,
-                    package,
-                    safe,
-                    codegen.optimized,
-                );
-                finalized.push(function);
             }
+            mlc_builder::elir::prepare_functions(&mut regular, package, safe, codegen.optimized);
 
             pending.push(Module {
                 id,
                 config: codegen,
-                functions: finalized,
+                functions: regular,
                 reused,
             });
         }
@@ -193,9 +185,7 @@ impl OutputPlan<'_> {
                 && plan.targets[id.0].project_source;
             generator.generate_module_globals(FileId::from_target(id.0), package, dll);
             let file_initializers = generator.global_initializers().to_vec();
-            for function in functions {
-                generator.generate_module_body(package, function, dll);
-            }
+            generator.generate_module_bodies(package, functions, dll);
             let mut ir = generator.finish().map_err(|e| format!("{e:?}"))?;
             let dependencies = plan.targets[id.0]
                 .requires
@@ -241,19 +231,12 @@ impl OutputPlan<'_> {
         } = *self;
         let any_optimized = codegen.optimized || pending.iter().any(|m| m.config.optimized);
         let mut generator = IrGenerator::with_config(self.triplet.into(), codegen);
-        let prepared = keys
+        let mut instances: Vec<_> = keys
             .into_iter()
             .map(|key| key.instance(package.file(key.file()).unwrap()).unwrap())
             .chain(helpers)
-            .map(|mut f| {
-                mlc_builder::elir::prepare_function(&mut f, package, safe, codegen.optimized);
-                f
-            });
-        let mut emitted = false;
-        let lower = |f| {
-            emitted = true;
-            generator.generate_body(package, f);
-        };
+            .collect();
+        mlc_builder::elir::prepare_functions(&mut instances, package, safe, codegen.optimized);
         if any_optimized {
             use mlc_syntax::parser::out::{TempGlobalStmt, TempVisibility};
             let macro_providers = plan.targets.iter().filter_map(|target| {
@@ -269,8 +252,6 @@ impl OutputPlan<'_> {
                     })
                     .then(|| FileId::from_target(target.id.0))
             });
-            // Only whole-program reachability needs all optimized bodies together.
-            let instances: Vec<_> = prepared.collect();
             let entry_file = (kind == TargetKind::Bin).then(|| FileId::from_target(plan.entry.0));
             let keep = mlc_builder::elir::reachable(
                 pending
@@ -284,13 +265,10 @@ impl OutputPlan<'_> {
             for module in pending.iter_mut() {
                 module.functions.retain(|f| keep.contains(f));
             }
-            instances
-                .into_iter()
-                .filter(|f| keep.contains(f))
-                .for_each(lower);
-        } else {
-            prepared.for_each(lower);
+            instances.retain(|f| keep.contains(f));
         }
+        let emitted = !instances.is_empty();
+        generator.generate_module_bodies(package, instances, false);
         Ok((generator.finish().map_err(|e| format!("{e:?}"))?, emitted))
     }
 }

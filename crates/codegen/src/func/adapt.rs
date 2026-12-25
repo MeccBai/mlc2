@@ -196,7 +196,7 @@ impl LlvmFunc {
         package: &PackageSymbolTable,
         destination: Option<crate::expr::Destination<'_>>,
     ) -> (usize, LlvmValue) {
-        let mappings: Vec<_> = self.receiver.iter().chain(&self.params).collect();
+        let mappings = self.params();
         if values.len() < mappings.len() || (!self.variadic && values.len() != mappings.len()) {
             fail("Checked call argument count mismatch");
         }

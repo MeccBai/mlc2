@@ -2,8 +2,8 @@
 mod evaluation;
 mod reachability;
 use crate::project::SafeConfig;
-use mlc_semantic::ast::{Function, config::FileId, symbols::PackageSymbolTable};
 use mlc_diagnostic::{Diagnostic, Report};
+use mlc_semantic::ast::{Function, config::FileId, symbols::PackageSymbolTable};
 pub use reachability::{is_instance, reachable};
 use std::{path::Path, sync::Arc};
 
@@ -16,16 +16,31 @@ pub(crate) fn check_function(
     mlc_securer::check(body, package).map_err(|error| safety_report(source_file, error))
 }
 
-/// Apply backend-specific guards and optimizations to ELIR validated by Pipeline.
-pub fn prepare_function(
+/// Each body owns its edits. Keep package-wide reachability after this barrier.
+pub fn prepare_functions(
+    functions: &mut [Function],
+    package: &PackageSymbolTable,
+    safe: SafeConfig,
+    optimized: bool,
+) {
+    use rayon::prelude::*;
+    if !optimized && !safe.array_bounds && !safe.divide {
+        return;
+    }
+    let prepare = |f: &mut Function| prepare_function(f, package, safe, optimized);
+    if mlc_instance::parallelism(functions.len()) > 1 {
+        functions.par_iter_mut().for_each(prepare);
+    } else {
+        functions.iter_mut().for_each(prepare);
+    }
+}
+
+fn prepare_function(
     function: &mut Function,
     package: &PackageSymbolTable,
     safe: SafeConfig,
     optimized: bool,
 ) {
-    if !optimized && !safe.array_bounds && !safe.divide {
-        return;
-    }
     let (body, file) = match function {
         Function::Func(function) => (&mut function.elir, function.symbol.file_id()),
         Function::Interface(function) => (&mut function.elir, function.symbol.file_id()),

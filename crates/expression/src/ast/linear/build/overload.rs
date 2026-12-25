@@ -69,7 +69,9 @@ pub(super) fn resolve(
         return reject(config, span, "the overload requires an anonymous env scope");
     }
     if matches!(
-        symbols.get_type(method.params[0].0).unqualified(symbols),
+        symbols
+            .get_type(method.explicit_params()[0].0)
+            .unqualified(symbols),
         CompileType::Ref(_)
     ) {
         let ty = right.ty.make_ref(symbols, false);
@@ -234,11 +236,12 @@ impl crate::overload::Receiver<TypeIndex> for Receiver<'_> {
         Some(list.element_type)
     }
     fn call_mut(&self, ty: TypeIndex) -> bool {
-        call_target(ty, self.0).is_some_and(|(i, g)| self.0.get_interface(i, g).receiver.mutable())
+        call_target(ty, self.0)
+            .is_some_and(|(i, g)| self.0.get_interface(i, g).receiver_kind(self.0).mutable())
     }
     fn method_mut(&mut self, ty: TypeIndex, name: &str) -> bool {
         let owner = ty.with_immutability(false, self.0);
         crate::ast::symbols::resolver::associated_candidate(owner, name, self.0)
-            .is_some_and(|(i, g)| self.0.get_interface(i, g).receiver.mutable())
+            .is_some_and(|(i, g)| self.0.get_interface(i, g).receiver_kind(self.0).mutable())
     }
 }

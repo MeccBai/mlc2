@@ -65,14 +65,24 @@ impl SourceSummary {
     pub fn format_input(&self, i: usize, ty: String) -> String {
         match self.inputs.get(i) {
             None => ty,
-            Some(paths) => decorate(paths, ty),
+            Some(paths) => decorate(paths, ty, false),
         }
     }
     pub fn format_output(&self, ty: String) -> String {
-        decorate(&self.output, ty)
+        decorate(&self.output, ty, false)
+    }
+    /// Show canonical slots without changing compact signature identities.
+    pub fn numbered(&self, input: Option<usize>, ty: String) -> String {
+        match input {
+            Some(i) => match self.inputs.get(i) {
+                Some(paths) => decorate(paths, ty, true),
+                None => ty,
+            },
+            None => decorate(&self.output, ty, true),
+        }
     }
 }
-fn decorate(paths: &Marks, mut text: String) -> String {
+fn decorate(paths: &Marks, mut text: String, numbered: bool) -> String {
     for &(depth, slot) in paths.iter().rev() {
         let mut start = 0;
         for _ in 0..depth {
@@ -84,7 +94,7 @@ fn decorate(paths: &Marks, mut text: String) -> String {
                 start += 4;
             }
         }
-        if slot == 0 {
+        if slot == 0 && !numbered {
             text.insert(start, '\'');
         } else {
             text.insert_str(start, &format!("'{slot} "));

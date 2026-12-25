@@ -3,21 +3,20 @@ use crate::{Callee, Input, Kind, Node};
 use mlc_elir::{Callee as ElirCallee, ElirError, Model, OperandInput, OperandSource};
 use mlc_syntax::parser::out::{Span, Spanned, TempPath, TempType};
 
-/// Validate the full call and return the number of named, non-receiver parameters.
-pub fn fixed_params<T>(params: &[(T, String)], receiver: bool, supplied: usize) -> Option<usize> {
+/// Validate the full call and return the number of named parameters.
+pub fn fixed_params<T>(params: &[(T, String)], supplied: usize) -> Option<usize> {
     let variadic = params.last().is_some_and(|(_, name)| name == "...");
     let fixed = params.len() - usize::from(variadic);
-    let count = supplied.checked_sub(usize::from(receiver))?;
-    (count == fixed || (variadic && count > fixed)).then_some(fixed)
+    (supplied == fixed || (variadic && supplied > fixed)).then_some(fixed)
 }
 
 #[test]
 fn receiver_precedes_variadic_tail() {
-    let args = [((), "x".into()), ((), "...".into())];
-    assert_eq!(fixed_params(&args, true, 1), None);
-    assert_eq!(fixed_params(&args, true, 2), Some(1));
-    assert_eq!(fixed_params(&args, true, 5), Some(1));
-    assert_eq!(fixed_params(&args[..1], false, 2), None);
+    let args = [((), "self".into()), ((), "x".into()), ((), "...".into())];
+    assert_eq!(fixed_params(&args, 1), None);
+    assert_eq!(fixed_params(&args, 2), Some(2));
+    assert_eq!(fixed_params(&args, 5), Some(2));
+    assert_eq!(fixed_params(&args[..1], 2), None);
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target<I> {

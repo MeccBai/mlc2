@@ -8,9 +8,9 @@ pub(super) fn gaps(lexed: &Lexed, module: &TempModule) -> Vec<usize> {
     let mut gaps = vec![0; lexed.tokens.len() + 1];
     let mut group_count = 0;
     let mut previous_category = None;
-    for pair in module.windows(2) {
-        let (previous, previous_span) = &pair[0];
-        let (next, span) = &pair[1];
+    let declarations = module.iter().filter(|(item, _)| !crate::lifted(item));
+    for ((previous, previous_span), (next, span)) in declarations.clone().zip(declarations.skip(1))
+    {
         // A grouped using produces several aliases at one source location.
         if previous_span == span {
             continue;

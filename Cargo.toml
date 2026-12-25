@@ -117,3 +117,6 @@ toml.workspace = true
 clap.workspace = true
 tempfile.workspace = true
 colored.workspace = true
+
+[profile.release]
+trim-paths = "object"

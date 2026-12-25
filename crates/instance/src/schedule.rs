@@ -9,6 +9,17 @@ impl Drop for Resolving {
     }
 }
 
+/// Function passes share the caller's build pool. Never enter Rayon from
+/// a resolving worker: stolen work could wait on its own active instance.
+/// Outside a pool, avoid starting Rayon's global pool for a local pass.
+pub fn parallelism(jobs: usize) -> usize {
+    if jobs < 2 || RESOLVING.get() || rayon::current_thread_index().is_none() {
+        1
+    } else {
+        rayon::current_num_threads().min(jobs)
+    }
+}
+
 /// The host supplies the concrete arenas. A failed commit rolls them back.
 pub trait Batch: Sized + Send + Sync {
     fn worker_batch(&self) -> Self;
@@ -96,6 +107,23 @@ mod tests {
     }
 
     #[test]
+    fn function_passes_respect_the_callers_pool() {
+        assert_eq!(parallelism(5), 1);
+        for threads in [1, 4] {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .build()
+                .unwrap()
+                .install(|| {
+                    assert_eq!(parallelism(0), 1);
+                    assert_eq!(parallelism(1), 1);
+                    assert_eq!(parallelism(2), threads.min(2));
+                    assert_eq!(parallelism(10), threads);
+                });
+        }
+    }
+
+    #[test]
     fn retry_discards_results_and_nested_rounds_stay_serial() {
         rayon::ThreadPoolBuilder::new()
             .num_threads(3)
@@ -113,6 +141,7 @@ mod tests {
                         round,
                         || (),
                         |job, view| {
+                            assert_eq!(parallelism(jobs.len()), 1);
                             assert!(parallel(&jobs, view, || unreachable!(), |_, _| ()).is_none());
                             view.count += 1;
                             *job

@@ -284,7 +284,7 @@ fn method_call_prepends_a_typed_receiver() {
     let method = ast.symbols.interfaces.get(*index);
     assert_eq!(*result_type, method.ret_type);
     assert_eq!(values.len(), 2);
-    assert_eq!(values[0].target, method.receiver_type);
+    assert_eq!(values[0].target, method.receiver_type());
     assert!(matches!(
         values[0].source,
         OperandSource::Unary {

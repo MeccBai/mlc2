@@ -111,19 +111,14 @@ impl<'a> Interpreter<'a> {
             .iter()
             .find(|function| Callable::of(function) == target)
             .ok_or(EvalError::ExternalCall)?;
-        let (params, receiver, returns, attributes) = match body {
+        let (params, returns, attributes) = match body {
             Function::Func(function) => {
                 let symbol = self.symbols.get_function(function.symbol, false);
-                (&symbol.params, None, symbol.ret_type, &symbol.attributes)
+                (&symbol.params, symbol.ret_type, &symbol.attributes)
             }
             Function::Interface(function) => {
                 let symbol = self.symbols.get_interface(function.symbol, false);
-                (
-                    &symbol.params,
-                    symbol.receiver_type,
-                    symbol.ret_type,
-                    &symbol.attributes,
-                )
+                (&symbol.params, symbol.ret_type, &symbol.attributes)
             }
         };
         if attributes.iter().any(FuncAttribute::uses_c_abi)
@@ -140,7 +135,6 @@ impl<'a> Interpreter<'a> {
         Ok(CallFrame {
             elir,
             params,
-            receiver,
             returns,
         })
     }
@@ -149,7 +143,6 @@ impl<'a> Interpreter<'a> {
 struct CallFrame<'a> {
     elir: &'a LinearBody,
     params: &'a [(TypeIndex, String)],
-    receiver: Option<TypeIndex>,
     returns: Option<TypeIndex>,
 }
 

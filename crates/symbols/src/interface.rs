@@ -60,7 +60,7 @@ pub fn accessible(
     through_self: bool,
 ) -> bool {
     (caller == owner || (method.exported && imports(owner)))
-        && (!method.receiver.present() || through_self || method.public)
+        && (!method.has_receiver || through_self || method.public)
 }
 
 #[cfg(test)]

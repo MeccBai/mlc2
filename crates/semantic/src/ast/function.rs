@@ -166,7 +166,7 @@ pub(crate) fn build_function(
 ) -> FuncBody {
     let symbol = symbols.get_function_regular(index).clone();
     let parameters =
-        bindings::source_parameters(&symbol.params, &symbol.parameter_bindings, None, symbols);
+        bindings::source_parameters(&symbol.params, &symbol.parameter_bindings, symbols);
     let (body, tail) = if let Some(prototype) = prototype {
         let mut context = bindings::context(
             config,
@@ -419,7 +419,19 @@ pub(crate) fn bind_interface(
     }
     attribute::validate::parameters(config, &attributes, &params, symbols, name_span);
     super::linear::build::environment::validate(config, &params, environment, symbols, name_span);
-    let receiver_type = receiver_type(prototype.receiver, owner, symbols);
+    let mut params = params;
+    let mut parameter_bindings: Vec<_> = parameter_bindings;
+    let receiver = receiver_type(prototype.receiver, owner, symbols);
+    if let Some(ty) = receiver {
+        use crate::parser::out::{ParamBinding, ReceiverKind};
+        let binding = if prototype.receiver == ReceiverKind::MutableValue {
+            ParamBinding::Var
+        } else {
+            ParamBinding::Val
+        };
+        params.insert(0, (ty, "self".into()));
+        parameter_bindings.insert(0, (prototype.receiver_span.unwrap_or(name_span), binding));
+    }
     (
         InterfaceSymbol {
             span: name_span,
@@ -436,10 +448,8 @@ pub(crate) fn bind_interface(
             public,
             exported,
             macro_generated: prototype.macro_generated,
-            receiver: prototype.receiver,
+            has_receiver: receiver.is_some(),
             owner: owner,
-            receiver_type,
-            receiver_span: prototype.receiver_span,
         },
         name_span,
     )
@@ -452,15 +462,8 @@ pub(crate) fn build_interface(
     symbols: &mut dyn Resolution,
 ) -> Interface {
     let symbol = symbols.get_interface_regular(index).clone();
-    let receiver = symbol
-        .receiver_type
-        .map(|ty| (ty, symbol.receiver_span.unwrap_or(symbol.span)));
-    let parameters = bindings::source_parameters(
-        &symbol.params,
-        &symbol.parameter_bindings,
-        receiver,
-        symbols,
-    );
+    let parameters =
+        bindings::source_parameters(&symbol.params, &symbol.parameter_bindings, symbols);
     let (body, tail) = if let Some(prototype) = prototype {
         let mut context = bindings::context(
             config,

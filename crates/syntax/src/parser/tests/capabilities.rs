@@ -193,3 +193,19 @@ fn rejects_negation_statements_and_malformed_predicates() {
         assert!(!parse(&lexed.tokens, source.len()).1.is_empty(), "{source}");
     }
 }
+
+#[test]
+fn capability_and_contract_words_are_reserved() {
+    use crate::lexer::{TokenPack, token::Token};
+    for keyword in [Token::Interface, Token::Pre, Token::Check] {
+        let word = keyword.to_string();
+        assert_eq!(
+            tokenize(&word).unwrap().tokens[0].0,
+            TokenPack::KeyWord(keyword)
+        );
+        let src = format!("func {word}() {{}}");
+        let lexed = tokenize(&src).unwrap();
+        assert!(!parse(&lexed.tokens, src.len()).1.is_empty());
+        parse_ok(&format!("func {word}_value() {{}}"));
+    }
+}

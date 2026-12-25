@@ -19,16 +19,11 @@ impl TemplateBody {
         }
     }
 
-    pub fn bind(scope: &Scope, params: &[(TypeIndex, String)], receiver: bool) -> Arc<Self> {
-        let names = receiver
-            .then(|| "self".to_owned())
-            .into_iter()
-            .chain(
-                params
-                    .iter()
-                    .filter(|(_, name)| name != "...")
-                    .map(|(_, name)| name.clone()),
-            )
+    pub fn bind(scope: &Scope, params: &[(TypeIndex, String)]) -> Arc<Self> {
+        let names = params
+            .iter()
+            .filter(|(_, name)| name != "...")
+            .map(|(_, name)| name.clone())
             .collect::<Vec<_>>();
         Self::bind_names(scope, &names)
     }

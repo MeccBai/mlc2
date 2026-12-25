@@ -761,7 +761,7 @@ impl Snapshot {
                 {
                     continue;
                 }
-                let hint = json!({"position":positions::position(view.text,live.end),"label":format!(": {}",o.ty),"kind":1,"paddingLeft":false});
+                let hint = json!({"position":positions::position(view.text,live.end),"label":format!(": {}",compact_generics(&o.ty)),"kind":1,"paddingLeft":false});
                 if !hints.contains(&hint) {
                     hints.push(hint);
                 }
@@ -858,6 +858,7 @@ impl Snapshot {
                 .or_else(|| self.named(index))
                 .and_then(|d| d.builtin_doc.as_ref())
         });
+        let ty = compact_generics(&ty);
         let contents = match doc {
             Some(doc) => json!({"kind":"markdown","value":format!("```mlc\n{ty}\n```\n\n{doc}")}),
             None => json!({"kind":"plaintext","value":ty}),
@@ -1059,6 +1060,51 @@ impl Snapshot {
         }
         json!({"data":data})
     }
+}
+
+// Only shorten complete argument lists. A function type inside a list
+// can contain an arrow, whose '>' does not close a generic argument.
+fn compact_generics(text: &str) -> std::borrow::Cow<'_, str> {
+    let mut depth = 0usize;
+    let mut start = 0;
+    let mut copied = 0;
+    let mut out = String::new();
+    for (i, ch) in text.char_indices() {
+        match ch {
+            '<' => {
+                if depth == 0 {
+                    start = i + 1;
+                }
+                depth += 1;
+            }
+            '>' if depth > 0 && !text[..i].ends_with('-') => {
+                depth -= 1;
+                if depth == 0 && text[start..i].chars().count() > 20 {
+                    out.push_str(&text[copied..start]);
+                    out.push_str("...");
+                    copied = i;
+                }
+            }
+            _ => {}
+        }
+    }
+    if copied == 0 {
+        return text.into();
+    }
+    out.push_str(&text[copied..]);
+    out.into()
+}
+
+#[test]
+fn generic_hover_limit_counts_characters_per_list() {
+    assert_eq!(
+        compact_generics("func f(x: Box<一二三四五六七八九十一二三四五六七八九十>) -> Box<123456789012345678901>"),
+        "func f(x: Box<一二三四五六七八九十一二三四五六七八九十>) -> Box<...>"
+    );
+    assert_eq!(
+        compact_generics("Map<func(i32)->Vec<i32>,i32> -> Vec<i32>"),
+        "Map<...> -> Vec<i32>"
+    );
 }
 
 fn source_signature(symbol: &TempFuncSymbol, text: &str) -> String {

@@ -85,7 +85,6 @@ pub struct Verifier<'a, H: Host> {
 /// The signature is already available from declaration analysis. Only const
 /// signatures retain raw parameter types for definition-time resolution.
 pub struct Definition<'a, T> {
-    pub receiver: Option<T>,
     pub params: &'a [(T, String)],
     pub deferred: Option<(Vec<TempParam>, Option<Spanned<TempType>>)>,
     pub returns: Option<T>,
@@ -100,7 +99,6 @@ impl<T: Copy> Definition<'_, T> {
         constants: impl IntoIterator<Item = (String, TempType)>,
     ) {
         let Self {
-            receiver,
             params,
             deferred,
             returns,
@@ -113,9 +111,6 @@ impl<T: Copy> Definition<'_, T> {
             result: None,
             returns,
         };
-        if let Some(t) = receiver {
-            v.flow.declare("self", Some(t));
-        }
         for (t, name) in params {
             v.flow.declare(name, (!v.host.empty(*t)).then_some(*t));
         }

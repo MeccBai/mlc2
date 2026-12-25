@@ -709,6 +709,7 @@ dependencies = [
  "ffi_parser",
  "llvm-sys",
  "mlc_diagnostic",
+ "mlc_instance",
  "mlc_interpreter",
  "mlc_macros",
  "mlc_manifest",
@@ -739,10 +740,12 @@ version = "0.5.4"
 dependencies = [
  "mlc_builder",
  "mlc_diagnostic",
+ "mlc_instance",
  "mlc_manifest",
  "mlc_semantic",
  "mlc_syntax",
  "mlc_type",
+ "rayon",
 ]
 
 [[package]]

@@ -239,7 +239,6 @@ pub(super) fn resolve_call<'a>(
             &mut arguments,
             &symbol.params,
             symbol.environment,
-            false,
             span,
             symbols,
             context.map(|cx| cx as &dyn crate::ast::symbols::EnvironmentLookup),
@@ -424,7 +423,7 @@ pub(super) fn finish(
     let symbol = symbols.get_function_regular(index);
     let result_type = symbol.ret_type;
     let params = symbol.params.clone();
-    let Some(fixed) = calls::fixed_params(&params, false, arguments.len()) else {
+    let Some(fixed) = calls::fixed_params(&params, arguments.len()) else {
         return Err(illegal(
             config,
             IllegalUseError::ArgumentCountMismatch,
@@ -533,6 +532,7 @@ pub(super) fn finish(
                 &symbol.generics,
                 &params,
                 result_type,
+                &symbol.contract,
                 symbols,
             ),
             kind: "function",
@@ -694,7 +694,7 @@ fn instantiate_inferred(
     let bindings = crate::infer::call_bindings(
         config,
         &symbol.params,
-        None,
+        false,
         &symbol.generics,
         &symbol.generic_map,
         bindings,

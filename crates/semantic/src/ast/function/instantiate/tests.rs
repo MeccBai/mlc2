@@ -246,6 +246,33 @@ fn interface_body_uses_new_symbol_and_concrete_parameter_variables() {
 }
 
 #[test]
+fn receiver_uses_parameter_and_binding_slot_zero() {
+    use crate::parser::out::{ParamBinding, ReceiverKind};
+    for (source, kind, binding) in [
+        ("$self", ReceiverKind::Shared, ParamBinding::Val),
+        ("$mut self", ReceiverKind::Exclusive, ParamBinding::Val),
+        ("self", ReceiverKind::Value, ParamBinding::Val),
+        ("mut self", ReceiverKind::MutableValue, ParamBinding::Var),
+    ] {
+        let ast = compile(&format!(
+            "unit Owner {{ value:i32; }}; Owner::func run({source}, var n:i32) {{}} func main() {{}}"
+        ));
+        let arena = &ast.symbols.interfaces;
+        let id = arena
+            .get_by_name(&ast.config.symbol_name("Owner::run"))
+            .unwrap();
+        let method = arena.get(id);
+        assert!(method.has_receiver);
+        assert_eq!(method.receiver_kind(&ast.symbols.types), kind);
+        assert_eq!(method.params[0].1, "self");
+        assert_eq!(method.params.len(), 2);
+        assert_eq!(method.parameter_bindings[0].1, binding);
+        assert_eq!(method.parameter_bindings[1].1, ParamBinding::Var);
+        assert_eq!(method.explicit_params()[0].1, "n");
+    }
+}
+
+#[test]
 fn generic_interface_instantiates_self_as_a_nonowning_mutable_reference() {
     let mut ast = compile(
         "unit Owner { value:i32; }; Owner::func<T> set($mut self, value:T) { \
@@ -273,7 +300,10 @@ fn generic_interface_instantiates_self_as_a_nonowning_mutable_reference() {
     );
     assert!(ast.config.error_handle().errors.is_empty());
     let symbol = ast.symbols.interfaces.get(instance);
-    let receiver = symbol.receiver_type.unwrap();
+    let receiver = symbol.receiver_type().unwrap();
+    assert_eq!(symbol.params[0].1, "self");
+    assert_eq!(symbol.params[1].1, "value");
+    assert_eq!(symbol.params.len(), symbol.parameter_bindings.len());
     let types::CompileType::Ref(reference) = ast
         .symbols
         .types

@@ -27,6 +27,7 @@ pub enum Origin<T, V> {
 
 pub trait Host<V> {
     fn symbol(&self, index: InterfaceIndex, generic: bool) -> &InterfaceSymbol;
+    fn receiver_kind(&self, symbol: &InterfaceSymbol) -> ReceiverKind;
     fn mark_write(&self, base: &V);
     fn writable(&self, base: &V) -> bool;
     fn borrow(&mut self, base: V, op: Operator, at: Span) -> Result<V>;
@@ -35,7 +36,6 @@ pub trait Host<V> {
         index: InterfaceIndex,
         generic: bool,
         args: &mut Vec<(Span, V)>,
-        explicit_receiver: bool,
     ) -> Result<()>;
     fn infer(
         &mut self,
@@ -68,7 +68,7 @@ fn receiver(
     }
 }
 
-/// Complete the environment before inserting the receiver. Empty spreads
+/// Bind the receiver before filling trailing environment arguments. Empty spreads
 /// retain their evaluation positions relative to the explicit arguments.
 pub fn bind<V, E>(
     host: &mut dyn Host<V>,
@@ -80,13 +80,11 @@ pub fn bind<V, E>(
     span: Span,
 ) -> Result<(InterfaceIndex, Arguments<V, E>)> {
     let symbol = host.symbol(index, generic);
-    let explicit_receiver = matches!(origin, Origin::Path) && symbol.receiver_type.is_some();
-    let mut implicit = None;
     let mut owner = None;
     match origin {
         Origin::Associated(ty) => owner = Some(ty),
-        Origin::Member { base, at, indirect } if symbol.receiver_type.is_some() => {
-            let kind = symbol.receiver;
+        Origin::Member { base, at, indirect } if symbol.has_receiver => {
+            let kind = host.receiver_kind(symbol);
             if !indirect && kind.mutable() {
                 host.mark_write(&base);
             }
@@ -103,14 +101,11 @@ pub fn bind<V, E>(
                 None => base,
             };
             effects.after_receiver();
-            implicit = Some((at, value));
+            args.insert(0, (at, value));
         }
         _ => {}
     }
-    host.environment(index, generic, &mut args, explicit_receiver)?;
-    if let Some(receiver) = implicit {
-        args.insert(0, receiver);
-    }
+    host.environment(index, generic, &mut args)?;
     let index = if generic {
         host.infer(index, owner, &args, constants)?
     } else if !constants.is_empty() {
@@ -122,18 +117,18 @@ pub fn bind<V, E>(
 }
 
 pub fn parameters(symbol: &InterfaceSymbol, has_owner: bool) -> Vec<TypeIndex> {
-    symbol
-        .receiver_type
-        .filter(|_| !has_owner)
-        .into_iter()
-        .chain(symbol.params.iter().map(|p| p.0))
-        .collect()
+    let params = if has_owner {
+        symbol.explicit_params()
+    } else {
+        &symbol.params
+    };
+    params.iter().map(|p| p.0).collect()
 }
 
 /// Ignore the receiver and the unnamed C variadic tail when collecting inlay hints.
 pub fn lower<M: mlc_elir::Model, V>(
     index: M::InterfaceIndex,
-    receiver: Option<M::TypeIndex>,
+    has_receiver: bool,
     params: &[(M::TypeIndex, String)],
     result_type: Option<M::TypeIndex>,
     args: Vec<(Span, V)>,
@@ -144,17 +139,15 @@ pub fn lower<M: mlc_elir::Model, V>(
 ) -> Result<(OperandSource<M>, Vec<(Span, String)>)> {
     let parameters = args
         .iter()
-        .skip(usize::from(receiver.is_some()))
         .zip(params)
+        .skip(usize::from(has_receiver))
         .filter(|(_, (_, name))| name != "...")
         .map(|((span, _), (_, name))| (*span, name.clone()))
         .collect();
-    let mut types = receiver.into_iter().chain(
-        params
-            .iter()
-            .filter(|(_, name)| name != "...")
-            .map(|(ty, _)| *ty),
-    );
+    let mut types = params
+        .iter()
+        .filter(|(_, name)| name != "...")
+        .map(|(ty, _)| *ty);
     let mut values = args
         .into_iter()
         .map(|(at, value)| convert(value, types.next(), at))

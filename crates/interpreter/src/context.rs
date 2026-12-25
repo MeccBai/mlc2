@@ -172,11 +172,8 @@ impl<'i, 'm> Execution<'i, 'm> {
         arguments: &[ConstantData],
     ) -> Result<Option<Value>, EvalError> {
         let callable = self.interpreter.function(callee)?;
-        let params = callable
-            .receiver
-            .into_iter()
-            .chain(callable.params.iter().map(|(ty, _)| *ty));
-        if arguments.len() != callable.params.len() + usize::from(callable.receiver.is_some()) {
+        let params = callable.params.iter().map(|(ty, _)| *ty);
+        if arguments.len() != callable.params.len() {
             return Err(EvalError::Invalid("incorrect argument count"));
         }
         let args = params
@@ -267,7 +264,7 @@ impl<'i, 'm> Execution<'i, 'm> {
             return Err(EvalError::BudgetExceeded);
         }
         let callable = self.interpreter.function(callee)?;
-        if args.len() != callable.params.len() + usize::from(callable.receiver.is_some()) {
+        if args.len() != callable.params.len() {
             return Err(EvalError::Invalid("incorrect argument count"));
         }
         let checkpoint = self.storage.len();
@@ -283,12 +280,11 @@ impl<'i, 'm> Execution<'i, 'm> {
         args: Vec<Value>,
     ) -> Result<Option<Value>, EvalError> {
         let mut frame = Frame::new(callable.elir);
-        let receiver = callable.receiver.into_iter().map(|ty| (ty, "self"));
         let params = callable
             .params
             .iter()
             .map(|(ty, name)| (*ty, name.as_str()));
-        for ((ty, name), value) in receiver.chain(params).zip(args) {
+        for ((ty, name), value) in params.zip(args) {
             let value = self.interpreter.cast(value, ty)?;
             frame
                 .variables

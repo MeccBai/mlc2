@@ -110,7 +110,7 @@ fn generic_instance_object_is_reused_until_its_ir_changes() {
     assert_eq!(fs::metadata(&object).unwrap().modified().unwrap(), original);
     fs::write(
         root.path().join("main.mml"),
-        "func<T> id(x:T) -> T { return x+x; } export func entry() -> i32 { return id(1); }",
+        "func<T> id(x:T) -> T { val y=x; return y; } export func entry() -> i32 { return id(1); }",
     )
     .unwrap();
     run(root.path());

@@ -14,6 +14,19 @@ methods, associated functions and aggregate initializers. It delegates recursive
 [generics](../../crates/type/src/infer/generics.rs). [Numeric inference](../../crates/type/src/infer/numeric.rs)
 selects integer targets, checks representability and handles literal widening.
 
+### Method parameters
+
+Syntax IR keeps the spelling of the receiver. During declaration binding, a method
+with `has_receiver` stores `self` at index zero in both `params` and
+`parameter_bindings`. The type distinguishes shared and exclusive references.
+For a by-value receiver, the binding distinguishes `self` from `mut self`.
+Associated functions have no receiver slot.
+
+Inference, Source Summary, ELIR and LLVM use this same parameter order. Member
+calls supply the receiver once before matching arguments. Use `explicit_params()`
+for operations that bind the owner separately, such as matching an interface
+requirement. The LLVM hidden return pointer remains an ABI detail.
+
 [Symbol resolution](../../crates/context/src/ast/symbols/resolver.rs) checks visibility and looks up declarations.
 [Type application](../../crates/type/src/application.rs) resolves type syntax
 and requests concrete instances through the [semantic context](../../crates/context/src/ast/type_application.rs).

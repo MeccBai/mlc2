@@ -7,7 +7,6 @@ use crate::ast::{
 };
 pub struct Signature<'a> {
     pub contract: &'a Contract,
-    pub receiver: Option<TypeIndex>,
     pub params: &'a [(TypeIndex, String)],
     pub result: Option<TypeIndex>,
 }
@@ -30,7 +29,6 @@ impl CallLookup for PackageSymbolTable {
                 let s = self.get_function(*id, false);
                 Signature {
                     contract: &s.contract,
-                    receiver: None,
                     params: &s.params,
                     result: s.ret_type,
                 }
@@ -39,7 +37,6 @@ impl CallLookup for PackageSymbolTable {
                 let s = self.get_interface(*id, false);
                 Signature {
                     contract: &s.contract,
-                    receiver: s.receiver_type,
                     params: &s.params,
                     result: s.ret_type,
                 }

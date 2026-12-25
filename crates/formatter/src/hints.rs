@@ -4,7 +4,7 @@ use mlc_syntax::{
     lexer::{Lexed, TokenPack, token::Token},
     parser::out::*,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub(super) struct Wrap {
     pub start: usize,
@@ -14,6 +14,7 @@ pub(super) struct Wrap {
 
 pub(super) struct Hints<'a> {
     lexed: &'a Lexed,
+    lifted: HashSet<Span>,
     pub roles: HashMap<usize, Style>,
     pub wraps: Vec<Wrap>,
     pub lines: Vec<usize>,
@@ -25,6 +26,11 @@ impl<'a> Hints<'a> {
     pub fn collect(lexed: &'a Lexed, module: &TempModule) -> Self {
         let mut this = Self {
             lexed,
+            lifted: module
+                .iter()
+                .filter(|(item, _)| crate::lifted(item))
+                .map(|(_, span)| *span)
+                .collect(),
             roles: HashMap::new(),
             wraps: Vec::new(),
             lines: Vec::new(),
@@ -416,6 +422,11 @@ impl<'a> Hints<'a> {
     }
 
     fn expr_at(&mut self, expr: &TempExpr, span: Span) {
+        // The lifted signature and scope already describe this source range.
+        // Its synthetic call or initializer has no delimiters of its own.
+        if self.lifted.contains(&span) {
+            return;
+        }
         let mut chain = Vec::new();
         self.chain(expr, span, &mut chain);
         self.wrap(span, chain);

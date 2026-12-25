@@ -29,11 +29,34 @@ pub(super) const MEMCPY: &str = "llvm.memcpy.p0.p0.i64";
 #[derive(Clone, Default)]
 pub(super) struct StringPool(std::rc::Rc<std::cell::RefCell<HashMap<Vec<u8>, usize>>>);
 impl StringPool {
+    fn symbol(id: usize) -> String {
+        format!(".mlc.str.{id}")
+    }
+    /// Preserve first use even when expression lowering reorders instructions.
+    pub(super) fn drain_literals(&self) -> Vec<Vec<u8>> {
+        let mut entries = self.0.borrow_mut();
+        let mut literals = vec![Vec::new(); entries.len()];
+        for (bytes, id) in entries.drain() {
+            literals[id] = bytes;
+        }
+        literals
+    }
+    pub(super) fn intern(&self, literals: Vec<Vec<u8>>) -> HashMap<String, String> {
+        let mut names = HashMap::new();
+        for (id, bytes) in literals.into_iter().enumerate() {
+            let local = Self::symbol(id);
+            let canonical = self.name(&bytes);
+            if local != canonical {
+                names.insert(local, canonical);
+            }
+        }
+        names
+    }
     pub(super) fn name(&self, bytes: &[u8]) -> String {
         let mut entries = self.0.borrow_mut();
         let next = entries.len();
         let id = *entries.entry(bytes.to_vec()).or_insert(next);
-        format!(".mlc.str.{id}")
+        Self::symbol(id)
     }
     pub(super) fn len(&self) -> usize {
         self.0.borrow().len()

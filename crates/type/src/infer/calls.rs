@@ -49,7 +49,7 @@ impl<M: Model<GenericIndex: Hash>, C: GenericContext<M> + ?Sized> Inference<'_, 
     pub fn call_bindings(
         &mut self,
         params: &[(M::TypeIndex, String)],
-        receiver: Option<M::TypeIndex>,
+        has_receiver: bool,
         mut bindings: Bindings<M>,
         hints: Bindings<M>,
         mut values: impl ExactSizeIterator<Item = M::TypeIndex>,
@@ -59,18 +59,15 @@ impl<M: Model<GenericIndex: Hash>, C: GenericContext<M> + ?Sized> Inference<'_, 
             .and_then(|(t, _)| self.context.pack_parameter(*t));
         let variadic = pack.is_some() || params.last().is_some_and(|(_, name)| name == "...");
         let fixed = params.len() - usize::from(variadic);
-        let required = fixed + usize::from(receiver.is_some());
-        if values.len() < required || (!variadic && values.len() != required) {
+        if values.len() < fixed || (!variadic && values.len() != fixed) {
             return Err(Error::ArgumentCount);
         }
-        let expected = receiver
-            .into_iter()
-            .chain(params[..fixed].iter().map(|(ty, _)| *ty));
+        let expected = params[..fixed].iter().map(|(ty, _)| *ty);
         for (expected, actual) in expected.zip(values.by_ref()) {
-            if receiver.is_some() && bindings.len() == self.parameters.len() {
+            if has_receiver && bindings.len() == self.parameters.len() {
                 break;
             }
-            if M::is_empty(actual) && receiver.is_none() {
+            if M::is_empty(actual) && !has_receiver {
                 return Err(Error::MissingType);
             }
             if !M::is_empty(actual) && self.integer(expected) && self.integer(actual) {

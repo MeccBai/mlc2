@@ -245,7 +245,7 @@ impl Context<'_> {
             }
             Some(PathSymbol::Interface { index, generic }) => {
                 let m = self.s.get_interface(index, generic).clone();
-                if m.receiver.present() || !m.const_generics.is_empty() {
+                if m.has_receiver || !m.const_generics.is_empty() {
                     return None;
                 }
                 let mut bindings = Bindings::new();
@@ -300,7 +300,7 @@ impl Context<'_> {
             return None;
         };
         let method = self.s.get_interface(index, true).clone();
-        if method.owner.is_empty() || method.receiver.present() {
+        if method.owner.is_empty() || method.has_receiver {
             return None;
         }
         let CompileType::Unit(unit) = self.s.get_type(method.owner).unqualified(self.s) else {

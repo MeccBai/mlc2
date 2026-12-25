@@ -223,41 +223,30 @@ pub fn signature(
 pub fn source_parameters(
     parameters: &[(TypeIndex, String)],
     bindings: &[(Span, ParamBinding)],
-    receiver: Option<(TypeIndex, Span)>,
     symbols: &mut dyn Resolution,
 ) -> Vec<VariableId> {
-    receiver
-        .into_iter()
-        .map(|(ty, declaration)| VariableId {
-            name: "self".into(),
-            ty,
-            declaration,
-            constant: false,
+    parameters
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (ty, name))| {
+            if name == "..." {
+                return None;
+            }
+            let (declaration, binding) = bindings
+                .get(index)
+                .copied()
+                .unwrap_or_else(|| ((0..0).into(), ParamBinding::Macro));
+            Some(VariableId {
+                name: name.clone(),
+                ty: if binding == ParamBinding::Val {
+                    ty.with_immutability(true, symbols)
+                } else {
+                    *ty
+                },
+                declaration,
+                constant: false,
+            })
         })
-        .chain(
-            parameters
-                .iter()
-                .enumerate()
-                .filter_map(|(index, (ty, name))| {
-                    if name == "..." {
-                        return None;
-                    }
-                    let (declaration, binding) = bindings
-                        .get(index)
-                        .copied()
-                        .unwrap_or_else(|| ((0..0).into(), ParamBinding::Macro));
-                    Some(VariableId {
-                        name: name.clone(),
-                        ty: if binding == ParamBinding::Val {
-                            ty.with_immutability(true, symbols)
-                        } else {
-                            *ty
-                        },
-                        declaration,
-                        constant: false,
-                    })
-                }),
-        )
         .collect()
 }
 
@@ -274,10 +263,8 @@ pub fn warn_mut_parameters(
         symbols::EnumBool::False(index) => &symbols.get_function_regular(index).parameter_bindings,
         symbols::EnumBool::True(index) => &symbols.get_interface_regular(index).parameter_bindings,
     };
-    let mut declared = bindings.iter();
-    for parameter in parameters {
-        let explicit_var =
-            parameter.name != "self" && matches!(declared.next(), Some((_, ParamBinding::Var)));
+    for (parameter, (_, binding)) in parameters.iter().zip(bindings) {
+        let explicit_var = parameter.name != "self" && *binding == ParamBinding::Var;
         if parameter.declaration.start == parameter.declaration.end
             || parameter.name.starts_with('$')
         {

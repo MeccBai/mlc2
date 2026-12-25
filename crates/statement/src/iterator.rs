@@ -79,7 +79,10 @@ impl super::StatementBuilder {
                 Operator::AddressOf
             };
             let symbol = symbols.get_interface(index, generic);
-            if !symbol.receiver.present() || symbol.receiver.owned() || !symbol.params.is_empty() {
+            if !symbol.has_receiver
+                || symbol.receiver_kind(symbols).owned()
+                || !symbol.explicit_params().is_empty()
+            {
                 return invalid_iterator(config, mode, &format!("{name}: invalid signature"), span);
             }
             let variable = OperandSource::Result {
@@ -122,7 +125,7 @@ impl super::StatementBuilder {
             methods.push(index);
             let symbol = symbols.get_interface_regular(index);
             if generic
-                && let Some(expected) = symbol.receiver_type
+                && let Some(expected) = symbol.receiver_type()
                 && !expected.type_check(false, &actual, symbols)
             {
                 config.submit_error(
@@ -135,7 +138,7 @@ impl super::StatementBuilder {
                 return Statement::Poison;
             }
             let result_type = symbol.ret_type;
-            let target = symbol.receiver_type;
+            let target = symbol.receiver_type();
             let receiver = OperandInput {
                 transfer: transfer(&source, actual, target, symbols),
                 source,
@@ -198,7 +201,7 @@ impl super::StatementBuilder {
                     span,
                 );
             }
-            if method.receiver.mutable() != mutable_self {
+            if method.receiver_kind(symbols).mutable() != mutable_self {
                 return invalid_iterator(
                     config,
                     mode,
