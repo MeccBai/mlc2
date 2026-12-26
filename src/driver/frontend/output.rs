@@ -2,6 +2,7 @@ use super::*;
 use mlc_builder::{plan::TargetIndex, project::SafeConfig, timing::Timer};
 use mlc_codegen::{CodegenConfig, IrGenerator, func::SymbolIr};
 use mlc_semantic::ast::{Function, linear::Callable};
+use rayon::prelude::*;
 
 #[derive(Clone, Copy)]
 pub(super) struct OutputPlan<'a> {
@@ -54,6 +55,7 @@ impl OutputPlan<'_> {
             }
             mlc_builder::elir::prepare_globals(package, FileId::from_target(id.0), safe);
         }
+        let package = &*package;
         let mut pending = vec![];
         let mut initializers = vec![];
         let mut global_inits = vec![];
@@ -108,7 +110,7 @@ impl OutputPlan<'_> {
                 initializers.push(init_name.clone());
             }
 
-            let (mut generated, mut regular): (Vec<_>, Vec<_>) = ast
+            let (mut generated, regular): (Vec<_>, Vec<_>) = ast
                 .body
                 .into_iter()
                 .filter(|f| !mlc_builder::elir::is_instance(package, f))
@@ -153,8 +155,6 @@ impl OutputPlan<'_> {
                     entry = Some((abi.name().to_owned(), abi.result().ty.clone()));
                 }
             }
-            mlc_builder::elir::prepare_functions(&mut regular, package, safe, codegen.optimized);
-
             pending.push(Module {
                 id,
                 config: codegen,
@@ -166,17 +166,17 @@ impl OutputPlan<'_> {
         let (ir, has_instances) =
             self.lower_instances(package, &mut pending, instances, helpers)?;
         timing.mark("finalize_elir");
-        let mut modules = Vec::new();
-        for Module {
-            id,
-            config,
-            functions,
-            reused,
-        } in pending
-        {
+        // Each generator and its string/debug state stay on one worker. The
+        // initializer names are already known, even for modules still in flight.
+        let emit = |module: Module| -> Result<_, String> {
+            let Module {
+                id,
+                config,
+                functions,
+                reused,
+            } = module;
             if let Some(ir) = reused {
-                modules.push((id.0, ir));
-                continue;
+                return Ok((id.0, ir));
             }
             let init_name = &init_names[&id];
             let mut generator = IrGenerator::with_config(triplet.into(), config);
@@ -193,8 +193,19 @@ impl OutputPlan<'_> {
                 .filter_map(|dependency| init_names.get(dependency).cloned())
                 .collect::<Vec<_>>();
             startup::append_initializer(&mut ir, init_name, &dependencies, &file_initializers);
-            modules.push((id.0, ir));
-        }
+            Ok((id.0, ir))
+        };
+        let modules = if rayon::current_thread_index().is_some() {
+            // An indexed collect keeps both the output order and the first
+            // diagnostic independent of which worker finishes first.
+            let results: Vec<_> = pending.into_par_iter().map(emit).collect();
+            results.into_iter().collect::<Result<Vec<_>, _>>()?
+        } else {
+            pending
+                .into_iter()
+                .map(emit)
+                .collect::<Result<Vec<_>, _>>()?
+        };
         timing.mark("module_ir");
 
         let (supplement, entry_return) =
@@ -236,7 +247,30 @@ impl OutputPlan<'_> {
             .map(|key| key.instance(package.file(key.file()).unwrap()).unwrap())
             .chain(helpers)
             .collect();
-        mlc_builder::elir::prepare_functions(&mut instances, package, safe, codegen.optimized);
+        // Cached modules retain pre-optimization edges for reachability. All
+        // other bodies, including helpers and instances, can prepare together.
+        let prepare = |(functions, optimized): (&mut [Function], bool)| {
+            mlc_builder::elir::prepare_functions(functions, package, safe, optimized);
+        };
+        fn bodies(m: &mut Module) -> Option<(&mut [Function], bool)> {
+            m.reused
+                .is_none()
+                .then_some((m.functions.as_mut_slice(), m.config.optimized))
+        }
+        let extra = (instances.as_mut_slice(), codegen.optimized);
+        if rayon::current_thread_index().is_some() {
+            pending
+                .par_iter_mut()
+                .filter_map(bodies)
+                .chain(rayon::iter::once(extra))
+                .for_each(prepare);
+        } else {
+            pending
+                .iter_mut()
+                .filter_map(bodies)
+                .chain(std::iter::once(extra))
+                .for_each(prepare);
+        }
         if any_optimized {
             use mlc_syntax::parser::out::{TempGlobalStmt, TempVisibility};
             let macro_providers = plan.targets.iter().filter_map(|target| {

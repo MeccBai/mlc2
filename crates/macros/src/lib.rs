@@ -9,6 +9,8 @@ mod resolution;
 mod signature;
 use resolution::{Aliases, immediate};
 mod editor;
+mod inert;
+pub use inert::inert;
 mod meta;
 mod pack;
 mod substitute;
@@ -54,6 +56,7 @@ struct Expander<'a> {
     definitions: HashMap<String, Definition>,
     tuple_locals: HashMap<String, usize>,
     tuple_returns: HashMap<String, usize>,
+    helper_shapes: Vec<(String, usize)>,
     meta_owners: HashSet<usize>,
     generic_names: HashSet<String>,
     meta_calls: HashMap<String, Vec<TempInterfaceSymbol>>,
@@ -116,10 +119,54 @@ pub fn expand_indexed(
     modules: &mut HashMap<usize, TempModule>,
     signatures_only: bool,
 ) -> Result<Expansion, String> {
+    expand_inner(plan, modules, signatures_only, None)
+}
+
+/// A caller owns all helpers produced while expanding its body, including
+/// helpers destined for a different module. Replaying only the caller's AST
+/// would leave stale helpers on the provider or omit them altogether.
+pub struct ExpandedBody {
+    pub module: TempModule,
+    pub helpers: Vec<(usize, TempGlobalStmt)>,
+    pub next_serial: usize,
+    pub shapes: Vec<(String, usize)>,
+}
+
+pub trait ExpansionCache {
+    fn lookup(&self, id: usize, serial: usize, shapes: &[(String, usize)]) -> Option<ExpandedBody>;
+    fn save(
+        &self,
+        id: usize,
+        serial: usize,
+        module: &TempModule,
+        helpers: &[(usize, TempGlobalStmt)],
+        next_serial: usize,
+        shapes: &[(String, usize)],
+        first_shape: usize,
+    );
+}
+
+/// Compiler-only path. Editor clients need the complete call index, so always
+/// execute the expansion in `expand_indexed`.
+pub fn expand_cached(
+    plan: &MacroContext<'_>,
+    modules: &mut HashMap<usize, TempModule>,
+    cache: &dyn ExpansionCache,
+) -> Result<(), String> {
+    expand_inner(plan, modules, false, Some(cache)).map(|_| ())
+}
+
+fn expand_inner(
+    plan: &MacroContext<'_>,
+    modules: &mut HashMap<usize, TempModule>,
+    signatures_only: bool,
+    cache: Option<&dyn ExpansionCache>,
+) -> Result<Expansion, String> {
     let mut ex = Expander {
         plan,
         tuple_locals: HashMap::new(),
         tuple_returns: HashMap::new(),
+        helper_shapes: Vec::new(),
         meta_owners: meta::normalize(plan, modules),
         definitions: HashMap::new(),
         generic_names: HashSet::new(),
@@ -230,9 +277,20 @@ pub fn expand_indexed(
             }
         }
     }
-    let mut expanded = modules.clone();
+    let mut expanded = HashMap::with_capacity(modules.len());
     for &id in &plan.order {
-        let module = expanded.get_mut(&id).unwrap();
+        let serial = ex.serial;
+        if let Some(saved) = cache.and_then(|cache| cache.lookup(id, serial, &ex.helper_shapes)) {
+            ex.serial = saved.next_serial;
+            ex.generated.extend(saved.helpers);
+            ex.tuple_returns.extend(saved.shapes.iter().cloned());
+            ex.helper_shapes.extend(saved.shapes);
+            expanded.insert(id, saved.module);
+            continue;
+        }
+        let first_helper = ex.generated.len();
+        let first_shape = ex.helper_shapes.len();
+        let module = expanded.entry(id).or_insert_with(|| modules[&id].clone());
         module.retain(|(item, _)| !matches!(item, TempGlobalStmt::MacroFunc(_)));
         let mut constants = HashMap::new();
         for (item, _) in module.iter() {
@@ -278,6 +336,17 @@ pub fn expand_indexed(
         }
         for i in dropped.into_iter().rev() {
             module.remove(i);
+        }
+        if let Some(cache) = cache {
+            cache.save(
+                id,
+                serial,
+                module,
+                &ex.generated[first_helper..],
+                ex.serial,
+                &ex.helper_shapes,
+                first_shape,
+            );
         }
     }
     ex.macro_interface_generate(&mut expanded)?;

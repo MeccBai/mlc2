@@ -10,6 +10,12 @@ enum State {
     Resolving,
     Resolved,
 }
+struct Loaded {
+    input: TargetInput,
+    declared_name: Option<String>,
+    edges: Vec<(mlc_syntax::ImportModule, Result<ResolvedModule, String>)>,
+}
+
 struct Scanner<'a> {
     resolved: Option<&'a ResolvedImports>,
     cache: Option<&'a Path>,
@@ -19,6 +25,7 @@ struct Scanner<'a> {
     project_root: Option<PathBuf>,
     library_roots: Vec<PathBuf>,
     targets: Vec<Target>,
+    loaded: HashMap<PathBuf, Option<Result<Loaded, mlc_diagnostic::Report>>>,
     known: HashMap<PathBuf, (TargetIndex, State)>,
     stack: Vec<PathBuf>,
     order: Vec<TargetIndex>,
@@ -61,37 +68,50 @@ pub(super) fn discover(
             entry.parent().ok_or("Entry has no parent")?.to_owned()
         },
         targets: vec![],
+        loaded: HashMap::new(),
         known: HashMap::new(),
         stack: vec![],
         order: vec![],
     };
-    let entry = if is_library {
+    let roots = if is_library {
         let paths = paths.ok_or("Library directory builds require configured paths")?;
         let (_, name) = paths
             .package_identity
             .as_ref()
             .ok_or("Library has no package name")?;
-        let mut roots = crate::packages::module_inputs(&entry, name, &paths.triplet)?
+        let roots = crate::packages::module_inputs(&entry, name, &paths.triplet)?
             .into_iter()
             .filter(|(_, file, _)| {
                 file.extension()
                     .is_some_and(|ext| ext == mlc_manifest::SOURCE_EXTENSION)
             })
-            .map(|(_, file, _)| file);
-        let first = roots.next().ok_or_else(|| {
-            format!(
+            .map(|(_, file, _)| file.canonicalize().map_err(|e| e.to_string()))
+            .collect::<Result<Vec<_>, _>>()?;
+        if roots.is_empty() {
+            return Err(format!(
                 "No source modules for library {name} in {}",
                 entry.display()
             )
-        })?;
-        let first = scan.visit(first.canonicalize().map_err(|e| e.to_string())?, None)?;
-        for file in roots {
-            scan.visit(file.canonicalize().map_err(|e| e.to_string())?, None)?;
+            .into());
         }
-        first
+        roots
     } else {
-        scan.visit(entry, None)?
+        vec![entry]
     };
+    // A driver adds implicit imports only when entered as a root. A later
+    // library root might already have been reached as a dependency.
+    let width = if paths.is_some_and(|p| p.driver) {
+        1
+    } else {
+        roots.len()
+    };
+    for batch in roots.chunks(width) {
+        scan.prefetch(batch);
+        for file in batch {
+            scan.visit(file.clone(), None)?;
+        }
+    }
+    let entry = scan.known[&roots[0]].0;
     let mut plan = BuildPlan {
         strict: paths.is_some_and(|p| p.strict),
         triplet: paths.map(|paths| paths.triplet.clone()),
@@ -104,6 +124,171 @@ pub(super) fn discover(
 }
 
 impl Scanner<'_> {
+    // Workers only read the scan configuration. The caller owns the frontier
+    // and reserves each canonical path once, including diamonds and cycles.
+    fn prefetch(&mut self, roots: &[PathBuf]) {
+        use rayon::prelude::*;
+        let mut pending = Vec::new();
+        for file in roots {
+            self.enqueue(file, &mut pending);
+        }
+        let mut root = true;
+        while !pending.is_empty() {
+            let load = |file: &PathBuf| self.load(file, root);
+            let batch: Vec<_> = if rayon::current_thread_index().is_some() {
+                pending.par_iter().map(load).collect()
+            } else {
+                // Standalone clients need not create a global Rayon pool.
+                pending.iter().map(load).collect()
+            };
+            root = false;
+            for (file, result) in std::mem::take(&mut pending).into_iter().zip(batch) {
+                if let Ok(loaded) = &result {
+                    for (_, edge) in &loaded.edges {
+                        match edge {
+                            Ok(ResolvedModule::File(path, _)) => self.enqueue(path, &mut pending),
+                            Ok(ResolvedModule::Builtin(_)) => {}
+                            Err(_) => break,
+                        }
+                    }
+                }
+                *self.loaded.get_mut(&file).unwrap() = Some(result);
+            }
+        }
+    }
+
+    fn enqueue(&mut self, file: &Path, pending: &mut Vec<PathBuf>) {
+        if !self.known.contains_key(file) && !self.loaded.contains_key(file) {
+            self.loaded.insert(file.to_owned(), None);
+            pending.push(file.to_owned());
+        }
+    }
+
+    fn load(&self, file: &Path, root: bool) -> Result<Loaded, mlc_diagnostic::Report> {
+        let (input, imports, declared_name) = if file
+            .extension()
+            .is_some_and(|ext| ext == mlc_manifest::SYMBOL_EXTENSION)
+        {
+            let mut artifact = crate::artifacts::load(file)
+                .and_then(|artifact| {
+                    let target = &artifact.manifest.config.target;
+                    if !target.is_empty()
+                        && let Some(paths) = self.paths
+                        && target != &paths.triplet
+                    {
+                        return Err(format!(
+                            "declaration target '{target}' does not match '{}'",
+                            paths.triplet
+                        ));
+                    }
+                    Ok(artifact)
+                })
+                .map_err(|error| {
+                    if self
+                        .paths
+                        .is_some_and(|paths| paths.is_package_declaration(file))
+                    {
+                        format!(
+                            "Invalid package declaration: {}: {error}. Run mlc setup.",
+                            file.display()
+                        )
+                    } else {
+                        format!("{}: {error}", file.display())
+                    }
+                })?;
+            artifact.shared = self.paths.is_some_and(|paths| {
+                paths.packages.iter().any(|p| {
+                    p.requirement.linkage() == Some(crate::packages::LinkType::Shared)
+                        && p.symbols
+                            .canonicalize()
+                            .is_ok_and(|root| file.starts_with(root))
+                })
+            });
+            let imports = artifact.manifest.requires.clone();
+            let name = artifact.manifest.config.module_name.clone();
+            (
+                TargetInput::Declaration(Box::new(artifact)),
+                imports,
+                Some(name),
+            )
+        } else {
+            let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+            let (mut module, docs) = parse_source(
+                file,
+                &text,
+                self.cache,
+                self.paths
+                    .map_or(crate::paths::HOST_TRIPLET, |p| p.triplet.as_str()),
+            )?;
+            if self.paths.is_some_and(|p| p.driver)
+                && root
+                && module
+                    .iter()
+                    .any(|(i, _)| matches!(i, TempGlobalStmt::Driver(_)))
+            {
+                let helpers = "import std::base; import std::reflection; import std::collection::vec; import std::mem;";
+                for (item, _) in parse_source(file, helpers, None, crate::paths::HOST_TRIPLET)?.0 {
+                    if let TempGlobalStmt::Import(dep) = &item
+                        && !module.iter().any(
+                            |(i, _)| matches!(i,TempGlobalStmt::Import(d) if d.path()==dep.path()),
+                        )
+                    {
+                        module.push((item, (0..0).into()));
+                    }
+                }
+            }
+            let cached = self
+                .resolved
+                .and_then(|graph| graph.get(file))
+                .and_then(|node| node.source.as_ref())
+                .filter(|source| source.digest == crate::artifacts::content_hash(text.as_bytes()));
+            let imports = match cached {
+                Some(source) => source.imports.clone(),
+                None => module
+                    .iter()
+                    .filter_map(|(item, _)| match item {
+                        TempGlobalStmt::Import(import) => Some(import.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+            };
+            (
+                TargetInput::Source {
+                    generated: 0,
+                    lines: mlc_syntax::lexer::LineTable::new(&text),
+                    text,
+                    module,
+                    docs,
+                },
+                imports,
+                None,
+            )
+        };
+        let node = self.resolved.and_then(|graph| graph.get(file));
+        let mut edges = Vec::with_capacity(imports.len());
+        for import in imports {
+            if let [name] = import.path()
+                && self.paths.is_some_and(|p| p.is_driver_import(name))
+            {
+                continue;
+            }
+            let cached = node.and_then(|node| node.bindings.get(import.path()));
+            let edge = self
+                .resolver
+                .module(self.paths, &self.project, file, &import, cached);
+            let failed = edge.is_err();
+            edges.push((import, edge));
+            if failed {
+                break;
+            }
+        }
+        Ok(Loaded {
+            input,
+            declared_name,
+            edges,
+        })
+    }
+
     fn visit_builtin(&mut self, module: BuiltinModule) -> TargetIndex {
         if let Some(target) = self.targets.iter().find(
             |target| matches!(target.input, TargetInput::Builtin(existing) if existing == module),
@@ -146,105 +331,12 @@ impl Scanner<'_> {
                 .collect();
             return Err(format!("Import cycle: {}", cycle.join(" -> ")).into());
         }
-        let (input, imports, declared_name) = if file
-            .extension()
-            .is_some_and(|ext| ext == mlc_manifest::SYMBOL_EXTENSION)
-        {
-            let mut artifact = crate::artifacts::load(&file)
-                .and_then(|artifact| {
-                    let target = &artifact.manifest.config.target;
-                    if !target.is_empty()
-                        && let Some(paths) = self.paths
-                        && target != &paths.triplet
-                    {
-                        return Err(format!(
-                            "declaration target '{target}' does not match '{}'",
-                            paths.triplet
-                        ));
-                    }
-                    Ok(artifact)
-                })
-                .map_err(|error| {
-                    if self
-                        .paths
-                        .is_some_and(|paths| paths.is_package_declaration(&file))
-                    {
-                        format!(
-                            "Invalid package declaration: {}: {error}. Run mlc setup.",
-                            file.display()
-                        )
-                    } else {
-                        format!("{}: {error}", file.display())
-                    }
-                })?;
-            artifact.shared = self.paths.is_some_and(|paths| {
-                paths.packages.iter().any(|p| {
-                    p.requirement.linkage() == Some(crate::packages::LinkType::Shared)
-                        && p.symbols
-                            .canonicalize()
-                            .is_ok_and(|root| file.starts_with(root))
-                })
-            });
-            let imports = artifact.manifest.requires.clone();
-            let name = artifact.manifest.config.module_name.clone();
-            (
-                TargetInput::Declaration(Box::new(artifact)),
-                imports,
-                Some(name),
-            )
-        } else {
-            let text = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-            let (mut module, docs) = parse_source(
-                &file,
-                &text,
-                self.cache,
-                self.paths
-                    .map_or(crate::paths::HOST_TRIPLET, |p| p.triplet.as_str()),
-            )?;
-            if self.paths.is_some_and(|p| p.driver)
-                && self.stack.is_empty()
-                && module
-                    .iter()
-                    .any(|(i, _)| matches!(i, TempGlobalStmt::Driver(_)))
-            {
-                let helpers = "import std::base; import std::reflection; import std::collection::vec; import std::mem;";
-                for (item, _) in parse_source(&file, helpers, None, crate::paths::HOST_TRIPLET)?.0 {
-                    if let TempGlobalStmt::Import(dep) = &item
-                        && !module.iter().any(
-                            |(i, _)| matches!(i,TempGlobalStmt::Import(d) if d.path()==dep.path()),
-                        )
-                    {
-                        module.push((item, (0..0).into()));
-                    }
-                }
-            }
-            let cached = self
-                .resolved
-                .and_then(|graph| graph.get(&file))
-                .and_then(|node| node.source.as_ref())
-                .filter(|source| source.digest == crate::artifacts::content_hash(text.as_bytes()));
-            let imports = match cached {
-                Some(source) => source.imports.clone(),
-                None => module
-                    .iter()
-                    .filter_map(|(item, _)| match item {
-                        TempGlobalStmt::Import(import) => Some(import.clone()),
-                        _ => None,
-                    })
-                    .collect(),
-            };
-            (
-                TargetInput::Source {
-                    generated: 0,
-                    lines: mlc_syntax::lexer::LineTable::new(&text),
-                    text,
-                    module,
-                    docs,
-                },
-                imports,
-                None,
-            )
-        };
+        // Replay source-order DFS for stable file IDs, diagnostics and cycle paths.
+        let Loaded {
+            input,
+            declared_name,
+            edges,
+        } = self.loaded.remove(&file).unwrap().unwrap()?;
         let module_name = declared_name.unwrap_or_else(|| {
             builtin_shadow
                 .map(|module| module.name().into())
@@ -284,24 +376,11 @@ impl Scanner<'_> {
             supers: vec![],
         });
         self.stack.push(file.clone());
-        for import in imports {
-            if let [name] = import.path()
-                && self.paths.is_some_and(|p| p.is_driver_import(name))
-            {
-                continue;
-            }
-            let edge = self
-                .resolved
-                .and_then(|graph| graph.get(&file))
-                .and_then(|node| node.bindings.get(import.path()));
-            let dependency =
-                match self
-                    .resolver
-                    .module(self.paths, &self.project, &file, &import, edge)?
-                {
-                    ResolvedModule::File(path, shadow) => self.visit(path, shadow)?,
-                    ResolvedModule::Builtin(module) => self.visit_builtin(module),
-                };
+        for (import, edge) in edges {
+            let dependency = match edge? {
+                ResolvedModule::File(path, shadow) => self.visit(path, shadow)?,
+                ResolvedModule::Builtin(module) => self.visit_builtin(module),
+            };
             self.targets[id.0]
                 .imports
                 .insert(import.path().to_vec(), dependency);
@@ -443,6 +522,50 @@ fn parse_source(
         crate::artifacts::cache::write(path, &(&module, &docs))?;
     }
     Ok((module, docs))
+}
+
+#[cfg(test)]
+#[test]
+fn parallel_discovery_preserves_depth_first_ids_and_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for (file, text) in [
+        ("main", "import left; import right;"),
+        ("left", "import common;"),
+        ("right", "import common;"),
+        ("common", "func shared() {}"),
+        ("unused", "invalid syntax"),
+    ] {
+        fs::write(root.join(format!("{file}.mml")), text).unwrap();
+    }
+    let run = |workers| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(workers)
+            .build()
+            .unwrap()
+            .install(|| {
+                BuildPlan::discover(&root.join("main.mml"), &ImportResolver { lib_dirs: vec![] })
+            })
+    };
+    for workers in [1, 4] {
+        let plan = run(workers).unwrap();
+        let names: Vec<_> = plan
+            .targets
+            .iter()
+            .map(|t| t.module_name.as_str())
+            .collect();
+        assert_eq!(names, ["main", "left", "common", "right"]);
+        assert_eq!(plan.order, [2, 1, 3, 0].map(TargetIndex));
+        assert_eq!(plan.targets[2].supers, [1, 3].map(TargetIndex));
+    }
+    // A sibling fails to load in an earlier wave. The left-hand cycle still
+    // wins, just as it did under depth-first discovery.
+    fs::write(root.join("right.mml"), "invalid syntax").unwrap();
+    fs::write(root.join("common.mml"), "import left;").unwrap();
+    let cycle = |workers| run(workers).unwrap_err().diagnostics[0].render();
+    let error = cycle(4);
+    assert!(error.contains("Import cycle:"), "{error}");
+    assert_eq!(error, cycle(1));
 }
 
 #[cfg(test)]

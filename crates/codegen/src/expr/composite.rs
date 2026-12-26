@@ -3,7 +3,7 @@ use crate::instruction::{Condition, FloatCondition, Operator as IrOp};
 use mlc_syntax::operators::Operator as AstOp;
 
 impl Expander<'_> {
-    pub(super) fn binary(&mut self, mut left: Lowered, op: &AstOp, mut right: Lowered) -> Lowered {
+    pub(super) fn binary(&mut self, mut left: Input, op: &AstOp, mut right: Input) -> Lowered {
         let (ty, signed) = if left.value.ty == right.value.ty && left.signed == right.signed {
             (left.value.ty.clone(), left.signed)
         } else if op.is_comparison() {
@@ -27,10 +27,20 @@ impl Expander<'_> {
         if !float && !matches!(ty, LlvmType::Int(_)) {
             unsupported("non-numeric binary operands");
         }
-        let lhs = self.load(&mut left.value);
-        let rhs = self.load(&mut right.value);
-        let lhs = self.convert_initializer(&mut left.value, lhs, &ty, left.signed);
-        let rhs = self.convert_initializer(&mut right.value, rhs, &ty, right.signed);
+        let lhs = self.convert_operand(
+            &mut left.code,
+            &left.value.ty,
+            left.value.value,
+            &ty,
+            left.signed,
+        );
+        let rhs = self.convert_operand(
+            &mut right.code,
+            &right.value.ty,
+            right.value.value,
+            &ty,
+            right.signed,
+        );
         let target = self.allocate();
         let (instruction, result_ty) = if let Some(condition) = comparison(op, signed) {
             let instruction = if float {
@@ -64,12 +74,12 @@ impl Expander<'_> {
                 ty,
             )
         };
-        left.value.code.extend(right.value.code);
-        self.emit_arithmetic(&mut left.value.code, instruction, left.signed);
+        left.code.extend(right.code);
+        self.emit_arithmetic(&mut left.code, instruction, left.signed);
         Lowered {
             signed: left.signed && result_ty != LlvmType::Int(1),
             value: LlvmValue {
-                code: left.value.code,
+                code: left.code,
                 ty: result_ty,
                 reg: Some(target),
                 in_reg: true,

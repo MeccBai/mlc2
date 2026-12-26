@@ -33,47 +33,68 @@ impl Job {
     }
 }
 
-pub(super) fn parse(
+pub(super) fn parse(package: &mut PackageSymbolTable, modules: &mut [&mut AbstractSyntaxTree]) {
+    let mut jobs = Vec::new();
+    let mut owners = Vec::new();
+    for ast in modules {
+        ast.prepare(package);
+        if ast.analyzed || ast.config.is_poisoned() {
+            continue;
+        }
+        ast.analyzed = true;
+        let Some(pending) = ast.pending.take() else {
+            continue;
+        };
+        let owner = owners.len();
+        prepare_jobs(&mut ast.config, package, pending, owner, &mut jobs);
+        owners.push(&mut **ast);
+    }
+    schedule::run(jobs, &mut owners, package);
+    for ast in owners {
+        if !ast.config.is_poisoned() {
+            finish(&mut ast.config, package, &mut ast.body);
+        }
+        package.update_config(&ast.config);
+    }
+}
+
+fn prepare_jobs(
     config: &mut Config,
     package: &mut PackageSymbolTable,
     mut pending: PendingBodies,
-) -> Vec<Function> {
+    owner: usize,
+    jobs: &mut Vec<(usize, Job)>,
+) {
     let mut symbols = package.resolve_context(config.file_id());
     global_initializer::declare(config, &mut symbols, std::mem::take(&mut pending.globals));
-    if config.is_poisoned() {
-        return Vec::new();
+    if !config.is_poisoned() {
+        crate::ast::gsir::verify::definitions(config, &mut symbols, &pending);
     }
-    crate::ast::gsir::verify::definitions(config, &mut symbols, &pending);
     if config.is_poisoned() {
-        return Vec::new();
+        return;
     }
-    let jobs: Vec<_> = pending
-        .functions
-        .into_iter()
-        .filter_map(|(id, scope)| match id {
-            EnumBool::True(id) => Some(Job::Function(id, scope?)),
-            _ => None,
-        })
-        .chain(
-            pending
-                .interfaces
-                .into_iter()
-                .filter_map(|(id, scope)| match id {
-                    EnumBool::True(id) => Some(Job::Interface(id, scope?)),
-                    _ => None,
-                }),
-        )
-        .collect();
-    let mut body = schedule::parallel(&jobs, config, package).unwrap_or_else(|| {
-        let mut bodies = Vec::new();
-        for job in jobs {
-            if config.is_poisoned() {
-                break;
-            }
-            bodies.push(job.analyze(config, package));
-        }
-        bodies
-    });
+    jobs.extend(
+        pending
+            .functions
+            .into_iter()
+            .filter_map(|(id, scope)| match id {
+                EnumBool::True(id) => Some(Job::Function(id, scope?)),
+                _ => None,
+            })
+            .chain(
+                pending
+                    .interfaces
+                    .into_iter()
+                    .filter_map(|(id, scope)| match id {
+                        EnumBool::True(id) => Some(Job::Interface(id, scope?)),
+                        _ => None,
+                    }),
+            )
+            .map(|job| (owner, job)),
+    );
+}
+
+fn finish(config: &mut Config, package: &mut PackageSymbolTable, body: &mut Vec<Function>) {
     let mut symbols = package.resolve_context(config.file_id());
     let mut functions = symbols
         .current_symbols()
@@ -90,8 +111,5 @@ pub(super) fn parse(
     interfaces.sort_by_key(|body| symbols.get_interface_regular(body.symbol).name.clone());
     body.extend(interfaces.into_iter().map(Function::Interface));
 
-    if !config.is_poisoned() {
-        crate::ast::eligibility::check(config, &mut symbols, &body);
-    }
-    body
+    crate::ast::eligibility::check(config, &mut symbols, body);
 }

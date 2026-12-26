@@ -90,7 +90,8 @@ fn enum_and_union_match_require_only_exhaustive_coverage() {
 fn inferred_generic_swap_and_nested_calls_compile_and_run() {
     let (root, result) = generate_source(
         r#"
-        generic Base { generic_is_int; }
+        import std::meta;
+        generic Base(T) = std::meta::is_integer(T);
         func<T:Base> swap(a:$mut T,b:$mut T) {
             var temporary = $a; $a = $b; $b = temporary;
         }

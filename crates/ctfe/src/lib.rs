@@ -7,6 +7,8 @@ mod engine;
 pub use engine::{Execution, ExecutionEngine, HostCall};
 mod host;
 mod layout;
+mod lazy;
+pub use lazy::LazyExecutor;
 mod platform;
 mod source;
 mod worker;
@@ -50,12 +52,14 @@ struct Invocation<'a> {
     values: &'a [ast::linear::ConstantData],
 }
 
+#[derive(Clone)]
 pub struct Options {
     pub cache_root: PathBuf,
     pub max_time: std::time::Duration,
     pub show_output: bool,
 }
 
+#[derive(Clone, Copy)]
 pub struct HostServices {
     pub output: fn(&[u8]),
     pub check: fn(&AbstractSyntaxTree) -> Result<(), String>,
@@ -67,7 +71,7 @@ pub struct HostServices {
 pub struct Executor {
     driver: Option<String>,
     services: HostServices,
-    plan: BuildPlan,
+    plan: Arc<BuildPlan>,
     modules: HashMap<usize, TempModule>,
     engine: ExecutionEngine<Value>,
     dependencies: Mutex<BTreeMap<usize, BTreeSet<usize>>>,
@@ -79,6 +83,15 @@ pub struct Executor {
 impl Executor {
     pub fn new(
         plan: BuildPlan,
+        modules: HashMap<usize, TempModule>,
+        options: Options,
+        services: HostServices,
+    ) -> Self {
+        Self::from_plan(Arc::new(plan), modules, options, services)
+    }
+
+    fn from_plan(
+        plan: Arc<BuildPlan>,
         modules: HashMap<usize, TempModule>,
         options: Options,
         services: HostServices,

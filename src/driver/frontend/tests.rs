@@ -283,7 +283,7 @@ fn local_generic_instance_is_defined_only_in_supplement() {
     let entry = root.path().join("main.mml");
     std::fs::write(
         &entry,
-        "generic T {}; func<ty:T> swap(a:$mut ty,b:$mut ty) { \
+        "func<ty> swap(a:$mut ty,b:$mut ty) { \
          var temp = $a; $a = $b; $b = temp; } \
          func main() -> i32 { var a = 10; var b = 20; \
          swap<i32>(@mut a,@mut b); swap<i32>(@mut a,@mut b); return 0; }",

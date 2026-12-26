@@ -31,6 +31,12 @@ pub struct Pipeline<'a> {
     instances: HashSet<Callable>,
 }
 
+#[derive(Clone, Copy)]
+enum Body<'a> {
+    Function(&'a Function),
+    Globals(FileId),
+}
+
 impl<'a> Pipeline<'a> {
     pub fn new(plan: &'a BuildPlan, layout: TargetLayout, mode: Mode) -> Self {
         Self {
@@ -44,11 +50,19 @@ impl<'a> Pipeline<'a> {
     /// The declaration belongs to the package's target triplet, even when its
     /// host sidecar is about to be used for constant evaluation.
     pub fn load(plan: &BuildPlan, triplet: &str) -> Result<HashMap<usize, TempModule>, Report> {
+        Self::load_with(plan, triplet, |_, module| module.clone())
+    }
+
+    pub fn load_with(
+        plan: &BuildPlan,
+        triplet: &str,
+        source: impl Fn(TargetIndex, &TempModule) -> TempModule,
+    ) -> Result<HashMap<usize, TempModule>, Report> {
         let mut modules = HashMap::with_capacity(plan.order.len());
         for id in &plan.order {
             let target = &plan.targets[id.0];
             let module = match &target.input {
-                TargetInput::Source { module, .. } => module.clone(),
+                TargetInput::Source { module, .. } => source(*id, module),
                 TargetInput::Builtin(module) => module.declarations(),
                 TargetInput::Declaration(artifact) => {
                     let declared = &artifact.manifest.config.target;
@@ -131,22 +145,48 @@ impl<'a> Pipeline<'a> {
         package: &mut PackageSymbolTable,
         ast: &mut AbstractSyntaxTree,
     ) -> Result<(), Report> {
-        let file = ast.config.file_id();
-        let target = &self.plan.targets[file.target_index()];
-        if ast.config.is_poisoned() {
+        self.analyze_modules(package, &mut [ast])
+    }
+
+    /// All dependencies of the supplied modules must already be available.
+    /// Commit semantic workers before reading ELIR and completed instances.
+    pub fn analyze_modules(
+        &mut self,
+        package: &mut PackageSymbolTable,
+        modules: &mut [&mut AbstractSyntaxTree],
+    ) -> Result<(), Report> {
+        let mut sources = Vec::with_capacity(modules.len());
+        let mut globals = Vec::new();
+        for ast in modules {
+            if ast.config.is_poisoned() {
+                continue;
+            }
+            let file = ast.config.file_id();
+            let target = &self.plan.targets[file.target_index()];
+            if ast.has_globals() {
+                globals.push(file);
+            }
+            if self.mode == Mode::Index || matches!(target.input, TargetInput::Source { .. }) {
+                sources.push(&mut **ast);
+            } else if ast.has_globals() {
+                ast.analysis_globals(package);
+                if ast.config.is_poisoned() {
+                    return Ok(());
+                }
+            }
+        }
+        if sources.is_empty() && globals.is_empty() {
             return Ok(());
         }
-        if self.mode == Mode::Index || matches!(target.input, TargetInput::Source { .. }) {
-            ast.analysis(package);
-        } else if ast.has_globals() {
-            ast.analysis_globals(package);
-        } else {
+        if !sources.is_empty() {
+            AbstractSyntaxTree::analysis_batch(package, &mut sources);
+        }
+        // The caller reports semantic errors from the source AST. Do not
+        // resolve partially completed instance identities for a failed batch.
+        if sources.iter().any(|ast| ast.config.is_poisoned()) {
             return Ok(());
         }
-        if ast.config.is_poisoned() {
-            return Ok(());
-        }
-        self.check_bodies(package, Some((file, &ast.body)))
+        self.check_bodies(package, &sources, globals)
     }
 
     // Instantiation can add bodies to an already analyzed dependency.
@@ -154,7 +194,8 @@ impl<'a> Pipeline<'a> {
     fn check_bodies(
         &mut self,
         package: &mut PackageSymbolTable,
-        module: Option<(FileId, &[Function])>,
+        sources: &[&mut AbstractSyntaxTree],
+        globals: Vec<FileId>,
     ) -> Result<(), Report> {
         let fresh: Vec<_> = package
             .take_completed_instances()
@@ -162,24 +203,32 @@ impl<'a> Pipeline<'a> {
             .filter(|node| self.instances.insert(*node))
             .map(|node| node.instance(package.file(node.file()).unwrap()).unwrap())
             .collect();
-        let mut bodies: Vec<_> = fresh.iter().collect();
-        if let Some((_, functions)) = module {
-            bodies.extend(functions.iter().filter(|f| !elir::is_instance(package, f)));
-        }
+        let bodies: Vec<_> = globals
+            .into_iter()
+            .map(Body::Globals)
+            .chain(fresh.iter().map(Body::Function))
+            .chain(
+                sources
+                    .iter()
+                    .flat_map(|ast| &ast.body)
+                    .filter(|f| !elir::is_instance(package, f))
+                    .map(Body::Function),
+            )
+            .collect();
         let path = |file: FileId| self.plan.targets[file.target_index()].file.as_path();
         let mut errors = Vec::new();
-        if let Some((file, _)) = module
-            && let Err(report) = elir::check_globals(package, file, path(file))
-        {
-            errors.extend(report.diagnostics);
-        }
         // Declarations and source contracts are immutable for this batch. Keep
         // tracing and publication on the caller after all workers have joined.
-        let check = |f: &Function| {
-            let node = Callable::of(f);
-            elir::check_function(f, package, path(node.file()))
+        let check = |body: Body<'_>| match body {
+            Body::Globals(file) => elir::check_globals(package, file, path(file))
                 .err()
-                .map(|report| (node, report))
+                .map(|report| (None, report)),
+            Body::Function(f) => {
+                let node = Callable::of(f);
+                elir::check_function(f, package, path(node.file()))
+                    .err()
+                    .map(|report| (Some(node), report))
+            }
         };
         let failures: Vec<_> = if mlc_instance::parallelism(bodies.len()) > 1 {
             bodies.par_iter().copied().filter_map(check).collect()
@@ -188,15 +237,11 @@ impl<'a> Pipeline<'a> {
         };
         let mut traces = None;
         for (node, mut report) in failures {
-            if self.instances.contains(&node) {
+            if let Some(node) = node
+                && self.instances.contains(&node)
+            {
                 let graph = traces.get_or_insert_with(|| {
-                    trace::Calls::collect(
-                        &bodies,
-                        module.map(|m| m.0),
-                        package,
-                        &self.instances,
-                        self.plan,
-                    )
+                    trace::Calls::collect(&bodies, package, &self.instances, self.plan)
                 });
                 graph.annotate(node, &mut report);
             }
@@ -216,7 +261,7 @@ impl<'a> Pipeline<'a> {
 
     pub fn finish(mut self, package: &mut PackageSymbolTable) -> Result<HashSet<Callable>, Report> {
         // CTFE may request a concrete root after the last module.
-        self.check_bodies(package, None)?;
+        self.check_bodies(package, &[], Vec::new())?;
         Ok(self.instances)
     }
 }

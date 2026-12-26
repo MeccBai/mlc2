@@ -1,3 +1,4 @@
+mod cgu;
 use super::{Progress, cache, frontend, ir_dump, link, packages, valid_target_name};
 use crate::cli::{Cli, Commands};
 use colored::Colorize;
@@ -9,6 +10,7 @@ use mlc_builder::{
     schedule::{self, BuildOptions, CompileOutput},
 };
 use mlc_diagnostic::Report;
+use rayon::prelude::*;
 use std::{collections::HashMap, path::Path};
 
 pub(super) fn build(
@@ -205,7 +207,8 @@ pub(super) fn prepared(
         .collect();
     progress.stage("Analyzing and generating IR", 0);
     timing.mark("discovery");
-    let generated = frontend::generate_with_module_configs(
+    let plan = std::sync::Arc::new(plan);
+    let mut generated = frontend::generate_with_module_configs(
         &plan,
         &paths.triplet,
         kind,
@@ -225,6 +228,8 @@ pub(super) fn prepared(
             .then_some(paths.output.as_path()),
         None,
     )?;
+    let mut plan =
+        std::sync::Arc::try_unwrap(plan).unwrap_or_else(|_| panic!("frontend retained build plan"));
     if matches!(cli.command, Commands::Ll { .. }) {
         timing.mark("frontend_ll");
         let directory = output_root
@@ -269,6 +274,15 @@ pub(super) fn prepared(
             }
         }
     }
+    let units = if linking
+        && kind == TargetKind::Bin
+        && mode == mlc_builder::project::BuildMode::Default
+        && !cli.ctfe_out
+    {
+        cgu::partition(&plan, &mut generated.modules)
+    } else {
+        Vec::new()
+    };
     let module_fingerprints = generated
         .modules
         .iter()
@@ -317,23 +331,33 @@ pub(super) fn prepared(
     progress.stage("Compiling modules", plan.targets.len());
     let observer = progress.clone();
     timing.mark("prepare_objects");
-    let report = schedule::build_with_progress(
-        plan,
-        options,
-        move |request| {
-            Ok(CompileOutput {
-                summary: generated.summaries[request.target.id.0].clone(),
-                global_init: global_inits.get(&request.target.id.0).cloned(),
-                ir: Some(
-                    modules
-                        .get(&request.target.id.0)
-                        .ok_or("Missing generated module")?
-                        .clone(),
-                ),
-            })
-        },
-        move |_, result| observer.node(result),
-    )?;
+    let compile_modules = || {
+        schedule::build_with_progress(
+            plan,
+            options,
+            move |request| {
+                Ok(CompileOutput {
+                    summary: generated.summaries[request.target.id.0].clone(),
+                    global_init: global_inits.get(&request.target.id.0).cloned(),
+                    ir: Some(
+                        modules
+                            .get(&request.target.id.0)
+                            .ok_or("Missing generated module")?
+                            .clone(),
+                    ),
+                })
+            },
+            move |_, result| observer.node(result),
+        )
+    };
+    let (report, extra) = if units.is_empty() {
+        (compile_modules()?, Vec::new())
+    } else {
+        let (primary, extra) = rayon::join(compile_modules, || {
+            cgu::emit(units, &paths.output, &paths.triplet)
+        });
+        (primary?, extra?)
+    };
     timing.mark("object_graph");
     progress.clear();
     for warning in &report.warnings {
@@ -370,6 +394,7 @@ pub(super) fn prepared(
     }
     std::fs::create_dir_all(&paths.output).map_err(|e| e.to_string())?;
     let mut objects = report.objects.clone();
+    objects.extend(extra);
     let mut supplement = None;
     packages::link_inputs(&paths, &mut objects, kind);
     if let Some(ir) = generated.supplement {
@@ -403,14 +428,21 @@ pub(super) fn prepared(
     // report.link_key already covers module object digests. Only independent
     // link inputs need their own dependency records.
     let module_objects: std::collections::HashSet<_> = report.objects.iter().collect();
-    let object_hashes = objects
+    let inputs: Vec<_> = objects
         .iter()
         .filter(|path| !module_objects.contains(path))
         .chain(&link_files)
+        .collect();
+    // Collect indexed results before propagating errors so both the link key
+    // and the first failing input follow linker order, regardless of -j.
+    let object_hashes = inputs
+        .into_par_iter()
         .map(|path| {
             super::deps::Dependencies::link_hash(previous, path)
                 .map(|digest| (path.clone(), digest))
         })
+        .collect::<Vec<_>>()
+        .into_iter()
         .collect::<Result<Vec<_>, _>>()?;
     let link_key = mlc_builder::artifacts::semantic_hash(&(
         &report.link_key,

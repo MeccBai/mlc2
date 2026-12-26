@@ -105,11 +105,22 @@ impl Expander<'_> {
         to: &LlvmType,
         signed: bool,
     ) -> IrValue {
+        self.convert_operand(&mut value.code, &value.ty, operand, to, signed)
+    }
+
+    pub(super) fn convert_operand(
+        &mut self,
+        code: &mut Vec<Instruction>,
+        from: &LlvmType,
+        operand: IrValue,
+        to: &LlvmType,
+        signed: bool,
+    ) -> IrValue {
         use crate::instruction::Cast;
-        if &value.ty == to {
+        if from == to {
             return operand;
         }
-        let op = match (&value.ty, to) {
+        let op = match (from, to) {
             (LlvmType::Int(a), LlvmType::Int(b)) if a > b => Cast::Trunc,
             (LlvmType::Int(_), LlvmType::Int(_)) if signed => Cast::SExt,
             (LlvmType::Int(_), LlvmType::Int(_)) => Cast::ZExt,
@@ -120,11 +131,11 @@ impl Expander<'_> {
             _ => fail("Checked initializer field type mismatch"),
         };
         let target = self.allocate();
-        value.code.push(Instruction::Cast {
+        code.push(Instruction::Cast {
             target,
             op,
             value: TypedValue {
-                ty: value.ty.clone(),
+                ty: from.clone(),
                 value: operand,
             },
             to: to.clone(),

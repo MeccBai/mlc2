@@ -311,7 +311,10 @@ impl Expander<'_> {
 
         for i in fixed..args.len() {
             let ident = format!("__macro_arg_{i}");
-            let element = pack.as_ref().unwrap().parameter(i, owner, span, &mut generics);
+            let element = pack
+                .as_ref()
+                .unwrap()
+                .parameter(i, owner, span, &mut generics);
             parameters.push(TempParam {
                 attributes: Vec::new(),
                 environment: false,
@@ -493,6 +496,7 @@ impl Expander<'_> {
                 let name = format!("{}::{helper}", self.plan.targets[call_owner].module_name);
                 if let Some(n) = shape {
                     self.tuple_returns.insert(name.clone(), n);
+                    self.helper_shapes.push((name.clone(), n));
                 }
                 if !explicit.is_empty()
                     && matches!(pack, Some(pack::Pack::Args(_)))

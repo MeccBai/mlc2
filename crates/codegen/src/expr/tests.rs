@@ -175,6 +175,58 @@ fn precedence_climbing_and_associativity() {
 }
 
 #[test]
+fn immediate_arithmetic_avoids_spills_and_retains_required_division_guards() {
+    let (package, ty) = setup(true);
+    let bindings = HashMap::from([(
+        "x".into(),
+        LlvmValue {
+            code: vec![],
+            ty: LlvmType::Int(32),
+            reg: Some(0),
+            in_reg: true,
+        },
+    )]);
+    let checked = |op, divisor| {
+        let numerator = composite(
+            vec![variable("x", ty), literal(ty, "17"), literal(ty, "2")],
+            vec![AstOp::Multiply, AstOp::Add],
+        );
+        let mut body = LinearBody::default();
+        body.guard_divide = true;
+        let range = body.append_operand(input(composite(vec![numerator, divisor], vec![op]), None));
+        IrGenerator::emit_expression_range(
+            1,
+            &body,
+            range,
+            &package,
+            &bindings,
+            &Default::default(),
+            None,
+        )
+        .1
+        .code
+    };
+    for op in [AstOp::Remainder, AstOp::Divide] {
+        let code = checked(op.clone(), literal(ty, "1000003"));
+        assert_eq!(code.len(), 3, "{code:?}");
+        for (instruction, expected) in code.iter().zip([17, 2, 1000003]) {
+            assert!(matches!(instruction, Instruction::Operation {
+                rhs: IrValue::Integer(value), ..
+            } if *value == expected));
+        }
+        for (rhs, guards) in [(literal(ty, "-1"), 1), (variable("x", ty), 2)] {
+            let code = checked(op.clone(), rhs);
+            assert_eq!(
+                code.iter()
+                    .filter(|inst| matches!(inst, Instruction::ConditionalBranch { .. }))
+                    .count(),
+                guards
+            );
+        }
+    }
+}
+
+#[test]
 fn grouping_and_unsigned_operations() {
     let (package, ty) = setup(false);
     let group = composite(vec![literal(ty, "20"), literal(ty, "3")], vec![AstOp::Add]);

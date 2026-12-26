@@ -3,7 +3,7 @@ mod storage;
 mod validation;
 use super::{Progress, cache};
 use mlc_builder::{
-    artifacts::{ObjectMode, content_hash, semantic_hash},
+    artifacts::{ObjectMode, content_hash, link_input_hash, semantic_hash},
     paths::PathResolver,
     plan::{self, BuildPlan, TargetInput},
     schedule::{BuildReport, NodeResult},
@@ -121,8 +121,12 @@ impl Snapshot {
 }
 
 fn hash(path: &Path) -> Result<Option<String>, String> {
+    hash_with(path, content_hash)
+}
+
+fn hash_with(path: &Path, digest: fn(&[u8]) -> String) -> Result<Option<String>, String> {
     match fs::read(path) {
-        Ok(bytes) => Ok(Some(content_hash(&bytes))),
+        Ok(bytes) => Ok(Some(digest(&bytes))),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("{}: {e}", path.display())),
     }
@@ -238,7 +242,8 @@ impl Dependencies {
         {
             return Ok(digest.clone());
         }
-        hash(path)?.ok_or_else(|| format!("Missing link input: {}", path.display()))
+        hash_with(path, link_input_hash)?
+            .ok_or_else(|| format!("Missing link input: {}", path.display()))
     }
 
     pub fn capture(&self, plan: &BuildPlan) -> Pending {

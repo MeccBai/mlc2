@@ -73,9 +73,8 @@ impl Expander<'_> {
             }
             let (dst, mut value) = match inst {
                 ExprInst::Copy { dst, source } => {
-                    let mut src = self.linear_operand(source, &temps);
-                    let value = self.load(&mut src.value);
-                    code.append(&mut src.value.code);
+                    let mut src = self.linear_input(source, &temps);
+                    code.append(&mut src.code);
                     let slot = temps[dst.0].get_or_insert_with(|| {
                         let target =
                             destination.filter(|target| target.fresh && result == Some(*dst));
@@ -92,10 +91,7 @@ impl Expander<'_> {
                     });
                     code.push(Instruction::Store {
                         pointer: IrValue::Reg(slot.value.reg.unwrap()),
-                        value: TypedValue {
-                            ty: src.value.ty,
-                            value,
-                        },
+                        value: src.value,
                         align: None,
                     });
                     continue;
@@ -105,12 +101,12 @@ impl Expander<'_> {
                     when,
                     target,
                 } => {
-                    let mut value = self.linear_operand(condition, &temps).value;
-                    if value.ty != LlvmType::Int(1) {
+                    let mut input = self.linear_input(condition, &temps);
+                    if input.value.ty != LlvmType::Int(1) {
                         fail("Checked condition did not lower to i1");
                     }
-                    let condition = self.load(&mut value);
-                    code.append(&mut value.code);
+                    let condition = input.value.value;
+                    code.append(&mut input.code);
                     conditional.push((*target, self.borrowed_temporaries.len()));
                     let skip = format!("{label}.{target}");
                     let rhs = format!("{label}.rhs.{index}");
@@ -307,15 +303,8 @@ impl Expander<'_> {
                 let fields = values
                     .iter()
                     .map(|source| {
-                        let mut value = self.linear_operand(source, temps).value;
-                        let operand = self.load(&mut value);
-                        (
-                            value.code,
-                            TypedValue {
-                                ty: value.ty,
-                                value: operand,
-                            },
-                        )
+                        let input = self.linear_input(source, temps);
+                        (input.code, input.value)
                     })
                     .collect();
                 (
@@ -355,8 +344,8 @@ impl Expander<'_> {
                 op,
                 right,
             } => {
-                let left = self.linear_operand(left, temps);
-                let right = self.linear_operand(right, temps);
+                let left = self.linear_input(left, temps);
+                let right = self.linear_input(right, temps);
                 (*dst, self.binary(left, op, right))
             }
             ExprInst::RefOf { dst, place, .. }
@@ -401,6 +390,37 @@ impl Expander<'_> {
                 (dst.id, self.emit_move(value, dst.ty))
             }
             _ => unreachable!("expected a supported value-producing instruction"),
+        }
+    }
+
+    fn linear_input(&mut self, operand: &ExprResult, temps: &TempTable<Lowered>) -> Input {
+        use crate::ast::linear::ConstantData;
+        match operand {
+            ExprResult::Const { literal, .. }
+            | ExprResult::ConstantData {
+                value: ConstantData::Scalar(literal),
+                ..
+            } => self.literal_input(literal),
+            ExprResult::WideInt { value, bits, .. } => Input {
+                value: TypedValue {
+                    ty: LlvmType::Int(*bits),
+                    value: IrValue::Integer(*value),
+                },
+                signed: *value < 0,
+                code: Vec::new(),
+            },
+            _ => {
+                let Lowered { mut value, signed } = self.linear_operand(operand, temps);
+                let loaded = self.load(&mut value);
+                Input {
+                    value: TypedValue {
+                        ty: value.ty,
+                        value: loaded,
+                    },
+                    signed,
+                    code: value.code,
+                }
+            }
         }
     }
 

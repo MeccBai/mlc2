@@ -19,8 +19,7 @@ pub(super) struct Calls<'a> {
 
 impl<'a> Calls<'a> {
     pub(super) fn collect(
-        bodies: &[&Function],
-        module: Option<FileId>,
+        bodies: &[Body<'_>],
         package: &PackageSymbolTable,
         instances: &HashSet<Callable>,
         plan: &'a BuildPlan,
@@ -39,17 +38,22 @@ impl<'a> Calls<'a> {
                 }
             }
         };
-        for f in bodies {
-            let node = Callable::of(f);
-            if let Ok(body) = f.elir() {
-                record(node.file(), instances.contains(&node).then_some(node), body);
+        for &body in bodies {
+            match body {
+                Body::Function(f) => {
+                    let node = Callable::of(f);
+                    if let Ok(body) = f.elir() {
+                        record(node.file(), instances.contains(&node).then_some(node), body);
+                    }
+                }
+                Body::Globals(file) => {
+                    if let Some(table) = package.file(file)
+                        && let Ok(globals) = &table.global_initializers
+                    {
+                        record(file, None, &globals.body);
+                    }
+                }
             }
-        }
-        if let Some(file) = module
-            && let Some(table) = package.file(file)
-            && let Ok(globals) = &table.global_initializers
-        {
-            record(file, None, &globals.body);
         }
         Self { plan, incoming }
     }

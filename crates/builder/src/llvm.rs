@@ -3,7 +3,17 @@ mod config;
 mod emit;
 mod error;
 mod link;
+mod partition;
 mod target;
+
+/// Keep small modules intact and choose a stable layout independent of -j.
+pub fn codegen_units(ir: &str) -> Option<Vec<String>> {
+    const UNIT_BYTES: usize = 1024 * 1024;
+    if ir.len() < UNIT_BYTES {
+        return None;
+    }
+    partition::split(ir, ir.len().div_ceil(UNIT_BYTES).clamp(2, 32))
+}
 
 pub use config::BackendConfig;
 pub use error::{BackendError, DiagnosticLine, DiagnosticSeverity, LinkDiagnostic};

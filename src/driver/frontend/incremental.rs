@@ -4,8 +4,8 @@ use mlc_builder::{
     artifacts::{self, DependencyHash, Manifest, content_hash, semantic_hash},
     plan::{BuildPlan, TargetInput},
 };
-use mlc_semantic::ast::symbol_name::SymbolName;
 use mlc_diagnostic::Diagnostic;
+use mlc_semantic::ast::symbol_name::SymbolName;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -41,6 +41,59 @@ pub(super) struct Session {
 }
 
 impl Session {
+    pub fn dirty(&self) -> &[bool] {
+        &self.dirty
+    }
+
+    /// Reuse signatures from the validated syntax cache. Keep template bodies
+    /// for new instances and entire modules that can become dirty later.
+    pub fn load_declarations(
+        &self,
+        plan: &BuildPlan,
+        triplet: &str,
+    ) -> Result<
+        std::collections::HashMap<usize, mlc_syntax::parser::out::TempModule>,
+        mlc_diagnostic::Report,
+    > {
+        use mlc_syntax::parser::out::{TempFunc, TempGlobalStmt as Item, TempInterface};
+        let mut required = self.dirty.clone();
+        for &id in &plan.order {
+            let target = &plan.targets[id.0];
+            required[id.0] = self.analyze(id.0)
+                || target.requires.iter().any(|dep| required[dep.0])
+                || matches!(&target.input, TargetInput::Source { module, .. }
+                    if module.iter().any(|(item, _)| matches!(item, Item::Variable(_))));
+        }
+        mlc_builder::frontend::Pipeline::load_with(plan, triplet, |id, module| {
+            if required[id.0] {
+                return module.clone();
+            }
+            module
+                .iter()
+                .map(|(item, span)| {
+                    let declaration = match item {
+                        Item::Func(f) if f.symbol.generics.is_empty() && !f.symbol.constant => {
+                            Item::Func(TempFunc {
+                                symbol: f.symbol.clone(),
+                                body: None,
+                            })
+                        }
+                        Item::Interface(f)
+                            if f.symbol.generics.is_empty() && f.symbol.owner_args.is_empty() =>
+                        {
+                            Item::Interface(TempInterface {
+                                symbol: f.symbol.clone(),
+                                body: None,
+                            })
+                        }
+                        _ => item.clone(),
+                    };
+                    (declaration, *span)
+                })
+                .collect()
+        })
+    }
+
     pub fn open(
         plan: &BuildPlan,
         root: Option<&Path>,
@@ -377,6 +430,7 @@ mod tests {
         let plan =
             BuildPlan::discover(&root.join("main.mml"), &ImportResolver { lib_dirs: vec![] })
                 .unwrap();
+        let plan = std::sync::Arc::new(plan);
         let generated = generate_with_module_configs(
             &plan,
             mlc_manifest::Target::default().triplet(),
@@ -544,6 +598,32 @@ mod tests {
     }
 
     #[test]
+    fn clean_provider_keeps_templates_for_first_instance_after_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(
+            root.join("provider.mml"),
+            "export func<T> id(x:T)->T { return x; } export func value()->i32 { return 42; }",
+        )
+        .unwrap();
+        let entry = root.join("main.mml");
+        std::fs::write(
+            &entry,
+            "import provider; func main()->i32 { return provider::value(); }",
+        )
+        .unwrap();
+        let first = build(root, &["provider", "main"]);
+        std::fs::write(
+            &entry,
+            "import provider; func main()->i32 { return provider::id(provider::value()); }",
+        )
+        .unwrap();
+        let edited = build(root, &["main"]);
+        assert_eq!(first.modules[0], edited.modules[0]);
+        assert!(edited.supplement.unwrap().contains("provider::id<i32>"));
+    }
+
+    #[test]
     fn warm_build_skips_frontend_and_edits_stop_at_stable_interfaces() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -595,6 +675,7 @@ mod tests {
             let plan =
                 BuildPlan::discover(&root.join("main.mml"), &ImportResolver { lib_dirs: vec![] })
                     .unwrap();
+            let plan = std::sync::Arc::new(plan);
             let result = generate_with_module_configs(
                 &plan,
                 mlc_manifest::Target::default().triplet(),
@@ -663,7 +744,11 @@ mod tests {
         let plain = "func main() -> i32 { return 0; }";
         std::fs::write(&entry, plain).unwrap();
         let original = build(root, &["main"]);
-        std::fs::write(&entry, "generic T {}; func<ty:T> id(a:ty) -> ty { return a; } func main() -> i32 { return id<i32>(1); }").unwrap();
+        std::fs::write(
+            &entry,
+            "func<ty> id(a:ty) -> ty { return a; } func main() -> i32 { return id<i32>(1); }",
+        )
+        .unwrap();
         let new = build(root, &["main"]);
         assert!(new.supplement.as_ref().unwrap().contains("main::id<i32>"));
         assert_eq!(new.supplement, build(root, &[]).supplement);

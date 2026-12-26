@@ -10,7 +10,7 @@ mod symbols;
 mod tests;
 mod using;
 pub use binary::{from_binary, to_binary};
-pub use hashes::{content_hash, semantic_hash};
+pub use hashes::{content_hash, link_input_hash, semantic_hash};
 use mlc_syntax::{ImportModule, parser::out::TempModule};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

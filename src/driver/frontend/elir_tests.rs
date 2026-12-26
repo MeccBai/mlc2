@@ -15,7 +15,7 @@ fn generate_outputs(source: &str, safe: SafeConfig, optimized: bool) -> Result<G
     std::fs::write(&entry, source).unwrap();
     let plan = super::test_support::plan(&entry);
     generate_with_module_configs(
-        &plan,
+        &std::sync::Arc::new(plan),
         HOST_TRIPLET,
         TargetKind::Bin,
         mlc_codegen::CodegenConfig {

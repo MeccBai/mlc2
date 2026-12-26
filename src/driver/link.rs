@@ -5,6 +5,8 @@ use std::{
     process::Command,
 };
 
+#[cfg(windows)]
+mod response;
 pub(crate) mod targets;
 
 pub fn archiver_path(cli: &Cli) -> Result<PathBuf, String> {
@@ -113,7 +115,7 @@ pub fn link(
                 command.args(["--lto-O3", "--lto-CGO3", "--Xlink=/lldemit:llvm"]);
             }
             command.args(&cli.link_args);
-            run_linker(&mut command)?;
+            run_linker(&mut command, staging.path())?;
             let merged = staging.path().join("post-lto.obj");
             let bitcode =
                 std::fs::read(&staged).map_err(|e| format!("Reading Full LTO output: {e}"))?;
@@ -166,12 +168,19 @@ pub fn link(
         command.args(&cli.link_args);
         command
     };
-    run_linker(&mut command)?;
-    publish(debug, kind, triplet, parent, &staged, output)
+    run_linker(&mut command, staging.path())?;
+    publish(debug, kind, triplet, &staged, output)
 }
 
-fn run_linker(command: &mut Command) -> Result<(), String> {
-    let result = command.output().map_err(|e| {
+fn run_linker(command: &mut Command, _staging: &Path) -> Result<(), String> {
+    let result = command.output();
+    #[cfg(windows)]
+    let result = match result {
+        // ERROR_FILENAME_EXCED_RANGE before launch. Never retry a linker failure.
+        Err(e) if e.raw_os_error() == Some(206) => response::run(command, _staging),
+        other => other,
+    };
+    let result = result.map_err(|e| {
         format!(
             "Cannot launch linker/archiver: {e}\nExpected executable: {}",
             command.get_program().to_string_lossy()
@@ -195,33 +204,67 @@ fn publish(
     debug: bool,
     kind: TargetKind,
     triplet: &str,
-    parent: &Path,
     staged: &Path,
     output: &Path,
 ) -> Result<(), String> {
+    // Staging is inside the output directory. Each completed file is already
+    // on the destination volume and can replace its predecessor atomically.
+    let replace = |from: &Path, to: &Path| {
+        std::fs::rename(from, to).map_err(|e| format!("Cannot publish {}: {e}", to.display()))
+    };
     if debug && kind != TargetKind::Static {
-        let published = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-        std::fs::copy(
-            staged.with_extension(mlc_manifest::PDB_EXTENSION),
-            published.path(),
-        )
-        .map_err(|e| e.to_string())?;
-        published
-            .persist(output.with_extension(mlc_manifest::PDB_EXTENSION))
-            .map_err(|e| e.to_string())?;
+        replace(
+            &staged.with_extension(mlc_manifest::PDB_EXTENSION),
+            &output.with_extension(mlc_manifest::PDB_EXTENSION),
+        )?;
     }
     if kind == TargetKind::Shared && triplet.contains("windows") {
         let import = staged.with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION);
         if import.is_file() {
-            std::fs::copy(
-                import,
-                output.with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION),
-            )
-            .map_err(|e| e.to_string())?;
+            replace(
+                &import,
+                &output.with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION),
+            )?;
         }
     }
-    let published = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-    std::fs::copy(staged, published.path()).map_err(|e| e.to_string())?;
-    published.persist(output).map_err(|e| e.to_string())?;
-    Ok(())
+    replace(staged, output)
+}
+
+#[cfg(test)]
+#[test]
+fn publish_replaces_staged_outputs_without_copying() {
+    let dir = tempfile::tempdir().unwrap();
+    let stage = tempfile::tempdir_in(dir.path()).unwrap();
+    let output = dir.path().join("sample.dll");
+    let staged = stage.path().join("sample.dll");
+    for extension in ["dll", "lib", "pdb"] {
+        std::fs::write(output.with_extension(extension), b"old").unwrap();
+        std::fs::write(staged.with_extension(extension), b"new").unwrap();
+    }
+    publish(
+        true,
+        TargetKind::Shared,
+        "x86_64-pc-windows-gnu",
+        &staged,
+        &output,
+    )
+    .unwrap();
+    for extension in ["dll", "lib", "pdb"] {
+        assert_eq!(
+            std::fs::read(output.with_extension(extension)).unwrap(),
+            b"new"
+        );
+        assert!(!staged.with_extension(extension).exists());
+    }
+    assert!(
+        publish(
+            false,
+            TargetKind::Bin,
+            "x86_64-pc-windows-gnu",
+            &staged,
+            &output
+        )
+        .is_err()
+    );
+    assert_eq!(std::fs::read(output).unwrap(), b"new");
 }

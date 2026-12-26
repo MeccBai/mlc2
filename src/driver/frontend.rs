@@ -14,6 +14,7 @@ mod elir_tests;
 mod enum_tests;
 #[cfg(test)]
 mod examples_tests;
+mod expansion;
 mod incremental;
 mod names;
 mod output;
@@ -40,7 +41,7 @@ pub struct Generated {
 #[cfg(test)]
 pub fn generate(plan: &BuildPlan, triplet: &str, kind: TargetKind) -> Result<Generated, String> {
     generate_with_module_configs(
-        plan,
+        &std::sync::Arc::new(plan.clone()),
         triplet,
         kind,
         mlc_codegen::CodegenConfig::default(),
@@ -56,7 +57,7 @@ pub fn generate(plan: &BuildPlan, triplet: &str, kind: TargetKind) -> Result<Gen
 }
 
 pub fn generate_with_module_configs(
-    plan: &BuildPlan,
+    plan: &std::sync::Arc<BuildPlan>,
     triplet: &str,
     kind: TargetKind,
     codegen: mlc_codegen::CodegenConfig,
@@ -69,6 +70,7 @@ pub fn generate_with_module_configs(
     embedded_compiler: Option<&mlc_builder::llvm::IrCompiler>,
 ) -> Result<Generated, Report> {
     let mut timing = mlc_builder::timing::Timer::new("frontend");
+    let inert = expansion::inert(plan);
     let mut session = incremental::Session::open(
         plan,
         frontend_root,
@@ -83,6 +85,7 @@ pub fn generate_with_module_configs(
                 .collect::<std::collections::BTreeMap<_, _>>(),
             safe,
             ctfe_max_time,
+            inert,
         ),
     )?;
     if let Some(generated) = session.complete(plan) {
@@ -109,22 +112,24 @@ pub fn generate_with_module_configs(
     let mut package = PackageSymbolTable::new();
     let mut asts = vec![];
     use mlc_builder::frontend::{Mode, Pipeline};
-    let mut parsed_modules = Pipeline::load(plan, triplet)?;
-    timing.mark("load");
-    let macro_error = Pipeline::expand(plan, &mut parsed_modules, Mode::Compile).err();
-    timing.mark("macros");
-    let mut host_plan = plan.clone();
-    let host_modules = if triplet != mlc_builder::paths::HOST_TRIPLET && macro_error.is_none() {
-        host_plan.select_host_sources()?;
-        let mut modules = Pipeline::load(&host_plan, triplet)?;
-        Pipeline::expand(&host_plan, &mut modules, Mode::Compile)?;
-        modules
+    // An inert graph's input digest already covers every declaration. A
+    // downstream module may still need its body if an upstream summary changes.
+    let mut parsed_modules = if inert {
+        session.invalidate_ctfe();
+        session.load_declarations(plan, triplet)?
     } else {
-        parsed_modules.clone()
+        Pipeline::load(plan, triplet)?
     };
-    let executor = std::sync::Arc::new(mlc_ctfe::Executor::new(
-        host_plan,
-        host_modules,
+    timing.mark("load");
+    let macro_error = if inert {
+        None
+    } else {
+        expansion::expand(plan, &mut parsed_modules, frontend_root, session.dirty()).err()
+    };
+    timing.mark("macros");
+    let executor = std::sync::Arc::new(mlc_ctfe::LazyExecutor::new(
+        std::sync::Arc::clone(plan),
+        triplet.to_owned(),
         mlc_ctfe::Options {
             cache_root,
             max_time: ctfe_max_time,
@@ -138,7 +143,9 @@ pub fn generate_with_module_configs(
     for id in &plan.order {
         let target = &plan.targets[id.0];
         let module = parsed_modules.remove(&id.0).unwrap();
-        session.expanded(id.0, &module)?;
+        if !inert {
+            session.expanded(id.0, &module)?;
+        }
         let codegen = module_configs.get(&id.0).copied().unwrap_or(codegen);
         let file = match &target.input {
             TargetInput::Declaration(manifest)
@@ -178,29 +185,54 @@ pub fn generate_with_module_configs(
     if let Some(error) = macro_error {
         return Err(error.into());
     }
-    session.invalidate_ctfe();
+    if !inert {
+        session.invalidate_ctfe();
+    }
     timing.mark("export");
+    // plan.order is already topological. Reuse its dense IDs to group ready
+    // modules in one pass without rebuilding the graph or cloning any AST.
+    let mut depth = vec![0; plan.targets.len()];
+    let mut waves = Vec::new();
     for (id, ast) in &mut asts {
-        let source = matches!(plan.targets[id.0].input, TargetInput::Source { .. });
-        if source {
-            session.refresh_imports(plan, id.0);
-            if !session.analyze(id.0) && !ast.has_globals() {
-                session.restore_summary(&mut package, id.0);
-                session.replay(plan, id.0)?;
-                continue;
-            }
-            #[cfg(test)]
-            incremental::ANALYZED.with_borrow_mut(|ids| ids.push(id.0));
+        let level = plan.targets[id.0]
+            .requires
+            .iter()
+            .map(|dep| depth[dep.0] + 1)
+            .max()
+            .unwrap_or(0);
+        depth[id.0] = level;
+        if level == waves.len() {
+            waves.push(Vec::new());
         }
-        let mut module_timer = mlc_builder::timing::Timer::new(&plan.targets[id.0].module_name);
-        pipeline.analyze(&mut package, ast)?;
-        module_timer.mark("analysis");
-        checked(ast, plan.strict_for(id.0))?;
-        if source {
-            session.record_summary(
-                id.0,
-                artifacts::InterfaceSummary::extract(&package, FileId::from_target(id.0))?,
-            );
+        waves[level].push((*id, ast));
+    }
+    for wave in waves {
+        let mut ready = Vec::with_capacity(wave.len());
+        for (id, ast) in wave {
+            if matches!(plan.targets[id.0].input, TargetInput::Source { .. }) {
+                session.refresh_imports(plan, id.0);
+                if !session.analyze(id.0) && !ast.has_globals() {
+                    session.restore_summary(&mut package, id.0);
+                    session.replay(plan, id.0)?;
+                    continue;
+                }
+                #[cfg(test)]
+                incremental::ANALYZED.with_borrow_mut(|ids| ids.push(id.0));
+            }
+            ready.push(ast);
+        }
+        if ready.is_empty() {
+            continue;
+        }
+        pipeline.analyze_modules(&mut package, &mut ready)?;
+        // Publish summaries before evaluating the next wave's cache keys.
+        for ast in ready {
+            let file = ast.config.file_id();
+            let id = file.target_index();
+            checked(ast, plan.strict_for(id))?;
+            if matches!(plan.targets[id].input, TargetInput::Source { .. }) {
+                session.record_summary(id, artifacts::InterfaceSummary::extract(&package, file)?);
+            }
         }
     }
     let instances = pipeline.finish(&mut package)?;

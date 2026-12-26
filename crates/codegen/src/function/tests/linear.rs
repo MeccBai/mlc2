@@ -276,5 +276,9 @@ fn boolean_condition_widens_a_nested_immediate_integer_before_lowering() {
         ir.contains("add i64") && ir.contains("icmp sgt i64"),
         "{ir}"
     );
-    assert!(ir.contains("store i64 3,"), "{ir}");
+    assert!(
+        ir.lines().any(|line| line.contains("add i64 ") && line.ends_with(", 3")),
+        "{ir}"
+    );
+    assert!(!ir.contains("store i64 3,"), "{ir}");
 }

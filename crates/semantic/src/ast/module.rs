@@ -179,16 +179,12 @@ impl AbstractSyntaxTree {
     }
 
     pub fn analysis(&mut self, package: &mut PackageSymbolTable) {
-        self.prepare(package);
-        if self.analyzed || self.config.is_poisoned() {
-            return;
-        }
-        self.analyzed = true;
-        let Some(pending) = self.pending.take() else {
-            return;
-        };
-        self.body = analysis::parse(&mut self.config, package, pending);
-        package.update_config(&self.config);
+        Self::analysis_batch(package, &mut [self]);
+    }
+
+    /// The caller supplies modules whose imported summaries are already published.
+    pub fn analysis_batch(package: &mut PackageSymbolTable, modules: &mut [&mut Self]) {
+        analysis::parse(package, modules);
     }
 
     pub fn is_analyzed(&self) -> bool {

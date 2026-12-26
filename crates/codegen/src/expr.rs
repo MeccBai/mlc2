@@ -30,6 +30,14 @@ struct Lowered {
     signed: bool,
 }
 
+/// A value-only consumer can use an immediate directly. Places and ABI
+/// arguments retain their separate storage and address materialization rules.
+struct Input {
+    value: TypedValue,
+    signed: bool,
+    code: Vec<Instruction>,
+}
+
 struct Expander<'a> {
     guard_divide: bool,
     source: Option<&'a crate::ast::config::Config>,
@@ -186,15 +194,25 @@ impl Expander<'_> {
         }
     }
 
-    fn constant(&mut self, constant: &ConstValue) -> Lowered {
+    fn literal_input(&self, constant: &ConstValue) -> Input {
         if constant.ty.is_empty() {
             unsupported("untyped null");
         }
         let ty = IrGenerator::type_lowering(constant.ty, self.symbols);
         let value = scalar_literal(constant, &ty, self.symbols);
+        Input {
+            value: TypedValue { ty, value },
+            signed: self.signed(constant.ty),
+            code: Vec::new(),
+        }
+    }
+
+    fn constant(&mut self, constant: &ConstValue) -> Lowered {
+        let input = self.literal_input(constant);
+        let TypedValue { ty, value } = input.value;
         let reg = self.allocate();
         Lowered {
-            signed: self.signed(constant.ty),
+            signed: input.signed,
             value: LlvmValue {
                 code: vec![
                     Instruction::Alloca {
