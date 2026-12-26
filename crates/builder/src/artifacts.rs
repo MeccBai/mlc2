@@ -3,7 +3,7 @@ mod binary;
 pub mod cache;
 mod hashes;
 mod storage;
-pub(crate) use storage::{publish_ctfe, refresh_ctfe};
+pub(crate) use storage::{publish_ctfe, refresh_ctfe, write_cache};
 mod summary;
 mod symbols;
 #[cfg(test)]

@@ -49,7 +49,7 @@ fn interface_owner(symbol: &TempInterfaceSymbol) -> Option<String> {
     }
 }
 
-pub(super) fn publish(target: &Target, manifest: &Path) -> Result<(), String> {
+pub(super) fn encode(target: &Target) -> Result<Option<Vec<u8>>, String> {
     let TargetInput::Source {
         text, module, docs, ..
     } = &target.input
@@ -97,21 +97,28 @@ pub(super) fn publish(target: &Target, manifest: &Path) -> Result<(), String> {
         })
         .collect();
 
+    if declarations.is_empty() {
+        return Ok(None);
+    }
+    serde_json::to_vec(&ModuleDocs {
+        version: 1,
+        module: &target.module_name,
+        declarations,
+    })
+    .map(Some)
+    .map_err(|e| e.to_string())
+}
+
+pub(super) fn publish(target: &Target, manifest: &Path) -> Result<(), String> {
     let path = manifest.with_extension(mlc_manifest::DOC_EXTENSION);
     let report = |error: std::io::Error| format!("{}: {error}", path.display());
-    if declarations.is_empty() {
+    let Some(bytes) = encode(target)? else {
         return match fs::remove_file(&path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
             Err(error) => Err(report(error)),
         };
-    }
-    let bytes = serde_json::to_vec(&ModuleDocs {
-        version: 1,
-        module: &target.module_name,
-        declarations,
-    })
-    .map_err(|error| format!("{}: {error}", path.display()))?;
+    };
     match fs::read(&path) {
         Ok(current) if current == bytes => return Ok(()),
         Ok(_) => (),

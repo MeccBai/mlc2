@@ -52,6 +52,7 @@ struct Module {
     interface: String,
     generic: String,
     object: Option<String>,
+    group: Option<PathBuf>,
     imports: BTreeMap<String, usize>,
     requires: Vec<usize>,
     reexports: Vec<usize>,
@@ -165,7 +166,7 @@ impl Dependencies {
             Vec::new()
         };
         let config = semantic_hash(&(
-            "project-triplet-universal-v7-constraint-reads",
+            "project-triplet-universal-v8-cgu",
             super::SEMANTIC_REVISION,
             mlc_ctfe::HOST_ABI,
             mlc_builder::paths::HOST_TRIPLET,
@@ -246,6 +247,16 @@ impl Dependencies {
             .ok_or_else(|| format!("Missing link input: {}", path.display()))
     }
 
+    pub fn groups(&self) -> BTreeMap<&PathBuf, Vec<&PathBuf>> {
+        let mut groups = BTreeMap::<_, Vec<_>>::new();
+        for module in self.previous.iter().flat_map(|s| &s.modules) {
+            if let (Some(group), Some(path)) = (&module.group, &module.file) {
+                groups.entry(group).or_default().push(path);
+            }
+        }
+        groups
+    }
+
     pub fn capture(&self, plan: &BuildPlan) -> Pending {
         Pending(
             plan.targets
@@ -270,6 +281,7 @@ impl Dependencies {
                     interface: String::new(),
                     generic: String::new(),
                     object: None,
+                    group: None,
                 })
                 .collect(),
         )
@@ -305,6 +317,9 @@ impl Dependencies {
                 continue;
             };
             let file = module.file.as_ref().unwrap();
+            if artifact.path.parent() == Some(paths.output.join(".cgu").as_path()) {
+                module.group = Some(artifact.path.clone());
+            }
             let declaration = matches!(result, NodeResult::Declaration(_));
             if declaration {
                 declarations += 1;
@@ -314,6 +329,7 @@ impl Dependencies {
             if !matches!(result, NodeResult::Built(_))
                 && !module.publishes_host
                 && let Some(&(old, snapshot)) = previous.get(file)
+                && old.group == module.group
                 && !self.dirty.contains(file)
                 && (declaration || old.source == module.source)
                 && old.products.iter().all(|path| !self.dirty.contains(path))

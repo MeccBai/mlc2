@@ -163,19 +163,19 @@ fn unchanged_objects_reuse_the_link_and_implementation_edits_reach_the_executabl
     build();
     assert_eq!(run(), Some(1));
     fs::write(&leaf, original).unwrap();
-    // Three source objects plus the entry wrapper.
+    // The three source modules share a CGU. The entry wrapper stays independent.
     let warm = build();
     assert!(warm.contains("(4/4)") && warm.contains("(1/1)"), "{warm}");
     fs::write(&leaf, format!("{original}\n// comment only\n")).unwrap();
     let comment = build();
     assert!(
-        comment.contains("(3/4)") && comment.contains("(1/1)"),
+        comment.contains("(1/4)") && comment.contains("(1/1)"),
         "{comment}"
     );
     fs::write(&leaf, "export func get() -> i32 { return 2; }").unwrap();
     let edited = build();
     assert!(
-        edited.contains("(3/4)") && edited.contains("(0/1)"),
+        edited.contains("(1/4)") && edited.contains("(0/1)"),
         "{edited}"
     );
     assert_eq!(run(), Some(2));
@@ -450,4 +450,35 @@ fn higher_priority_imports_rebind_cached_dependencies() {
     fs::write(library("b").join("leaf.mml"), "export func f()->i32 {return 5;}").unwrap();
     run(root);
     assert_eq!(selected(), library("b").join("leaf.mml").canonicalize().unwrap());
+}
+
+#[cfg(windows)]
+#[test]
+fn instant_ignores_snapshots_and_does_not_certify_a_replaced_executable() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    fs::write(root.join("config.toml"), "").unwrap();
+    fs::write(root.join("main.mml"), "import leaf; func main()->i32 {return leaf::get();}").unwrap();
+    let build = |instant: bool, value: i32| {
+        fs::write(root.join("leaf.mml"), format!("export func get()->i32 {{return {value};}}")).unwrap();
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_mlc"));
+        cmd.current_dir(root)
+            .env("MLC", support::library())
+            .args(["build", "main.mml", "--config", "config.toml"]);
+        if instant {
+            cmd.arg("--instant");
+        }
+        let result = cmd.output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(Command::new(root.join("build/default/main.exe")).status().unwrap().code(), Some(value));
+    };
+    build(true, 1);
+    let deps = root.join("build").join(mlc_manifest::DEPS_FILE);
+    assert!(!deps.exists());
+    assert!(!root.join("build/objects").exists());
+    build(false, 2);
+    let snapshot = fs::read(&deps).unwrap();
+    build(true, 3);
+    assert_eq!(fs::read(&deps).unwrap(), snapshot);
+    build(false, 2);
 }

@@ -23,6 +23,9 @@ use progress::Progress;
 use std::path::{Path, PathBuf};
 
 pub fn run(cli: Cli) -> Result<i32, Report> {
+    if cli.instant && !matches!(cli.command, Commands::Build { .. } | Commands::Run { .. }) {
+        return Err("--instant requires build or run".into());
+    }
     let operation = match &cli.command {
         Commands::Install { .. } => Some("Install"),
         Commands::Build { .. } => Some("Build"),
@@ -151,6 +154,9 @@ fn run_inner(cli: Cli, progress: &Progress) -> Result<i32, Report> {
                 vec![source]
             } else {
                 let project = targets::load_project_file(&root)?;
+                if project.project.embedded && cli.instant {
+                    return Err("--instant requires a native executable".into());
+                }
                 if project.project.embedded {
                     return embedded::run(&cli, &root, &project);
                 }

@@ -10,6 +10,7 @@ pub(super) fn run(
     dependencies: &[&Dependency],
     options: &BuildOptions,
     directories: &directories::Directories,
+    batch: Option<&super::batch::Slot>,
     io: Option<&io::Gate>,
     compile: impl FnOnce(CompileRequest<'_>) -> Result<CompileOutput, String>,
     publish: impl FnOnce(Dependency),
@@ -71,7 +72,9 @@ pub(super) fn run(
         &file_hash,
         &hashes,
     ))?;
-    let stems = if target.artifact_stems.is_empty() {
+    let stems = if batch.is_some() {
+        Vec::new()
+    } else if target.artifact_stems.is_empty() {
         vec![super::safe_stem(&options.output, &target.module_name)?]
     } else {
         target.artifact_stems.clone()
@@ -130,6 +133,21 @@ pub(super) fn run(
     // The dependency fingerprint excludes object paths, hashes and CTFE sidecars.
     release(&manifest)?;
     timing.mark("metadata");
+    if let Some(slot) = batch {
+        slot.ir
+            .set(compiled.ir.expect("grouped source has IR"))
+            .unwrap();
+        return Ok(NodeResult::Built(Artifact {
+            shared: false,
+            warnings: vec![],
+            path: slot.path.clone(),
+            manifest,
+            templates,
+            object: None,
+            object_hash: None,
+            source_text: Some(text.as_str().into()),
+        }));
+    }
     let object = compiled
         .ir
         .map(|ir| crate::llvm::emit_cached_object(&options.target, ir, mode))

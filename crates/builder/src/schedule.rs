@@ -1,4 +1,5 @@
 //! Dependency-driven execution and incremental build decisions.
+mod batch;
 mod directories;
 mod documentation;
 mod executor;
@@ -124,6 +125,16 @@ pub fn build_with_progress(
     compile: impl Fn(CompileRequest<'_>) -> Result<CompileOutput, String> + Sync,
     completed: impl Fn(&Target, &NodeResult) + Sync,
 ) -> Result<BuildReport, String> {
+    build_grouped(plan, Vec::new(), options, compile, completed)
+}
+
+pub fn build_grouped(
+    plan: BuildPlan,
+    groups: Vec<Vec<usize>>,
+    options: BuildOptions,
+    compile: impl Fn(CompileRequest<'_>) -> Result<CompileOutput, String> + Sync,
+    completed: impl Fn(&Target, &NodeResult) + Sync,
+) -> Result<BuildReport, String> {
     if options.workers == 0 {
         return Err("Build requires at least one worker".into());
     }
@@ -138,7 +149,8 @@ pub fn build_with_progress(
     }
     std::fs::create_dir_all(&options.output).map_err(|e| e.to_string())?;
     let directories = directories::Directories::default();
-    let results = executor::execute(&plan, options.workers, |target, slots, release| {
+    let batch_slots = batch::slots(&plan, &groups);
+    let mut results = executor::execute(&plan, options.workers, |target, slots, release| {
         let mut blocked = Vec::new();
         let mut dependencies = Vec::with_capacity(target.requires.len());
         for &id in &target.requires {
@@ -167,6 +179,7 @@ pub fn build_with_progress(
                 &dependencies,
                 &options,
                 &directories,
+                batch_slots[target.id.0].as_ref(),
                 io,
                 &compile,
                 publish,
@@ -182,15 +195,31 @@ pub fn build_with_progress(
                 }
             })
         };
-        completed(target, &result);
+        if batch_slots[target.id.0].is_none() {
+            completed(target, &result);
+        }
         result
     });
+    if !groups.is_empty() && results.iter().all(NodeResult::succeeded) {
+        batch::finish(
+            &plan,
+            &options,
+            groups,
+            batch_slots,
+            &mut results,
+            io,
+            &completed,
+        )?;
+    }
+    let mut seen = std::collections::HashSet::new();
     let mut objects = Vec::new();
     let mut link_inputs = Vec::new();
     for result in &results {
         if let Some(artifact) = result.artifact() {
             if let Some(path) = &artifact.object {
-                objects.push(path.clone());
+                if seen.insert(path) {
+                    objects.push(path.clone());
+                }
                 link_inputs.push((
                     artifact.manifest.config.module_name.clone(),
                     artifact.object_hash.clone(),

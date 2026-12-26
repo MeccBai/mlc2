@@ -35,6 +35,9 @@ pub struct Cli {
     /// Emit one JSON result instead of human-readable output.
     #[arg(long, global = true)]
     pub json: bool,
+    /// Rebuild an executable without reading or publishing project build caches.
+    #[arg(long, global = true)]
+    pub instant: bool,
     /// Show output from successful compile-time evaluations.
     #[arg(long, global = true)]
     pub ctfe_out: bool,

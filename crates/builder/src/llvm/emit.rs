@@ -180,10 +180,10 @@ impl Drop for Buffer {
 pub(super) fn memory(
     machine: LLVMTargetMachineRef,
     triplet: &CStr,
-    ir: &[u8],
+    inputs: impl IntoIterator<Item = impl AsRef<[u8]>>,
     pipeline: Pipeline,
 ) -> Result<Vec<u8>, BackendError> {
-    let module = prepare(machine, triplet, [ir], pipeline)?;
+    let module = prepare(machine, triplet, inputs, pipeline)?;
     unsafe {
         let mut buffer = Buffer(ptr::null_mut());
         if pipeline == Pipeline::FullLto {

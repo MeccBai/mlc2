@@ -367,6 +367,10 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     replace(path, bytes, Durability::Persistent)
 }
 
+pub(crate) fn write_cache(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    replace(path, bytes, Durability::Cache)
+}
+
 enum Durability {
     Persistent,
     Cache,

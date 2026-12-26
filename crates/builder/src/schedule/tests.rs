@@ -493,3 +493,50 @@ fn cycles_and_malformed_import_paths_are_rejected_before_execution() {
         );
     }
 }
+
+#[test]
+fn grouped_cache_commits_all_sections_and_repairs_damage() {
+    let project = Project::new();
+    project.write("main.mml", "import leaf; func main() {}");
+    project.write(
+        "leaf.mml",
+        r#"doc { summary: "Identity" } export func<T> id(x:T)->T { return x; }"#,
+    );
+    let run = || {
+        let report = build_grouped(
+            project.plan(),
+            vec![vec![0, 1]],
+            project.options(),
+            |req| {
+                Ok(CompileOutput {
+                    summary: Default::default(),
+                    ir: Some(format!(
+                        "define i32 @test{}() {{ ret i32 0 }}",
+                        req.target.id.0
+                    )),
+                    global_init: None,
+                })
+            },
+            |_, _| {},
+        )
+        .unwrap();
+        assert!(report.succeeded());
+        assert_eq!(report.objects.len(), 1);
+        report
+    };
+    let first = run();
+    assert_eq!(built(&first), 2);
+    let sym = &first.results[0].artifact().unwrap().path;
+    let mg = sym.with_extension(mlc_manifest::GENERIC_EXTENSION);
+    let docs = sym.with_extension(mlc_manifest::DOC_EXTENSION);
+    assert!(mg.is_file() && docs.is_file());
+    assert_eq!(built(&run()), 0);
+    for path in [sym, &mg, &docs, &first.objects[0]] {
+        fs::write(path, b"damaged").unwrap();
+        assert_eq!(built(&run()), 2);
+        assert_eq!(built(&run()), 0);
+    }
+    project.write("leaf.mml", "export func id(x:i32)->i32 {return x;}");
+    assert_eq!(built(&run()), 2);
+    assert!(!mg.exists() && !docs.exists());
+}

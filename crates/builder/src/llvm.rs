@@ -7,6 +7,7 @@ mod partition;
 mod target;
 mod worker;
 pub use worker::emit_cached_object;
+pub(crate) use worker::emit_group;
 
 /// Keep small modules intact and choose a stable layout independent of -j.
 pub fn codegen_units(ir: &str) -> Option<Vec<String>> {

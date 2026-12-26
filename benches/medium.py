@@ -1,4 +1,6 @@
 """Windows. Build mlc-build --release --features bench-single-cgu first.
+Set BENCH_CLI=1 and BENCH_TOOLS=normal,instant,cargo,rustc for CLI comparison with Cargo dev incremental.
+Set BENCH_TOOLS=normal,before and BENCH_BEFORE to a previous mlc-build executable for paired builds.
 Set BENCH_CGU=1,125,250,500,1000,2000,4000,1048576 for clean KiB sweep vs rustc.
 Set BENCH_IO=1,2,4,8,12,16,off to compare module publication limits.
 BENCH_WORKERS fixes the Rayon pool size for this sweep.
@@ -10,7 +12,8 @@ width, rounds = map(int, sys.argv[1:] or (50, 3))
 base = Path(__file__).resolve().parents[1]
 root = Path(tempfile.mkdtemp(prefix="medium-", dir=base / "target"))
 print(root, flush=True)
-mlc = base / "target/release/mlc-build.exe"
+cli = os.getenv("BENCH_CLI") == "1"
+mlc = base / "target/release" / ("mlc.exe" if cli else "mlc-build.exe")
 sdk = Path(os.environ["MLC"])
 rustc, cargo = [subprocess.check_output(["rustup", "which", name], text=True).strip()
                 for name in ("rustc", "cargo")]
@@ -70,6 +73,13 @@ def bench(tool, release, n):
     path = root / f"{tool}-{release}-{n}"
     path.mkdir()
     local = env.copy()
+    if tool == "cargo" and cli and not release:
+        local["CARGO_INCREMENTAL"] = "1"
+    executable = mlc
+    if tool == "before":
+        executable = Path(os.environ["BENCH_BEFORE"]).resolve(strict=True)
+        tool = "normal"
+    snapshots = {}
     budget = tool.removeprefix("kib-") if tool.startswith("kib-") else None
     if budget: tool = "single"
     sweep = tool.startswith("io-")
@@ -80,12 +90,13 @@ def bench(tool, release, n):
         else:
             local["MLC_IO_JOBS"] = limit
         tool = "normal"
-    if tool in ("single", "normal"):
+    if tool in ("single", "normal", "instant"):
         local.pop("MLC_CGU_KIB", None)
         if tool == "single": local["MLC_CGU_KIB"] = budget or "1048576"
-        cmd = [mlc, "build", "main.mml", "--release" if release else "--default",
+        cmd = [executable, "build", "main.mml", "--release" if release else "--default",
                "-o", path, "--config", "config.toml", "--triplet", "x86_64-pc-windows-msvc",
                "--linker", sdk/"tools/lld-link.exe", "--runtime-dir", sdk/"runtimes/x86_64-pc-windows-msvc"]
+        if tool == "instant": cmd.append("--instant")
     elif tool == "cargo":
         cmd = [cargo, "build", "--offline", "-vv", "--target-dir", path]
         if release: cmd.append("--release")
@@ -97,23 +108,27 @@ def bench(tool, release, n):
         cmd.extend(["-j", os.getenv("BENCH_WORKERS", str(os.cpu_count()))])
     data = []
     for stage in (("clean",) if cgu else ("clean", "noop", "edit")):
-        if stage == "noop" and tool in ("rustc", "single"): continue
+        if stage == "noop" and tool in ("rustc", "single") and not cli: continue
         rust = tool in ("cargo", "rustc")
         if stage != "noop":
             (root/("m0.rs" if rust else "m0.mml")).write_text(module(0, rust, stage=="edit"))
         start = time.perf_counter()
         result = subprocess.run(cmd, cwd=root, env=local, capture_output=True)
         elapsed = (time.perf_counter()-start)*1000
+        if tool == "normal" and not sweep:
+            current = {x:x.stat().st_mtime_ns for x in path.rglob("*.obj")}
+            print(path.name,stage,len(current),"objects, rewritten",sum(snapshots.get(x)!=mtime for x,mtime in current.items()),"groups",sum(x.parent.name==".cgu" for x in current),flush=True)
+            snapshots = current
         log = (result.stdout+result.stderr).decode(errors="replace")
         (path/f"{stage}.log").write_text(log, encoding="utf-8")
         if result.returncode: raise RuntimeError(log[:1200],result.returncode)
         if tool=="cargo" and stage!="noop":
-            assert "kache" not in log.lower() and "rustc.exe" in log and "incremental=" not in log
-        exe = path/("release" if release else "debug")/"medium.exe" if tool=="cargo" else next(path.rglob("main.exe" if tool in ("single","normal") else "medium.exe"))
+            assert "kache" not in log.lower() and "rustc.exe" in log and (("incremental=" in log) == (cli and not release))
+        exe = path/("release" if release else "debug")/"medium.exe" if tool=="cargo" else next(path.rglob("main.exe" if tool in ("single","normal","instant") else "medium.exe"))
         code = subprocess.run([exe]).returncode
         assert 0 <= code <= width*101000 and expected.setdefault(stage,code)==code, (code,expected)
         row = dict(re.findall(r"\[timing\] build\.(\w+) ([\d.]+)",log))
-        if tool == "single":
+        if tool in ("single","instant"):
             assert not (path/".syntax").exists() and not list(path.rglob("*.sym"))
         data.append(round(elapsed,2))
         if cgu:

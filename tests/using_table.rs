@@ -25,16 +25,17 @@ fn reexports_use_flattened_tables_from_prebuilt_dependencies() {
         "import mid; using Alias = mid::Public; func main()->i32 { val p = Alias{0}; return p.x; }",
     )
     .unwrap();
-    let build = || {
+    let build = |options: &[&str]| {
         let out = Command::new(env!("CARGO_BIN_EXE_mlc"))
             .current_dir(root)
             .env("MLC", support::library())
             .args(["build", "main.mml", "--config", "config.toml"])
+            .args(options)
             .output()
             .unwrap();
         assert!(out.status.success(), "{out:?}");
     };
-    build();
+    build(&["--type", "static", "--archiver", "llvm-ar"]);
     for (file, names) in [
         ("leaf", &["Base"][..]),
         ("mid", &["Local", "Public"][..]),
@@ -56,5 +57,5 @@ fn reexports_use_flattened_tables_from_prebuilt_dependencies() {
         }
     }
     fs::write(root.join("main.mml"), "import mid; using Other = mid::Public; func main()->i32 { var p:Other = Other{1}; return p.x; }").unwrap();
-    build();
+    build(&[]);
 }

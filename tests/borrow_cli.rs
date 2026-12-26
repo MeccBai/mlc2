@@ -193,9 +193,29 @@ fn signature_contract_controls_incremental_and_binary_callers() {
     let objects = root
         .join("build/objects/default")
         .join(mlc_manifest::Target::default().triplet());
+    // Produce a standalone provider rather than copying the binary target's shared CGU.
+    let provider = Command::new(env!("CARGO_BIN_EXE_mlc"))
+        .current_dir(root)
+        .env("MLC", support::library())
+        .args([
+            "build",
+            "leaf.mml",
+            "--config",
+            "config.toml",
+            "--type",
+            "static",
+            "--archiver",
+            "llvm-ar",
+        ])
+        .output()
+        .unwrap();
+    assert!(provider.status.success(), "{provider:?}");
     let mut m = artifacts::load(&objects.join("leaf.sym")).unwrap().manifest;
     m.config.object = ObjectMode::Only;
     fs::copy(objects.join("leaf.obj"), root.join("leaf.obj")).unwrap();
+    if m.config.ctfe_hash.is_some() {
+        fs::copy(objects.join("leaf.ctfe"), root.join("leaf.ctfe")).unwrap();
+    }
     fs::write(root.join("leaf.sym"), artifacts::to_binary(&m).unwrap()).unwrap();
     fs::remove_file(leaf).unwrap();
     build(None);

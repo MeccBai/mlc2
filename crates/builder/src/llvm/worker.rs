@@ -15,6 +15,14 @@ pub fn emit_cached_object(
     ir: String,
     mode: BuildMode,
 ) -> Result<Vec<u8>, BackendError> {
+    emit_group(triplet, [ir.as_str()].into_iter(), mode)
+}
+
+pub(crate) fn emit_group<'a>(
+    triplet: &str,
+    inputs: impl Iterator<Item = &'a str> + Clone,
+    mode: BuildMode,
+) -> Result<Vec<u8>, BackendError> {
     MACHINE.with_borrow_mut(|slot| {
         if !matches!(slot, Some((profile, compiler))
             if *profile == mode && compiler.triplet.to_bytes() == triplet.as_bytes())
@@ -26,8 +34,15 @@ pub fn emit_cached_object(
         }
         let compiler = &slot.as_ref().unwrap().1;
         let pipeline = compiler.pipeline(mode);
-        let mut bytes = emit::memory(compiler.machine, &compiler.triplet, ir.as_bytes(), pipeline)?;
-        if pipeline != emit::Pipeline::FullLto && compiler.needs_codeview(&ir) {
+        let mut bytes = emit::memory(
+            compiler.machine,
+            &compiler.triplet,
+            inputs.clone(),
+            pipeline,
+        )?;
+        if pipeline != emit::Pipeline::FullLto
+            && inputs.into_iter().any(|ir| compiler.needs_codeview(ir))
+        {
             codeview::rewrite(&mut bytes).map_err(BackendError::Codegen)?;
         }
         Ok(bytes)

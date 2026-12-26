@@ -20,6 +20,7 @@ fn library_cli(
 ) -> Cli {
     let mut child = cli.clone();
     child.command = Commands::Build { target: None };
+    child.instant = false;
     child.package_requires = Some(requires);
     child.package_ctfe_max_time = Some(paths.ctfe_max_time);
     child.package_identity = Some((source_root.to_owned(), name.into()));

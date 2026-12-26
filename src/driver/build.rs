@@ -1,5 +1,6 @@
 mod cgu;
 mod grouping;
+mod instant;
 use super::{Progress, cache, frontend, ir_dump, link, packages, valid_target_name};
 use crate::cli::{Cli, Commands};
 use colored::Colorize;
@@ -96,6 +97,9 @@ pub(super) fn prepared(
     objects_only: bool,
 ) -> Result<Option<std::path::PathBuf>, Report> {
     let mut timing = mlc_builder::timing::Timer::new("build");
+    if cli.instant && (kind != TargetKind::Bin || objects_only) {
+        return Err("--instant requires an executable target".into());
+    }
     if kind == TargetKind::Driver {
         if !entry.is_file() {
             return Err(format!("Driver Entry must be a source file: {}", entry.display()).into());
@@ -155,14 +159,14 @@ pub(super) fn prepared(
     }
 
     let outputs = cache::products(&artifact, kind, &paths.triplet, debug);
-    let (context, reusable, link_files) = if linking {
+    let (context, reusable, link_files) = if linking && !cli.instant {
         cache::link_context(cli, &paths, kind, debug)?
     } else {
         (String::new(), false, Vec::new())
     };
     let grouping = grouping::configured()?;
-    let grouped = grouping.is_some();
-    if grouped && (!linking || kind != TargetKind::Bin || debug) {
+    let grouped = grouping.is_some() || cli.instant;
+    if grouping.is_some() && (!linking || kind != TargetKind::Bin || debug) {
         return Err("CGU benchmark requires a non-debug executable".into());
     }
     let deps = if !grouped
@@ -194,6 +198,15 @@ pub(super) fn prepared(
     } else {
         BuildPlan::discover_incremental(entry, &paths, deps.as_ref().map(|d| &d.resolved))?
     };
+    let scratch = if grouped {
+        std::fs::create_dir_all(&output).map_err(|e| e.to_string())?;
+        Some(tempfile::tempdir_in(&output).map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
+    if let Some(dir) = &scratch {
+        paths.build_root = dir.path().to_path_buf();
+    }
     super::inject::prepare(&mut plan, &paths, kind, cli.ctfe_out)?;
     let module_configs: HashMap<_, _> = plan
         .targets
@@ -224,10 +237,17 @@ pub(super) fn prepared(
             optimized,
         },
         &module_configs,
-        Some(isolated_target.map_or_else(
-            || output_root.join("ctfe"),
-            |name| output_root.join("ctfe/.targets").join(name),
-        )),
+        Some(
+            scratch
+                .as_ref()
+                .map(|s| s.path().join("ctfe"))
+                .unwrap_or_else(|| {
+                    isolated_target.map_or_else(
+                        || output_root.join("ctfe"),
+                        |name| output_root.join("ctfe/.targets").join(name),
+                    )
+                }),
+        ),
         paths.ctfe_max_time,
         paths.safe(),
         cli.ctfe_out,
@@ -259,53 +279,18 @@ pub(super) fn prepared(
         return Ok(None);
     }
     timing.mark("frontend");
-    if let Some(target_bytes) = grouping {
-        if plan
-            .targets
-            .iter()
-            .any(|t| !matches!(t.input, mlc_builder::plan::TargetInput::Source { .. }))
-            || !generated.ctfe.is_empty()
-        {
-            return Err("CGU benchmark requires a source-only graph without CTFE".into());
-        }
-        std::fs::create_dir_all(&output).map_err(|e| e.to_string())?;
-        let dir = tempfile::tempdir_in(&output).map_err(|e| e.to_string())?;
-        let inputs = generated
-            .modules
-            .into_iter()
-            .map(|(id, ir)| (plan.targets[id].file.clone(), ir))
-            .chain(
-                generated
-                    .supplement
-                    .map(|ir| (plan.targets[plan.entry.0].file.clone(), ir)),
-            );
-        let groups = grouping::partition(inputs, target_bytes);
-        timing.mark("partition");
-        let objects = groups
-            .into_par_iter()
-            .enumerate()
-            .map(|(index, group)| {
-                let path = dir
-                    .path()
-                    .join(format!("combined-{index}"))
-                    .with_extension(mlc_manifest::object_extension(&paths.triplet));
-                mlc_builder::llvm::IrCompiler::with_optimization(&paths.triplet, optimized)
-                    .and_then(|compiler| compiler.emit_combined(group, &path, mode))
-                    .map_err(|e| e.to_string())?;
-                Ok::<_, String>(path)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        timing.mark("combined_object");
-        link::link(
+    if let Some(dir) = scratch {
+        instant::emit(
             cli,
-            &objects,
+            &paths,
+            &plan,
+            generated,
+            dir.path(),
             &artifact,
-            kind,
-            &paths.triplet,
-            mode,
-            &objects.iter().map(|p| (p.as_path(), mode)).collect(),
+            grouping,
+            &mut timing,
         )?;
-        timing.mark("link");
+        packages::copy_runtimes(&paths, &output)?;
         progress.clear();
         announce(cli, progress, &artifact);
         return Ok(Some(artifact));
@@ -332,6 +317,11 @@ pub(super) fn prepared(
             }
         }
     }
+    let groups = if linking && kind == TargetKind::Bin && !debug && cli.package_identity.is_none() {
+        grouping::project(&plan, &generated.modules, deps.as_ref())
+    } else {
+        Vec::new()
+    };
     let units = if linking
         && kind == TargetKind::Bin
         && mode == mlc_builder::project::BuildMode::Default
@@ -398,8 +388,9 @@ pub(super) fn prepared(
     let observer = progress.clone();
     timing.mark("prepare_objects");
     let compile_modules = || {
-        schedule::build_with_progress(
+        schedule::build_grouped(
             plan,
+            groups,
             options,
             move |request| {
                 Ok(CompileOutput {

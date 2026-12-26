@@ -1,4 +1,4 @@
-//! Full-build benchmark only. No persistent objects or symbol caches.
+//! Group complete modules by directory, then promote undersized tails.
 use std::{collections::BTreeMap, path::PathBuf};
 
 pub(super) fn configured() -> Result<Option<usize>, String> {
@@ -17,25 +17,103 @@ pub(super) fn configured() -> Result<Option<usize>, String> {
         .transpose()
 }
 
-#[derive(Default)]
-struct Group {
+struct Group<T> {
     size: usize,
-    modules: Vec<String>,
+    modules: Vec<T>,
+}
+
+impl<T> Default for Group<T> {
+    fn default() -> Self {
+        Self {
+            size: 0,
+            modules: Vec::new(),
+        }
+    }
+}
+
+pub(super) const TARGET: usize = 500 * 1024;
+
+pub(super) fn project(
+    plan: &mlc_builder::plan::BuildPlan,
+    modules: &[(usize, String)],
+    previous: Option<&crate::driver::deps::Dependencies>,
+) -> Vec<Vec<usize>> {
+    let mut files = BTreeMap::new();
+    for (id, ir) in modules {
+        let t = &plan.targets[*id];
+        if t.project_source && t.ctfe.is_none() && t.artifact_stems.len() <= 1 {
+            files.insert(t.file.clone(), (*id, ir.len()));
+        }
+    }
+    let mut groups = Vec::new();
+    if let Some(snapshot) = previous {
+        for paths in snapshot.groups().into_values() {
+            let Some(items) = paths
+                .iter()
+                .map(|path| files.get(*path).copied())
+                .collect::<Option<Vec<_>>>()
+            else {
+                continue;
+            };
+            let size: usize = items.iter().map(|(_, n)| n).sum();
+            if size > TARGET + TARGET / 2 {
+                continue;
+            }
+            for path in paths {
+                files.remove(path);
+            }
+            groups.push(items.into_iter().map(|(id, _)| id).collect());
+        }
+    }
+    groups.extend(
+        pack(
+            files.into_iter().map(|(path, (id, size))| (path, id, size)),
+            TARGET,
+        )
+        .into_iter()
+        .filter(|g| g.len() > 1),
+    );
+    for group in &mut groups {
+        group.sort_by_key(|&id| &plan.targets[id].file);
+    }
+    groups
 }
 
 pub(super) fn partition(
     inputs: impl Iterator<Item = (PathBuf, String)>,
     target: usize,
 ) -> Vec<Vec<String>> {
-    let mut dirs = BTreeMap::<PathBuf, Vec<Group>>::new();
+    let groups = pack(
+        inputs.map(|(path, ir)| {
+            let size = ir.len();
+            (path, ir, size)
+        }),
+        target,
+    );
+    let sizes = groups
+        .iter()
+        .map(|g| g.iter().map(String::len).sum::<usize>());
+    if std::env::var_os("MLC_TIMINGS").as_deref() == Some("1".as_ref()) {
+        eprintln!(
+            "[cgu] count={} bytes={} min={} max={}",
+            groups.len(),
+            sizes.clone().sum::<usize>(),
+            sizes.clone().min().unwrap_or(0),
+            sizes.max().unwrap_or(0)
+        );
+    }
+    groups
+}
+
+fn pack<T>(inputs: impl Iterator<Item = (PathBuf, T, usize)>, target: usize) -> Vec<Vec<T>> {
+    let mut dirs = BTreeMap::<PathBuf, Vec<Group<T>>>::new();
     let mut files: Vec<_> = inputs.collect();
     files.sort_by(|a, b| a.0.cmp(&b.0));
-    let total: usize = files.iter().map(|(_, ir)| ir.len()).sum();
-    for (path, ir) in files {
+    for (path, ir, size) in files {
         dirs.entry(path.parent().unwrap().to_owned())
             .or_default()
             .push(Group {
-                size: ir.len(),
+                size,
                 modules: vec![ir],
             });
     }
@@ -73,14 +151,6 @@ pub(super) fn partition(
             done.push(current);
         }
     }
-    let sizes = done.iter().map(|g| g.size);
-    eprintln!(
-        "[cgu] count={} bytes={} min={} max={}",
-        done.len(),
-        total,
-        sizes.clone().min().unwrap_or(0),
-        sizes.max().unwrap_or(0)
-    );
     done.into_iter().map(|g| g.modules).collect()
 }
 
