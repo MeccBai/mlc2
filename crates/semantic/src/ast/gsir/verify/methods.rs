@@ -172,7 +172,7 @@ impl Context<'_> {
             let sig = self.requirement(owner, name, None, span)?;
             return Some(CallPlan::Requirement(sig));
         }
-        use crate::diagnostic::error::{CompileError, IllegalUseError, ResolveError};
+        use crate::diagnostic::error::{CompileError, IllegalUseError};
         use mlc_expression::interface::{Member, member};
         // A pending application keeps its fields on its declaration. Callable
         // fields shadow methods just as they do in the concrete resolver.
@@ -213,8 +213,8 @@ impl Context<'_> {
             }
             return self.plan_known(owner, index, generic);
         }
-        self.c
-            .submit_error(CompileError::Resolve(ResolveError::UnknownInterface), span);
+        let error = resolver::missing_method(self.c, self.s, owner, name, receiver);
+        self.c.submit_error(CompileError::Resolve(error), span);
         None
     }
 

@@ -119,6 +119,7 @@ fn standard_package_mode_follows_source_origin() {
     let installed = library.canonicalize().unwrap().join("atomic.mml");
     assert_eq!(paths.source_mode(&local), BuildMode::Default);
     assert_eq!(paths.source_mode(&installed), BuildMode::Debug);
+    let paths = paths.discovery_paths();
     assert_eq!(
         paths.artifact_stems(&local, "std::atomic").unwrap().len(),
         1
@@ -451,4 +452,45 @@ Mode = "release"
             "{invalid}"
         );
     }
+}
+
+#[test]
+fn discovery_uses_stable_roots_until_the_next_scan() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let library = root.join("lib");
+    let package = root.join("pkg");
+    fs::create_dir_all(&library).unwrap();
+    fs::create_dir_all(&package).unwrap();
+    let mut paths =
+        PathResolver::standalone(&root.join("mlc.exe"), root, &GlobalConfig::default()).unwrap();
+    paths.imports.lib_dirs.push(library.join(HOST_TRIPLET));
+    paths.package_identity = Some((package.clone(), "demo".into()));
+    let source = library
+        .canonicalize()
+        .unwrap()
+        .join("universal/example.mml");
+    let targeted = package
+        .canonicalize()
+        .unwrap()
+        .join("targets")
+        .join(HOST_TRIPLET)
+        .join("demo/io.mml");
+    let snapshot = paths.discovery_paths();
+    fs::rename(&library, root.join("lib-renamed")).unwrap();
+    fs::rename(&package, root.join("pkg-renamed")).unwrap();
+    assert_eq!(
+        snapshot.package_module_name(&targeted).as_deref(),
+        Some("demo::io")
+    );
+    assert_eq!(
+        snapshot.artifact_stems(&source, "example").unwrap().len(),
+        2
+    );
+    let next = paths.discovery_paths();
+    assert_eq!(next.package_module_name(&targeted), None);
+    assert_eq!(
+        next.artifact_stems(&source, "example").unwrap(),
+        [paths.output.join("example")]
+    );
 }

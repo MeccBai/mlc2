@@ -84,7 +84,7 @@ impl fmt::Display for SafetyError {
             SafetyErrorKind::MoveGlobal => "Cannot move a resource out of global storage",
             SafetyErrorKind::UseAfterMove => "Use of a moved value",
             SafetyErrorKind::ReturnContract => {
-                "Returned reference violates the return lifetime contract"
+                "Returned reference violates the return source contract"
             }
             SafetyErrorKind::ReferenceReturnWithoutSource => {
                 "Returning a reference requires a source that outlives this function"

@@ -35,36 +35,67 @@ pub fn parallel<B: Batch, J: Sync, R: Send, G>(
     enter: impl Fn() -> G + Sync,
     analyze: impl Fn(&J, &mut B) -> R + Sync,
 ) -> Option<Vec<R>> {
+    parallel_with(jobs, package, enter, analyze, None)
+}
+
+/// The coordinator can publish the next layer while workers analyze the
+/// current one. Its output is speculative until the batch commits.
+pub fn parallel_with<B: Batch, J: Sync, R: Send, G>(
+    jobs: &[J],
+    package: &mut B,
+    enter: impl Fn() -> G + Sync,
+    analyze: impl Fn(&J, &mut B) -> R + Sync,
+    publish: Option<&mut (dyn FnMut(&mut B) + Send)>,
+) -> Option<Vec<R>> {
     use rayon::prelude::*;
-    if jobs.len() < 2 || RESOLVING.get() {
+    if jobs.is_empty()
+        || RESOLVING.get()
+        || rayon::current_num_threads() < 2
+        || (jobs.len() == 1 && publish.is_none())
+    {
         return None;
     }
     let workers = rayon::current_num_threads().min(jobs.len());
-    if workers < 2 {
-        return None;
-    }
     let mut batch = package.worker_batch();
-    let cursor = AtomicUsize::new(0);
-    let results: Vec<_> = (0..workers)
-        .into_par_iter()
-        .filter_map(|_| {
-            let first = cursor.fetch_add(1, Ordering::Relaxed);
-            if first >= jobs.len() {
-                return None;
-            }
-            RESOLVING.set(true);
-            let _resolving = Resolving;
-            let _guard = enter();
-            let mut view = batch.fork();
-            let mut output = Vec::new();
-            let mut i = first;
-            while let Some(job) = jobs.get(i) {
-                output.push((i, analyze(job, &mut view)));
-                i = cursor.fetch_add(1, Ordering::Relaxed);
-            }
-            Some((view, output))
-        })
-        .collect();
+    let run = |seed: &B| {
+        let cursor = AtomicUsize::new(0);
+        let results: Vec<_> = (0..workers)
+            .into_par_iter()
+            .filter_map(|_| {
+                let first = cursor.fetch_add(1, Ordering::Relaxed);
+                if first >= jobs.len() {
+                    return None;
+                }
+                RESOLVING.set(true);
+                let _resolving = Resolving;
+                let _guard = enter();
+                let mut view = seed.fork();
+                let mut output = Vec::new();
+                let mut i = first;
+                while let Some(job) = jobs.get(i) {
+                    output.push((i, analyze(job, &mut view)));
+                    i = cursor.fetch_add(1, Ordering::Relaxed);
+                }
+                Some((view, output))
+            })
+            .collect();
+        results
+    };
+    let results = if let Some(publish) = publish {
+        let seed = batch.fork();
+        rayon::join(
+            || {
+                RESOLVING.set(true);
+                let _resolving = Resolving;
+                let _guard = enter();
+                publish(&mut batch);
+            },
+            || run(&seed),
+        )
+        .1
+    } else {
+        run(&batch)
+    };
     let mut ordered = Vec::with_capacity(jobs.len());
     for (view, output) in results {
         batch.join_worker(view);
@@ -104,6 +135,45 @@ mod tests {
             self.count += batch.count;
             true
         }
+    }
+
+    #[test]
+    fn next_signatures_overlap_a_single_body() {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(2)
+            .build()
+            .unwrap()
+            .install(|| {
+                use std::sync::mpsc::channel;
+                let (published, publication) = channel();
+                let (started, body) = channel();
+                let mut round = Round::default();
+                let mut publish = move |batch: &mut Round| {
+                    published.send(()).unwrap();
+                    body.recv_timeout(std::time::Duration::from_secs(5))
+                        .unwrap();
+                    batch.count += 10;
+                };
+                let publication = std::sync::Mutex::new(publication);
+                let result = parallel_with(
+                    &[7],
+                    &mut round,
+                    || (),
+                    |job, view| {
+                        started.send(()).unwrap();
+                        publication
+                            .lock()
+                            .unwrap()
+                            .recv_timeout(std::time::Duration::from_secs(5))
+                            .unwrap();
+                        view.count += 1;
+                        *job
+                    },
+                    Some(&mut publish),
+                );
+                assert_eq!(result, Some(vec![7]));
+                assert_eq!(round.count, 11);
+            });
     }
 
     #[test]

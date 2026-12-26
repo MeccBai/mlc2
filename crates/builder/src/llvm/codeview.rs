@@ -12,7 +12,7 @@ fn u32_at(bytes: &[u8], at: usize) -> Result<u32, String> {
             .unwrap(),
     ))
 }
-fn rewrite(bytes: &mut [u8]) -> Result<bool, String> {
+pub(super) fn rewrite(bytes: &mut [u8]) -> Result<bool, String> {
     if bytes.len() < 20 {
         return Err("Truncated COFF header".into());
     }

@@ -964,6 +964,7 @@ version = "0.5.4"
 dependencies = [
  "chumsky",
  "logos",
+ "rayon",
  "serde",
  "serde_json",
  "stacker",

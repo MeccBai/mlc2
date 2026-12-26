@@ -1,5 +1,5 @@
 //! Checksummed, atomically replaced local build products.
-use super::{content_hash, from_binary, to_binary};
+use super::{binary::encode_into, content_hash, from_binary};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{fs, io::Write, path::Path};
 
@@ -24,12 +24,19 @@ pub fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Option<T> {
 }
 
 pub fn write(path: &Path, value: &impl Serialize) -> Result<(), String> {
-    let data = to_binary(value)?;
+    fs::create_dir_all(path.parent().unwrap()).map_err(|e| format!("{}: {e}", path.display()))?;
+    write_in_existing_dir(path, value)
+}
+
+/// The batch owner creates the directory once. Keep each entry independently
+/// replaceable so readers never observe a checksum without its payload.
+pub(crate) fn write_in_existing_dir(path: &Path, value: &impl Serialize) -> Result<(), String> {
+    let mut data = encode_into(vec![0; 64], value)?;
+    let (header, payload) = data.split_at_mut(64);
+    header.copy_from_slice(content_hash(payload).as_bytes());
     let parent = path.parent().unwrap();
     let write = || -> std::io::Result<()> {
-        fs::create_dir_all(parent)?;
         let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
-        tmp.write_all(content_hash(&data).as_bytes())?;
         tmp.write_all(&data)?;
         tmp.persist(path)?;
         Ok(())
@@ -40,6 +47,21 @@ pub fn write(path: &Path, value: &impl Serialize) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batch_write_requires_prepared_directory_and_preserves_cache_format() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("syntax").join("entry");
+        let value = vec![7u32; 16_384];
+        let error = write_in_existing_dir(&path, &value).unwrap_err();
+        assert!(error.contains(&path.display().to_string()));
+        assert!(!path.parent().unwrap().exists());
+
+        write(&path, &42u32).unwrap();
+        write_in_existing_dir(&path, &value).unwrap();
+        assert_eq!(read::<Vec<u32>>(&path).unwrap(), Some(value));
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+    }
 
     #[test]
     fn invalid_cache_entries_can_be_replaced() {

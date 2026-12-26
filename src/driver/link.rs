@@ -1,6 +1,10 @@
 use crate::cli::Cli;
-use mlc_builder::project::TargetKind;
+use mlc_builder::{
+    project::{BuildMode, TargetKind},
+    schedule::NodeResult,
+};
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -80,13 +84,66 @@ pub fn output_path(root: &Path, stem: &str, kind: TargetKind, triplet: &str) -> 
     })
 }
 
+/// The build key for a cached source object includes its mode. Use the
+/// committed path, including any fallback, rather than predicting paths.
+pub(super) fn release_inputs<'a>(
+    results: &'a [NodeResult],
+    overrides: &HashMap<String, BuildMode>,
+    supplement: Option<&'a Path>,
+) -> HashMap<&'a Path, BuildMode> {
+    let mut known = HashMap::with_capacity(results.len());
+    for node in results {
+        if let NodeResult::Built(a) | NodeResult::Cached(a) = node
+            && let Some(path) = a.object.as_deref()
+        {
+            let name = &a.manifest.config.module_name;
+            known.insert(
+                path,
+                overrides.get(name).copied().unwrap_or(BuildMode::Release),
+            );
+        }
+    }
+    if let Some(path) = supplement {
+        known.insert(path, BuildMode::Release);
+    }
+    known
+}
+
+fn post_lto_inputs(
+    merged: PathBuf,
+    objects: &[PathBuf],
+    known: &HashMap<&Path, BuildMode>,
+) -> Result<Vec<PathBuf>, String> {
+    use std::io::Read;
+    let mut inputs = vec![merged];
+    for path in objects {
+        let bitcode = match known.get(path.as_path()) {
+            Some(mode) => *mode == BuildMode::Release,
+            None => {
+                // Declarations and external inputs can contain either native
+                // objects or bitcode regardless of the consuming profile.
+                let mut magic = [0; 4];
+                std::fs::File::open(path)
+                    .and_then(|mut file| file.read_exact(&mut magic))
+                    .map_err(|e| format!("{}: {e}", path.display()))?;
+                magic == *b"BC\xc0\xde" || magic == [0xde, 0xc0, 0x17, 0x0b]
+            }
+        };
+        if !bitcode {
+            inputs.push(path.clone());
+        }
+    }
+    Ok(inputs)
+}
+
 pub fn link(
     cli: &Cli,
     objects: &[PathBuf],
     output: &Path,
     kind: TargetKind,
     triplet: &str,
-    mode: mlc_builder::project::BuildMode,
+    mode: BuildMode,
+    known: &HashMap<&Path, BuildMode>,
 ) -> Result<(), String> {
     let debug = mode.debug_info();
     let parent = output.parent().ok_or("Output has no parent")?;
@@ -108,7 +165,7 @@ pub fn link(
         let runtime = runtime_path(cli, triplet)?;
         let profile = targets::profile(triplet)?;
         command.args(profile.arguments(&runtime, objects, &staged, kind)?);
-        if mode == mlc_builder::project::BuildMode::Release {
+        if mode == BuildMode::Release {
             if triplet.ends_with("-msvc") {
                 command.args(["/opt:lldlto=3,lldltocgo=3", "/lldemit:llvm"]);
             } else {
@@ -122,19 +179,7 @@ pub fn link(
             mlc_builder::llvm::IrCompiler::with_optimization(triplet, true)
                 .and_then(|compiler| compiler.emit_post_lto(&bitcode, &merged))
                 .map_err(|e| format!("Post-LTO inlining failed: {e}"))?;
-            // Replace only direct bitcode inputs. Keep native objects, archives and import libraries.
-            let mut inputs = vec![merged];
-            for path in objects {
-                use std::io::Read;
-                let mut magic = [0; 4];
-                let mut file =
-                    std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-                file.read_exact(&mut magic)
-                    .map_err(|e| format!("{}: {e}", path.display()))?;
-                if magic != *b"BC\xc0\xde" && magic != [0xde, 0xc0, 0x17, 0x0b] {
-                    inputs.push(path.clone());
-                }
-            }
+            let inputs = post_lto_inputs(merged, objects, known)?;
             command = Command::new(&lld);
             command.args(profile.arguments(&runtime, &inputs, &staged, kind)?);
         }
@@ -228,6 +273,45 @@ fn publish(
         }
     }
     replace(staged, output)
+}
+
+#[cfg(test)]
+#[test]
+fn post_lto_reuses_source_modes_and_probes_only_unknown_inputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str| dir.path().join(name);
+    // The known files deliberately do not exist. A redundant probe would fail.
+    let bitcode = file("release.obj");
+    let native = file("optimized-native.obj");
+    let generic = file("instances.obj");
+    let external = file("external.obj");
+    let wrapped = file("wrapped.obj");
+    let archive = file("external.lib");
+    std::fs::write(&external, b"BC\xc0\xde").unwrap();
+    std::fs::write(&wrapped, [0xde, 0xc0, 0x17, 0x0b]).unwrap();
+    std::fs::write(&archive, b"!<arch>\n").unwrap();
+    let mut known = release_inputs(&[], &HashMap::new(), Some(&generic));
+    known.insert(bitcode.as_path(), BuildMode::Release);
+    known.insert(native.as_path(), BuildMode::RelWithInfo);
+    let objects = [
+        bitcode.clone(),
+        external,
+        native.clone(),
+        generic.clone(),
+        wrapped,
+        archive.clone(),
+    ];
+    let merged = file("post-lto.obj");
+    assert_eq!(
+        post_lto_inputs(merged.clone(), &objects, &known).unwrap(),
+        [merged.clone(), native.clone(), archive]
+    );
+    let missing = file("missing.lib");
+    assert!(
+        post_lto_inputs(merged, &[missing], &known)
+            .unwrap_err()
+            .contains("missing.lib")
+    );
 }
 
 #[cfg(test)]

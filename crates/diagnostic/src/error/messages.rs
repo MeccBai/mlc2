@@ -28,6 +28,12 @@ impl fmt::Display for ResolveError {
             MissingType => "Missing type; cannot infer it from the initializer",
             UnknownVariable => "Unknown variable",
             UnknownFunction => "Unknown function",
+            ReferenceMethod { name } => {
+                return write!(
+                    f,
+                    "Use `->{name}(...)` to call this method through a reference"
+                );
+            }
             UnknownInterface => "Unknown interface",
             Constraint(error) => return error.fmt(f),
         })

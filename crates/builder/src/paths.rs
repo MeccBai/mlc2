@@ -8,6 +8,8 @@ use crate::{
 use mlc_diagnostic as diagnostic;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
+mod discovery;
+pub(crate) use discovery::DiscoveryPaths;
 #[cfg(test)]
 mod tests;
 
@@ -233,59 +235,6 @@ impl PathResolver {
     pub(crate) fn cached_declaration_roots(&self) -> Vec<PathBuf> {
         self.lib_cache.iter().cloned().collect()
     }
-
-    pub fn artifact_stems(&self, file: &Path, module: &str) -> Result<Vec<PathBuf>, String> {
-        let relative = module_path(module)?;
-        if let Some(package) = self.toolchain_package(file) {
-            return Ok(vec![
-                package
-                    .root
-                    .join(".compiled/objects")
-                    .join(self.std_mode().directory())
-                    .join(&self.triplet)
-                    .join(&relative),
-                self.output.join("packages").join(&relative),
-            ]);
-        }
-
-        let library = self
-            .imports
-            .source_roots()
-            .into_iter()
-            .find(|root| root.canonicalize().is_ok_and(|root| file.starts_with(root)));
-        let mode = self.mode;
-        let fallback = self
-            .build_root
-            .join("objects")
-            .join(mode.directory())
-            .join(&self.triplet)
-            .join("lib");
-        Ok(if library.is_some() {
-            vec![
-                self.lib_cache
-                    .as_ref()
-                    .map(|dir| {
-                        dir.parent()
-                            .unwrap()
-                            .parent()
-                            .unwrap()
-                            .join(mode.directory())
-                            .join(&self.triplet)
-                            .join(&relative)
-                    })
-                    .unwrap_or_else(|| {
-                        self.package_root
-                            .join("cache/loose")
-                            .join(mode.directory())
-                            .join(&self.triplet)
-                            .join(&relative)
-                    }),
-                fallback.join(relative),
-            ]
-        } else {
-            vec![self.output.join(relative)]
-        })
-    }
 }
 
 pub fn validate_triplet(triplet: &str) -> Result<(), String> {
@@ -379,27 +328,6 @@ impl PathResolver {
             }
         }
         Ok(())
-    }
-    pub fn package_module_name(&self, file: &Path) -> Option<String> {
-        let local = self.package_identity.iter().map(|(root, _)| root);
-        let installed = self
-            .packages
-            .iter()
-            .chain(&self.toolchain_packages)
-            .map(|package| &package.root);
-        for root in local.chain(installed) {
-            if let Some(relative) = root
-                .canonicalize()
-                .ok()
-                .and_then(|root| file.strip_prefix(root).ok())
-            {
-                let relative = relative
-                    .strip_prefix(Path::new("targets").join(&self.triplet))
-                    .unwrap_or(relative);
-                return Some(crate::packages::module_path(relative));
-            }
-        }
-        None
     }
     fn package_source(
         &self,
@@ -523,18 +451,18 @@ impl PathResolver {
             }
             return Ok(None);
         }
-        let contains = |root: &Path| root.canonicalize().is_ok_and(|r| importer.starts_with(r));
-        let owner = self
-            .packages
-            .iter()
-            .chain(&self.toolchain_packages)
-            .find(|p| contains(&p.root) || contains(&p.symbols));
         let package = self
             .packages
             .iter()
             .chain(&self.toolchain_packages)
             .find(|p| p.requirement.name == *first);
         if let Some(package) = package {
+            let contains = |root: &Path| root.canonicalize().is_ok_and(|r| importer.starts_with(r));
+            let owner = self
+                .packages
+                .iter()
+                .chain(&self.toolchain_packages)
+                .find(|p| contains(&p.root) || contains(&p.symbols));
             let permitted = owner
                 .map(|owner| {
                     owner.requirement.name == *first
@@ -548,7 +476,8 @@ impl PathResolver {
             }
             let module = segments.join("::");
             let relative = segments.iter().collect::<PathBuf>();
-            let builtin = mlc_semantic::ast::builtins::BuiltinModule::for_import(segments).is_some();
+            let builtin =
+                mlc_semantic::ast::builtins::BuiltinModule::for_import(segments).is_some();
             if !owner.is_some_and(|owner| owner.requirement.name == *first)
                 && !crate::packages::is_public(&package.package.public, &module)
             {

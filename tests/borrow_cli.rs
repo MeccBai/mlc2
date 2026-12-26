@@ -185,9 +185,9 @@ fn signature_contract_controls_incremental_and_binary_callers() {
     fs::write(&leaf, source.replace("'", "")).unwrap();
     build(conflict);
     fs::write(&leaf, source.replace("return a;", "return b;")).unwrap();
-    build(Some("return lifetime contract"));
+    build(Some("return source contract"));
     fs::write(&leaf, source.replace("->'$i32", "->$i32")).unwrap();
-    build(Some("return lifetime contract"));
+    build(Some("return source contract"));
     fs::write(&leaf, source).unwrap();
     build(None);
     let objects = root

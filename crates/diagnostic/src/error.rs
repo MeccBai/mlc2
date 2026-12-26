@@ -38,6 +38,7 @@ pub enum ResolveError {
     UnknownVariable,
     UnknownFunction,
     UnknownInterface,
+    ReferenceMethod { name: String },
     Constraint(ConstraintError),
 }
 

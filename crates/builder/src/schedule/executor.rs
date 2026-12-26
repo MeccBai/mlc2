@@ -1,6 +1,6 @@
-//! Publish ready nodes directly into the build pool. No worker waits for
-//! dependencies: the last predecessor schedules its newly ready consumers.
-use super::{BuildPlan, NodeResult, Target, TargetIndex};
+//! The last metadata publisher schedules each consumer. Object generation
+//! and cache publication can continue until the scoped build pool drains.
+use super::{BuildPlan, Nextable, NodeResult, Target, TargetIndex};
 use std::sync::{
     OnceLock,
     atomic::{AtomicUsize, Ordering},
@@ -9,23 +9,36 @@ use std::sync::{
 struct Graph<'a, F> {
     plan: &'a BuildPlan,
     remaining: Vec<AtomicUsize>,
-    slots: Vec<OnceLock<NodeResult>>,
+    nextable: Vec<OnceLock<Nextable>>,
+    linkable: Vec<OnceLock<NodeResult>>,
     run: &'a F,
 }
 impl<F> Graph<'_, F>
 where
-    F: Fn(&Target, &[OnceLock<NodeResult>]) -> NodeResult + Sync,
+    F: Fn(&Target, &[OnceLock<Nextable>], &mut dyn FnMut(Nextable)) -> NodeResult + Sync,
 {
+    fn run_node(&self, id: TargetIndex, release: impl Fn(&Target)) {
+        let target = &self.plan.targets[id.0];
+        let metadata = &self.nextable[id.0];
+        let result = (self.run)(target, &self.nextable, &mut |state| {
+            assert!(metadata.set(state).is_ok(), "metadata published twice");
+            release(target);
+        });
+        assert!(metadata.get().is_some(), "missing metadata publication");
+        self.linkable[id.0]
+            .set(result)
+            .expect("node scheduled twice");
+    }
+
     fn submit<'s>(&'s self, scope: &rayon::Scope<'s>, id: TargetIndex) {
         scope.spawn(move |scope| {
-            let target = &self.plan.targets[id.0];
-            let result = (self.run)(target, &self.slots);
-            self.slots[id.0].set(result).expect("node scheduled twice");
-            for &user in &target.supers {
-                if self.remaining[user.0].fetch_sub(1, Ordering::AcqRel) == 1 {
-                    self.submit(scope, user);
+            self.run_node(id, |target| {
+                for &user in &target.supers {
+                    if self.remaining[user.0].fetch_sub(1, Ordering::AcqRel) == 1 {
+                        self.submit(scope, user);
+                    }
                 }
-            }
+            });
         });
     }
 
@@ -43,7 +56,7 @@ where
 pub(super) fn execute(
     plan: &BuildPlan,
     workers: usize,
-    run: impl Fn(&Target, &[OnceLock<NodeResult>]) -> NodeResult + Sync,
+    run: impl Fn(&Target, &[OnceLock<Nextable>], &mut dyn FnMut(Nextable)) -> NodeResult + Sync,
 ) -> Vec<NodeResult> {
     let graph = Graph {
         plan,
@@ -53,12 +66,12 @@ pub(super) fn execute(
             .iter()
             .map(|t| AtomicUsize::new(t.requires.len()))
             .collect(),
-        slots: plan.targets.iter().map(|_| OnceLock::new()).collect(),
+        nextable: plan.targets.iter().map(|_| OnceLock::new()).collect(),
+        linkable: plan.targets.iter().map(|_| OnceLock::new()).collect(),
     };
     if workers == 1 || plan.targets.len() <= 1 {
         for &id in &plan.order {
-            let result = run(&plan.targets[id.0], &graph.slots);
-            graph.slots[id.0].set(result).expect("node scheduled twice");
+            graph.run_node(id, |_| {});
         }
     } else if rayon::current_thread_index().is_some() {
         graph.dispatch();
@@ -71,8 +84,49 @@ pub(super) fn execute(
             .install(|| graph.dispatch());
     }
     graph
-        .slots
+        .linkable
         .into_iter()
         .map(|slot| slot.into_inner().expect("incomplete dependency graph"))
         .collect()
+}
+
+#[cfg(test)]
+#[test]
+fn consumer_can_start_before_provider_finishes_and_late_failure_survives() {
+    use crate::plan::ImportResolver;
+    use std::{
+        fs,
+        sync::{Mutex, mpsc},
+        time::Duration,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("main.mml");
+    fs::write(&entry, "import leaf; func main() {}").unwrap();
+    fs::write(dir.path().join("leaf.mml"), "export func leaf() {}").unwrap();
+    let plan = BuildPlan::discover(&entry, &ImportResolver { lib_dirs: vec![] }).unwrap();
+    let leaf = plan.targets[plan.entry.0].requires[0];
+    let (started, signal) = mpsc::channel();
+    let signal = Mutex::new(signal);
+    let results = execute(&plan, 2, |target, slots, publish| {
+        if target.id == leaf {
+            publish(Nextable::Builtin);
+            signal
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .expect("downstream task waited for object publication");
+            NodeResult::Failed {
+                file: target.file.clone(),
+                error: "late emission error".into(),
+            }
+        } else {
+            assert!(matches!(slots[leaf.0].get(), Some(Nextable::Builtin)));
+            started.send(()).unwrap();
+            publish(Nextable::Builtin);
+            NodeResult::Builtin
+        }
+    });
+    assert!(matches!(results[leaf.0], NodeResult::Failed { .. }));
+    assert!(matches!(results[plan.entry.0], NodeResult::Builtin));
 }

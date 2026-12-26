@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 logos.workspace = true
+rayon.workspace = true
 chumsky.workspace = true
 stacker = "0.1"
 serde.workspace = true

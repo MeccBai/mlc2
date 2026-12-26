@@ -323,6 +323,12 @@ fn check_type<M: Model>(
     if M::is_empty(expected) {
         return Err("expected void".into());
     }
+    // Callable results drop the outer binding qualifier. Keep the inner
+    // qualification (notably mut str) and the source contract intact.
+    let expected = match host.arena().get_type(expected) {
+        CompileType::Qualified { base, immut: true } if !input => *base,
+        _ => expected,
+    };
     let fits = if host.contains_function(expected) {
         if input {
             host.accepts(actual, expected)

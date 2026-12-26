@@ -3,7 +3,11 @@ use serde::{Serialize, de::DeserializeOwned};
 const MAGIC: &[u8; 8] = b"MLCSYM\0\0";
 
 pub fn to_binary<T: Serialize>(value: &T) -> Result<Vec<u8>, String> {
-    let mut bytes = MAGIC.to_vec();
+    encode_into(Vec::new(), value)
+}
+
+pub(super) fn encode_into(mut bytes: Vec<u8>, value: &impl Serialize) -> Result<Vec<u8>, String> {
+    bytes.extend_from_slice(MAGIC);
     bytes.extend(super::FORMAT_VERSION.to_le_bytes());
     // Tagged enum contents deserialize through Serde's self-describing model.
     // Preserve field names so struct variants remain compatible with Temp nodes.

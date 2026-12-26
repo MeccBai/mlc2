@@ -1,6 +1,8 @@
 //! Dependency-driven execution and incremental build decisions.
+mod directories;
 mod documentation;
 mod executor;
+mod io;
 mod storage;
 #[cfg(test)]
 mod tests;
@@ -34,9 +36,23 @@ pub struct ModuleOptions {
     pub compiler_options: Vec<String>,
 }
 
+/// Immutable metadata available before any object is emitted or published.
+#[derive(Debug)]
+pub struct Dependency {
+    pub module_name: String,
+    pub hash: crate::artifacts::DependencyHash,
+}
+
+#[derive(Debug)]
+enum Nextable {
+    Module(Dependency),
+    Builtin,
+    Failed,
+}
+
 pub struct CompileRequest<'a> {
     pub target: &'a Target,
-    pub dependencies: &'a [Artifact],
+    pub dependencies: &'a [&'a Dependency],
     pub options: &'a BuildOptions,
 }
 
@@ -111,6 +127,7 @@ pub fn build_with_progress(
     if options.workers == 0 {
         return Err("Build requires at least one worker".into());
     }
+    let io = io::configured()?;
     validate(&plan)?;
     if plan
         .triplet
@@ -120,28 +137,45 @@ pub fn build_with_progress(
         return Err("Build target does not match PathResolver triplet".into());
     }
     std::fs::create_dir_all(&options.output).map_err(|e| e.to_string())?;
-    let results = executor::execute(&plan, options.workers, |target, slots| {
+    let directories = directories::Directories::default();
+    let results = executor::execute(&plan, options.workers, |target, slots, release| {
         let mut blocked = Vec::new();
         let mut dependencies = Vec::with_capacity(target.requires.len());
         for &id in &target.requires {
-            let result = slots[id.0]
-                .get()
-                .expect("predecessor must have published its result");
-            if !result.succeeded() {
-                blocked.push(id);
-            } else if let Some(artifact) = result.artifact() {
-                dependencies.push(artifact);
+            match slots[id.0].get().expect("dependency metadata is ready") {
+                Nextable::Failed => blocked.push(id),
+                Nextable::Module(dependency) => dependencies.push(dependency),
+                Nextable::Builtin => {}
             }
         }
         let result = if !blocked.is_empty() {
+            release(Nextable::Failed);
             NodeResult::Blocked {
                 file: target.file.clone(),
                 dependencies: blocked,
             }
         } else if matches!(target.input, crate::plan::TargetInput::Builtin(_)) {
+            release(Nextable::Builtin);
             NodeResult::Builtin
         } else {
-            worker::run(target, &dependencies, &options, &compile).unwrap_or_else(|error| {
+            let mut pending = Some(release);
+            let publish = |dependency| {
+                pending.take().unwrap()(Nextable::Module(dependency));
+            };
+            worker::run(
+                target,
+                &dependencies,
+                &options,
+                &directories,
+                io,
+                &compile,
+                publish,
+            )
+            .unwrap_or_else(|error| {
+                // An emit or storage failure cannot retract a published hash.
+                if let Some(release) = pending {
+                    release(Nextable::Failed);
+                }
                 NodeResult::Failed {
                     file: target.file.clone(),
                     error,

@@ -52,6 +52,7 @@ enum RawItem {
 }
 
 type ConditionalItem = (Vec<String>, Spanned<TempGlobalStmt>);
+pub(super) type DocumentedItem = (Option<super::documentation::DocBlock>, ConditionalItem);
 
 // Only grouped aliases need a list. Ordinary declarations go straight into the module.
 enum ParsedItem {
@@ -564,7 +565,7 @@ where
 pub(super) fn documented_module_parser<'tokens, I>() -> impl Parser<
     'tokens,
     I,
-    Vec<(Option<super::documentation::DocBlock>, ConditionalItem)>,
+    Vec<DocumentedItem>,
     extra::Err<ParseError<'tokens>>,
 > + Clone
 where

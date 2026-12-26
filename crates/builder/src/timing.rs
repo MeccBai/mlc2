@@ -1,7 +1,7 @@
 //! Opt-in wall-clock intervals. Child groups are included in their parent.
 use std::{sync::LazyLock, time::Instant};
 
-static ENABLED: LazyLock<bool> =
+pub(crate) static ENABLED: LazyLock<bool> =
     LazyLock::new(|| std::env::var_os("MLC_TIMINGS").as_deref() == Some("1".as_ref()));
 
 pub struct Timer<'a> {

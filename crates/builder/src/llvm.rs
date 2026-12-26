@@ -5,6 +5,8 @@ mod error;
 mod link;
 mod partition;
 mod target;
+mod worker;
+pub use worker::emit_cached_object;
 
 /// Keep small modules intact and choose a stable layout independent of -j.
 pub fn codegen_units(ir: &str) -> Option<Vec<String>> {
@@ -172,46 +174,57 @@ impl IrCompiler {
         &self.config
     }
 
+    /// Link the IR in one LLVM context before running the target pipeline.
+    pub fn emit_combined(
+        &self,
+        modules: impl IntoIterator<Item = String>,
+        output: &Path,
+        mode: crate::project::BuildMode,
+    ) -> Result<(), BackendError> {
+        emit::objects(
+            self.machine,
+            &self.triplet,
+            modules,
+            output,
+            self.pipeline(mode),
+        )
+    }
+
+    fn pipeline(&self, mode: crate::project::BuildMode) -> emit::Pipeline {
+        if mode == crate::project::BuildMode::Release {
+            emit::Pipeline::FullLto
+        } else if self.optimize_ir {
+            emit::Pipeline::O3
+        } else {
+            emit::Pipeline::Native
+        }
+    }
+
+    fn needs_codeview(&self, ir: &str) -> bool {
+        ir.contains("!llvm.dbg.cu")
+            && self
+                .triplet
+                .to_bytes()
+                .windows(7)
+                .any(|bytes| bytes == b"windows")
+    }
+
     pub fn emit_target(
         &self,
         ir: String,
         output: &Path,
         mode: crate::project::BuildMode,
     ) -> Result<(), BackendError> {
-        if mode == crate::project::BuildMode::Release {
-            return emit::object(
-                self.machine,
-                &self.triplet,
-                ir.as_bytes(),
-                output,
-                emit::Pipeline::FullLto,
-            );
-        }
-        self.emit(ir, output)
-    }
-
-    pub fn emit(&self, ir: String, output: &Path) -> Result<(), BackendError> {
-        emit::object(
-            self.machine,
-            &self.triplet,
-            ir.as_bytes(),
-            output,
-            if self.optimize_ir {
-                emit::Pipeline::O3
-            } else {
-                emit::Pipeline::Native
-            },
-        )?;
-        if ir.contains("!llvm.dbg.cu")
-            && self
-                .triplet
-                .to_bytes()
-                .windows(7)
-                .any(|bytes| bytes == b"windows")
-        {
+        let pipeline = self.pipeline(mode);
+        emit::object(self.machine, &self.triplet, ir.as_bytes(), output, pipeline)?;
+        if pipeline != emit::Pipeline::FullLto && self.needs_codeview(&ir) {
             codeview::preserve_step_over(output).map_err(BackendError::Codegen)?;
         }
         Ok(())
+    }
+
+    pub fn emit(&self, ir: String, output: &Path) -> Result<(), BackendError> {
+        self.emit_target(ir, output, crate::project::BuildMode::Default)
     }
 
     /// Arguments include objects, output path, SDK libraries and any linker script.

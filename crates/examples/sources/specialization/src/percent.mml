@@ -1,5 +1,8 @@
 import pricing;
+import std::utils;
 using _ = pricing::Discount;
+
+generic DiscountNumber(T) = std::utils::Arithmetic(T) && std::utils::Comparable(T);
 
 // This specialization adds a cap to the discount.
 export unit<T, Discount::Percent> Offer {
@@ -7,8 +10,8 @@ export unit<T, Discount::Percent> Offer {
     pub cap: T;
 }
 
-api Offer<T, Discount::Percent>::func saving($self, price: T) -> T {
-    val saving = price * self->rate / 100;
+api Offer<T, Discount::Percent>::func<T: DiscountNumber> saving($self, price: T, hundred: T) -> T {
+    val saving = price * self->rate / hundred;
     if saving > self->cap { return self->cap; }
     return saving;
 }

@@ -184,7 +184,15 @@ impl AbstractSyntaxTree {
 
     /// The caller supplies modules whose imported summaries are already published.
     pub fn analysis_batch(package: &mut PackageSymbolTable, modules: &mut [&mut Self]) {
-        analysis::parse(package, modules);
+        analysis::parse(package, modules, None);
+    }
+
+    pub fn analysis_pipelined(
+        package: &mut PackageSymbolTable,
+        modules: &mut [&mut Self],
+        publish: &mut (dyn FnMut(&mut PackageSymbolTable) + Send),
+    ) {
+        analysis::parse(package, modules, Some(publish));
     }
 
     pub fn is_analyzed(&self) -> bool {

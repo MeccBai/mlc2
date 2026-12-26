@@ -21,6 +21,8 @@ pub struct Comment {
 pub struct Lexed {
     pub lines: LineTable,
     pub tokens: Vec<SpannedToken>,
+    /// Outermost brace pairs, including both braces, indexed in `tokens`.
+    pub blocks: Vec<Range<usize>>,
     pub comments: Vec<Comment>,
 }
 
@@ -98,8 +100,20 @@ fn integer_text(raw: &str) -> Result<String, &'static str> {
 }
 
 pub fn tokenize(source: &str) -> Result<Lexed, TokenError> {
+    tokenize_stream(source, |_| {})
+}
+
+/// Notify discovery at a top-level terminator, before lexing the next token.
+pub(crate) fn tokenize_stream(
+    source: &str,
+    mut statement: impl FnMut(&[SpannedToken]),
+) -> Result<Lexed, TokenError> {
+    let mut start = 0;
     let mut tokens = Vec::new();
     let mut comments = Vec::new();
+    let mut blocks = Vec::new();
+    let mut depth = 0usize;
+    let mut block_start = 0;
 
     let mut in_attributes = false;
     let mut payload: Option<(usize, usize)> = None;
@@ -179,6 +193,21 @@ pub fn tokenize(source: &str) -> Result<Lexed, TokenError> {
         }
 
         let packed = match token {
+            Token::LBrace => {
+                if depth == 0 {
+                    block_start = tokens.len();
+                }
+                depth += 1;
+                TokenPack::KeyWord(token)
+            }
+            // Leave unmatched braces in the token stream for parser diagnostics.
+            Token::RBrace if depth != 0 => {
+                depth -= 1;
+                if depth == 0 {
+                    blocks.push(block_start..tokens.len() + 1);
+                }
+                TokenPack::KeyWord(token)
+            }
             Token::IntLiteral => {
                 let raw = &source[range.clone()];
                 // A signature slot is a decimal label. Preserve the spelling
@@ -207,6 +236,16 @@ pub fn tokenize(source: &str) -> Result<Lexed, TokenError> {
         };
 
         tokens.push((packed, range.into()));
+        if depth == 0 && !in_attributes {
+            match tokens.last().unwrap().0 {
+                TokenPack::KeyWord(Token::Semicolon) => {
+                    statement(&tokens[start..]);
+                    start = tokens.len();
+                }
+                TokenPack::KeyWord(Token::RBrace) => start = tokens.len(),
+                _ => {}
+            }
+        }
     }
 
     for comment in &comments {
@@ -224,6 +263,7 @@ pub fn tokenize(source: &str) -> Result<Lexed, TokenError> {
 
     Ok(Lexed {
         tokens,
+        blocks,
         comments,
         lines: LineTable::new(source),
     })
@@ -257,6 +297,24 @@ fn comment_boundary(before: Option<&TokenPack>, after: Option<&TokenPack>) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blocks_use_final_token_indices_and_ignore_opaque_contents() {
+        let source = r#"// {
+#[driver::attr({{{)]#
+func f(){ if(true){ print("}"); } }
+unit U { pub n:i32; };"#;
+        let lexed = tokenize(source).unwrap();
+        let bodies: Vec<_> = lexed
+            .blocks
+            .iter()
+            .map(|block| {
+                let tokens = &lexed.tokens[block.clone()];
+                &source[tokens[0].1.start..tokens.last().unwrap().1.end]
+            })
+            .collect();
+        assert_eq!(bodies, [r#"{ if(true){ print("}"); } }"#, "{ pub n:i32; }"]);
+    }
 
     #[test]
     fn integer_bases_preserve_spans_and_share_decimal_values() {

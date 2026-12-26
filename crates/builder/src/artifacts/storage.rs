@@ -52,7 +52,11 @@ pub fn load(path: &Path) -> Result<Artifact, String> {
         if content_hash(&source) != manifest.config.file_hash {
             return Err("Source hash mismatch".into());
         }
-        Some(String::from_utf8(source).map_err(|e| format!("Invalid source: {e}"))?.into())
+        Some(
+            String::from_utf8(source)
+                .map_err(|e| format!("Invalid source: {e}"))?
+                .into(),
+        )
     } else {
         None
     };
@@ -176,22 +180,54 @@ pub fn publish(
     if manifest.config.object == ObjectMode::None && (object.is_some() || templates.is_some()) {
         return Err("Declaration-only publication cannot contain objects or templates".into());
     }
-    if manifest.config.object == ObjectMode::Source && manifest.config.ctfe_hash.is_none() {
-        manifest.config.ctfe_hash = retained_host(paths, &manifest.config);
-    }
-    if let Some(bytes) = object {
-        write_atomic(&paths.object, bytes)?;
-        manifest.config.object_file = Some(filename(&paths.object)?);
-        manifest.config.object_hash = Some(content_hash(bytes));
-    }
-    if let Some(bundle) = &templates {
-        let bytes = to_binary(bundle)?;
-        write_atomic(&paths.generic, &bytes)?;
-        manifest.config.generic = Some(filename(&paths.generic)?);
-        manifest.config.generic_file_hash = Some(content_hash(&bytes));
-    }
-    write_atomic(&paths.manifest, &to_binary(&manifest)?)?;
+    paths.commit(&mut manifest, templates.as_ref(), object, write_atomic)?;
     load(&paths.manifest)
+}
+
+impl ArtifactPaths {
+    /// The worker owns the exact source snapshot and payloads being published.
+    /// Only a later, independent cache lookup needs to load and verify them.
+    pub(crate) fn commit_cache(
+        &self,
+        manifest: &mut Manifest,
+        templates: Option<&GenericBundle>,
+        object: Option<&[u8]>,
+    ) -> Result<(), String> {
+        let has_host = manifest.config.ctfe_hash.is_some();
+        let result = self.commit(manifest, templates, object, |path, bytes| {
+            replace(path, bytes, Durability::Cache)
+        });
+        // A fallback directory must retain its own host sidecar, never the
+        // digest recovered from a failed publication in another directory.
+        if result.is_err() && !has_host {
+            manifest.config.ctfe_hash = None;
+        }
+        result
+    }
+
+    fn commit(
+        &self,
+        manifest: &mut Manifest,
+        templates: Option<&GenericBundle>,
+        object: Option<&[u8]>,
+        write: impl Fn(&Path, &[u8]) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if manifest.config.object == ObjectMode::Source && manifest.config.ctfe_hash.is_none() {
+            manifest.config.ctfe_hash = retained_host(self, &manifest.config);
+        }
+        if let Some(bytes) = object {
+            write(&self.object, bytes)?;
+            manifest.config.object_file = Some(filename(&self.object)?);
+            manifest.config.object_hash = Some(content_hash(bytes));
+        }
+        if let Some(bundle) = templates {
+            let bytes = to_binary(bundle)?;
+            write(&self.generic, &bytes)?;
+            manifest.config.generic = Some(filename(&self.generic)?);
+            manifest.config.generic_file_hash = Some(content_hash(&bytes));
+        }
+        write(&self.manifest, &to_binary(manifest)?)
+    }
 }
 
 /// Compile a restricted C header into a target-specific declaration-only artifact.
@@ -328,12 +364,29 @@ pub(crate) fn refresh_ctfe(artifact: &mut Artifact, bytes: &[u8]) -> Result<(), 
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    replace(path, bytes, Durability::Persistent)
+}
+
+enum Durability {
+    Persistent,
+    Cache,
+}
+
+fn replace(path: &Path, bytes: &[u8], durability: Durability) -> Result<(), String> {
     let root = path.parent().ok_or("Artifact has no parent")?;
-    fs::create_dir_all(root).map_err(|e| e.to_string())?;
-    let mut file = tempfile::NamedTempFile::new_in(root).map_err(|e| e.to_string())?;
-    file.write_all(bytes)
-        .and_then(|_| file.as_file().sync_all())
-        .map_err(|e| e.to_string())?;
+    let mut file = tempfile::NamedTempFile::new_in(root)
+        .or_else(|error| {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                return Err(error);
+            }
+            fs::create_dir_all(root)?;
+            tempfile::NamedTempFile::new_in(root)
+        })
+        .map_err(|error| error.to_string())?;
+    file.write_all(bytes).map_err(|e| e.to_string())?;
+    if matches!(durability, Durability::Persistent) {
+        file.as_file().sync_all().map_err(|e| e.to_string())?;
+    }
     file.persist(path).map_err(|e| e.to_string())?;
     Ok(())
 }

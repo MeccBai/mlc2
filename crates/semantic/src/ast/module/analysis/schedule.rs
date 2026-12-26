@@ -6,9 +6,10 @@ pub(super) fn run(
     jobs: Vec<(usize, Job)>,
     owners: &mut [&mut AbstractSyntaxTree],
     package: &mut PackageSymbolTable,
+    mut publish: Option<&mut (dyn FnMut(&mut PackageSymbolTable) + Send)>,
 ) {
     let executor = crate::constant_eval::executor();
-    let results = mlc_instance::parallel(
+    let results = mlc_instance::parallel_with(
         &jobs,
         package,
         || crate::constant_eval::install_optional(executor.clone()),
@@ -17,6 +18,9 @@ pub(super) fn run(
             let body = job.clone().analyze(&mut local, view);
             (*owner, local, body)
         },
+        publish
+            .as_mut()
+            .map(|f| &mut **f as &mut (dyn FnMut(&mut PackageSymbolTable) + Send)),
     );
     if let Some(results) = results {
         for (owner, local, body) in results {
@@ -25,6 +29,9 @@ pub(super) fn run(
             ast.body.push(body);
         }
     } else {
+        if let Some(publish) = publish {
+            publish(package);
+        }
         for (owner, job) in jobs {
             let ast = &mut owners[owner];
             if !ast.config.is_poisoned() {

@@ -33,7 +33,11 @@ impl Job {
     }
 }
 
-pub(super) fn parse(package: &mut PackageSymbolTable, modules: &mut [&mut AbstractSyntaxTree]) {
+pub(super) fn parse(
+    package: &mut PackageSymbolTable,
+    modules: &mut [&mut AbstractSyntaxTree],
+    publish: Option<&mut (dyn FnMut(&mut PackageSymbolTable) + Send)>,
+) {
     let mut jobs = Vec::new();
     let mut owners = Vec::new();
     for ast in modules {
@@ -49,7 +53,7 @@ pub(super) fn parse(package: &mut PackageSymbolTable, modules: &mut [&mut Abstra
         prepare_jobs(&mut ast.config, package, pending, owner, &mut jobs);
         owners.push(&mut **ast);
     }
-    schedule::run(jobs, &mut owners, package);
+    schedule::run(jobs, &mut owners, package, publish);
     for ast in owners {
         if !ast.config.is_poisoned() {
             finish(&mut ast.config, package, &mut ast.body);

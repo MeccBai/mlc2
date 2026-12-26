@@ -7,20 +7,25 @@ use std::{collections::BTreeMap, fs};
 
 pub(super) fn run(
     target: &Target,
-    dependencies: &[&Artifact],
+    dependencies: &[&Dependency],
     options: &BuildOptions,
+    directories: &directories::Directories,
+    io: Option<&io::Gate>,
     compile: impl FnOnce(CompileRequest<'_>) -> Result<CompileOutput, String>,
+    publish: impl FnOnce(Dependency),
 ) -> Result<NodeResult, String> {
+    let release = |manifest: &Manifest| -> Result<(), String> {
+        publish(Dependency {
+            module_name: manifest.config.module_name.clone(),
+            hash: manifest.dependency_hash()?,
+        });
+        Ok(())
+    };
     let mut timing = crate::timing::Timer::new(&target.module_name);
     let hashes: BTreeMap<String, DependencyHash> = dependencies
         .iter()
-        .map(|artifact| {
-            Ok((
-                artifact.manifest.config.module_name.clone(),
-                artifact.manifest.dependency_hash()?,
-            ))
-        })
-        .collect::<Result<_, String>>()?;
+        .map(|dep| (dep.module_name.clone(), dep.hash.clone()))
+        .collect();
     if let TargetInput::Declaration(artifact) = &target.input {
         if artifact.manifest.config.object == ObjectMode::Source
             && artifact.manifest.config.dependencies != hashes
@@ -34,6 +39,7 @@ pub(super) fn run(
         {
             return Err("Prebuilt object target does not match build target".into());
         }
+        release(&artifact.manifest)?;
         timing.mark("declaration");
         return Ok(NodeResult::Declaration((**artifact).clone()));
     }
@@ -77,11 +83,14 @@ pub(super) fn run(
                 && artifact.manifest.config.object == ObjectMode::Source
                 && artifact.manifest.config.source_file == target.file.to_string_lossy()
             {
-                if let Some(bytes) = ctfe.as_deref()
-                    && artifacts::refresh_ctfe(&mut artifact, bytes).is_err()
-                {
-                    continue;
+                if let Some(bytes) = ctfe.as_deref() {
+                    let _permit = io.map(io::Gate::acquire);
+                    if artifacts::refresh_ctfe(&mut artifact, bytes).is_err() {
+                        continue;
+                    }
                 }
+                release(&artifact.manifest)?;
+                let _permit = io.map(io::Gate::acquire);
                 super::documentation::publish(target, &artifact.path)?;
                 timing.mark("cached");
                 return Ok(NodeResult::Cached(artifact));
@@ -89,12 +98,9 @@ pub(super) fn run(
         }
     }
     timing.mark("lookup");
-    let (stem, warnings) = super::storage::writable_stem(&stems)?;
-    let paths = ArtifactPaths::new(&stem, &options.target);
-    let inputs: Vec<_> = dependencies.iter().copied().cloned().collect();
     let compiled = compile(CompileRequest {
         target,
-        dependencies: &inputs,
+        dependencies,
         options,
     })?;
     if compiled.global_init.is_some() && compiled.ir.is_none() {
@@ -121,31 +127,29 @@ pub(super) fn run(
     manifest.config.ctfe_hash = ctfe_hash;
     manifest.config.build_key = build_key;
     manifest.config.target = options.target.clone();
+    // The dependency fingerprint excludes object paths, hashes and CTFE sidecars.
+    release(&manifest)?;
     timing.mark("metadata");
-    let object = if let Some(ir) = compiled.ir {
-        let root = paths.object.parent().ok_or("Object has no parent")?;
-        fs::create_dir_all(root).map_err(|e| e.to_string())?;
-        // The LLVM machine is created and destroyed on this worker, never shared.
-        let path = tempfile::NamedTempFile::new_in(root)
-            .map_err(|e| e.to_string())?
-            .into_temp_path();
-        crate::llvm::IrCompiler::with_optimization(&options.target, optimize)
-            .map_err(|e| e.to_string())?
-            .emit_target(ir, &path, mode)
-            .map_err(|e| e.to_string())?;
-        Some(fs::read(&path).map_err(|e| e.to_string())?)
-    } else {
-        None
-    };
+    let object = compiled
+        .ir
+        .map(|ir| crate::llvm::emit_cached_object(&options.target, ir, mode))
+        .transpose()
+        .map_err(|e| e.to_string())?;
     timing.mark("emit");
+    let _permit = io.map(io::Gate::acquire);
+    if io.is_some() {
+        timing.mark("io_wait");
+    }
+    let (stem, warnings) = directories.select(&stems)?;
     let mut artifact = super::storage::publish(
         &stems,
-        &stem,
+        stem,
         manifest,
         templates,
         object.as_deref(),
         ctfe.as_deref(),
         &options.target,
+        text,
     )?;
     super::documentation::publish(target, &artifact.path)?;
     artifact.warnings.splice(0..0, warnings);

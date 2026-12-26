@@ -15,6 +15,7 @@ mod enum_tests;
 #[cfg(test)]
 mod examples_tests;
 mod expansion;
+mod frontier;
 mod incremental;
 mod names;
 mod output;
@@ -110,7 +111,7 @@ pub fn generate_with_module_configs(
             .target_layout(),
     };
     let mut package = PackageSymbolTable::new();
-    let mut asts = vec![];
+    let mut completed = 0;
     use mlc_builder::frontend::{Mode, Pipeline};
     // An inert graph's input digest already covers every declaration. A
     // downstream module may still need its body if an upstream summary changes.
@@ -140,12 +141,15 @@ pub fn generate_with_module_configs(
     let _constant_executor = mlc_semantic::constant_eval::install(executor.clone());
     timing.mark("ctfe_setup");
     let mut pipeline = Pipeline::new(plan, target_layout, Mode::Compile);
-    for id in &plan.order {
-        let target = &plan.targets[id.0];
-        let module = parsed_modules.remove(&id.0).unwrap();
-        if !inert {
-            session.expanded(id.0, &module)?;
+    if !inert {
+        for id in &plan.order {
+            session.expanded(id.0, &parsed_modules[&id.0])?;
         }
+        session.invalidate_ctfe();
+    }
+    let publisher = Pipeline::new(plan, target_layout, Mode::Compile);
+    let export = |package: &mut PackageSymbolTable, id: mlc_builder::plan::TargetIndex, module| {
+        let target = &plan.targets[id.0];
         let codegen = module_configs.get(&id.0).copied().unwrap_or(codegen);
         let file = match &target.input {
             TargetInput::Declaration(manifest)
@@ -155,77 +159,104 @@ pub fn generate_with_module_configs(
             }
             _ => target.file.to_string_lossy().into_owned(),
         };
-        let ast = pipeline.export(
-            &mut package,
-            *id,
-            module,
-            file,
-            codegen.optimized,
-            |config| {
-                config.set_statement_locations(codegen.debug_info);
-                if codegen.debug_info && !matches!(target.input, TargetInput::Source { .. }) {
-                    if let TargetInput::Declaration(artifact) = &target.input
-                        && let Some(text) = &artifact.source_text
-                    {
-                        config.set_source_lines(mlc_syntax::lexer::LineTable::new(text));
-                    } else if let Ok(text) = std::fs::read_to_string(config.current_file()) {
-                        config.set_source_lines(mlc_syntax::lexer::LineTable::new(&text));
-                    }
+        publisher.export(package, id, module, file, codegen.optimized, |config| {
+            config.set_statement_locations(codegen.debug_info);
+            if codegen.debug_info && !matches!(target.input, TargetInput::Source { .. }) {
+                if let TargetInput::Declaration(artifact) = &target.input
+                    && let Some(text) = &artifact.source_text
+                {
+                    config.set_source_lines(mlc_syntax::lexer::LineTable::new(text));
+                } else if let Ok(text) = std::fs::read_to_string(config.current_file()) {
+                    config.set_source_lines(mlc_syntax::lexer::LineTable::new(&text));
                 }
-            },
-        );
-        if let Err(mut error) = checked(&ast, plan.strict_for(id.0)) {
-            if let Some(macro_error) = macro_error {
-                error.diagnostics.insert(0, Diagnostic::error(macro_error));
             }
-            return Err(error);
-        }
-        asts.push((*id, ast));
-    }
-    if let Some(error) = macro_error {
-        return Err(error.into());
-    }
-    if !inert {
-        session.invalidate_ctfe();
+        })
+    };
+    let mut frontier = frontier::Frontier::new(plan, rayon::current_num_threads().max(2) * 2);
+    let mut modules: Vec<_> = (0..plan.targets.len()).map(|_| None).collect();
+    let mut published = Vec::new();
+    for &id in frontier.reserve(&plan.order, 0) {
+        let ast = export(&mut package, id, parsed_modules.remove(&id.0).unwrap());
+        published.push((id, ast));
     }
     timing.mark("export");
-    // plan.order is already topological. Reuse its dense IDs to group ready
-    // modules in one pass without rebuilding the graph or cloning any AST.
-    let mut depth = vec![0; plan.targets.len()];
-    let mut waves = Vec::new();
-    for (id, ast) in &mut asts {
-        let level = plan.targets[id.0]
-            .requires
-            .iter()
-            .map(|dep| depth[dep.0] + 1)
-            .max()
-            .unwrap_or(0);
-        depth[id.0] = level;
-        if level == waves.len() {
-            waves.push(Vec::new());
+    while completed < plan.order.len() {
+        for (id, ast) in published.drain(..) {
+            if let Err(mut error) = checked(&ast, plan.strict_for(id.0)) {
+                if let Some(macro_error) = macro_error {
+                    error.diagnostics.insert(0, Diagnostic::error(macro_error));
+                }
+                return Err(error);
+            }
+            modules[id.0] = Some(ast);
+            frontier.publish(id);
         }
-        waves[level].push((*id, ast));
-    }
-    for wave in waves {
-        let mut ready = Vec::with_capacity(wave.len());
-        for (id, ast) in wave {
+        if let Some(error) = macro_error {
+            return Err(error.into());
+        }
+        let mut current = Vec::new();
+        frontier.require_ready();
+        while let Some(id) = frontier.pop_ready() {
+            let ast = modules[id.0].take().unwrap();
             if matches!(plan.targets[id.0].input, TargetInput::Source { .. }) {
                 session.refresh_imports(plan, id.0);
                 if !session.analyze(id.0) && !ast.has_globals() {
                     session.restore_summary(&mut package, id.0);
                     session.replay(plan, id.0)?;
+                    modules[id.0] = Some(ast);
+                    completed += 1;
+                    frontier.complete(id);
                     continue;
                 }
                 #[cfg(test)]
                 incremental::ANALYZED.with_borrow_mut(|ids| ids.push(id.0));
             }
-            ready.push(ast);
+            current.push((id, ast));
         }
-        if ready.is_empty() {
-            continue;
+        let ids = frontier.reserve(&plan.order, completed + current.len());
+        let mut ready = current.iter_mut().map(|(_, ast)| ast).collect::<Vec<_>>();
+        if !ids.is_empty() {
+            let mut replay_error = None;
+            let mut publish = |view: &mut PackageSymbolTable| {
+                // Only a failed parallel commit calls us twice. Rebuild the
+                // consumed syntax from immutable plan inputs on that cold path.
+                if !published.is_empty() {
+                    published.clear();
+                    let restored = Pipeline::load(plan, triplet).and_then(|mut modules| {
+                        if !inert {
+                            expansion::expand(plan, &mut modules, None, &[])?;
+                        }
+                        Ok(modules)
+                    });
+                    match restored {
+                        Ok(mut modules) => {
+                            for id in ids {
+                                parsed_modules.insert(id.0, modules.remove(&id.0).unwrap());
+                            }
+                        }
+                        Err(error) => {
+                            replay_error = Some(error);
+                            return;
+                        }
+                    }
+                }
+                for &id in ids {
+                    let ast = export(view, id, parsed_modules.remove(&id.0).unwrap());
+                    let failed = ast.config.is_poisoned();
+                    published.push((id, ast));
+                    if failed {
+                        break;
+                    }
+                }
+            };
+            pipeline.analyze_pipelined(&mut package, &mut ready, Some(&mut publish))?;
+            if let Some(error) = replay_error {
+                return Err(error);
+            }
+        } else if !ready.is_empty() {
+            pipeline.analyze_modules(&mut package, &mut ready)?;
         }
-        pipeline.analyze_modules(&mut package, &mut ready)?;
-        // Publish summaries before evaluating the next wave's cache keys.
+        // Publish summaries before evaluating the consumers' cache keys.
         for ast in ready {
             let file = ast.config.file_id();
             let id = file.target_index();
@@ -234,7 +265,17 @@ pub fn generate_with_module_configs(
                 session.record_summary(id, artifacts::InterfaceSummary::extract(&package, file)?);
             }
         }
+        completed += current.len();
+        for (id, ast) in current {
+            modules[id.0] = Some(ast);
+            frontier.complete(id);
+        }
     }
+    let asts = plan
+        .order
+        .iter()
+        .map(|&id| (id, modules[id.0].take().unwrap()))
+        .collect();
     let instances = pipeline.finish(&mut package)?;
     timing.mark("analysis");
     names::qualify(&mut package, plan, embedded_compiler.is_some())?;

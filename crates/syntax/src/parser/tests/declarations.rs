@@ -99,6 +99,24 @@ fn associated_signature_positions() {
 }
 
 #[test]
+fn stream_imports_at_semicolons_before_later_lexical_errors() {
+    let mut imports = vec![];
+    let source = r#"import a::b; export import c;
+        #[os(linux)]# import unix;
+        func test() { import nested; }
+        // import ignored;
+        import bad::; import incomplete &"#;
+    assert!(tokenize_imports(source, |i| imports.push(i)).is_err());
+    assert_eq!(
+        imports,
+        vec![
+            crate::ImportModule::new(vec!["a".into(), "b".into()], false),
+            crate::ImportModule::new(vec!["c".into()], true),
+        ]
+    );
+}
+
+#[test]
 fn parses_import() {
     assert_eq!(parse_ok("import std::io;").len(), 1);
 }

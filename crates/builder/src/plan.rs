@@ -181,6 +181,8 @@ impl BuildPlan {
             .build_root
             .join(".syntax")
             .join(crate::artifacts::FORMAT_VERSION.to_string());
+        // All syntax entries in this scan share the same publication directory.
+        std::fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
         scan::discover(entry, &paths.imports, Some(paths), Some(&root), resolved)
     }
 }

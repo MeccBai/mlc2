@@ -6,5 +6,5 @@ pub mod signature;
 mod tables;
 
 pub use instances::{Request, Workers};
-pub use schedule::{Batch, parallel, parallelism};
+pub use schedule::{Batch, parallel, parallel_with, parallelism};
 pub use tables::{InstanceRequest, InstanceTable, InstanceWorkers};

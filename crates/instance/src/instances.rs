@@ -13,12 +13,12 @@ pub struct Workers<K, V> {
     active: Active<K, V>,
     retry: Arc<AtomicBool>,
 }
-pub enum Request<K: Clone + Eq + Hash, V> {
+pub enum Request<K, V> {
     Build(Option<Lease<K, V>>),
     Use(V),
     Failed,
 }
-impl<K: Clone + Eq + Hash, V: Clone> Workers<K, V> {
+impl<K: Eq + Hash, V: Clone> Workers<K, V> {
     pub fn new(checkpoint: usize) -> Self {
         Self {
             checkpoint,

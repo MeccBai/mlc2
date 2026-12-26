@@ -1,5 +1,5 @@
 //! Shared semantic stages. Each client chooses its module order, diagnostics
-//! and cache policy. All exports must precede body analysis.
+//! and cache policy. Publish dependency signatures before analyzing consumers.
 use crate::elir;
 #[cfg(test)]
 mod tests;
@@ -155,6 +155,15 @@ impl<'a> Pipeline<'a> {
         package: &mut PackageSymbolTable,
         modules: &mut [&mut AbstractSyntaxTree],
     ) -> Result<(), Report> {
+        self.analyze_pipelined(package, modules, None)
+    }
+
+    pub fn analyze_pipelined(
+        &mut self,
+        package: &mut PackageSymbolTable,
+        modules: &mut [&mut AbstractSyntaxTree],
+        publish: Option<&mut (dyn FnMut(&mut PackageSymbolTable) + Send)>,
+    ) -> Result<(), Report> {
         let mut sources = Vec::with_capacity(modules.len());
         let mut globals = Vec::new();
         for ast in modules {
@@ -175,11 +184,12 @@ impl<'a> Pipeline<'a> {
                 }
             }
         }
-        if sources.is_empty() && globals.is_empty() {
-            return Ok(());
-        }
-        if !sources.is_empty() {
+        if let Some(publish) = publish {
+            AbstractSyntaxTree::analysis_pipelined(package, &mut sources, publish);
+        } else if !sources.is_empty() {
             AbstractSyntaxTree::analysis_batch(package, &mut sources);
+        } else if globals.is_empty() {
+            return Ok(());
         }
         // The caller reports semantic errors from the source AST. Do not
         // resolve partially completed instance identities for a failed batch.

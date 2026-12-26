@@ -22,6 +22,9 @@ path = "src/lsp_main.rs"
 
 
 
+[features]
+bench-single-cgu = []
+
 [workspace]
 members = [
     ".",

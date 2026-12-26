@@ -75,7 +75,13 @@ fn lookup(
     }
     result.map_err(|err| match err {
         LookupError::Unknown => {
-            config.submit_error(CompileError::Resolve(ResolveError::UnknownInterface), span);
+            let error = match site {
+                Site::Member { on_self } => crate::ast::symbols::resolver::missing_method(
+                    config, symbols, owner, name, on_self,
+                ),
+                _ => ResolveError::UnknownInterface,
+            };
+            config.submit_error(CompileError::Resolve(error), span);
             ElirError { span }
         }
         LookupError::Inaccessible => illegal(config, IllegalUseError::MemberAccessViolation, span),

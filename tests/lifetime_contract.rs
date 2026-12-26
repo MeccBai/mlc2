@@ -34,7 +34,7 @@ fn nested_output_slots() {
         }
     }
 }
-const BAD: &str = "return lifetime contract";
+const BAD: &str = "return source contract";
 #[test]
 fn contracts() {
     check(

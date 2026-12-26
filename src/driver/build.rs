@@ -1,4 +1,5 @@
 mod cgu;
+mod grouping;
 use super::{Progress, cache, frontend, ir_dump, link, packages, valid_target_name};
 use crate::cli::{Cli, Commands};
 use colored::Colorize;
@@ -6,7 +7,7 @@ use mlc_builder::{
     config::GlobalConfig,
     paths::PathResolver,
     plan::BuildPlan,
-    project::TargetKind,
+    project::{BuildMode, TargetKind},
     schedule::{self, BuildOptions, CompileOutput},
 };
 use mlc_diagnostic::Report;
@@ -159,7 +160,13 @@ pub(super) fn prepared(
     } else {
         (String::new(), false, Vec::new())
     };
-    let deps = if reusable
+    let grouping = grouping::configured()?;
+    let grouped = grouping.is_some();
+    if grouped && (!linking || kind != TargetKind::Bin || debug) {
+        return Err("CGU benchmark requires a non-debug executable".into());
+    }
+    let deps = if !grouped
+        && reusable
         && paths.drivers.is_empty()
         && !cli.ctfe_out
         && cli.package_identity.is_none()
@@ -182,7 +189,7 @@ pub(super) fn prepared(
         None
     };
     timing.mark("deps_check");
-    let mut plan = if matches!(cli.command, Commands::Ll { .. }) {
+    let mut plan = if grouped || matches!(cli.command, Commands::Ll { .. }) {
         BuildPlan::discover_with_paths(entry, &paths)?
     } else {
         BuildPlan::discover_incremental(entry, &paths, deps.as_ref().map(|d| &d.resolved))?
@@ -224,7 +231,7 @@ pub(super) fn prepared(
         paths.ctfe_max_time,
         paths.safe(),
         cli.ctfe_out,
-        (!matches!(cli.command, Commands::Ll { .. }) && !cli.ctfe_out)
+        (!grouped && !matches!(cli.command, Commands::Ll { .. }) && !cli.ctfe_out)
             .then_some(paths.output.as_path()),
         None,
     )?;
@@ -252,6 +259,57 @@ pub(super) fn prepared(
         return Ok(None);
     }
     timing.mark("frontend");
+    if let Some(target_bytes) = grouping {
+        if plan
+            .targets
+            .iter()
+            .any(|t| !matches!(t.input, mlc_builder::plan::TargetInput::Source { .. }))
+            || !generated.ctfe.is_empty()
+        {
+            return Err("CGU benchmark requires a source-only graph without CTFE".into());
+        }
+        std::fs::create_dir_all(&output).map_err(|e| e.to_string())?;
+        let dir = tempfile::tempdir_in(&output).map_err(|e| e.to_string())?;
+        let inputs = generated
+            .modules
+            .into_iter()
+            .map(|(id, ir)| (plan.targets[id].file.clone(), ir))
+            .chain(
+                generated
+                    .supplement
+                    .map(|ir| (plan.targets[plan.entry.0].file.clone(), ir)),
+            );
+        let groups = grouping::partition(inputs, target_bytes);
+        timing.mark("partition");
+        let objects = groups
+            .into_par_iter()
+            .enumerate()
+            .map(|(index, group)| {
+                let path = dir
+                    .path()
+                    .join(format!("combined-{index}"))
+                    .with_extension(mlc_manifest::object_extension(&paths.triplet));
+                mlc_builder::llvm::IrCompiler::with_optimization(&paths.triplet, optimized)
+                    .and_then(|compiler| compiler.emit_combined(group, &path, mode))
+                    .map_err(|e| e.to_string())?;
+                Ok::<_, String>(path)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        timing.mark("combined_object");
+        link::link(
+            cli,
+            &objects,
+            &artifact,
+            kind,
+            &paths.triplet,
+            mode,
+            &objects.iter().map(|p| (p.as_path(), mode)).collect(),
+        )?;
+        timing.mark("link");
+        progress.clear();
+        announce(cli, progress, &artifact);
+        return Ok(Some(artifact));
+    }
     for (id, path) in generated.ctfe {
         // Setup visits every source as an entry. Only that visit owns its
         // published host object, independent of macros expanded by consumers.
@@ -324,6 +382,14 @@ pub(super) fn prepared(
         module_fingerprints,
         workers: rayon::current_num_threads(),
     };
+    // The scheduler consumes options. Retain only differing source modes
+    // for distinguishing native objects from Release bitcode after LTO.
+    let overrides: HashMap<_, _> = options
+        .module_options
+        .iter()
+        .filter(|(_, options)| mode == BuildMode::Release && options.mode != mode)
+        .map(|(module, options)| (module.clone(), options.mode))
+        .collect();
     let pending = deps.map(|deps| {
         let graph = deps.capture(&plan);
         (deps, graph)
@@ -454,7 +520,12 @@ pub(super) fn prepared(
     let link_hit = reusable && outputs.iter().all(|file| cache::matches(file, &link_key));
     timing.mark("link_hashes");
     if !link_hit {
-        link::link(cli, &objects, &artifact, kind, &paths.triplet, mode)?;
+        let known = if mode == BuildMode::Release && kind != TargetKind::Static {
+            link::release_inputs(&report.results, &overrides, supplement.as_deref())
+        } else {
+            HashMap::new()
+        };
+        link::link(cli, &objects, &artifact, kind, &paths.triplet, mode, &known)?;
         timing.mark("link");
         for file in &outputs {
             cache::record(file, &link_key)?;

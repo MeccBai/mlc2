@@ -351,19 +351,23 @@ where
         let mut completed = batch.take_completed_instances();
         completed.sort_by_cached_key(|node| node.sort_key(&batch));
         self.completed_instances.extend(completed);
-        for (id, view) in batch.package.arenas.into_files() {
+        // The coordinator can publish more files on the batch while forks
+        // analyze its original snapshot. Only those original files have deltas.
+        let previous = std::mem::replace(&mut self.package, batch.package);
+        self.imported_data = batch.imported_data;
+        for (id, mut previous_file) in previous.arenas.into_files() {
             let file = self.file_mut(id).unwrap();
-            file.functions = view.functions;
-            file.interfaces = view.interfaces;
-            file.types = view.types;
-            file.generics.parameters = view.generics.parameters;
-            file.generics.units = view.generics.units;
             file.functions.end_workers();
             file.interfaces.end_workers();
             file.types.end_workers();
             file.generics.parameters.end_workers();
             file.generics.units.end_workers();
-            file.instances.commit(view.instances);
+            // Worker snapshots omit previously generated bodies and initializers.
+            previous_file
+                .instances
+                .commit(std::mem::take(&mut file.instances));
+            file.instances = previous_file.instances;
+            file.global_initializers = previous_file.global_initializers;
         }
         true
     }

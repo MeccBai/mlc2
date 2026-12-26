@@ -1,10 +1,9 @@
-//! One owner per instance. All mutually dependent workers must use the same
-//! table, since its wait graph is scoped to one compilation.
+//! One owner per instance. Mutually dependent workers share a wait graph.
 use std::{
-    collections::HashMap,
+    collections::{HashMap, hash_map::Entry},
     hash::Hash,
     marker::PhantomData,
-    sync::{Arc, Condvar, Mutex, MutexGuard},
+    sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock},
     thread::{self, ThreadId},
 };
 
@@ -17,24 +16,68 @@ impl<K, V> std::fmt::Debug for Active<K, V> {
 }
 
 struct Shared<K, V> {
-    state: Mutex<State<K, V>>,
+    // Append only for the entire round. Arc is the stable slot handle, even
+    // when the key directory grows. Never acquire both locks together.
+    slots: Mutex<HashMap<K, Arc<Slot<V>>>>,
+    waiting: Mutex<HashMap<ThreadId, Wait<V>>>,
+}
+
+struct Slot<V> {
+    owner: ThreadId,
+    signature: OnceLock<V>,
+    outcome: OnceLock<Result<V, ()>>,
     changed: Condvar,
 }
 
-struct State<K, V> {
-    slots: HashMap<K, Slot<V>>,
-    // Track keys, not just thread IDs. A completed key breaks the edge
-    // immediately, even before the waiter reacquires the mutex.
-    waiting: HashMap<ThreadId, K>,
+#[derive(Clone, Copy)]
+enum Need {
+    Signature,
+    Body,
 }
 
-enum Slot<V> {
-    Building(ThreadId, Option<V>),
-    Ready(V),
-    Failed,
+struct Wait<V> {
+    slot: Arc<Slot<V>>,
+    need: Need,
 }
 
-pub enum Claim<K: Clone + Eq + Hash, V> {
+impl<V> Slot<V> {
+    fn new(owner: ThreadId) -> Self {
+        Self {
+            owner,
+            signature: OnceLock::new(),
+            outcome: OnceLock::new(),
+            changed: Condvar::new(),
+        }
+    }
+
+    // Terminal failure supersedes any earlier provisional signature.
+    fn read<K>(&self, need: Need) -> Option<Claim<K, V>>
+    where
+        V: Clone,
+    {
+        match self.outcome.get() {
+            Some(Ok(value)) => Some(Claim::Ready(value.clone())),
+            Some(Err(())) => Some(Claim::Failed),
+            None if matches!(need, Need::Signature) => self
+                .signature
+                .get()
+                .cloned()
+                .map(|v| Claim::Recursive(Some(v))),
+            None => None,
+        }
+    }
+}
+
+impl<V> Wait<V> {
+    // A publication cuts this edge immediately, before the worker wakes up.
+    fn blocked_on(&self) -> Option<ThreadId> {
+        let ready = self.slot.outcome.get().is_some()
+            || (matches!(self.need, Need::Signature) && self.slot.signature.get().is_some());
+        (!ready).then_some(self.slot.owner)
+    }
+}
+
+pub enum Claim<K, V> {
     Owner(Lease<K, V>),
     Ready(V),
     /// A recursive edge may use the signature, never the unfinished body.
@@ -43,9 +86,9 @@ pub enum Claim<K: Clone + Eq + Hash, V> {
 }
 
 #[must_use = "dropping the lease fails the instance and wakes its dependents"]
-pub struct Lease<K: Clone + Eq + Hash, V> {
+pub struct Lease<K, V> {
     active: Active<K, V>,
-    key: Option<K>,
+    slot: Arc<Slot<V>>,
     // Ownership must stay on the thread registered in the wait graph.
     thread_bound: PhantomData<MutexGuard<'static, ()>>,
 }
@@ -53,11 +96,8 @@ pub struct Lease<K: Clone + Eq + Hash, V> {
 impl<K, V> Default for Active<K, V> {
     fn default() -> Self {
         Self(Arc::new(Shared {
-            state: Mutex::new(State {
-                slots: HashMap::new(),
-                waiting: HashMap::new(),
-            }),
-            changed: Condvar::new(),
+            slots: Mutex::default(),
+            waiting: Mutex::default(),
         }))
     }
 }
@@ -68,96 +108,144 @@ impl<K, V> Clone for Active<K, V> {
     }
 }
 
-impl<K: Clone + Eq + Hash, V: Clone> Active<K, V> {
+impl<K: Eq + Hash, V: Clone> Active<K, V> {
     pub fn claim(&self, key: K) -> Claim<K, V> {
-        self.acquire(key, false)
+        self.acquire(key, Need::Body)
     }
 
     /// ELIR callers only need a stable signature. CTFE jobs require completion.
     pub(crate) fn signature(&self, key: K) -> Claim<K, V> {
-        self.acquire(key, true)
+        self.acquire(key, Need::Signature)
     }
 
-    fn acquire(&self, key: K, signature: bool) -> Claim<K, V> {
+    fn acquire(&self, key: K, need: Need) -> Claim<K, V> {
         let me = thread::current().id();
-        let mut state = self.0.state.lock().unwrap();
-        loop {
-            match state.slots.get(&key) {
-                None => {
-                    state.slots.insert(key.clone(), Slot::Building(me, None));
-                    return Claim::Owner(Lease {
-                        active: self.clone(),
-                        key: Some(key),
-                        thread_bound: PhantomData,
-                    });
-                }
-                Some(Slot::Ready(value)) => return Claim::Ready(value.clone()),
-                Some(Slot::Failed) => return Claim::Failed,
-                Some(Slot::Building(_, Some(id))) if signature => {
-                    return Claim::Recursive(Some(id.clone()));
-                }
-                Some(Slot::Building(owner, identity)) => {
-                    let mut cursor = *owner;
-                    while cursor != me {
-                        let Some(Slot::Building(next, _)) =
-                            state.waiting.get(&cursor).and_then(|k| state.slots.get(k))
-                        else {
-                            break;
-                        };
-                        cursor = *next;
-                    }
-                    if cursor == me {
-                        return Claim::Recursive(identity.clone());
-                    }
-                    state.waiting.insert(me, key.clone());
-                    state = self.0.changed.wait(state).unwrap();
-                    state.waiting.remove(&me);
-                }
+        let slot = match self.0.slots.lock().unwrap().entry(key) {
+            Entry::Vacant(entry) => {
+                return Claim::Owner(Lease {
+                    active: self.clone(),
+                    slot: entry.insert(Arc::new(Slot::new(me))).clone(),
+                    thread_bound: PhantomData,
+                });
             }
-        }
-    }
-}
-
-impl<K: Clone + Eq + Hash, V> Lease<K, V> {
-    pub fn publish(&self, value: V) {
-        let mut state = self.active.0.state.lock().unwrap();
-        let Some(Slot::Building(_, identity)) = state.slots.get_mut(self.key.as_ref().unwrap())
-        else {
-            unreachable!()
+            Entry::Occupied(entry) => entry.get().clone(),
         };
-        *identity = Some(value);
-        self.active.0.changed.notify_all();
-    }
-
-    pub fn complete(mut self, value: V) {
-        self.finish(Slot::Ready(value));
-    }
-
-    fn finish(&mut self, result: Slot<V>) {
-        if let Some(key) = self.key.take() {
-            let previous = self
-                .active
-                .0
-                .state
-                .lock()
-                .unwrap()
-                .slots
-                .insert(key, result);
-            self.active.0.changed.notify_all();
-            drop(previous);
+        if let Some(claim) = slot.read(need) {
+            return claim;
+        }
+        let mut graph = self.0.waiting.lock().unwrap();
+        loop {
+            if let Some(claim) = slot.read(need) {
+                return claim;
+            }
+            let mut cursor = slot.owner;
+            while cursor != me {
+                let Some(next) = graph.get(&cursor).and_then(Wait::blocked_on) else {
+                    break;
+                };
+                cursor = next;
+            }
+            if cursor == me {
+                return Claim::Recursive(slot.signature.get().cloned());
+            }
+            graph.insert(
+                me,
+                Wait {
+                    slot: slot.clone(),
+                    need,
+                },
+            );
+            graph = slot.changed.wait(graph).unwrap();
+            graph.remove(&me);
         }
     }
 }
 
-impl<K: Clone + Eq + Hash, V> Drop for Lease<K, V> {
+impl<K, V> Lease<K, V> {
+    pub fn publish(&self, value: V) {
+        assert!(
+            self.slot.signature.set(value).is_ok(),
+            "instance signature published twice"
+        );
+        self.wake();
+    }
+
+    pub fn complete(self, value: V) {
+        assert!(self.slot.outcome.set(Ok(value)).is_ok());
+        self.wake();
+    }
+
+    fn wake(&self) {
+        // Synchronize with registration so a worker between read and wait
+        // cannot miss this notification. Readers of a ready slot never lock.
+        let _graph = self.active.0.waiting.lock().unwrap();
+        self.slot.changed.notify_all();
+    }
+}
+
+impl<K, V> Drop for Lease<K, V> {
     fn drop(&mut self) {
-        self.finish(Slot::Failed);
+        if self.slot.outcome.set(Err(())).is_ok() {
+            self.wake();
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stable_slot_survives_growth_and_reads_without_either_lock() {
+        let table = Active::default();
+        let Claim::Owner(owner) = table.claim(0) else {
+            panic!()
+        };
+        let slot = owner.slot.clone();
+        owner.publish(42);
+        for key in 1..512 {
+            let Claim::Owner(other) = table.claim(key) else {
+                panic!()
+            };
+            other.complete(key);
+        }
+        {
+            let directory = table.0.slots.lock().unwrap();
+            let _graph = table.0.waiting.lock().unwrap();
+            assert!(Arc::ptr_eq(&directory[&0], &slot));
+            assert!(matches!(
+                slot.read::<i32>(Need::Signature),
+                Some(Claim::Recursive(Some(42)))
+            ));
+            assert!(slot.read::<i32>(Need::Body).is_none());
+        }
+        owner.complete(42);
+        let _graph = table.0.waiting.lock().unwrap();
+        assert!(matches!(table.claim(0), Claim::Ready(42)));
+    }
+
+    #[test]
+    fn signature_wait_edges_expire_before_body_edges() {
+        let slot = Arc::new(Slot::new(thread::current().id()));
+        let signature = Wait {
+            slot: slot.clone(),
+            need: Need::Signature,
+        };
+        let body = Wait {
+            slot: slot.clone(),
+            need: Need::Body,
+        };
+        slot.signature.set(42).unwrap();
+        assert_eq!(signature.blocked_on(), None);
+        assert_eq!(body.blocked_on(), Some(slot.owner));
+        slot.outcome.set(Err(())).unwrap();
+        assert_eq!(body.blocked_on(), None);
+        assert!(matches!(
+            slot.read::<i32>(Need::Signature),
+            Some(Claim::Failed)
+        ));
+    }
+
     #[test]
     fn caller_observes_signature_before_body_finishes() {
         let active = Active::default();
@@ -166,7 +254,7 @@ mod tests {
         };
         thread::scope(|scope| {
             let caller = scope.spawn(|| matches!(active.signature(1), Claim::Recursive(Some(7))));
-            while active.0.state.lock().unwrap().waiting.is_empty() {
+            while active.0.waiting.lock().unwrap().is_empty() {
                 thread::yield_now();
             }
             owner.publish(7);
@@ -253,7 +341,7 @@ mod tests {
         owner.publish(42);
         thread::scope(|scope| {
             scope.spawn(|| assert!(matches!(table.claim(1), Claim::Failed)));
-            while table.0.state.lock().unwrap().waiting.is_empty() {
+            while table.0.waiting.lock().unwrap().is_empty() {
                 thread::yield_now();
             }
             assert!(

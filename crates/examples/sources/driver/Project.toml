@@ -11,12 +11,8 @@ Requires = [
     { Name = "std", Version = "Latest", Type = "Source" },
     { Name = "c_std", Version = "Latest", Type = "Source" },
     { Name = "system", Version = "Latest", Type = "Source" },
+    { Name = "names", Type = "Driver", Version = "1.0.0" },
 ]
-
-[[Project.Targets.Requires]]
-Name = "names"
-Type = "Driver"
-Version = "1.0.0"
 
 [[Project.Targets]]
 Name = "names"

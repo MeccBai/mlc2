@@ -1,6 +1,89 @@
 use super::*;
+use crate::target::{InstanceOrder, TargetSymbols};
 use mlc_core::arena::Index;
+use mlc_instance::Batch;
 use mlc_instance::signature::Template;
+
+impl InstanceOrder<Model> for FuncIndex {
+    fn sort_key(&self, _: &TargetSymbols<Model>) -> (usize, String) {
+        (self.file_id().index(), self.raw().to_string())
+    }
+}
+
+#[test]
+fn export_during_body_analysis_commits_files_and_shared_instances_together() {
+    use crate::resolution::InstanceProvider;
+    use mlc_instance::Request;
+    let mut package = TargetSymbols::<Model>::new();
+    let old = FileId::from_target(0);
+    let new = FileId::from_target(1);
+    package.register(old).unwrap();
+    let first = FuncIndex::new(old, 0);
+    let second = FuncIndex::new(old, 1);
+    let file = package.file_mut(old).unwrap();
+    file.edit().store_function(first, 7);
+    file.edit().initializers().as_mut().unwrap().push(9);
+    let mut batch = package.worker_batch();
+    let mut body = batch.fork();
+    batch.register(new).unwrap();
+    batch.set_imports(new, [old]);
+    let ty = batch
+        .file_mut(new)
+        .unwrap()
+        .types
+        .insert("view".into(), CompileType::TypePack(vec![]));
+    assert!(body.file(new).is_none());
+    assert_eq!(body.get_type(ty), &CompileType::TypePack(vec![]));
+    let key = InstanceKey {
+        template: Template::Function(first),
+        types: vec![ty],
+        constants: vec![],
+    };
+    let Request::Build(Some(lease)) = body.resolve_context(old).request_instance(&key) else {
+        panic!()
+    };
+    let instance = InstanceIndex::Function(second);
+    lease.publish(instance);
+    let file = body.file_mut(old).unwrap();
+    file.edit().register_instance(key.clone(), instance);
+    file.edit().store_function(second, 8);
+    lease.complete(instance);
+    assert!(
+        matches!(batch.resolve_context(old).request_instance(&key), Request::Use(id) if id == instance)
+    );
+    batch.join_worker(body);
+    assert!(package.commit_workers(batch));
+    assert_eq!(
+        package.file(new).unwrap().types.get(ty),
+        &CompileType::TypePack(vec![])
+    );
+    assert_eq!(
+        package.resolve_scope(new),
+        crate::ResolveScope::new(new, [old])
+    );
+    let view = package.file(old).unwrap().view();
+    assert_eq!(view.function_instance(first), Some(&7));
+    assert_eq!(view.function_instance(second), Some(&8));
+    assert_eq!(view.initializers().as_ref().unwrap(), &[9]);
+    assert_eq!(view.instance_key(&key), Some(&instance));
+}
+
+#[test]
+fn retry_discards_concurrent_exports_and_structural_types() {
+    let mut package = TargetSymbols::<Model>::new();
+    let new = FileId::from_target(0);
+    let mut batch = package.worker_batch();
+    batch.register(new).unwrap();
+    let ty = batch
+        .file_mut(new)
+        .unwrap()
+        .types
+        .insert("temporary".into(), CompileType::TypePack(vec![]));
+    batch.retry_workers();
+    assert!(!package.commit_workers(batch));
+    assert!(package.file(new).is_none());
+    assert!(!package.file(FileId::TYPES).unwrap().types.contains(ty));
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Model;

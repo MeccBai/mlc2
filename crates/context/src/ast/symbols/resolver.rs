@@ -84,6 +84,25 @@ pub fn guaranteed(
     })
 }
 
+pub fn missing_method(
+    config: &Config,
+    symbols: &dyn symbols::Resolution,
+    owner: crate::ast::TypeIndex,
+    name: &str,
+    on_self: bool,
+) -> ResolveError {
+    if let types::CompileType::Ref(r) = symbols.get_type(owner).unqualified(symbols)
+        && r.level == 1
+        && let Some((index, generic)) =
+            associated_candidate(r.base.unqualified_index(symbols), name, symbols)
+        && symbols.get_interface(index, generic).has_receiver
+        && interface_accessible(config, symbols, index, generic, on_self)
+    {
+        return ResolveError::ReferenceMethod { name: name.into() };
+    }
+    ResolveError::UnknownInterface
+}
+
 pub fn associated_candidate(
     owner_type: crate::ast::TypeIndex,
     name: &str,

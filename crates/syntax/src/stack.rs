@@ -17,6 +17,10 @@ thread_local! {
     static SOURCE: RefCell<PathBuf> = const { RefCell::new(PathBuf::new()) };
 }
 
+pub(crate) fn current_source() -> PathBuf {
+    SOURCE.with_borrow(Clone::clone)
+}
+
 pub fn with_source<T>(path: &Path, parse: impl FnOnce() -> T) -> T {
     struct Restore(PathBuf);
     impl Drop for Restore {

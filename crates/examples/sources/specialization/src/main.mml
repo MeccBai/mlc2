@@ -19,7 +19,7 @@ func main() -> i32 {
         std::tuple!(price)
     );
     val fixed_price = after(coupon.saving());
-    val sale_price = after(sale.saving(price));
+    val sale_price = after(sale.saving(price, 100));
     std::println!("{}: {}, {}: {}", label<Discount::Fixed>(),
         fixed_price, label<Discount::Percent>(), sale_price);
     return 0;
