@@ -208,6 +208,7 @@ impl BuiltinModule {
             Some((
                 TempGlobalStmt::Func(TempFunc {
                     symbol: TempFuncSymbol {
+                        writes: vec![],
                         primary: false,
                         constant: !matches!(self, Self::Mem | Self::Ctfe)
                             && !matches!(

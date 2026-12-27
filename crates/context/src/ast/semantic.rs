@@ -199,7 +199,7 @@ pub fn function_signature(
     contract: &mlc_core::SourceSummary,
     symbols: &dyn SymbolLookup,
 ) -> String {
-    let inferred;
+    let mut inferred;
     let summary = if contract.implicit() && returns.is_some_and(|ty| mlc_core::carries(ty, symbols))
     {
         inferred = mlc_core::SourceSummary::new(
@@ -212,6 +212,7 @@ pub fn function_signature(
             }),
             vec![(0, 0)],
         );
+        inferred.writes.clone_from(&contract.writes);
         &inferred
     } else {
         contract

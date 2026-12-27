@@ -36,7 +36,7 @@ Map<I, F, T>::func new(source: I, callback: F) -> Map<I, F, T> {
     return Map<I, F, T>{source, callback};
 }
 
-api Map<I, F, T>::func<I:Lazy<T>, F:CallableMut<std::meta::return_of<F, T>, T>> next($mut self) -> Option<std::meta::return_of<F, T>> {
+api Map<I, F, T>::func<I:Lazy<T>, F:CallableMut<std::meta::return_of<F, T>, T>> next($mut 'self) -> 'Option<std::meta::return_of<F, T>> {
     val item = self->source.next()?;
     return (self->callback)(item);
 }
@@ -58,7 +58,7 @@ Filter<I, F, T>::func new(source: I, predicate: F) -> Filter<I, F, T> {
     return Filter<I, F, T>{source, predicate};
 }
 
-api Filter<I, F, T>::func<I:Lazy<T>, F:CallableMut<bool, $T>> next($mut self) -> Option<T> {
+api Filter<I, F, T>::func<I:Lazy<T>, F:CallableMut<bool, $T>> next($mut 'self) -> 'Option<T> {
     while true {
         val item = self->source.next()?;
         if (self->predicate)(@item) {
@@ -84,7 +84,7 @@ Skip<I, T>::func new(source: I, count: u64) -> Skip<I, T> {
     return Skip<I, T>{source, count};
 }
 
-api Skip<I, T>::func<I:Lazy<T>> next($mut self) -> Option<T> {
+api Skip<I, T>::func<I:Lazy<T>> next($mut 'self) -> 'Option<T> {
     while self->remaining > 0 {
         self->source.next()?;
         self->remaining -= 1;
@@ -109,7 +109,7 @@ First<I, T>::func new(source: I, count: u64) -> First<I, T> {
     return First<I, T>{source, count};
 }
 
-api First<I, T>::func<I:Lazy<T>> next($mut self) -> Option<T> {
+api First<I, T>::func<I:Lazy<T>> next($mut 'self) -> 'Option<T> {
     if self->remaining == 0 {
         return None{};
     }
@@ -142,11 +142,11 @@ Group<I>::func<I:Sources> new(sources: Tuple<I>) -> Group<I> {
     return Group<I>{sources, false};
 }
 
-func<I:Lazy<T>, T> pull(source: $mut I) -> Option<T> {
+func<I:Lazy<T>, T> pull(source: $mut 'I) -> 'Option<T> {
     return source->next();
 }
 
-api Group<I>::func<I:Sources> next($mut self) -> Option<Tuple<I::Item>> {
+api Group<I>::func<I:Sources> next($mut 'self) -> 'Option<Tuple<I::Item>> {
     if self->done {
         return None{};
     }
@@ -178,7 +178,7 @@ Zip<I, J, A, B>::func new(left: I, right: J) -> Zip<I, J, A, B> {
     return Zip<I, J, A, B>{left, right, false};
 }
 
-api Zip<I, J, A, B>::func<I:Lazy<A>, J:Lazy<B>> next($mut self) -> Option<Tuple<A, B>> {
+api Zip<I, J, A, B>::func<I:Lazy<A>, J:Lazy<B>> next($mut 'self) -> 'Option<Tuple<A, B>> {
     if self->done {
         return None{};
     }

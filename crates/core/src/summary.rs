@@ -4,6 +4,7 @@ use crate::{CompileType, Lookup, Model};
 pub type Marks = Vec<(usize, u32)>;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SourceSummary {
+    pub writes: Vec<(usize, usize)>,
     pub inputs: Vec<Marks>,
     pub output: Marks,
 }
@@ -20,7 +21,11 @@ impl SourceSummary {
         while inputs.last().is_some_and(Vec::is_empty) {
             inputs.pop();
         }
-        Self { inputs, output }
+        Self {
+            inputs,
+            output,
+            writes: vec![],
+        }
     }
     pub fn implicit(&self) -> bool {
         self.inputs.is_empty() && self.output.is_empty()
@@ -32,6 +37,13 @@ impl SourceSummary {
         result: Option<M::TypeIndex>,
         types: &(impl Lookup<M> + ?Sized),
     ) -> bool {
+        if !self
+            .writes
+            .iter()
+            .all(|edge| expected.writes.contains(edge))
+        {
+            return false;
+        }
         if expected.implicit() || self == expected {
             return true;
         }
@@ -62,11 +74,22 @@ impl SourceSummary {
             })
         })
     }
-    pub fn format_input(&self, i: usize, ty: String) -> String {
-        match self.inputs.get(i) {
+    fn input(&self, i: usize, ty: String, numbered: bool) -> String {
+        let mut text = match self.inputs.get(i) {
             None => ty,
-            Some(paths) => decorate(paths, ty, false),
+            Some(paths) => decorate(paths, ty, numbered),
+        };
+        if !self.writes.is_empty() {
+            text.push_str(&mlc_syntax::parser::out::func::suffix(
+                &self.writes,
+                i,
+                numbered,
+            ));
         }
+        text
+    }
+    pub fn format_input(&self, i: usize, ty: String) -> String {
+        self.input(i, ty, false)
     }
     pub fn format_output(&self, ty: String) -> String {
         decorate(&self.output, ty, false)
@@ -74,10 +97,7 @@ impl SourceSummary {
     /// Show canonical slots without changing compact signature identities.
     pub fn numbered(&self, input: Option<usize>, ty: String) -> String {
         match input {
-            Some(i) => match self.inputs.get(i) {
-                Some(paths) => decorate(paths, ty, true),
-                None => ty,
-            },
+            Some(i) => self.input(i, ty, true),
             None => decorate(&self.output, ty, true),
         }
     }
@@ -104,16 +124,32 @@ fn decorate(paths: &Marks, mut text: String, numbered: bool) -> String {
 }
 
 pub fn carries<M: Model>(ty: M::TypeIndex, types: &(impl Lookup<M> + ?Sized)) -> bool {
-    if M::is_empty(ty) {
-        return false;
+    fn visit<M: Model>(
+        ty: M::TypeIndex,
+        types: &(impl Lookup<M> + ?Sized),
+        active: &mut Vec<M::TypeIndex>,
+    ) -> bool {
+        if M::is_empty(ty) {
+            return false;
+        }
+        match types.get_type(ty).unqualified(types) {
+            CompileType::Ref(r) if r.ownership => {
+                if active.contains(&ty) {
+                    return false;
+                }
+                active.push(ty);
+                let result = visit::<M>(r.base, types, active);
+                active.pop();
+                result
+            }
+            CompileType::Ref(_) => true,
+            CompileType::Str | CompileType::Generic(_) => true,
+            CompileType::List(l) => visit::<M>(l.element_type, types, active),
+            CompileType::Unit(u) => M::unit(u).any_field(|t| visit::<M>(t, types, active)),
+            _ => false,
+        }
     }
-    match types.get_type(ty).unqualified(types) {
-        CompileType::Ref(r) => !r.ownership,
-        CompileType::Str | CompileType::Generic(_) => true,
-        CompileType::List(l) => carries::<M>(l.element_type, types),
-        CompileType::Unit(u) => M::unit(u).any_field(|t| carries::<M>(t, types)),
-        _ => false,
-    }
+    visit::<M>(ty, types, &mut Vec::new())
 }
 
 #[cfg(test)]

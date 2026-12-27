@@ -110,6 +110,7 @@ pub(crate) fn bind_function(
         .filter(|param| param.environment)
         .count();
     let contract = super::contract::Contract::signature(
+        &prototype.writes,
         &prototype.params,
         prototype.return_type.as_ref().map(|r| &r.0),
         None,
@@ -287,6 +288,7 @@ pub(crate) fn bind_interface(
         .filter(|param| param.environment)
         .count();
     let contract = super::contract::Contract::signature(
+        &prototype.writes,
         &prototype.params,
         prototype.return_type.as_ref().map(|r| &r.0),
         prototype

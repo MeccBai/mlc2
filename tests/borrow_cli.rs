@@ -188,7 +188,10 @@ fn signature_contract_controls_incremental_and_binary_callers() {
     build(Some("return source contract"));
     fs::write(&leaf, source.replace("->'$i32", "->$i32")).unwrap();
     build(Some("return source contract"));
-    fs::write(&leaf, source).unwrap();
+    let provider_source = format!(
+        "{source} export unit Out{{pub value:$i32;}}; export func put(o:$mut Out*,v:$i32'){{o->value=v;}}"
+    );
+    fs::write(&leaf, provider_source).unwrap();
     build(None);
     let objects = root
         .join("build/objects/default")
@@ -221,6 +224,16 @@ fn signature_contract_controls_incremental_and_binary_callers() {
     build(None);
     fs::write(root.join("main.mml"), main.replace("b=2;", "a=2;")).unwrap();
     build(conflict);
+    fs::write(root.join("main.mml"), "import leaf;func main()->i32{var a=0;var o=leaf::Out{@a};anonymous{var b=1;leaf::put(@mut o,@b);}return $o.value;}").unwrap();
+    build(Some("gone out of scope"));
+}
+
+#[test]
+fn vector_keeps_written_references_live() {
+    compile(
+        "var refs=std::Vec<$i32>::new();anonymous{var b=2;refs.push(@b);}return $$refs.at(0);",
+        Some("gone out of scope"),
+    );
 }
 
 #[test]
@@ -259,6 +272,44 @@ func main()->i32 {{
     let log = String::from_utf8_lossy(&out.stderr);
     assert!(
         !out.status.success() && log.contains("Access conflicts with a live borrow"),
+        "{log}"
+    );
+}
+
+#[test]
+fn callee_cannot_install_a_short_lived_borrow_in_caller_storage() {
+    let _guard = COMPILER_LOCK.lock().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    fs::write(
+        project.path().join("main.mml"),
+        r#"
+unit Out { pub value:$i32; };
+func put(out:$mut Out, v:$i32) {
+    out->value = v;
+}
+func main() -> i32 {
+    var a = 1;
+    var o = Out{@a};
+    anonymous {
+        var b = 2;
+        put(@mut o, @b);
+    }
+    return $o.value;
+}
+"#,
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_mlc"))
+        .current_dir(project.path())
+        .env("MLC", support::library())
+        .args(["build", "main.mml"])
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success()
+            && log.contains("Cannot write a borrowed reference")
+            && log.contains("out->value = v;"),
         "{log}"
     );
 }

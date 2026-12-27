@@ -157,7 +157,7 @@ pub(super) fn parse(
             }
             if !config.is_poisoned()
                 && let Some(index) = config.semantic_index()
-                && (!symbol.contract.implicit()
+                && (!symbol.contract.writes.is_empty() || !symbol.contract.implicit()
                     || symbol
                         .ret_type
                         .is_some_and(|ty| mlc_core::carries(ty, &*symbols)))
@@ -280,7 +280,7 @@ pub(super) fn parse(
             }
             if !config.is_poisoned()
                 && let Some(index) = config.semantic_index()
-                && (!symbol.contract.implicit()
+                && (!symbol.contract.writes.is_empty() || !symbol.contract.implicit()
                     || symbol
                         .ret_type
                         .is_some_and(|ty| mlc_core::carries(ty, &*symbols)))

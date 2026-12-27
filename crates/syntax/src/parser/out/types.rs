@@ -37,6 +37,8 @@ impl TempPath {
 pub enum TempType {
     ConstArgument(Box<super::TempExpr>),
     Function {
+        #[serde(default)]
+        writes: Vec<(usize, usize)>,
         params: Vec<Spanned<TempType>>,
         returns: Option<Box<Spanned<TempType>>>,
         variadic: bool,
@@ -103,11 +105,18 @@ impl TempType {
             Self::MutableStr => "mut str".into(),
             Self::ConstStr => "const str".into(),
             Self::Function {
+                writes,
                 params,
                 returns,
                 variadic,
             } => {
-                let mut params = params.iter().map(|ty| ty.0.dump()).collect::<Vec<_>>();
+                let mut params = params
+                    .iter()
+                    .enumerate()
+                    .map(|(i, ty)| {
+                        format!("{}{}", ty.0.dump(), super::func::suffix(writes, i, false))
+                    })
+                    .collect::<Vec<_>>();
                 if *variadic {
                     params.push("...".into());
                 }

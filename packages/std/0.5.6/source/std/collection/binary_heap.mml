@@ -19,7 +19,7 @@ api BinaryHeap<T>::func peek('$self) -> 'std::utils::Option<$T> {
     return self->items.front();
 }
 
-api BinaryHeap<T>::func push($mut self, value:T) {
+api BinaryHeap<T>::func push($mut self*, value:T') {
     var index = self->items.len();
     self->items.push_back(value);
     while index != 0 {

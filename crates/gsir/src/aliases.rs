@@ -195,15 +195,15 @@ fn same_binding(a: &Type, b: &Type) -> bool {
             Function {
                 params: x,
                 returns: lhs,
-                variadic: v,
+                variadic: v, writes: left_writes,
             },
             Function {
                 params: y,
                 returns: rhs,
-                variadic: w,
+                variadic: w, writes: right_writes,
             },
         ) => {
-            v == w
+            left_writes == right_writes && v == w
                 && sequence(x, y)
                 && match (lhs, rhs) {
                     (Some(l), Some(r)) => same_binding(&l.0, &r.0),

@@ -2,6 +2,7 @@ use chumsky::{input::ValueInput, prelude::*};
 
 use crate::lexer::{TokenPack, token::Token};
 
+use super::writes::{self, Writes};
 use super::{
     FunctionDecl, Param, ParseExtra,
     out::{Span, TempFuncSymbol, TempInterface, TempInterfaceSymbol},
@@ -13,7 +14,7 @@ use super::{
 enum ParsedParam {
     Receiver {
         kind: super::out::ReceiverKind,
-        slot: Option<u32>,
+        slot: Option<(usize, u32)>,
         span: Span,
     },
     Typed(Param),
@@ -76,14 +77,28 @@ where
 
     let variadic = keyword(Token::VarList).map_with(|_, extra| ParsedParam::Variadic(extra.span()));
 
+    let stored = operator(Token::Dereference)
+        .ignore_then(keyword(Token::Mut).or_not())
+        .then(super::split::slot())
+        .then(just(TokenPack::Ident("self".to_owned())).map_with(|_, e| e.span()))
+        .map(|((mutable, id), span)| ParsedParam::Receiver {
+            kind: if mutable.is_some() {
+                super::out::ReceiverKind::Exclusive
+            } else {
+                super::out::ReceiverKind::Shared
+            },
+            slot: Some((1, id)),
+            span,
+        });
     choice((
+        stored,
         super::split::slot()
             .or_not()
             .then(receiver())
             .map(|(mark, (kind, span))| ParsedParam::Receiver {
                 kind,
                 span,
-                slot: mark,
+                slot: mark.map(|id| (0, id)),
             }),
         typed_param,
         variadic,
@@ -99,6 +114,7 @@ fn signature_parser<'tokens, I>() -> impl Parser<
         Vec<super::GenericParam>,
         super::Spanned<String>,
         Vec<ParsedParam>,
+        Writes,
         Option<super::Spanned<super::TypeExpr>>,
     ),
     ParseExtra<'tokens>,
@@ -109,10 +125,10 @@ where
     super::split::declaration_params()
         .then(spanned_ident())
         .then(parameters_and_return())
-        .map(|((generics, name), (params, ret))| (generics, name, params, ret))
+        .map(|((generics, name), (params, writes, ret))| (generics, name, params, writes, ret))
 }
 
-fn receiver_slot(params: &[ParsedParam]) -> Option<u32> {
+fn receiver_slot(params: &[ParsedParam]) -> Option<(usize, u32)> {
     match params.first() {
         Some(ParsedParam::Receiver { slot, .. }) => *slot,
         _ => None,
@@ -122,13 +138,18 @@ fn receiver_slot(params: &[ParsedParam]) -> Option<u32> {
 fn parameters_and_return<'tokens, I>() -> impl Parser<
     'tokens,
     I,
-    (Vec<ParsedParam>, Option<super::Spanned<super::TypeExpr>>),
+    (
+        Vec<ParsedParam>,
+        Writes,
+        Option<super::Spanned<super::TypeExpr>>,
+    ),
     ParseExtra<'tokens>,
 > + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
     let params = parameter_parser()
+        .then(writes::suffix())
         .separated_by(operator(Token::Comma))
         .allow_trailing()
         .collect::<Vec<_>>()
@@ -141,6 +162,29 @@ where
                 .or_not(),
         )
         .try_map(|(params, return_type), _| {
+            for (param, mark) in &params {
+                if let (ParsedParam::Variadic(_), Some((_, span))) = (param, mark) {
+                    return Err(Rich::custom(
+                        *span,
+                        "Variadic parameters cannot carry write markers",
+                    ));
+                }
+            }
+            let writes = writes::routes(params.iter().map(|(param, mark)| {
+                (
+                    *mark,
+                    match param {
+                        ParsedParam::Receiver { kind, .. } => {
+                            *kind == super::out::ReceiverKind::Exclusive
+                        }
+                        ParsedParam::Typed(p) => {
+                            p.ty.as_ref().is_some_and(|t| writes::writable(&t.0))
+                        }
+                        ParsedParam::Variadic(_) => false,
+                    },
+                )
+            }))?;
+            let params: Vec<_> = params.into_iter().map(|(p, _)| p).collect();
             if let Some(ParsedParam::Variadic(span)) = params
                 .iter()
                 .rev()
@@ -166,7 +210,7 @@ where
                 }
             }
             super::split::check_slots(
-                receiver_slot(&params),
+                receiver_slot(&params).map(|(_, id)| id),
                 params.iter().filter_map(|p| match p {
                     ParsedParam::Typed(p) => p.ty.as_ref().map(|t| &t.0),
                     _ => None,
@@ -174,7 +218,7 @@ where
                 return_type.as_ref(),
             )
             .map_err(|(span, msg)| Rich::custom(span, msg))?;
-            Ok((params, return_type))
+            Ok((params, writes, return_type))
         })
         .boxed()
 }
@@ -202,7 +246,10 @@ where
         .then(super::macros::precheck_parser().or_not())
         .then(body_parser())
         .try_map(
-            |(((constant, (generics, (name, name_span), params, return_type)), pre), mut body),
+            |(
+                ((constant, (generics, (name, name_span), params, writes, return_type)), pre),
+                mut body,
+            ),
              span| {
                 if let Some(check) = pre {
                     if constant.is_none() || body.is_none() {
@@ -228,6 +275,7 @@ where
                 let params = function_params(params)?;
                 Ok(FunctionDecl {
                     symbol: TempFuncSymbol {
+                        writes,
                         primary: body.is_none()
                             && generics
                                 .iter()
@@ -273,7 +321,7 @@ where
         .then_ignore(keyword(Token::Function))
         .then(signature_parser())
         .try_map(
-            |(owner, (generics, (name, name_span), mut params, return_type)), span| {
+            |(owner, (generics, (name, name_span), mut params, writes, return_type)), span| {
                 let receiver_slot = receiver_slot(&params);
                 let receiver = match params.first() {
                     Some(ParsedParam::Receiver { kind, span, .. }) => Some((*kind, *span)),
@@ -306,6 +354,7 @@ where
                     .map(|(owner, args)| (Some(owner), args))
                     .unwrap_or_default();
                 Ok(TempInterfaceSymbol {
+                    writes,
                     macro_generated: false,
                     visibility: Default::default(),
                     owner_args,
@@ -381,10 +430,11 @@ where
         .ignore_then(super::split::declaration_params())
         .or_not()
         .then(
-            parameters_and_return().try_map(|(params, ret), _| Ok((function_params(params)?, ret))),
+            parameters_and_return()
+                .try_map(|(params, writes, ret), _| Ok((function_params(params)?, writes, ret))),
         )
         .then(custom(|input| input.parse(scope_parser())))
-        .map_with(|((generics, (params, return_type)), body), extra| {
+        .map_with(|((generics, (params, writes, return_type)), body), extra| {
             let span: Span = extra.span();
             let name = format!("$lambda${}", span.start);
             let path = |name: String| {
@@ -422,6 +472,7 @@ where
                 extra.state().push((
                     TempGlobalStmt::Interface(TempInterface {
                         symbol: TempInterfaceSymbol {
+                            writes: writes.into_iter().map(|(s, t)| (s + 1, t + 1)).collect(),
                             macro_generated: false,
                             visibility: TempVisibility::Api,
                             owner: Some((owner.clone(), name_span)),
@@ -451,6 +502,7 @@ where
             extra.state().push((
                 TempGlobalStmt::Func(FunctionDecl {
                     symbol: TempFuncSymbol {
+                        writes,
                         primary: false,
                         constant: false,
                         visibility: Default::default(),

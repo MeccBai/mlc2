@@ -167,11 +167,11 @@ fn shape(c: &Config, s: &dyn SymbolLookup, args: &[TempGenericParam], ty: &TempT
         TempType::Resource { inner } => format!("res:{}", nested(inner)),
         TempType::Array { element, length } => format!("[{}:{length}]", nested(element)),
         TempType::Function {
-            params,
+            writes,params,
             returns,
             variadic,
         } => format!(
-            "fn{variadic}{:?}({})->{}",
+            "fn{variadic}{writes:?}{:?}({})->{}",
             super::contract::Contract::new(
                 params.iter().map(|t| &t.0),
                 returns.as_deref().map(|t| &t.0)
@@ -215,7 +215,7 @@ fn signature(
     let ty = |t: &Spanned<TempType>| shape(c, s, &f.generics, &t.0);
     (
         f.constant,
-        super::contract::Contract::signature(&f.params, f.return_type.as_ref().map(|t| &t.0), None),
+        super::contract::Contract::signature(&f.writes,&f.params, f.return_type.as_ref().map(|t| &t.0), None),
         f.params
             .iter()
             .map(|p| (p.environment, p.ty.as_ref().map(ty).unwrap_or_default()))

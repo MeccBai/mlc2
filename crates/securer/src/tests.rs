@@ -1,8 +1,10 @@
 use super::*;
-use mlc_semantic::ast::{
-    AbstractSyntaxTree, Function, TypeIndex, config::{FileId, GlobalConfig}, symbols::PackageSymbolTable,
-};
 use mlc_diagnostic::{error::ErrorHandle, warning::WarningHandle};
+use mlc_semantic::ast::{
+    AbstractSyntaxTree, Function, TypeIndex,
+    config::{FileId, GlobalConfig},
+    symbols::PackageSymbolTable,
+};
 
 fn analyze(source: &str) -> Result<LinearBody, SafetyError> {
     let tokens = mlc_syntax::lexer::tokenize(source).unwrap();
@@ -140,7 +142,9 @@ fn reference_returns_follow_the_returned_value() {
 
 #[test]
 fn global_initializers_cannot_move_from_global_storage() {
-    use mlc_semantic::ast::linear::{ExprResult, OperandInput, OperandSource, Transfer, VariableId};
+    use mlc_semantic::ast::linear::{
+        ExprResult, OperandInput, OperandSource, Transfer, VariableId,
+    };
 
     let span = (0..1).into();
     let ty = TypeIndex::empty();
@@ -529,6 +533,7 @@ fn conditional_reborrow_paths_are_alternatives() {
     };
     for body in [
         "if(flag){p=@mut $p;}return $p;",
+        "if(flag){p=@mut $p;}val q=@mut $p;$q=1;return $p;",
         "if(flag){val q=@mut $p;p=q;}return $p;",
         "if(flag){p=@mut $p;}$p=3;return a;",
         "if(flag){p=@mut $p;}$p=$p+1;return $p;",
@@ -642,4 +647,132 @@ fn resource_cleanup_preserves_distinct_loop_exits() {
         SafetyErrorKind::ExpiredBorrow
     );
     analyze(&src.replace("p=@q[0];", "val y=q[0];")).unwrap();
+}
+
+#[test]
+fn external_stores_cannot_change_borrow_sources() {
+    let check = |body: &str| {
+        analyze(&format!(
+            "unit Out{{pub value:$i32;pub n:i32;}};
+             func main(out:$mut Out,v:$i32,other:Out){{{body}}}"
+        ))
+        .map(drop)
+        .map_err(|error| error.kind)
+    };
+    for body in [
+        "out->value=v;",
+        "val alias=out;alias->value=v;",
+        "$out=Out{v,0};",
+        "$out=other;",
+        "out->value=other.value;",
+    ] {
+        assert_eq!(check(body), Err(SafetyErrorKind::EscapingStore), "{body}");
+    }
+    for source in [
+        "func main(out:$mut str,v:str){$out=v;}",
+        "func main(out:$mut [$i32:2],v:[$i32:2]){$out=v;}",
+        "union U = $i32 | bool; func main(out:$mut U,v:U){$out=v;}",
+        "unit A{pub x:$i32;};unit B{pub a:A;};func main(out:$mut B,v:B){$out=v;}",
+    ] {
+        assert_eq!(
+            analyze(source).unwrap_err().kind,
+            SafetyErrorKind::EscapingStore,
+            "{source}"
+        );
+    }
+    assert_eq!(check("out->n=$v;"), Ok(()));
+    assert_eq!(check("var local=other;local.value=v;"), Ok(()));
+}
+
+#[test]
+fn only_common_reborrow_ancestors_authorize_writes() {
+    let run = |body: &str| {
+        analyze(&format!(
+            "func main(flag:bool)->i32{{
+                var a=1;var i=0;var x=0;var p=@mut a;val q=@mut $p;
+                {body}
+            }}"
+        ))
+        .map(drop)
+        .map_err(|e| e.kind)
+    };
+    for body in [
+        "if(flag){p=@mut $q;}val n=@mut $p;$n=3;return $q;",
+        "while(i<1){val n=@mut $p;$n=3;x=$q;p=@mut $q;i=i+1;}return x;",
+        "if(flag){p=@mut $q;}val n=@mut $p;val m=@mut $n;$m=3;return $q;",
+    ] {
+        assert_eq!(run(body), Err(SafetyErrorKind::BorrowConflict), "{body}");
+    }
+    for body in [
+        "if(flag){p=@mut $q;}else{p=@mut $q;}val n=@mut $p;$n=3;return $q;",
+        "p=@mut $q;while(i<1){val n=@mut $p;$n=3;x=$q;p=@mut $q;i=i+1;}return x;",
+    ] {
+        assert_eq!(run(body), Ok(()), "{body}");
+    }
+}
+
+#[test]
+fn parameter_write_contracts_check_sources_and_callers() {
+    let run = |body: &str| {
+        analyze(&format!(
+            "unit Out{{pub value:$i32;}};
+        func put(out:$mut Out*,v:$i32'){{out->value=v;}}
+        {body}"
+        ))
+        .map(drop)
+        .map_err(|e| e.kind)
+    };
+    use SafetyErrorKind::*;
+    for body in [
+        "func main(o:$mut Out*,v:$i32',bad:$i32){o->value=bad;}",
+        "func main(o:$mut Out*,v:$i32'){var b=1;o->value=@b;}",
+        "func main(o:$mut Out*,v:$i32',bad:$i32){put(o,bad);}",
+        "func main(o:$mut Out,v:$i32){put(o,v);}",
+    ] {
+        assert_eq!(run(body), Err(EscapingStore), "{body}");
+    }
+    assert_eq!(run("func main(o:$mut Out*,v:$i32'){put(o,v);}"), Ok(()));
+    assert_eq!(
+        run(
+            "func main()->i32{var a=1;var o=Out{@a};anonymous{var b=2;put(@mut o,@b);}return $o.value;}"
+        ),
+        Err(ExpiredBorrow)
+    );
+    assert_eq!(
+        run("func main()->i32{var a=1;var b=2;var o=Out{@a};put(@mut o,@b);b=3;return $o.value;}"),
+        Err(BorrowConflict)
+    );
+    assert_eq!(
+        run("func main()->i32{var a=1;var b=2;var o=Out{@a};put(@mut o,@b);return $o.value;}"),
+        Ok(())
+    );
+}
+
+#[test]
+fn stored_receiver_contract_distinguishes_the_owner() {
+    for receiver in ["$'self", "$mut 'self"] {
+        let source = format!("unit Holder{{pub data:$i32;}};
+            pub Holder::func get({receiver})->'$i32{{return self->data;}}
+            func main()->i32{{var a=1;var p=@a;anonymous{{var h=Holder{{@a}};p=h.get();}}return $p;}}");
+        analyze(&source).unwrap();
+        assert_eq!(
+            analyze(&source.replace("var h=Holder{@a}", "var b=2;var h=Holder{@b}"))
+                .unwrap_err()
+                .kind,
+            SafetyErrorKind::ExpiredBorrow
+        );
+    }
+}
+
+#[test]
+fn indirect_writes_retain_sources() {
+    let source = "unit Out{pub value:$i32;};
+        func put(out:$mut Out*,v:$i32'){out->value=v;}
+        func main()->i32{var a=1;var o=Out{@a};
+            val f:func($mut Out*,$i32')=function_get(put);
+            anonymous{var b=2;function_call(f,@mut o,@b);}return $o.value;}";
+    assert_eq!(
+        analyze(source).unwrap_err().kind,
+        SafetyErrorKind::ExpiredBorrow
+    );
 }

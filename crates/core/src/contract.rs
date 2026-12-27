@@ -7,6 +7,7 @@ pub use crate::Marks;
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "SourceSummary")]
 struct Slots {
+    writes: Vec<(usize, usize)>,
     inputs: Vec<Marks>,
     output: Marks,
 }
@@ -34,21 +35,24 @@ impl Contract {
         Self::build(params.map(TempType::slot_marks), ret)
     }
     pub fn signature(
+        writes: &[(usize, usize)],
         params: &[TempParam],
         ret: Option<&TempType>,
-        receiver: Option<Option<u32>>,
+        receiver: Option<Option<(usize, u32)>>,
     ) -> Self {
-        Self::build(
+        let mut contract = Self::build(
             receiver
                 .into_iter()
-                .map(|slot| slot.into_iter().map(|id| (0, id)).collect())
+                .map(|slot| slot.into_iter().collect())
                 .chain(
                     params
                         .iter()
                         .map(|p| p.ty.as_ref().map(|t| t.0.slot_marks()).unwrap_or_default()),
                 ),
             ret,
-        )
+        );
+        contract.writes = writes.to_vec();
+        contract
     }
 
     fn build(inputs: impl Iterator<Item = Marks>, ret: Option<&TempType>) -> Self {
@@ -70,7 +74,7 @@ impl Contract {
 #[test]
 fn contract_wire_format_keeps_source_slots() {
     let signature = Contract(SourceSummary::new([vec![(0, 5)]].into_iter(), vec![(0, 5)]));
-    let value = serde_json::json!({"inputs": [[[0, 0]]], "output": [[0, 0]]});
+    let value = serde_json::json!({"writes":[], "inputs": [[[0, 0]]], "output": [[0, 0]]});
     assert_eq!(serde_json::to_value(&signature).unwrap(), value);
     assert_eq!(
         serde_json::from_value::<Contract>(value).unwrap(),

@@ -73,6 +73,10 @@ pub(super) trait Forward: Copy {
     fn iteration(&self, _condition: Expr, _body: &[Stmt], _step: Option<&Stmt>) -> (Self, bool) {
         (*self, false)
     }
+    // Shared loan metadata can change without adding slots to the loop header.
+    fn revision(&self) -> usize {
+        0
+    }
     fn back_edge(&self, _condition: Expr, _state: &mut Self::State) {}
     fn run(&self, state: Self::State) -> Result<(), SafetyError> {
         let mut flow = Flow::next(Some(state));
@@ -290,6 +294,7 @@ pub(super) trait Forward: Copy {
         let mut exit = None;
         let known = boolean(self.body().result(condition));
         loop {
+            let revision = iteration.revision();
             let Some(tested) = iteration.read(condition, header.clone())? else {
                 break;
             };
@@ -322,7 +327,7 @@ pub(super) trait Forward: Copy {
             iteration.back_edge(condition, &mut back);
             let previous_len = header.size();
             header.merge(back);
-            if previous_len == header.size() {
+            if previous_len == header.size() && revision == iteration.revision() {
                 break;
             }
         }

@@ -16,6 +16,7 @@ fn unknown_interface_owner_reports_owner_span() {
     let mut symbols = SymbolTable::new();
     let span = (4..17).into();
     let prototype = TempInterfaceSymbol {
+        writes: vec![],
         macro_generated: false,
         receiver_span: None,
         receiver_slot: None,

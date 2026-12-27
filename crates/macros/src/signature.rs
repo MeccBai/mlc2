@@ -131,15 +131,15 @@ impl Signature<'_, '_> {
                 Function {
                     params: a,
                     returns: x,
-                    variadic: v,
+                    variadic: v, writes: wa,
                 },
                 Function {
                     params: b,
                     returns: y,
-                    variadic: w,
+                    variadic: w, writes: wb,
                 },
             ) => {
-                v == w
+                wa == wb && v == w
                     && self.same_types(a, other, b)?
                     && self.same_optional(x.as_deref(), other, y.as_deref())?
             }

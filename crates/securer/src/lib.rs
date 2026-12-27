@@ -77,7 +77,7 @@ impl fmt::Display for SafetyError {
             }
             SafetyErrorKind::BorrowConflict => "Access conflicts with a live borrow",
             SafetyErrorKind::EscapingStore => {
-                "Cannot store a reference to local storage outside the function"
+                "Cannot write a borrowed reference or a value containing one into external storage without a matching write contract"
             }
             SafetyErrorKind::ExpiredBorrow => "The borrowed value has gone out of scope",
             SafetyErrorKind::MoveShared => "Cannot move a resource through a shared reference",

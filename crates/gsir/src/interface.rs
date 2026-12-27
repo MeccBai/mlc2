@@ -161,16 +161,20 @@ fn compare<M: Model, H: Host<M>>(
     locals: &HashSet<&str>,
 ) -> Checked<()> {
     let mut expected = SourceSummary::default();
+    let mut write_ranges = vec![];
+    if !method.writes.is_empty() && method.receiver.present() {
+        if sig.receiver.is_none() && method.writes.iter().any(|&(s, t)| s == 0 || t == 0) {
+            return Err("a function pointer has no Self write endpoint".into());
+        }
+        write_ranges.push(0..usize::from(sig.receiver.is_some()));
+    }
     if method.receiver.present() {
-        let marks = method
-            .receiver_slot
-            .map(|x| vec![(0, x)])
-            .unwrap_or_else(|| {
-                host.bindings().marks["Self"]
-                    .first()
-                    .cloned()
-                    .unwrap_or_default()
-            });
+        let marks = method.receiver_slot.map(|x| vec![x]).unwrap_or_else(|| {
+            host.bindings().marks["Self"]
+                .first()
+                .cloned()
+                .unwrap_or_default()
+        });
         if sig.receiver.is_none() {
             if !marks.is_empty() {
                 return Err("a function pointer has no Self source".into());
@@ -183,6 +187,7 @@ fn compare<M: Model, H: Host<M>>(
     let mut actual = sig.params.iter().copied();
     for p in &method.params {
         let ty = p.ty.as_ref().ok_or("missing required parameter type")?;
+        let start = expected.inputs.len();
         let slots = host.bindings().slots(&ty.0);
         if let Some(id) = bare(&ty.0)
             .and_then(|n| host.bindings().types.get(n))
@@ -210,6 +215,16 @@ fn compare<M: Model, H: Host<M>>(
             expected
                 .inputs
                 .push(slots.first().cloned().unwrap_or_default());
+        }
+        if !method.writes.is_empty() {
+            write_ranges.push(start..expected.inputs.len());
+        }
+    }
+    for &(src, dst) in &method.writes {
+        for i in write_ranges[src].clone() {
+            for j in write_ranges[dst].clone() {
+                expected.writes.push((i, j));
+            }
         }
     }
     if actual.next().is_some() {

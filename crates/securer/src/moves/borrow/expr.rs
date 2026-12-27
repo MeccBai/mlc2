@@ -11,6 +11,7 @@ pub(super) struct Value {
     pub(super) ids: Origins,
     pub(super) holders: Relation,
     pub(super) fields: BTreeMap<Vec<SourceStep>, Origins>,
+    owned_address: bool,
     reservation: bool,
     pub(super) fresh: bool,
 }
@@ -276,7 +277,8 @@ impl Eval<'_> {
         let source = v.read_source();
         self.demand(&v.ids, source, span)?;
         let mut through_loans = v.through_loans;
-        let paths = if v.ids.is_empty() {
+        // Loans inside an owned allocation describe its elements, not its address.
+        let paths = if v.owned_address || v.ids.is_empty() {
             v.paths
                 .into_iter()
                 .map(|mut p| {
@@ -329,14 +331,17 @@ impl Eval<'_> {
         let mut ids = Origins::new();
         for mut path in v.paths {
             let loans = &mut self.trace.loans;
-            let mut parents = Origins::new();
+            let mut may_parents = Origins::new();
+            let mut must_parents = Origins::new();
             if let Some(i) = path.via {
-                parents.extend(&loans[i].parents);
-                parents.insert(i);
+                may_parents.clone_from(&loans[i].may_parents);
+                must_parents.clone_from(&loans[i].must_parents);
+                may_parents.insert(i);
+                must_parents.insert(i);
             }
             // A loop can follow a recursive field forever. Widen a repeated
             // projection at this site to its first borrowed prefix.
-            for &ancestor in &parents {
+            for &ancestor in &may_parents {
                 let prior = &loans[ancestor];
                 if prior.site == Some(site)
                     && prior.place.same_root(&path.place)
@@ -348,8 +353,13 @@ impl Eval<'_> {
             }
             let candidates = self.trace.sites.entry(site.0).or_default();
             let id = if let Some(&i) = candidates.iter().find(|&&i| loans[i].place == path.place) {
-                parents.remove(&i);
-                loans[i].parents.extend(parents);
+                may_parents.remove(&i);
+                if loans[i].must_parent_holder != path.holder {
+                    loans[i].must_parent_holder = None;
+                }
+                if loans[i].merge_parents(may_parents, &must_parents) {
+                    self.trace.parent_revision += 1;
+                }
                 i
             } else {
                 candidates.push(loans.len());
@@ -358,7 +368,9 @@ impl Eval<'_> {
                     site: Some(site),
                     place: path.place,
                     mutable,
-                    parents,
+                    may_parents,
+                    must_parents,
+                    must_parent_holder: path.holder,
                 });
                 loans.len() - 1
             };
@@ -461,7 +473,11 @@ impl Analysis<'_> {
                     let mut addressed = ev.value(place);
                     let through_loans = std::mem::take(&mut addressed.through_loans);
                     let mut borrowed = ev.borrow(dst.id, addressed, mutable, *span);
-                    borrowed.ids.extend(through_loans);
+                    // Accessing a stored reference needs the container during the
+                    // read, but only the pointee is a source of the returned loan.
+                    if !ev.trace.checking_contract {
+                        borrowed.ids.extend(through_loans);
+                    }
                     (dst.id, borrowed)
                 }
                 RefCopy {
@@ -591,23 +607,43 @@ impl Analysis<'_> {
                     {
                         ev.consume(pointer, false, *span)?;
                     }
-                    let sources = match inst {
-                        Call { callee, .. } if !creates => self
-                            .symbols
-                            .signature(callee)
-                            .filter(|sig| !sig.contract.implicit())
-                            .map(|sig| {
-                                signature::routes(
-                                    sig.contract,
-                                    sig.params.iter().map(|p| p.0),
-                                    sig.result,
-                                    self.symbols,
-                                )
-                            }),
+                    let signature = match inst {
+                        Call { callee, .. } => self.symbols.signature(callee),
                         _ => None,
                     };
+                    let sources = signature
+                        .as_ref()
+                        .filter(|sig| !creates && !sig.contract.implicit())
+                        .map(|sig| {
+                            signature::routes(
+                                sig.contract,
+                                sig.params.iter().map(|p| p.0),
+                                sig.result,
+                                self.symbols,
+                            )
+                        });
                     let mut v =
                         ev.call_arguments(sources.as_deref(), *dst, *result_type, args, *span)?;
+                    if let Some(sig) = signature
+                        && !sig.contract.writes.is_empty()
+                    {
+                        let mut pending = Vec::new();
+                        for &(from, to) in &sig.contract.writes {
+                            let ids = ev.value(&args[from]).ids;
+                            if ids.is_empty() && !carries(sig.params[from].0, self.symbols) {
+                                continue;
+                            }
+                            for id in ev.value(&args[to]).ids {
+                                let dest = &ev.trace.loans[id].place;
+                                self.validate_write(ev.trace, dest, &ids, *span)?;
+                                pending.push((dest.clone(), ids.clone()));
+                            }
+                        }
+                        // All sources are read before any target changes.
+                        for (dest, ids) in pending {
+                            ev.state.store(dest, &ids, false);
+                        }
+                    }
                     let returned_ref = result_type.filter(|ty| !ty.is_empty()).and_then(|ty| {
                         match self.symbols.get_type(ty).unqualified(self.symbols) {
                             CompileType::Ref(r) if !r.ownership => Some(r.mut_base),
@@ -747,6 +783,11 @@ impl Analysis<'_> {
                 && carries(dst.ty, self.symbols)
             {
                 v.ids.extend(v.paths.iter().filter_map(|p| p.via));
+            }
+            if let MemberAddress { dst, .. } | IndexAddress { dst, .. } | DerefAddress { dst, .. } =
+                inst
+            {
+                v.owned_address = dst.ty.is_resource(self.symbols);
             }
             if creates {
                 v.fresh = true;

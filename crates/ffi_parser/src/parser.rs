@@ -167,6 +167,7 @@ impl Parser {
         Ok(TempFunc {
             body: None,
             symbol: TempFuncSymbol {
+                writes: vec![],
                 primary: false,
                 constant: false,
                 visibility: TempVisibility::Export,

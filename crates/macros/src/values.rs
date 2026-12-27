@@ -325,7 +325,7 @@ impl Evaluator<'_> {
             TempType::Function {
                 params,
                 returns,
-                variadic: false,
+                variadic: false, ..
             } if !inputs || extra.is_empty() => {
                 if !inputs
                     && (extra.len() != params.len()

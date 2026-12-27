@@ -24,7 +24,7 @@ export LinkedList<T>::func new() -> LinkedList<T> {
 }
 
 // Links encode the slot index plus one. Zero marks the end of a chain.
-LinkedList<T>::func allocate($mut self, value:T) -> u64 {
+LinkedList<T>::func allocate($mut self*, value:T') -> u64 {
     if self->free != 0 {
         val node = self->free;
         self->free = self->links[node - 1];
@@ -40,7 +40,7 @@ LinkedList<T>::func allocate($mut self, value:T) -> u64 {
         var links:res = std::mem::null_alloc<u64>(capacity);
         var i:u64 = 0;
         while i < self->used {
-            transfer(@mut items[i], @mut self->items[i]);
+            items[i] = self->items[i];
             links[i] = self->links[i];
             i += 1;
         }
@@ -58,7 +58,7 @@ LinkedList<T>::func allocate($mut self, value:T) -> u64 {
 api LinkedList<T>::func len($self) -> u64 { return self->length; }
 api LinkedList<T>::func is_empty($self) -> bool { return self->length == 0; }
 
-api LinkedList<T>::func push_front($mut self, value:T) {
+api LinkedList<T>::func push_front($mut self*, value:T') {
     val node = self->allocate(value);
     self->links[node - 1] = self->head;
     if self->tail == 0 { self->tail = node; }
@@ -66,7 +66,7 @@ api LinkedList<T>::func push_front($mut self, value:T) {
     self->length += 1;
 }
 
-api LinkedList<T>::func push_back($mut self, value:T) {
+api LinkedList<T>::func push_back($mut self*, value:T') {
     val node = self->allocate(value);
     if self->tail == 0 {
         self->head = node;
@@ -147,10 +147,6 @@ api LinkedListIter<T>::func next($mut self) -> std::utils::Option<$T> {
 api LinkedListIter<T>::func get_ref($self) -> $T {
     if !self->has_next() { std::builtin::abort(); }
     return @self->items[self->current - 1];
-}
-
-func<T> transfer(target:$mut T, source:$mut T) {
-    $target = $source;
 }
 
 api LinkedList<T>::func iter_val('self) -> 'std::collection::iter::Drain<LinkedList<T>,T> {

@@ -220,3 +220,13 @@ fn preserves_a_leading_utf8_bom_when_sorting_imports() {
         format!("\u{feff}{}", stable(lexer::without_utf8_bom(source)))
     );
 }
+
+#[test]
+fn write_suffixes_are_tight_without_changing_multiplication() {
+    let stored = stable("A::func next($mut 'self)->'$i32;A::func read($'self)->'$i32;");
+    assert!(stored.contains("$mut 'self") && stored.contains("$'self"), "{stored}");
+    let out = stable("A::func put($mut self * 1,v:$i32 ' 1){var x=1*2;}");
+    for term in ["$mut self*1", "$i32'1", "1 * 2"] {
+        assert!(out.contains(term), "{out}");
+    }
+}

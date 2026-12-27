@@ -146,7 +146,9 @@ impl Trace {
                     site: None,
                     place: place.project(indirect),
                     mutable: self.loans[id].mutable,
-                    parents: Origins::new(),
+                    may_parents: Origins::new(),
+                    must_parents: Origins::new(),
+                    must_parent_holder: None,
                 });
                 self.projected.insert(source.clone(), next);
                 self.inputs.insert(next, (source, ty));

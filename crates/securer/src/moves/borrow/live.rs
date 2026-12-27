@@ -156,7 +156,7 @@ impl Trace {
                                 exclusive,
                                 *span,
                             )?;
-                            live.direct.extend(&loan.parents);
+                            live.direct.extend(&loan.may_parents);
                         }
                     }
                 }
@@ -244,7 +244,10 @@ impl Trace {
                         // A precise scalar holder cannot hold both its incoming
                         // loans at once. Other holders remain independently live.
                         return (source.is_some() && source == holder)
-                            || self.loans[v].parents.contains(&id);
+                            || self.loans[v].must_parents.contains(&id)
+                            || (holder.is_some()
+                                && self.loans[v].must_parent_holder.as_deref() == holder
+                                && self.loans[v].may_parents.contains(&id));
                     }
                     // Equality of two summaries alone is not proof of permission.
                     match loan.generation {

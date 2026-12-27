@@ -94,6 +94,7 @@ fn contract(
         |s, t| resolve_type_with_bindings(&mut owner, t, s, &bindings),
         |s, method, params, returns| {
             let origins = super::contract::Contract::signature(
+                &method.writes,
                 &method.params,
                 method.return_type.as_ref().map(|r| &r.0),
                 Some(method.receiver_slot),

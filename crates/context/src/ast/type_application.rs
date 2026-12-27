@@ -89,6 +89,7 @@ impl<'a> Context<CompilerTypes> for Site<'a> {
     }
     fn function(
         &mut self,
+        writes:Vec<(usize,usize)>,
         params: Vec<Spanned<TempType>>,
         returns: Option<Box<Spanned<TempType>>>,
         variadic: bool,
@@ -98,6 +99,7 @@ impl<'a> Context<CompilerTypes> for Site<'a> {
             params.iter().map(|p| &p.0),
             returns.as_deref().map(|r| &r.0),
         );
+        contract.writes=writes;
         let params = pack::resolve_slots(config, params, symbols, Some(bindings))?;
         let params = pack::expand_params(params, &mut contract, symbols);
         let returns = match returns {

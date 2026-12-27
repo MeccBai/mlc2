@@ -348,7 +348,10 @@ fn collect<Id: Identity>(
                         let mut fact = Fact::new(
                             owner.clone(),
                             method_key(m),
-                            format!("{:?}({params:?})->{result:?}", m.receiver_slot),
+                            format!(
+                                "{:?}{:?}({params:?})->{result:?}",
+                                m.receiver_slot, m.writes
+                            ),
                         );
                         let forwarding = context
                             .iter()

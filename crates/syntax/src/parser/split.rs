@@ -267,7 +267,12 @@ where
         .then(spanned_ident().filter(|(name, _)| name == "types"))
         .map_with(|((root, at), (name, name_span)), extra| {
             let member = super::Expr::Member {
-                base: Box::new((super::Expr::Path(Path { segments: vec![root] }), at)),
+                base: Box::new((
+                    super::Expr::Path(Path {
+                        segments: vec![root],
+                    }),
+                    at,
+                )),
                 generics: vec![],
                 indirect: false,
                 name,
@@ -328,7 +333,16 @@ pub(super) fn slot<'tokens, I>() -> impl Parser<'tokens, I, u32, ParseExtra<'tok
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
-    operator(Token::Association)
+    group(Token::Association)
+}
+
+pub(super) fn group<'tokens, I>(
+    token: Token,
+) -> impl Parser<'tokens, I, u32, ParseExtra<'tokens>> + Clone
+where
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+{
+    operator(token)
         .ignore_then(select! { TokenPack::Data {kind:Token::IntLiteral,text} => text }.or_not())
         .try_map(|number, span| match number {
             None => Ok(0),
@@ -490,11 +504,14 @@ where
             .map(|(id, inner)| TypeExpr::Associated(id, Box::new(inner)));
         let function = keyword(Token::Function)
             .ignore_then(
-                choice((ty.clone().map(Some), keyword(Token::VarList).to(None)))
-                    .separated_by(operator(Token::Comma))
-                    .allow_trailing()
-                    .collect::<Vec<_>>()
-                    .delimited_by(keyword(Token::LParen), keyword(Token::RParen)),
+                choice((
+                    ty.clone().then(super::writes::suffix()).map(Some),
+                    keyword(Token::VarList).to(None),
+                ))
+                .separated_by(operator(Token::Comma))
+                .allow_trailing()
+                .collect::<Vec<_>>()
+                .delimited_by(keyword(Token::LParen), keyword(Token::RParen)),
             )
             .then(operator(Token::Arrow).ignore_then(ty).or_not())
             .try_map(|(params, returns), span| {
@@ -505,15 +522,19 @@ where
                 {
                     return Err(Rich::custom(span, "... must be the last parameter"));
                 }
-                check_slots(
-                    None,
-                    params.iter().flatten().map(|p| &p.0),
-                    returns.as_ref(),
-                )
-                .map_err(|(span, msg)| Rich::custom(span, msg))?;
+                let writes = super::writes::routes(
+                    params
+                        .iter()
+                        .flatten()
+                        .map(|(ty, mark)| (*mark, super::writes::writable(&ty.0))),
+                )?;
                 let variadic = params.last().is_some_and(Option::is_none);
+                let params: Vec<_> = params.into_iter().flatten().map(|(ty, _)| ty).collect();
+                check_slots(None, params.iter().map(|p| &p.0), returns.as_ref())
+                    .map_err(|(span, msg)| Rich::custom(span, msg))?;
                 Ok(TypeExpr::Function {
-                    params: params.into_iter().flatten().collect(),
+                    writes,
+                    params,
                     returns: returns.map(Box::new),
                     variadic,
                 })

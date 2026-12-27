@@ -154,6 +154,7 @@ impl Arguments<'_> {
                     );
                 }
                 CompileType::Function(f) => TempType::Function {
+                    writes:f.contract.writes.clone(),
                     params: f
                         .params
                         .iter()

@@ -25,7 +25,7 @@ api HashSet<T>::func contains($self, value:T) -> bool {
     return self->items.contains_key(value);
 }
 
-api HashSet<T>::func insert($mut self, value:T) -> bool {
+api HashSet<T>::func insert($mut self*, value:T') -> bool {
     val length = self->items.len();
     self->items.insert(value, true);
     return self->items.len() != length;

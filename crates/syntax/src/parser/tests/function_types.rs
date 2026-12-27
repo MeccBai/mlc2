@@ -13,6 +13,7 @@ fn function_types_are_recursive_and_keep_spans() {
             params,
             returns,
             variadic,
+            ..
         },
         span,
     ) = &unit.members[0].ty

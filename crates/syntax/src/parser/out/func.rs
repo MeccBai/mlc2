@@ -46,6 +46,8 @@ pub struct TempFunc {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempFuncSymbol {
+    #[serde(default)]
+    pub writes: Vec<(usize, usize)>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub primary: bool,
     #[serde(default)]
@@ -97,6 +99,8 @@ impl ReceiverKind {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TempInterfaceSymbol {
+    #[serde(default)]
+    pub writes: Vec<(usize, usize)>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub macro_generated: bool,
     pub visibility: TempVisibility,
@@ -104,7 +108,7 @@ pub struct TempInterfaceSymbol {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owner_args: Vec<Spanned<TempType>>,
     #[serde(default)]
-    pub receiver_slot: Option<u32>,
+    pub receiver_slot: Option<(usize, u32)>,
     pub receiver: ReceiverKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receiver_span: Option<Span>,
@@ -157,7 +161,8 @@ impl TempFuncSymbol {
                 .join(", "),
             self.params
                 .iter()
-                .map(TempParam::dump)
+                .enumerate()
+                .map(|(i, p)| format!("{}{}", p.dump(), suffix(&self.writes, i, false)))
                 .collect::<Vec<_>>()
                 .join(", "),
             self.return_type
@@ -180,10 +185,23 @@ impl TempInterfaceSymbol {
             self.receiver.present(),
             format_args!(
                 "{}{}",
-                self.receiver_slot
-                    .map(super::TempType::slot_prefix)
-                    .unwrap_or_default(),
-                self.receiver.spelling()
+                match self.receiver_slot {
+                    Some((0, id)) => format!(
+                        "{}{}",
+                        super::TempType::slot_prefix(id),
+                        self.receiver.spelling()
+                    ),
+                    Some((_, id)) => self
+                        .receiver
+                        .spelling()
+                        .replace("self", &format!("{}self", super::TempType::slot_prefix(id))),
+                    None => self.receiver.spelling().to_owned(),
+                },
+                if self.receiver.present() {
+                    suffix(&self.writes, 0, false)
+                } else {
+                    String::new()
+                }
             ),
             self.receiver.mutable(),
             self.visibility,
@@ -194,7 +212,16 @@ impl TempInterfaceSymbol {
                 .join(", "),
             self.params
                 .iter()
-                .map(TempParam::dump)
+                .enumerate()
+                .map(|(i, p)| format!(
+                    "{}{}",
+                    p.dump(),
+                    suffix(
+                        &self.writes,
+                        i + usize::from(self.receiver.present()),
+                        false
+                    )
+                ))
                 .collect::<Vec<_>>()
                 .join(", "),
             self.return_type
@@ -234,5 +261,23 @@ mod tests {
                 .unwrap()
                 .constant
         );
+    }
+}
+
+pub fn suffix(writes: &[(usize, usize)], i: usize, numbered: bool) -> String {
+    let Some(&(src, dst)) = writes.iter().find(|&&(src, dst)| src == i || dst == i) else {
+        return String::new();
+    };
+    let index = writes
+        .iter()
+        .enumerate()
+        .filter(|(j, (_, d))| !writes[..*j].iter().any(|(_, v)| v == d))
+        .position(|(_, (_, d))| *d == dst)
+        .unwrap();
+    let mark = if src == i { "'" } else { "*" };
+    if index == 0 && !numbered {
+        mark.into()
+    } else {
+        format!("{mark}{index}")
     }
 }

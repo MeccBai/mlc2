@@ -179,7 +179,7 @@ impl Writer<'_> {
             TempType::Function {
                 params,
                 returns,
-                variadic,
+                variadic, ..
             } => {
                 let mut p = self.types(params);
                 if *variadic {

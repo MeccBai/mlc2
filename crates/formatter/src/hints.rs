@@ -328,6 +328,28 @@ impl<'a> Hints<'a> {
         }
     }
 
+    fn write_suffix(&mut self, end: usize) {
+        let i = self.index(end);
+        let tokens = &self.lexed.tokens;
+        if matches!(
+            tokens.get(i),
+            Some((TokenPack::Operator(Token::Association | Token::Multi), _))
+        ) {
+            self.postfix.push(i);
+            if matches!(
+                tokens.get(i + 1),
+                Some((
+                    TokenPack::Data {
+                        kind: Token::IntLiteral,
+                        ..
+                    },
+                    _
+                ))
+            ) {
+                self.postfix.push(i + 1);
+            }
+        }
+    }
     fn signature(
         &mut self,
         name: Span,
@@ -339,6 +361,7 @@ impl<'a> Hints<'a> {
         self.after(name.end, Token::LParen, Style::Vertical);
         for param in params {
             if let Some(ty) = &param.ty {
+                self.write_suffix(ty.1.end);
                 self.ty(ty);
             }
         }
@@ -359,6 +382,9 @@ impl<'a> Hints<'a> {
     }
 
     fn interface(&mut self, symbol: &TempInterfaceSymbol) {
+        if let Some(span) = symbol.receiver_span {
+            self.write_suffix(span.end);
+        }
         if let Some(first) = symbol.owner_args.first() {
             self.before(first.1.start, Token::LAngle, Style::Vertical);
         }
@@ -393,6 +419,7 @@ impl<'a> Hints<'a> {
             } => {
                 self.after(span.start, Token::LParen, Style::Vertical);
                 for param in params {
+                    self.write_suffix(param.1.end);
                     self.ty(param);
                 }
                 if let Some(ty) = returns {

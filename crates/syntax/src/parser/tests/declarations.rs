@@ -90,7 +90,7 @@ fn associated_signature_positions() {
     let TempGlobalStmt::Interface(m) = &module[1].0 else {
         panic!()
     };
-    assert_eq!(m.symbol.receiver_slot, Some(0));
+    assert_eq!(m.symbol.receiver_slot, Some((0, 0)));
     assert_eq!(m.symbol.receiver, out::ReceiverKind::Exclusive);
     for source in ["using Bad = '$i32;", "func f(){val x:'$i32 = y;}"] {
         let lexed = tokenize(source).unwrap();
@@ -733,5 +733,32 @@ fn driver_words_are_contextual_and_entry_is_restricted() {
     ] {
         let lexed = tokenize(source).unwrap();
         assert!(!parse(&lexed.tokens, source.len()).1.is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn write_groups_are_directional_and_independent_of_returns() {
+    let m = parse_ok(
+        "func save(a:$mut A*8,b:$mut B*,x:'8 $i32',y:$mut i32'8)->'8 $i32; A::func set($mut self*,v:$i32');",
+    );
+    let TempGlobalStmt::Func(f) = &m[0].0 else {
+        panic!()
+    };
+    assert_eq!(f.symbol.writes, [(2, 1), (3, 0)]);
+    let TempGlobalStmt::Interface(f) = &m[1].0 else {
+        panic!()
+    };
+    assert_eq!(f.symbol.writes, [(1, 0)]);
+    for s in [
+        "func f(x:$mut A*,...');",
+        "func f(x:i32');",
+        "func f(x:$mut A*);",
+        "func f(x:$A*,a:i32');",
+        "func f(x:$mut A*,y:$mut A*,a:i32');",
+        "func f(x:$mut A*1,v:i32'2);",
+        "func f(x:$mut A'',v:i32');",
+    ] {
+        let tokens = tokenize(s).unwrap();
+        assert!(!parse(&tokens.tokens, s.len()).1.is_empty(), "{s}");
     }
 }

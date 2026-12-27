@@ -187,6 +187,33 @@ pub fn expand_params(
     contract: &mut crate::ast::contract::Contract,
     s: &dyn SymbolLookup,
 ) -> Vec<TypeIndex> {
+    if !contract.writes.is_empty()
+        && params
+            .iter()
+            .any(|t| matches!(s.get_type(*t), CompileType::TypePack(_)))
+    {
+        let mut offset = 0;
+        let ranges: Vec<_> = params
+            .iter()
+            .map(|t| {
+                let start = offset;
+                offset += match s.get_type(*t) {
+                    CompileType::TypePack(items) => items.len(),
+                    _ => 1,
+                };
+                start..offset
+            })
+            .collect();
+        let mut expanded = vec![];
+        for &(from, to) in &contract.writes {
+            for i in ranges[from].clone() {
+                for j in ranges[to].clone() {
+                    expanded.push((i, j));
+                }
+            }
+        }
+        contract.writes = expanded;
+    }
     if !contract.inputs.is_empty() {
         let mut marks = Vec::new();
         for (i, t) in params.iter().enumerate() {

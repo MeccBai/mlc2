@@ -133,7 +133,7 @@ HashMap<K,V>::func slot($self, key:$K) -> u64 {
 doc {
     summary: "Insert a new key or replace the value of an equal key.",
 }
-api HashMap<K,V>::func insert($mut self, key:K, value:V) {
+api HashMap<K,V>::func insert($mut self*, key:K', value:V') {
     var index = self->slot(@key);
     if self->slots[index] != 0 {
         self->entries[self->slots[index] - 1].value = value;
@@ -146,7 +146,7 @@ api HashMap<K,V>::func insert($mut self, key:K, value:V) {
         var slots:res = std::mem::null_alloc<u64>(count);
         var i:u64 = 0;
         while i < self->length {
-            transfer(@mut entries[i], @mut self->entries[i]);
+            entries[i] = self->entries[i];
             i = i + 1;
         }
         i = 0;
@@ -254,7 +254,7 @@ api HashMapIter<K,V>::func to_next($mut self) {
     if self->has_next() { self->index += 1; }
 }
 
-api HashMapIter<K,V>::func next($mut self) -> std::utils::Option<$Pair<K,V>> {
+api HashMapIter<K,V>::func next($mut 'self) -> 'std::utils::Option<$Pair<K,V>> {
     if !self->has_next() { return std::utils::None{}; }
     val index = self->index;
     self->to_next();
@@ -268,10 +268,6 @@ api HashMapIter<K,V>::func get_ref($self) -> $Pair<K,V> {
 
 HashMapIter<K,V>::func new(entries: '$Pair<K,V>, length:u64) -> 'HashMapIter<K,V> {
     return HashMapIter{entries, 0, length};
-}
-
-func<T> transfer(target:$mut T, source:$mut T) {
-    $target = $source;
 }
 
 func<T> take_entry(source:$mut T) -> T {
@@ -309,7 +305,7 @@ api HashMapIterVal<K,V>::func to_next($mut self) {
     self->taken = false;
 }
 
-api HashMapIterVal<K,V>::func next($mut self) -> std::utils::Option<Pair<K,V>> {
+api HashMapIterVal<K,V>::func next($mut 'self) -> 'std::utils::Option<Pair<K,V>> {
     if self->taken { std::builtin::abort(); }
     if !self->has_next() { return std::utils::None{}; }
     val item = self->get_value();
@@ -349,7 +345,7 @@ api HashMapIterMut<K,V>::func get_value($mut self) -> std::meta::Tuple<$K,$mut V
     return std::meta::Tuple<$K,$mut V>{@self->entries[index].key, @mut self->entries[index].value};
 }
 
-api HashMapIterMut<K,V>::func next($mut self) -> std::utils::Option<std::meta::Tuple<$K,$mut V>> {
+api HashMapIterMut<K,V>::func next($mut 'self) -> 'std::utils::Option<std::meta::Tuple<$K,$mut V>> {
     if self->taken { std::builtin::abort(); }
     if !self->has_next() { return std::utils::None{}; }
     val index = self->index;

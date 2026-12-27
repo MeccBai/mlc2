@@ -2,6 +2,7 @@
 mod contracts;
 mod expr;
 mod signature;
+mod writes;
 pub use expr::carries;
 mod generation;
 use generation::{Generation, Generations};
@@ -10,7 +11,7 @@ use live::{Demand, Relation};
 mod routes;
 use super::*;
 
-use mlc_semantic::ast::{TypeIndex, types::CompileType};
+use mlc_semantic::ast::types::CompileType;
 use std::{cell::RefCell, collections::BTreeSet};
 
 /// How a returned loan reaches a caller's argument.
@@ -68,7 +69,21 @@ struct Loan {
     site: Option<TempId>,
     place: Place,
     mutable: bool,
-    parents: Origins,
+    may_parents: Origins,
+    must_parents: Origins,
+    // All alternatives were reborrowed through this exact scalar slot.
+    must_parent_holder: Option<Box<Place>>,
+}
+
+impl Loan {
+    // Alternative paths can add live ancestors, but only common ancestors
+    // authorize access. Both changes are monotone across loop iterations.
+    fn merge_parents(&mut self, may: Origins, must: &Origins) -> bool {
+        let before = (self.may_parents.len(), self.must_parents.len());
+        self.may_parents.extend(may);
+        self.must_parents.retain(|id| must.contains(id));
+        before != (self.may_parents.len(), self.must_parents.len())
+    }
 }
 struct Argument {
     loans: Origins,
@@ -95,6 +110,7 @@ struct Node {
 }
 #[derive(Default)]
 struct Trace {
+    parent_revision: usize,
     scopes: HashMap<VariableId, ScopeTag>,
     generations: Generations,
     checking_contract: bool,
@@ -128,7 +144,9 @@ impl Trace {
             site: None,
             place: storage.project(Projection::Indirect(Element::Fixed(0))),
             mutable,
-            parents: Origins::new(),
+            may_parents: Origins::new(),
+            must_parents: Origins::new(),
+            must_parent_holder: None,
         });
     }
 
@@ -152,7 +170,7 @@ impl Trace {
                 continue;
             }
             let loan = &self.loans[id];
-            if loan.parents.is_empty() {
+            if loan.may_parents.is_empty() {
                 if let Some(index) = params.iter().position(|p| *p == loan.place.root) {
                     if !signature::permits(
                         &self.allowed,
@@ -165,7 +183,7 @@ impl Trace {
                     }
                 }
             } else {
-                pending.extend(&loan.parents);
+                pending.extend(&loan.may_parents);
             }
         }
         true
@@ -264,7 +282,7 @@ pub(crate) fn check(
         contracts::creates(i, symbols)
             || matches!(i,ExprInst::Call{callee,..} if symbols.unlocks(callee))
     });
-    if !body.contract.implicit() {
+    if !body.contract.implicit() || !body.contract.writes.is_empty() {
         analyze(body, symbols, true)?;
     }
     if !contracts
@@ -394,6 +412,9 @@ impl Forward for Analysis<'_> {
             false,
         )
     }
+    fn revision(&self) -> usize {
+        self.trace.borrow().parent_revision
+    }
     fn back_edge(&self, condition: Expr, state: &mut State) {
         self.trace.borrow_mut().advance(condition, state);
     }
@@ -457,17 +478,16 @@ impl Forward for Analysis<'_> {
             }
             s.tasks.lock(&p.place);
         }
-        if self.lifetime_check
-            && left.paths.iter().any(|path| self.external(&path.place))
-            && right
-                .ids
-                .iter()
-                .any(|&id| !self.external(&self.trace.borrow().loans[id].place))
+        if left.paths.iter().any(|p| self.external(&p.place))
+            && carries(
+                result_type(self.body.result(l)).expect("typed assignment target"),
+                self.symbols,
+            )
         {
-            return Err(SafetyError {
-                kind: SafetyErrorKind::EscapingStore,
-                span: self.body.span(r),
-            });
+            let trace = self.trace.borrow();
+            for path in &left.paths {
+                self.validate_write(&trace, &path.place, &right.ids, self.body.span(r))?;
+            }
         }
         let mut trace = self.trace.borrow_mut();
         let node = trace.nodes.get_mut(&r).unwrap();
@@ -491,6 +511,9 @@ impl Forward for Analysis<'_> {
         };
         s.tasks.finish()?;
         if self.trace.borrow().checking_contract {
+            if self.body.contract.implicit() {
+                return Ok(());
+            }
             let trace = self.trace.borrow();
             let mut ids = v.ids;
             let layers = self

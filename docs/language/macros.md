@@ -75,7 +75,7 @@ func main() -> i32 {
 | `Tuple(args)` | 保存三个值，分别通过 `_0`、`_1`、`_2` 访问 |
 | `std::meta::Args(saved)` | 在调用位置依次传入三个字段 |
 
-[多路分组](collections-extra.md#多路分组)还要区分**迭代器的类型**和**每次产出的类型**。下面节选自 [std::pipe](../../packages/std/0.5.4/source/std/pipe.mml)。
+[多路分组](collections-extra.md#多路分组)还要区分**迭代器的类型**和**每次产出的类型**。下面节选自 [std::pipe](../../packages/std/0.5.6/source/std/pipe.mml)。
 
 ```mml
 generic Source(I) = interface I { using R = I::Item; } && Lazy(I, R);

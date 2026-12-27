@@ -115,6 +115,7 @@ impl Expander<'_> {
         };
         let function = TempFunc {
             symbol: TempFuncSymbol {
+                writes: vec![],
                 primary: false,
                 constant: true,
                 visibility: TempVisibility::Export,
@@ -430,6 +431,7 @@ impl Expander<'_> {
         }
         let function = TempFunc {
             symbol: TempFuncSymbol {
+                writes: vec![],
                 primary: false,
                 constant: false,
                 visibility: TempVisibility::Export,

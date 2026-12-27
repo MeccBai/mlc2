@@ -79,6 +79,7 @@ impl Trace {
 
         // Allocate all identities before translating parent links. An inner
         // loop's summary and current loan age to the same outer summary.
+        let first_new = self.loans.len();
         let mut nested = Vec::new();
         for &id in &scope.created {
             if scope.aged.contains_key(&id) {
@@ -89,7 +90,7 @@ impl Trace {
                 Generation::Current => {
                     let mut history = self.loans[id].clone();
                     history.generation = Generation::Earlier(id);
-                    history.parents.clear();
+                    history.must_parent_holder = None;
                     let next = self.loans.len();
                     self.loans.push(history);
                     nested.push(next);
@@ -100,13 +101,19 @@ impl Trace {
         }
         let age = |id: &usize| scope.aged.get(id).copied().unwrap_or(*id);
         for (&id, &old) in &scope.aged {
-            let parents: Origins = self.loans[id]
-                .parents
-                .iter()
-                .map(age)
-                .filter(|&p| p != old)
-                .collect();
-            self.loans[old].parents.extend(parents);
+            let translate = |parents: &Origins| -> Origins {
+                parents.iter().map(age).filter(|&p| p != old).collect()
+            };
+            let may = translate(&self.loans[id].may_parents);
+            let must = translate(&self.loans[id].must_parents);
+            // Current sites precede their nested summaries in the ordered map.
+            // Seed a new history once, before intersecting further alternatives.
+            if old >= first_new && matches!(self.loans[id].generation, Generation::Current) {
+                self.loans[old].may_parents = may;
+                self.loans[old].must_parents = must;
+            } else if self.loans[old].merge_parents(may, &must) {
+                self.parent_revision += 1;
+            }
         }
         for (_, ids) in &mut state.slots {
             *ids = ids.iter().map(age).collect();

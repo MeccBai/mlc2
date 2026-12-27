@@ -74,7 +74,7 @@ doc {
     summary: "Append a value, growing the vector when needed.",
     param @1: "Value to store as the new last element.",
 }
-api Vec<T>::func push($mut self, value: T) {
+api Vec<T>::func push($mut self*, value: T') {
     if self -> length == self -> capacity {
         const two: u64 = 2;
         if self -> capacity > u64::max() / two {
@@ -104,7 +104,7 @@ doc {
     summary: "Borrow an element, aborting on an invalid index."
 }
 #[operator(Index)]#
-api Vec<T>::func at('$self, index:u64) -> '$T {
+api Vec<T>::func at($self, index:u64) -> $T {
     check_index(index, self->length);
     return @self->data[index];
 }
@@ -113,7 +113,7 @@ doc {
     summary: "Mutably borrow an element, aborting on an invalid index."
 }
 #[operator(IndexMut)]#
-api Vec<T>::func at_mut('$mut self, index:u64) -> '$mut T {
+api Vec<T>::func at_mut($mut self, index:u64) -> $mut T {
     check_index(index, self->length);
     return @mut self->data[index];
 }
@@ -188,7 +188,7 @@ doc {
     param @1: "Zero-based index within the current length.",
     param @2: "Replacement value.",
 }
-api Vec<T>::func set($mut self, index: u64, value: T) {
+api Vec<T>::func set($mut self*, index: u64, value: T') {
     if std::builtin::is_debug() {
         check_index(index, self -> length);
     }
@@ -217,7 +217,7 @@ export unit<T> VecIterMut {
     length: u64;
 };
 
-api VecIter<T>::func next($mut self) -> std::utils::Option<$T> {
+api VecIter<T>::func next($mut 'self) -> 'std::utils::Option<$T> {
     if self->index >= self->length {
         return std::utils::None{};
     }
@@ -226,7 +226,7 @@ api VecIter<T>::func next($mut self) -> std::utils::Option<$T> {
     return @self->data[index];
 }
 
-api VecIterMut<T>::func next($mut self) -> std::utils::Option<$mut T> {
+api VecIterMut<T>::func next($mut 'self) -> 'std::utils::Option<$mut T> {
     if self->index >= self->length {
         return std::utils::None{};
     }
@@ -353,7 +353,7 @@ api VecIterVal<T>::func to_next($mut self) {
     self->taken = false;
 }
 
-api VecIterVal<T>::func next($mut self) -> std::utils::Option<T> {
+api VecIterVal<T>::func next($mut 'self) -> 'std::utils::Option<T> {
     if self->taken { std::builtin::abort(); }
     if !self->has_next() { return std::utils::None{}; }
     val item = self->get_value();

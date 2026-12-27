@@ -32,6 +32,7 @@ pub trait Context<M: Model> {
     fn project(&mut self, owner: M::TypeIndex, name: String, span: Span) -> Option<M::TypeIndex>;
     fn function(
         &mut self,
+        writes:Vec<(usize,usize)>,
         params: Vec<TypeExpr>,
         returns: Option<Box<TypeExpr>>,
         variadic: bool,
@@ -89,10 +90,10 @@ pub fn resolve<M: Model>(cx: &mut impl Context<M>, (temp, span): TypeExpr) -> Op
         TempType::MutableStr => Some(CompileType::mutable_str(cx.arena())),
         TempType::ConstStr => cx.string(),
         TempType::Function {
-            params,
+            writes,params,
             returns,
             variadic,
-        } => cx.function(params, returns, variadic),
+        } => cx.function(writes,params, returns, variadic),
         TempType::InferredResource => {
             cx.report(Error::MissingInitializer, span);
             None

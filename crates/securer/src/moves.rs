@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use mlc_semantic::ast::TypeIndex;
 use mlc_semantic::ast::linear::{
     Callee, ConstantData, Expr, ExprInst, ExprResult, GlobalInitializers, Intrinsic, LinearBody,
     Stmt, TempId, VariableId,
@@ -517,6 +518,19 @@ impl Facts<'_> {
             ExprInst::FunctionAddress { .. } | ExprInst::ShortCircuit { .. } => {}
         }
         Ok(false)
+    }
+}
+
+fn result_type(result: &ExprResult) -> Option<TypeIndex> {
+    match result {
+        ExprResult::Variable { id, .. } | ExprResult::Global { id, .. } => Some(id.ty),
+        ExprResult::Const { literal, .. }
+        | ExprResult::ConstantData {
+            value: ConstantData::Scalar(literal),
+            ..
+        } => Some(literal.ty),
+        ExprResult::TypedPlace(id) | ExprResult::TypedValue(id) => Some(id.ty),
+        _ => None,
     }
 }
 

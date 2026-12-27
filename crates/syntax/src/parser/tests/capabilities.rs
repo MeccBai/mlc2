@@ -65,7 +65,7 @@ fn interface_tracks_local_parameters_associated_types_and_method_metadata() {
         panic!()
     };
     assert_eq!(method.attributes, ["operator(Call)"]);
-    assert_eq!(method.receiver_slot, Some(0));
+    assert_eq!(method.receiver_slot, Some((0, 0)));
     assert!(method.params[1].environment);
     let Cap::Equal(a, b) = right.0 else { panic!() };
     assert_eq!(a.0.dump(), "T::Item");
