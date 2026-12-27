@@ -1,22 +1,25 @@
 //! Project-local CGUs. A checksummed symbol index commits each set of files last.
 use super::{BuildOptions, BuildPlan, NodeResult, Target, documentation, io};
 use crate::artifacts::{self, cache, content_hash, semantic_hash, to_binary};
-use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::OnceLock,
+    sync::{
+        OnceLock,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 pub(super) struct Slot {
+    group: usize,
     pub path: PathBuf,
     pub ir: OnceLock<String>,
 }
 
-pub(super) fn slots(plan: &BuildPlan, groups: &[Vec<usize>]) -> Vec<Option<Slot>> {
+fn slots(plan: &BuildPlan, groups: &[Vec<usize>]) -> Vec<Option<Slot>> {
     let mut slots: Vec<_> = plan.targets.iter().map(|_| None).collect();
-    for ids in groups {
+    for (group, ids) in groups.iter().enumerate() {
         let key = ids
             .iter()
             .map(|&i| plan.targets[i].module_name.as_str())
@@ -26,6 +29,7 @@ pub(super) fn slots(plan: &BuildPlan, groups: &[Vec<usize>]) -> Vec<Option<Slot>
             .with_extension(mlc_manifest::SYMBOL_EXTENSION);
         for &id in ids {
             slots[id] = Some(Slot {
+                group,
                 path: path.clone(),
                 ir: OnceLock::new(),
             });
@@ -91,8 +95,8 @@ fn compile(
     options: &BuildOptions,
     ids: &[usize],
     slots: &[Option<Slot>],
-    results: &[NodeResult],
-    io: Option<&io::Gate>,
+    results: &[OnceLock<NodeResult>],
+    publications: &io::Batch,
 ) -> Result<Output, String> {
     let symbol = options
         .output
@@ -104,7 +108,13 @@ fn compile(
     let keys: Vec<_> = ids
         .iter()
         .map(|&id| {
-            let meta = &results[id].artifact().unwrap().manifest.config;
+            let meta = &results[id]
+                .get()
+                .unwrap()
+                .artifact()
+                .unwrap()
+                .manifest
+                .config;
             (&meta.module_name, &meta.source_file, &meta.build_key)
         })
         .collect();
@@ -144,7 +154,7 @@ fn compile(
     let mut documentation = Vec::new();
     let mut members = std::collections::BTreeMap::new();
     for &id in ids {
-        let artifact = results[id].artifact().unwrap();
+        let artifact = results[id].get().unwrap().artifact().unwrap();
         let target = &plan.targets[id];
         let template = artifact.templates.as_ref().map(to_binary).transpose()?;
         let doc = documentation::encode(target)?;
@@ -169,17 +179,19 @@ fn compile(
     symbols.extend_from_slice(&(idx.len() as u64).to_le_bytes());
     let (header, payload) = symbols.split_at_mut(64);
     header.copy_from_slice(content_hash(payload).as_bytes());
-    let _permit = io.map(io::Gate::acquire);
-    artifacts::write_cache(&object, &bytes)?;
-    publish_optional(&generic, &templates)?;
-    publish_optional(&docs, &documentation)?;
-    artifacts::write_cache(&symbol, &symbols)?;
-    Ok(Output {
-        path: symbol,
-        object,
+    let output = Output {
+        path: symbol.clone(),
+        object: object.clone(),
         hash,
         hit: false,
-    })
+    };
+    publications.submit(move || {
+        artifacts::write_cache(&object, &bytes)?;
+        publish_optional(&generic, &templates)?;
+        publish_optional(&docs, &documentation)?;
+        artifacts::write_cache(&symbol, &symbols)
+    })?;
+    Ok(output)
 }
 
 fn read_index(payload: &[u8]) -> Option<Index> {
@@ -190,37 +202,106 @@ fn read_index(payload: &[u8]) -> Option<Index> {
     artifacts::from_binary(&bytes[start..]).ok()
 }
 
-pub(super) fn finish(
-    plan: &BuildPlan,
-    options: &BuildOptions,
-    groups: Vec<Vec<usize>>,
+struct Group {
+    ids: Vec<usize>,
+    remaining: AtomicUsize,
+    output: OnceLock<Result<Output, String>>,
+}
+
+pub(super) struct Batches<'a> {
+    plan: &'a BuildPlan,
+    options: &'a BuildOptions,
     slots: Vec<Option<Slot>>,
-    results: &mut [NodeResult],
-    io: Option<&io::Gate>,
-    completed: &(impl Fn(&Target, &NodeResult) + Sync),
-) -> Result<(), String> {
-    fs::create_dir_all(options.output.join(".cgu")).map_err(|e| e.to_string())?;
-    let outputs = groups
-        .par_iter()
-        .map(|ids| compile(plan, options, ids, &slots, results, io))
-        .collect::<Result<Vec<_>, _>>()?;
-    for (ids, out) in groups.into_iter().zip(outputs) {
-        for id in ids {
-            let NodeResult::Built(mut artifact) =
-                std::mem::replace(&mut results[id], NodeResult::Builtin)
-            else {
-                unreachable!()
-            };
-            artifact.path = out.path.clone();
-            artifact.object = Some(out.object.clone());
-            artifact.object_hash = Some(out.hash.clone());
-            results[id] = if out.hit {
-                NodeResult::Cached(artifact)
-            } else {
-                NodeResult::Built(artifact)
-            };
-            completed(&plan.targets[id], &results[id]);
+    groups: Vec<Group>,
+    publications: io::Batch,
+}
+
+impl<'a> Batches<'a> {
+    pub fn new(
+        plan: &'a BuildPlan,
+        options: &'a BuildOptions,
+        groups: Vec<Vec<usize>>,
+    ) -> Result<Option<Self>, String> {
+        if groups.is_empty() {
+            return Ok(None);
         }
+        fs::create_dir_all(options.output.join(".cgu")).map_err(|e| e.to_string())?;
+        Ok(Some(Self {
+            plan,
+            options,
+            slots: slots(plan, &groups),
+            groups: groups
+                .into_iter()
+                .map(|ids| Group {
+                    remaining: AtomicUsize::new(ids.len()),
+                    ids,
+                    output: OnceLock::new(),
+                })
+                .collect(),
+            publications: io::Batch::new()?,
+        }))
     }
-    Ok(())
+
+    pub fn slot(&self, id: usize) -> Option<&Slot> {
+        self.slots[id].as_ref()
+    }
+
+    // Only successful members participate. A failed or blocked member keeps
+    // this group unscheduled without making any worker wait for it.
+    pub fn ready(&self, id: usize) -> Option<usize> {
+        let index = self.slot(id)?.group;
+        (self.groups[index].remaining.fetch_sub(1, Ordering::AcqRel) == 1).then_some(index)
+    }
+
+    pub fn emit(&self, index: usize, results: &[OnceLock<NodeResult>]) {
+        let group = &self.groups[index];
+        let output = compile(
+            self.plan,
+            self.options,
+            &group.ids,
+            &self.slots,
+            results,
+            &self.publications,
+        );
+        assert!(group.output.set(output).is_ok(), "CGU scheduled twice");
+    }
+
+    pub fn finish(
+        self,
+        results: &mut [NodeResult],
+        completed: &(impl Fn(&Target, &NodeResult) + Sync),
+    ) -> Result<(), String> {
+        self.publications.finish()?;
+        let plan = self.plan;
+        for group in self.groups {
+            if group.remaining.into_inner() != 0 {
+                for id in group.ids {
+                    completed(&plan.targets[id], &results[id]);
+                }
+                continue;
+            }
+            let out = group
+                .output
+                .into_inner()
+                .expect("CGU task did not finish")?;
+            let ids = group.ids;
+            for id in ids {
+                let NodeResult::Built(mut artifact) =
+                    std::mem::replace(&mut results[id], NodeResult::Builtin)
+                else {
+                    unreachable!()
+                };
+                artifact.path = out.path.clone();
+                artifact.object = Some(out.object.clone());
+                artifact.object_hash = Some(out.hash.clone());
+                results[id] = if out.hit {
+                    NodeResult::Cached(artifact)
+                } else {
+                    NodeResult::Built(artifact)
+                };
+                completed(&plan.targets[id], &results[id]);
+            }
+        }
+        Ok(())
+    }
 }

@@ -287,16 +287,15 @@ impl Dependencies {
         )
     }
 
-    pub fn publish(
+    pub fn prepare(
         self,
         paths: &PathResolver,
         pending: Pending,
         report: &BuildReport,
         objects: Vec<(PathBuf, String)>,
         supplement: Option<&Path>,
-        outputs: &[PathBuf],
-        link: String,
-    ) -> Result<(), String> {
+        link: &str,
+    ) -> Result<Prepared, String> {
         let mut products = BTreeMap::new();
         let mut modules = pending.0;
         let mut checks = usize::from(supplement.is_some());
@@ -389,20 +388,6 @@ impl Dependencies {
             let stamp = cache::sidecar(obj);
             products.insert(stamp.clone(), hash(&stamp)?);
         }
-        for path in outputs {
-            let sidecar = cache::sidecar(path);
-            let record =
-                fs::read_to_string(&sidecar).map_err(|e| format!("{}: {e}", sidecar.display()))?;
-            let (key, digest) = record
-                .trim_end()
-                .split_once('\n')
-                .ok_or("Invalid link cache record")?;
-            if key != link {
-                return Err("Link cache changed during build".into());
-            }
-            products.insert(path.clone(), Some(digest.to_owned()));
-            products.insert(sidecar, Some(content_hash(record.as_bytes())));
-        }
         products.extend(objects.into_iter().map(|(path, hash)| (path, Some(hash))));
         let warnings = crate::output::diagnostics()
             .into_iter()
@@ -420,8 +405,8 @@ impl Dependencies {
                     })
             })
             .collect();
-        let mut snapshot = Snapshot {
-            directories: self.directories(paths, &modules)?,
+        let snapshot = Snapshot {
+            directories: self.directories(paths, &modules),
             stamps: BTreeMap::new(),
             entry: self.entry.clone(),
             output: self.output.clone(),
@@ -430,15 +415,47 @@ impl Dependencies {
             config: self.config.clone(),
             modules,
             products,
-            link,
+            link: link.to_owned(),
             objects: checks,
             declarations,
             warnings,
         };
+        Ok(Prepared { deps: self, snapshot, retained })
+    }
+}
+
+pub(super) struct Prepared {
+    deps: Dependencies,
+    snapshot: Snapshot,
+    retained: std::collections::HashSet<PathBuf>,
+}
+
+impl Prepared {
+    // Link outputs can change during preparation. Read their records and sample
+    // all new timestamps only after linking and artifact publication succeed.
+    pub fn commit(self, outputs: &[PathBuf]) -> Result<(), String> {
+        let Self { deps, mut snapshot, retained } = self;
+        for path in outputs {
+            let sidecar = cache::sidecar(path);
+            let record =
+                fs::read_to_string(&sidecar).map_err(|e| format!("{}: {e}", sidecar.display()))?;
+            let (key, digest) = record
+                .trim_end()
+                .split_once('\n')
+                .ok_or("Invalid link cache record")?;
+            if key != snapshot.link {
+                return Err("Link cache changed during build".into());
+            }
+            snapshot.products.insert(path.clone(), Some(digest.to_owned()));
+            snapshot.products.insert(sidecar, Some(content_hash(record.as_bytes())));
+        }
+        for (path, dir) in &mut snapshot.directories {
+            dir.modified = validation::modified(path)?;
+        }
         let mut stamps = BTreeMap::new();
         for (file, expected) in snapshot.files() {
             if retained.contains(file) {
-                if let Some(stamp) = self.verified.get(file) {
+                if let Some(stamp) = deps.verified.get(file) {
                     stamps.insert(file.to_owned(), stamp.clone());
                 }
                 continue;
@@ -447,7 +464,7 @@ impl Dependencies {
                 (None, None) => (),
                 (Some(stamp), Some(digest)) => {
                     // Never pair a pre-edit hash with a timestamp observed after an edit.
-                    if stamp.modified >= self.started && hash(file)?.as_deref() != Some(digest) {
+                    if stamp.modified >= deps.started && hash(file)?.as_deref() != Some(digest) {
                         return Err(format!("{} changed during build", file.display()));
                     }
                     stamps.insert(file.to_owned(), stamp);
@@ -456,8 +473,8 @@ impl Dependencies {
             }
         }
         snapshot.stamps = stamps;
-        self.update(|index| {
-            index.targets.insert(self.target.clone(), snapshot);
+        deps.update(|index| {
+            index.targets.insert(deps.target.clone(), snapshot);
         })
     }
 }

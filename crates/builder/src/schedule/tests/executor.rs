@@ -176,3 +176,101 @@ fn panicking_task_releases_waiting_workers_and_propagates() {
     });
     assert!(panic.is_err());
 }
+
+#[test]
+fn ready_group_publishes_while_consumer_is_still_compiling() {
+    use std::time::{Duration, Instant};
+
+    for workers in [1, 2] {
+        let project = Project::new();
+        project.write("main.mml", "import a; import b; func main() {}");
+        project.write("a.mml", "export func a() {}");
+        project.write("b.mml", "export func b() {}");
+        let plan = project.plan();
+        let entry = plan.entry;
+        let members = plan.targets[entry.0]
+            .requires
+            .iter()
+            .map(|id| id.0)
+            .collect();
+        let mut options = project.options();
+        options.workers = workers;
+        let output = options.output.join(".cgu");
+        let completed = count();
+        let report = build_grouped(
+            plan,
+            vec![members],
+            options,
+            |req| {
+                if req.target.id == entry {
+                    // No path to completion if a group still waits for the whole graph.
+                    let start = Instant::now();
+                    while !fs::read_dir(&output).unwrap().any(|entry| {
+                        entry
+                            .unwrap()
+                            .path()
+                            .extension()
+                            .is_some_and(|ext| ext == mlc_manifest::SYMBOL_EXTENSION)
+                    }) {
+                        assert!(
+                            start.elapsed() < Duration::from_secs(5),
+                            "CGU held behind consumer"
+                        );
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                }
+                Ok(CompileOutput {
+                    summary: Default::default(),
+                    ir: Some(format!(
+                        "define i32 @f{}() {{ ret i32 0 }}",
+                        req.target.id.0
+                    )),
+                    global_init: None,
+                })
+            },
+            |_, _| {
+                completed.fetch_add(1, Ordering::Relaxed);
+            },
+        )
+        .unwrap();
+        assert!(report.succeeded(), "{report:?}");
+        assert_eq!(completed.load(Ordering::Relaxed), 3);
+        assert_eq!(report.objects.len(), 2);
+    }
+}
+
+#[test]
+fn failed_member_keeps_incomplete_group_out_of_cache() {
+    let project = Project::new();
+    project.write("main.mml", "import leaf; func main() {}");
+    project.write("leaf.mml", "export func leaf() {}");
+    let plan = project.plan();
+    let entry = plan.entry;
+    let report = build_grouped(
+        plan,
+        vec![vec![0, 1]],
+        project.options(),
+        |req| {
+            if req.target.id == entry {
+                return Err("member failed".into());
+            }
+            Ok(CompileOutput {
+                summary: Default::default(),
+                ir: Some("define i32 @leaf() { ret i32 0 }".into()),
+                global_init: None,
+            })
+        },
+        |_, _| {},
+    )
+    .unwrap();
+    assert!(
+        matches!(&report.results[entry.0],NodeResult::Failed{error,..} if error.contains("member failed"))
+    );
+    assert!(report.objects.is_empty());
+    assert_eq!(
+        fs::read_dir(project.options().output.join(".cgu"))
+            .unwrap()
+            .count(),
+        0
+    );
+}

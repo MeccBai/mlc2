@@ -31,17 +31,30 @@ pub fn write(path: &Path, value: &impl Serialize) -> Result<(), String> {
 /// The batch owner creates the directory once. Keep each entry independently
 /// replaceable so readers never observe a checksum without its payload.
 pub(crate) fn write_in_existing_dir(path: &Path, value: &impl Serialize) -> Result<(), String> {
-    let mut data = encode_into(vec![0; 64], value)?;
-    let (header, payload) = data.split_at_mut(64);
-    header.copy_from_slice(content_hash(payload).as_bytes());
-    let parent = path.parent().unwrap();
-    let write = || -> std::io::Result<()> {
-        let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
-        tmp.write_all(&data)?;
-        tmp.persist(path)?;
-        Ok(())
-    };
-    write().map_err(|e| format!("{}: {e}", path.display()))
+    encode(value)?.publish(path)
+}
+
+pub(crate) struct Encoded(Vec<u8>);
+
+pub(crate) fn encode(value: &impl Serialize) -> Result<Encoded, String> {
+    let data = encode_into(vec![0; 64], value)?;
+    Ok(Encoded(data))
+}
+
+impl Encoded {
+    pub(crate) fn publish(mut self, path: &Path) -> Result<(), String> {
+        let data = &mut self.0;
+        let (header, payload) = data.split_at_mut(64);
+        header.copy_from_slice(content_hash(payload).as_bytes());
+        let parent = path.parent().unwrap();
+        let write = || -> std::io::Result<()> {
+            let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+            tmp.write_all(data)?;
+            tmp.persist(path)?;
+            Ok(())
+        };
+        write().map_err(|e| format!("{}: {e}", path.display()))
+    }
 }
 
 #[cfg(test)]

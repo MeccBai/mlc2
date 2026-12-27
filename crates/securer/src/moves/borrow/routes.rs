@@ -86,6 +86,7 @@ impl State {
                 continue;
             }
             known = true;
+            result.holders.add(stored, ids);
             let common = stored.projections.len().min(place.projections.len());
             let suffix: Vec<_> = stored.projections[common..]
                 .iter()

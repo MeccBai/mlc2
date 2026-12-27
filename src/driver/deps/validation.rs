@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::HashSet;
 
-fn modified(path: &Path) -> Result<Option<SystemTime>, String> {
+pub(super) fn modified(path: &Path) -> Result<Option<SystemTime>, String> {
     match fs::metadata(path) {
         Ok(m) => m
             .modified()
@@ -26,28 +26,22 @@ impl Dependencies {
         &self,
         paths: &PathResolver,
         modules: &[Module],
-    ) -> Result<BTreeMap<PathBuf, Directory>, String> {
+    ) -> BTreeMap<PathBuf, Directory> {
         let mut dirs = BTreeMap::new();
         for (id, module) in modules.iter().enumerate() {
             let Some(file) = &module.file else { continue };
             for name in module.imports.keys() {
                 let import = ImportModule::new(name.split("::").map(str::to_owned).collect(), false);
                 for path in plan::import_candidate_directories(paths, self.import_root(), file, &import) {
-                    let dir = match dirs.entry(path) {
-                        std::collections::btree_map::Entry::Vacant(e) => {
-                            let modified = modified(e.key())?;
-                            e.insert(Directory {
-                                modified,
-                                edges: Vec::new(),
-                            })
-                        }
-                        std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
-                    };
+                    let dir = dirs.entry(path).or_insert_with(|| Directory {
+                        modified: None,
+                        edges: Vec::new(),
+                    });
                     dir.edges.push((id, name.clone()));
                 }
             }
         }
-        Ok(dirs)
+        dirs
     }
 
     pub(super) fn validate(&mut self, paths: &PathResolver) -> Result<bool, String> {

@@ -10,6 +10,7 @@ pub mod llvm;
 pub mod paths;
 pub mod plan;
 pub mod project;
+pub mod publication;
 pub mod schedule;
 pub mod timing;
 

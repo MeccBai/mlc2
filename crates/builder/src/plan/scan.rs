@@ -19,10 +19,16 @@ struct Loaded {
     edges: Vec<(mlc_syntax::ImportModule, Result<ResolvedModule, String>)>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct SyntaxCache<'a> {
+    pub root: &'a Path,
+    pub batch: Option<&'a crate::publication::Batch>,
+}
+
 struct Scanner<'a> {
     metrics: metrics::Metrics,
     resolved: Option<&'a ResolvedImports>,
-    cache: Option<&'a Path>,
+    cache: Option<SyntaxCache<'a>>,
     paths: Option<&'a PathResolver>,
     resolver: &'a ImportResolver,
     project: PathBuf,
@@ -41,7 +47,7 @@ pub(super) fn discover(
     entry: &Path,
     resolver: &ImportResolver,
     paths: Option<&PathResolver>,
-    cache: Option<&Path>,
+    cache: Option<SyntaxCache<'_>>,
     resolved: Option<&ResolvedImports>,
 ) -> Result<BuildPlan, mlc_diagnostic::Report> {
     let entry = entry.canonicalize().map_err(|e| {
@@ -492,7 +498,7 @@ fn parse_source(
         &metrics::Metrics::default(),
         file,
         text,
-        cache,
+        cache.map(|root| SyntaxCache { root, batch: None }),
         triplet,
         |_| {},
     )
@@ -502,17 +508,17 @@ fn parse_stream(
     metrics: &metrics::Metrics,
     file: &Path,
     text: &str,
-    cache: Option<&Path>,
+    cache: Option<SyntaxCache<'_>>,
     triplet: &str,
     mut submit: impl FnMut(mlc_syntax::ImportModule),
 ) -> Result<(TempModule, mlc_syntax::parser::documentation::DocPool), mlc_diagnostic::Report> {
     let lookup = metrics.cache_read.start();
-    let entry = cache.map(|root| {
+    let entry = cache.map(|SyntaxCache { root, batch }| {
         let digest = crate::artifacts::content_hash(format!("{triplet}\0{text}").as_bytes());
         let bucket = u8::from_str_radix(&digest[..2], 16).unwrap();
-        (root.join(digest), bucket)
+        (root.join(digest), bucket, batch)
     });
-    if let Some((path, _)) = &entry
+    if let Some((path, _, _)) = &entry
         && let Some(parsed) = crate::artifacts::cache::read(path)?
     {
         metrics.cache_read.record(lookup);
@@ -566,18 +572,26 @@ fn parse_stream(
     }
     let module = module.ok_or("Parser returned no module")?;
 
-    if let Some((path, bucket)) = &entry {
+    if let Some((path, bucket, batch)) = entry {
         let publish = metrics.cache_publish.start();
-        // Never hold a stripe across Rayon work: a stolen scan may need the
-        // same lock. Recheck under the lock before replacing a shared entry.
-        use std::sync::Mutex;
-        static LOCKS: [Mutex<()>; 256] = [const { Mutex::new(()) }; 256];
-        let _publish = LOCKS[*bucket as usize].lock().unwrap();
-        if let Some(parsed) = crate::artifacts::cache::read(path)? {
-            metrics.cache_publish.record(publish);
-            return Ok(parsed);
+        // Transfer only the encoded snapshot. The driver may mutate the module
+        // immediately after this call, without waiting for publication.
+        let encoded = crate::artifacts::cache::encode(&(&module, &docs))?;
+        let write = move || {
+            use mlc_syntax::parser::documentation::DocPool;
+            use std::sync::Mutex;
+            // Never hold a stripe across Rayon work or queue submission.
+            static LOCKS: [Mutex<()>; 256] = [const { Mutex::new(()) }; 256];
+            let _publish = LOCKS[bucket as usize].lock().unwrap();
+            if crate::artifacts::cache::read::<(TempModule, DocPool)>(&path)?.is_none() {
+                encoded.publish(&path)?;
+            }
+            Ok::<_, String>(())
+        };
+        match batch {
+            Some(batch) => batch.submit(write)?,
+            None => write()?,
         }
-        crate::artifacts::cache::write_in_existing_dir(path, &(&module, &docs))?;
         metrics.cache_publish.record(publish);
     }
     Ok((module, docs))
@@ -686,6 +700,68 @@ fn parallel_packages_share_one_syntax_entry_and_preserve_docs() {
     let (left, right) = pool.install(|| rayon::join(parse, parse));
     assert!(left == right && left == parse());
     assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+}
+
+#[cfg(test)]
+#[test]
+fn pipelined_syntax_cache_replaces_corrupt_entries_and_preserves_docs() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let text = r#"doc { summary: "example" } enum E { A, B };"#;
+    let triplet = crate::paths::HOST_TRIPLET;
+    let path = root.join(crate::artifacts::content_hash(
+        format!("{triplet}\0{text}").as_bytes(),
+    ));
+    fs::write(&path, b"damaged").unwrap();
+    let batch = crate::publication::Batch::new().unwrap();
+    let (mut module, _) = parse_stream(
+        &metrics::Metrics::default(),
+        Path::new("groups.mml"),
+        text,
+        Some(SyntaxCache {
+            root,
+            batch: Some(&batch),
+        }),
+        triplet,
+        |_| {},
+    )
+    .unwrap();
+    module.clear();
+    batch.finish().unwrap();
+    let (module, docs) = crate::artifacts::cache::read::<(
+        TempModule,
+        mlc_syntax::parser::documentation::DocPool,
+    )>(&path)
+    .unwrap()
+    .unwrap();
+    assert_eq!(module.len(), 1);
+    assert!(docs.id(module[0].1).is_some());
+}
+
+#[cfg(test)]
+#[test]
+fn pipelined_syntax_cache_reports_publication_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("missing");
+    let batch = crate::publication::Batch::new().unwrap();
+    parse_stream(
+        &metrics::Metrics::default(),
+        Path::new("groups.mml"),
+        "enum E { A, B };",
+        Some(SyntaxCache {
+            root: &root,
+            batch: Some(&batch),
+        }),
+        crate::paths::HOST_TRIPLET,
+        |_| {},
+    )
+    .unwrap();
+    assert!(
+        batch
+            .finish()
+            .unwrap_err()
+            .contains(&root.display().to_string())
+    );
 }
 
 #[cfg(test)]

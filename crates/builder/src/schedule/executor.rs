@@ -1,6 +1,6 @@
 //! The last metadata publisher schedules each consumer. Object generation
 //! and cache publication can continue until the scoped build pool drains.
-use super::{BuildPlan, Nextable, NodeResult, Target, TargetIndex};
+use super::{BuildPlan, Nextable, NodeResult, Target, TargetIndex, batch::Batches};
 use std::sync::{
     OnceLock,
     atomic::{AtomicUsize, Ordering},
@@ -8,6 +8,7 @@ use std::sync::{
 
 struct Graph<'a, F> {
     plan: &'a BuildPlan,
+    batches: Option<&'a Batches<'a>>,
     remaining: Vec<AtomicUsize>,
     nextable: Vec<OnceLock<Nextable>>,
     linkable: Vec<OnceLock<NodeResult>>,
@@ -17,7 +18,11 @@ impl<F> Graph<'_, F>
 where
     F: Fn(&Target, &[OnceLock<Nextable>], &mut dyn FnMut(Nextable)) -> NodeResult + Sync,
 {
-    fn run_node(&self, id: TargetIndex, release: impl Fn(&Target)) {
+    fn run_node(
+        &self,
+        id: TargetIndex,
+        release: impl Fn(&Target),
+    ) -> Option<(&Batches<'_>, usize)> {
         let target = &self.plan.targets[id.0];
         let metadata = &self.nextable[id.0];
         let result = (self.run)(target, &self.nextable, &mut |state| {
@@ -25,20 +30,29 @@ where
             release(target);
         });
         assert!(metadata.get().is_some(), "missing metadata publication");
+        let succeeded = result.succeeded();
         self.linkable[id.0]
             .set(result)
             .expect("node scheduled twice");
+        if succeeded {
+            let batches = self.batches?;
+            Some((batches, batches.ready(id.0)?))
+        } else {
+            None
+        }
     }
 
     fn submit<'s>(&'s self, scope: &rayon::Scope<'s>, id: TargetIndex) {
         scope.spawn(move |scope| {
-            self.run_node(id, |target| {
+            if let Some((batches, group)) = self.run_node(id, |target| {
                 for &user in &target.supers {
                     if self.remaining[user.0].fetch_sub(1, Ordering::AcqRel) == 1 {
                         self.submit(scope, user);
                     }
                 }
-            });
+            }) {
+                scope.spawn(move |_| batches.emit(group, &self.linkable));
+            }
         });
     }
 
@@ -56,10 +70,12 @@ where
 pub(super) fn execute(
     plan: &BuildPlan,
     workers: usize,
+    batches: Option<&Batches>,
     run: impl Fn(&Target, &[OnceLock<Nextable>], &mut dyn FnMut(Nextable)) -> NodeResult + Sync,
 ) -> Vec<NodeResult> {
     let graph = Graph {
         plan,
+        batches,
         run: &run,
         remaining: plan
             .targets
@@ -71,7 +87,9 @@ pub(super) fn execute(
     };
     if workers == 1 || plan.targets.len() <= 1 {
         for &id in &plan.order {
-            graph.run_node(id, |_| {});
+            if let Some((batches, group)) = graph.run_node(id, |_| {}) {
+                batches.emit(group, &graph.linkable);
+            }
         }
     } else if rayon::current_thread_index().is_some() {
         graph.dispatch();
@@ -108,7 +126,7 @@ fn consumer_can_start_before_provider_finishes_and_late_failure_survives() {
     let leaf = plan.targets[plan.entry.0].requires[0];
     let (started, signal) = mpsc::channel();
     let signal = Mutex::new(signal);
-    let results = execute(&plan, 2, |target, slots, publish| {
+    let results = execute(&plan, 2, None, |target, slots, publish| {
         if target.id == leaf {
             publish(Nextable::Builtin);
             signal

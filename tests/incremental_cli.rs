@@ -2,6 +2,11 @@ use mlc_builder::artifacts;
 use std::{fs, path::Path, process::Command};
 
 fn build(root: &Path) -> std::process::Output {
+    // The test toolchain is on PATH, not an installed MLC tools/ tree.
+    build_with_archiver(root, "llvm-ar")
+}
+
+fn build_with_archiver(root: &Path, archiver: &str) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root)
         .args([
@@ -9,9 +14,8 @@ fn build(root: &Path) -> std::process::Output {
             "main.mml",
             "--type",
             "static",
-            // The test toolchain is on PATH, not an installed MLC tools/ tree.
             "--archiver",
-            "llvm-ar",
+            archiver,
             "--config",
             "config.toml",
             "-o",
@@ -369,6 +373,32 @@ fn dependency_edits_prune_removed_modules_and_reject_cycles_before_commit() {
     assert_eq!(fs::read(&deps).unwrap(), good);
     fs::write(&new, "export func f()->i32 {return 3;}").unwrap();
     run(root);
+}
+
+#[test]
+fn failed_link_discards_prepared_dependency_snapshot() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    fs::write(root.join("config.toml"), "").unwrap();
+    let source = root.join("main.mml");
+    fs::write(&source, "export func entry() -> i32 { return 1; }").unwrap();
+    run(root);
+    let index = root.join("out").join(mlc_manifest::DEPS_FILE);
+    let previous = fs::read(&index).unwrap();
+
+    fs::write(&source, "export func entry() -> i32 { return 200; }").unwrap();
+    // A missing tool disables dependency caching. This executable exists but
+    // rejects llvm-ar's "rcs" arguments, so preparation runs alongside the failure.
+    let failure = build_with_archiver(root, env!("CARGO_BIN_EXE_mlc"));
+    assert!(!failure.status.success());
+    let log = String::from_utf8_lossy(&failure.stderr);
+    assert!(log.contains("Link failed ("), "{log}");
+    assert_eq!(fs::read(&index).unwrap(), previous);
+
+    run(root);
+    assert_ne!(fs::read(&index).unwrap(), previous);
+    let next = run(root);
+    assert!(String::from_utf8_lossy(&next.stdout).contains("links reused: 100.0% (1/1)"));
 }
 
 #[test]

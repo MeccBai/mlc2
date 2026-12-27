@@ -269,6 +269,44 @@ fn borrow_liveness() {
 }
 
 #[test]
+fn branch_demand_tracks_the_holder_of_each_copy() {
+    use SafetyErrorKind::BorrowConflict;
+    let run = |body: &str| {
+        analyze(&format!(
+            "unit Pair{{pub x:$i32;pub y:$i32;}};
+             func identity(v:$i32)->$i32{{return v;}}
+             func main(flag:bool,i:i32)->i32{{var a=1;var b=2;var p=@a;var q=p;{body}}}"
+        ))
+        .map(drop)
+        .map_err(|e| e.kind)
+    };
+    for body in [
+        "if(flag){p=@b;a=3;}return $p;",
+        "val x=$q;if(flag){p=@b;a=3;}return $p+x;",
+        "if(flag){q=@b;a=3;}return $q;",
+        "if(flag){p=@b;a=3;}val r=p;p=@b;return $r;",
+        "if(flag){p=@b;a=3;}p=p;return $p;",
+        "if(flag){p=@b;a=3;}return $identity(p);",
+        "var t=Pair{p,q};if(flag){t.x=@b;a=3;}return $t.x;",
+        "var t=[p,q];if(flag){t[0]=@b;a=3;}return $t[0];",
+        "while(flag){p=@b;a=3;break;}return $p;",
+        "if(flag){if(i==1){p=@b;a=3;}}return $p;",
+    ] {
+        assert_eq!(run(body), Ok(()), "{body}");
+    }
+    for body in [
+        "if(flag){p=@b;a=3;}return $p+$q;",
+        "if(flag){p=@b;a=3;}p=q;return $p;",
+        "if(flag){p=@b;a=3;}return $identity(q);",
+        "var t=Pair{p,q};if(flag){t.x=@b;a=3;}return $t.y;",
+        "var t=[p,q];if(flag){t[i]=@b;a=3;}return $t[0];",
+        "while(flag){b=$q;p=@b;a=3;continue;}return 0;",
+    ] {
+        assert_eq!(run(body), Err(BorrowConflict), "{body}");
+    }
+}
+
+#[test]
 fn projected_loans_and_parameter_aliases() {
     use SafetyErrorKind::*;
     let run = |src: &str| analyze(src).map(drop).map_err(|e| e.kind);

@@ -3,7 +3,6 @@ mod batch;
 mod directories;
 mod documentation;
 mod executor;
-mod io;
 mod storage;
 #[cfg(test)]
 mod tests;
@@ -11,6 +10,7 @@ mod worker;
 use crate::{
     artifacts::{Artifact, content_hash},
     plan::{BuildPlan, Target, TargetIndex},
+    publication as io,
 };
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -149,67 +149,65 @@ pub fn build_grouped(
     }
     std::fs::create_dir_all(&options.output).map_err(|e| e.to_string())?;
     let directories = directories::Directories::default();
-    let batch_slots = batch::slots(&plan, &groups);
-    let mut results = executor::execute(&plan, options.workers, |target, slots, release| {
-        let mut blocked = Vec::new();
-        let mut dependencies = Vec::with_capacity(target.requires.len());
-        for &id in &target.requires {
-            match slots[id.0].get().expect("dependency metadata is ready") {
-                Nextable::Failed => blocked.push(id),
-                Nextable::Module(dependency) => dependencies.push(dependency),
-                Nextable::Builtin => {}
-            }
-        }
-        let result = if !blocked.is_empty() {
-            release(Nextable::Failed);
-            NodeResult::Blocked {
-                file: target.file.clone(),
-                dependencies: blocked,
-            }
-        } else if matches!(target.input, crate::plan::TargetInput::Builtin(_)) {
-            release(Nextable::Builtin);
-            NodeResult::Builtin
-        } else {
-            let mut pending = Some(release);
-            let publish = |dependency| {
-                pending.take().unwrap()(Nextable::Module(dependency));
-            };
-            worker::run(
-                target,
-                &dependencies,
-                &options,
-                &directories,
-                batch_slots[target.id.0].as_ref(),
-                io,
-                &compile,
-                publish,
-            )
-            .unwrap_or_else(|error| {
-                // An emit or storage failure cannot retract a published hash.
-                if let Some(release) = pending {
-                    release(Nextable::Failed);
+    let batches = batch::Batches::new(&plan, &options, groups)?;
+    let mut results = executor::execute(
+        &plan,
+        options.workers,
+        batches.as_ref(),
+        |target, slots, release| {
+            let mut blocked = Vec::new();
+            let mut dependencies = Vec::with_capacity(target.requires.len());
+            for &id in &target.requires {
+                match slots[id.0].get().expect("dependency metadata is ready") {
+                    Nextable::Failed => blocked.push(id),
+                    Nextable::Module(dependency) => dependencies.push(dependency),
+                    Nextable::Builtin => {}
                 }
-                NodeResult::Failed {
+            }
+            let slot = batches.as_ref().and_then(|batch| batch.slot(target.id.0));
+            let result = if !blocked.is_empty() {
+                release(Nextable::Failed);
+                NodeResult::Blocked {
                     file: target.file.clone(),
-                    error,
+                    dependencies: blocked,
                 }
-            })
-        };
-        if batch_slots[target.id.0].is_none() {
-            completed(target, &result);
-        }
-        result
-    });
-    if !groups.is_empty() && results.iter().all(NodeResult::succeeded) {
-        batch::finish(
-            &plan,
-            &options,
-            groups,
-            batch_slots,
-            &mut results,
-            io,
-            &completed,
-        )?;
+            } else if matches!(target.input, crate::plan::TargetInput::Builtin(_)) {
+                release(Nextable::Builtin);
+                NodeResult::Builtin
+            } else {
+                let mut pending = Some(release);
+                let publish = |dependency| {
+                    pending.take().unwrap()(Nextable::Module(dependency));
+                };
+                worker::run(
+                    target,
+                    &dependencies,
+                    &options,
+                    &directories,
+                    slot,
+                    io,
+                    &compile,
+                    publish,
+                )
+                .unwrap_or_else(|error| {
+                    // An emit or storage failure cannot retract a published hash.
+                    if let Some(release) = pending {
+                        release(Nextable::Failed);
+                    }
+                    NodeResult::Failed {
+                        file: target.file.clone(),
+                        error,
+                    }
+                })
+            };
+            if slot.is_none() {
+                completed(target, &result);
+            }
+            result
+        },
+    );
+    if let Some(batches) = batches {
+        batches.finish(&mut results, &completed)?;
     }
     let mut seen = std::collections::HashSet::new();
     let mut objects = Vec::new();

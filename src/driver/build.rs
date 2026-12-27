@@ -193,10 +193,11 @@ pub(super) fn prepared(
         None
     };
     timing.mark("deps_check");
+    let syntax = mlc_builder::publication::Batch::new()?;
     let mut plan = if grouped || matches!(cli.command, Commands::Ll { .. }) {
         BuildPlan::discover_with_paths(entry, &paths)?
     } else {
-        BuildPlan::discover_incremental(entry, &paths, deps.as_ref().map(|d| &d.resolved))?
+        BuildPlan::discover_pipelined(entry, &paths, deps.as_ref().map(|d| &d.resolved), &syntax)?
     };
     let scratch = if grouped {
         std::fs::create_dir_all(&output).map_err(|e| e.to_string())?;
@@ -438,6 +439,7 @@ pub(super) fn prepared(
         return Err(format!("Build failed\n{}", failures.join("\n")).into());
     }
     if objects_only {
+        syntax.finish()?;
         for path in &report.objects {
             crate::output::artifact("object", path);
         }
@@ -510,30 +512,38 @@ pub(super) fn prepared(
     progress.stage("Linking", 1);
     let link_hit = reusable && outputs.iter().all(|file| cache::matches(file, &link_key));
     timing.mark("link_hashes");
-    if !link_hit {
-        let known = if mode == BuildMode::Release && kind != TargetKind::Static {
-            link::release_inputs(&report.results, &overrides, supplement.as_deref())
-        } else {
-            HashMap::new()
-        };
-        link::link(cli, &objects, &artifact, kind, &paths.triplet, mode, &known)?;
-        timing.mark("link");
-        for file in &outputs {
-            cache::record(file, &link_key)?;
+    let mut link_target = || -> Result<(), String> {
+        if !link_hit {
+            let known = if mode == BuildMode::Release && kind != TargetKind::Static {
+                link::release_inputs(&report.results, &overrides, supplement.as_deref())
+            } else {
+                HashMap::new()
+            };
+            link::link(cli, &objects, &artifact, kind, &paths.triplet, mode, &known)?;
+            timing.mark("link");
+            for file in &outputs {
+                cache::record(file, &link_key)?;
+            }
         }
-    }
-    packages::copy_runtimes(&paths, &output)?;
-    timing.mark("link_records");
-    if let Some((deps, pending)) = pending {
-        deps.publish(
-            &paths,
-            pending,
-            &report,
-            object_hashes,
-            supplement.as_deref(),
-            &outputs,
-            link_key,
-        )?;
+        packages::copy_runtimes(&paths, &output)?;
+        timing.mark("link_records");
+        Ok(())
+    };
+    let prepared = if let Some((deps, graph)) = pending {
+        let (linked, prepared) = mlc_builder::publication::prepare_while(link_target, || {
+            deps.prepare(&paths, graph, &report, object_hashes, supplement.as_deref(), &link_key)
+        });
+        linked?;
+        Some(prepared)
+    } else {
+        link_target()?;
+        None
+    };
+    timing.mark("deps_ready");
+    syntax.finish()?;
+    timing.mark("syntax_wait");
+    if let Some(prepared) = prepared {
+        prepared?.commit(&outputs)?;
     }
     timing.mark("publish");
     progress.link(link_hit);

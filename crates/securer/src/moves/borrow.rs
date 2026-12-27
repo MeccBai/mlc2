@@ -4,6 +4,7 @@ mod expr;
 mod signature;
 pub use expr::carries;
 mod live;
+use live::{Demand, Relation};
 mod routes;
 use super::*;
 
@@ -61,7 +62,8 @@ struct Loan {
     parents: Origins,
 }
 enum Effect {
-    Use(Origins),
+    Use(Demand),
+    Store(Place),
     Access(Path, bool, Span),
     Borrow(Origins, Span),
     Activate(Origins, Span),
@@ -148,7 +150,7 @@ impl Trace {
 #[derive(Clone)]
 struct Edge {
     from: Expr,
-    possible: Option<Origins>,
+    possible: Option<Relation>,
 }
 #[derive(Clone, Default)]
 struct State {
@@ -180,12 +182,8 @@ impl State {
     }
     fn restrict_edges(&mut self) {
         for edge in &mut self.tails {
-            edge.possible.get_or_insert_with(|| {
-                self.slots
-                    .iter()
-                    .flat_map(|(_, s)| s.iter().copied())
-                    .collect()
-            });
+            edge.possible
+                .get_or_insert_with(|| Relation(self.slots.clone()));
         }
     }
 }
@@ -196,10 +194,7 @@ impl Domain for State {
         other.restrict_edges();
         for edge in other.tails {
             if let Some(old) = self.tails.iter_mut().find(|e| e.from == edge.from) {
-                old.possible
-                    .as_mut()
-                    .unwrap()
-                    .extend(edge.possible.unwrap());
+                old.possible.as_mut().unwrap().merge(edge.possible.unwrap());
             } else {
                 self.tails.push(edge)
             }
@@ -217,7 +212,7 @@ impl Domain for State {
             + self
                 .tails
                 .iter()
-                .map(|e| 1 + e.possible.as_ref().map_or(0, Origins::len))
+                .map(|e| 1 + e.possible.as_ref().map_or(0, Relation::size))
                 .sum::<usize>()
     }
 }
@@ -371,6 +366,15 @@ impl Forward for Analysis<'_> {
         if v.fresh {
             s.tasks.lock(b);
         }
+        if !v.ids.is_empty() {
+            self.trace
+                .borrow_mut()
+                .nodes
+                .get_mut(&e)
+                .unwrap()
+                .effects
+                .push(Effect::Store(Place::local(b)));
+        }
         s.store_value(Place::local(b), &v, true);
         Ok(Some(s))
     }
@@ -416,6 +420,9 @@ impl Forward for Analysis<'_> {
         let strong = left.paths.len() == 1;
         for path in left.paths {
             s.store_value(path.place.clone(), &right, strong);
+            if strong && !right.ids.is_empty() {
+                node.effects.push(Effect::Store(path.place.clone()));
+            }
             node.effects
                 .push(Effect::Access(path, true, self.body.span(l)));
         }
@@ -468,7 +475,10 @@ impl Forward for Analysis<'_> {
         // Only the selected payload can carry loans out of a consuming match.
         // In a borrowed match the binding itself is a reference.
         if expr::carries(b.ty, self.symbols) {
-            s.store(Place::local(b), &self.trace.borrow().nodes[&e].result, true);
+            let mut trace = self.trace.borrow_mut();
+            let node = trace.nodes.get_mut(&e).unwrap();
+            node.effects.push(Effect::Store(Place::local(b)));
+            s.store(Place::local(b), &node.result, true);
         } else {
             s.store(Place::local(b), &Origins::new(), true);
         }

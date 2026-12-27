@@ -177,12 +177,31 @@ impl BuildPlan {
         paths: &crate::paths::PathResolver,
         resolved: Option<&ResolvedImports>,
     ) -> Result<Self, mlc_diagnostic::Report> {
+        Self::discover_with_cache(entry, paths, resolved, None)
+    }
+
+    pub fn discover_pipelined(
+        entry: &Path,
+        paths: &crate::paths::PathResolver,
+        resolved: Option<&ResolvedImports>,
+        batch: &crate::publication::Batch,
+    ) -> Result<Self, mlc_diagnostic::Report> {
+        Self::discover_with_cache(entry, paths, resolved, Some(batch))
+    }
+
+    fn discover_with_cache(
+        entry: &Path,
+        paths: &crate::paths::PathResolver,
+        resolved: Option<&ResolvedImports>,
+        batch: Option<&crate::publication::Batch>,
+    ) -> Result<Self, mlc_diagnostic::Report> {
         let root = paths
             .build_root
             .join(".syntax")
             .join(crate::artifacts::FORMAT_VERSION.to_string());
         // All syntax entries in this scan share the same publication directory.
         std::fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
-        scan::discover(entry, &paths.imports, Some(paths), Some(&root), resolved)
+        let cache = scan::SyntaxCache { root: &root, batch };
+        scan::discover(entry, &paths.imports, Some(paths), Some(cache), resolved)
     }
 }

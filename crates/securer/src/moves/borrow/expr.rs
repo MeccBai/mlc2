@@ -8,9 +8,17 @@ pub(super) struct Value {
     // place depends on these loans. Reading a stored reference forwards it.
     through_loans: Origins,
     pub(super) ids: Origins,
+    pub(super) holders: Relation,
     pub(super) fields: BTreeMap<Vec<SourceStep>, Origins>,
     reservation: bool,
     pub(super) fresh: bool,
+}
+impl Value {
+    fn read_source(&mut self) -> Option<Relation> {
+        // Only an ELIR temporary has no address. An empty slot relation
+        // never turns a place read into an unqualified direct demand.
+        (!self.paths.is_empty()).then(|| std::mem::take(&mut self.holders))
+    }
 }
 struct Eval<'a> {
     symbols: &'a dyn mlc_semantic::ast::linear::CallLookup,
@@ -43,18 +51,41 @@ impl Eval<'_> {
             | ExprResult::WideInt { .. } => Value::default(),
         }
     }
-    fn demand(&mut self, ids: &Origins, span: Span) -> Result<(), SafetyError> {
+    fn demand(
+        &mut self,
+        ids: &Origins,
+        holders: Option<Relation>,
+        span: Span,
+    ) -> Result<(), SafetyError> {
         if ids.is_empty() {
             return Ok(());
         }
         // A receiver can itself store references. Keep those loans live up to
         // this use without confusing them with the receiver's storage address.
         let mut needed = ids.clone();
+        // Place reads capture the actual slots before projection or mutation.
+        // ELIR temporaries are resolved by their earlier operand/borrow events.
+        let mut read = match holders {
+            Some(held) => Demand {
+                held,
+                direct: Origins::new(),
+            },
+            None => Demand {
+                held: Relation::default(),
+                direct: ids.clone(),
+            },
+        };
         let mut pending: Vec<_> = ids.iter().copied().collect();
         while let Some(id) = pending.pop() {
-            for child in self.state.load(&self.trace.loans[id].place) {
-                if needed.insert(child) {
-                    pending.push(child);
+            for (holder, children) in &self.state.slots {
+                if !holder.overlaps(&self.trace.loans[id].place) {
+                    continue;
+                }
+                read.held.add(holder, children);
+                for &child in children {
+                    if needed.insert(child) {
+                        pending.push(child);
+                    }
                 }
             }
         }
@@ -64,12 +95,13 @@ impl Eval<'_> {
                 span,
             });
         }
-        self.node.effects.push(Effect::Use(needed));
+        self.node.effects.push(Effect::Use(read));
         Ok(())
     }
     fn consume(&mut self, r: &ExprResult, write: bool, span: Span) -> Result<Value, SafetyError> {
         let mut v = self.value(r);
         let span = operand_span(r).unwrap_or(span);
+        let source = v.read_source();
         for path in v.paths.drain(..) {
             if path.place.projections.is_empty() {
                 self.state.tasks.ensure_free(&path.place.root, span)?;
@@ -80,7 +112,7 @@ impl Eval<'_> {
                 .effects
                 .push(Effect::Access(path, exclusive, span))
         }
-        self.demand(&v.ids, span)?;
+        self.demand(&v.ids, source, span)?;
         v.through_loans.clear();
         Ok(v)
     }
@@ -187,6 +219,9 @@ impl Eval<'_> {
                 constant: false,
             });
             self.state.store(place.clone(), &result.ids, true);
+            if !result.ids.is_empty() {
+                self.node.effects.push(Effect::Store(place.clone()));
+            }
             let paths = if ids.is_empty() {
                 vec![Path::direct(place)]
             } else {
@@ -214,13 +249,14 @@ impl Eval<'_> {
         }
         Ok(result)
     }
-    fn through(&mut self, v: Value, index: Element, span: Span) -> Result<Value, SafetyError> {
+    fn through(&mut self, mut v: Value, index: Element, span: Span) -> Result<Value, SafetyError> {
         for path in &v.paths {
             self.node
                 .effects
                 .push(Effect::Access(path.clone(), false, span));
         }
-        self.demand(&v.ids, span)?;
+        let source = v.read_source();
+        self.demand(&v.ids, source, span)?;
         let mut through_loans = v.through_loans;
         let paths = if v.ids.is_empty() {
             v.paths
@@ -604,8 +640,9 @@ impl Analysis<'_> {
                         }
                         let receiver = ev.value(&args[0]).ids;
                         let owner = ev.state.tasks.unlock(&receiver, ev.trace, *span)?;
-                        let held = ev.state.load(&owner);
-                        ev.demand(&held, *span)?;
+                        let stored = ev.locations(vec![Path::direct(owner.clone())]);
+                        let held = stored.ids;
+                        ev.demand(&held, Some(stored.holders), *span)?;
                         ev.state.store(owner, &Origins::new(), true);
                         if result_type.is_some_and(|ty| carries(ty, self.symbols)) {
                             v.ids.retain(|id| !receiver.contains(id));
@@ -649,7 +686,16 @@ impl Analysis<'_> {
                     constant: false,
                 });
                 ev.state.store_value(place.clone(), &v, true);
+                if !v.ids.is_empty() {
+                    ev.node.effects.push(Effect::Store(place.clone()));
+                }
                 owners.push(place.clone());
+                v.holders = Relation::default();
+                for (slot, ids) in &ev.state.slots {
+                    if slot.overlaps(&place) {
+                        v.holders.add(slot, ids);
+                    }
+                }
                 v.paths.push(Path::direct(place));
             }
             // A projection may select a scalar from a value carrying other references.
