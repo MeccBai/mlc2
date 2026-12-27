@@ -253,7 +253,7 @@ pub(super) fn prepared(
         paths.safe(),
         cli.ctfe_out,
         (!grouped && !matches!(cli.command, Commands::Ll { .. }) && !cli.ctfe_out)
-            .then_some(paths.output.as_path()),
+            .then_some((paths.output.as_path(), &syntax)),
         None,
     )?;
     let mut plan =
@@ -332,9 +332,12 @@ pub(super) fn prepared(
     } else {
         Vec::new()
     };
+    // Partition can replace a module's IR with the first CGU. Only hash
+    // the exact text the regular module compiler will receive.
+    let mut fingerprints = mlc_builder::timing::Timer::new("fingerprints");
     let module_fingerprints = generated
         .modules
-        .iter()
+        .par_iter()
         .map(|(id, ir)| {
             (
                 plan.targets[*id].module_name.clone(),
@@ -342,6 +345,7 @@ pub(super) fn prepared(
             )
         })
         .collect();
+    fingerprints.mark("ir");
     let modules: HashMap<_, _> = generated.modules.into_iter().collect();
     let global_inits: HashMap<_, _> = generated.global_inits.into_iter().collect();
     let module_options = module_configs
@@ -385,15 +389,20 @@ pub(super) fn prepared(
         let graph = deps.capture(&plan);
         (deps, graph)
     });
-    progress.stage("Compiling modules", plan.targets.len());
+    progress.stage(
+        "Compiling modules",
+        plan.targets.len() + usize::from(!objects_only && generated.supplement.is_some()),
+    );
     let observer = progress.clone();
     timing.mark("prepare_objects");
+    let first_request = std::sync::Once::new();
     let compile_modules = || {
         schedule::build_grouped(
             plan,
             groups,
             options,
             move |request| {
+                first_request.call_once(|| generated.ir_ready.elapsed("ir_to_object_request"));
                 Ok(CompileOutput {
                     summary: generated.summaries[request.target.id.0].clone(),
                     global_init: global_inits.get(&request.target.id.0).cloned(),
@@ -408,13 +417,29 @@ pub(super) fn prepared(
             move |_, result| observer.node(result),
         )
     };
-    let (report, extra) = if units.is_empty() {
-        (compile_modules()?, Vec::new())
-    } else {
-        let (primary, extra) = rayon::join(compile_modules, || {
-            cgu::emit(units, &paths.output, &paths.triplet)
-        });
-        (primary?, extra?)
+    let compile_primary = || -> Result<_, String> {
+        if units.is_empty() {
+            Ok((compile_modules()?, Vec::new()))
+        } else {
+            let (primary, extra) = rayon::join(compile_modules, || {
+                cgu::emit(units, &paths.output, &paths.triplet)
+            });
+            Ok((primary?, extra?))
+        }
+    };
+    let ((report, extra), supplement) = match generated.supplement.filter(|_| !objects_only) {
+        Some(ir) => {
+            let (primary, supplement) = rayon::join(compile_primary, || {
+                let result = compile_supplement(&paths, ir, optimized, mode);
+                if let Ok((_, hit)) = &result {
+                    progress.object(*hit);
+                    progress.advance();
+                }
+                result
+            });
+            (primary?, supplement.map(Some))
+        }
+        None => (compile_primary()?, Ok(None)),
     };
     timing.mark("object_graph");
     progress.clear();
@@ -454,34 +479,12 @@ pub(super) fn prepared(
     std::fs::create_dir_all(&paths.output).map_err(|e| e.to_string())?;
     let mut objects = report.objects.clone();
     objects.extend(extra);
-    let mut supplement = None;
     packages::link_inputs(&paths, &mut objects, kind);
-    if let Some(ir) = generated.supplement {
-        progress.stage("Compiling generic instances", 1);
-        let object = paths
-            .output
-            .join("__mlc_instances")
-            .with_extension(mlc_manifest::object_extension(&paths.triplet));
-        let key = mlc_builder::artifacts::semantic_hash(&(
-            &paths.triplet,
-            mlc_manifest::BUILD_NUMBER,
-            &ir,
-            optimized,
-            optimized.then_some(mlc_builder::llvm::OPTIMIZATION_PIPELINE),
-        ))?;
-        let hit = cache::matches(&object, &key);
-        if !hit {
-            mlc_builder::llvm::IrCompiler::with_optimization(&paths.triplet, optimized)
-                .map_err(|e| e.to_string())?
-                .emit_target(ir, &object, mode)
-                .map_err(|e| e.to_string())?;
-            cache::record(&object, &key)?;
-        }
-        progress.object(hit);
-        progress.advance();
-        supplement = Some(object.clone());
-        objects.push(object);
+    let supplement = supplement?;
+    if let Some((object, _)) = &supplement {
+        objects.push(object.clone());
     }
+    let supplement = supplement.map(|(object, _)| object);
     timing.mark("supplement");
     let previous = pending.as_ref().map(|(deps, _)| deps);
     // report.link_key already covers module object digests. Only independent
@@ -531,7 +534,14 @@ pub(super) fn prepared(
     };
     let prepared = if let Some((deps, graph)) = pending {
         let (linked, prepared) = mlc_builder::publication::prepare_while(link_target, || {
-            deps.prepare(&paths, graph, &report, object_hashes, supplement.as_deref(), &link_key)
+            deps.prepare(
+                &paths,
+                graph,
+                &report,
+                object_hashes,
+                supplement.as_deref(),
+                &link_key,
+            )
         });
         linked?;
         Some(prepared)
@@ -565,4 +575,35 @@ fn announce(cli: &Cli, progress: &Progress, artifact: &Path) {
             artifact.display().to_string().underline()
         ));
     }
+}
+
+fn compile_supplement(
+    paths: &PathResolver,
+    ir: String,
+    optimized: bool,
+    mode: BuildMode,
+) -> Result<(std::path::PathBuf, bool), String> {
+    let timer = mlc_builder::timing::Timer::new("build");
+    std::fs::create_dir_all(&paths.output).map_err(|e| e.to_string())?;
+    let object = paths
+        .output
+        .join("__mlc_instances")
+        .with_extension(mlc_manifest::object_extension(&paths.triplet));
+    let key = mlc_builder::artifacts::semantic_hash(&(
+        &paths.triplet,
+        mlc_manifest::BUILD_NUMBER,
+        &ir,
+        optimized,
+        optimized.then_some(mlc_builder::llvm::OPTIMIZATION_PIPELINE),
+    ))?;
+    let hit = cache::matches(&object, &key);
+    if !hit {
+        mlc_builder::llvm::IrCompiler::with_optimization(&paths.triplet, optimized)
+            .map_err(|e| e.to_string())?
+            .emit_target(ir, &object, mode)
+            .map_err(|e| e.to_string())?;
+        cache::record(&object, &key)?;
+    }
+    timer.elapsed("supplement_object");
+    Ok((object, hit))
 }

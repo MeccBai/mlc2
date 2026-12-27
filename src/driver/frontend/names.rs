@@ -1,20 +1,30 @@
 //! Linkage naming is a lowering concern; semantic arena keys remain unchanged.
 use mlc_builder::plan::BuildPlan;
-use mlc_semantic::ast::{attribute::FuncAttribute, config::FileId, symbols::PackageSymbolTable};
+use mlc_semantic::ast::{
+    arena::{FuncIndex, InterfaceIndex},
+    attribute::FuncAttribute,
+    config::FileId,
+    function::{FuncSymbol, InterfaceSymbol},
+    symbols::PackageSymbolTable,
+};
+
+#[derive(Default)]
+struct ModuleNames {
+    functions: Vec<(FuncIndex, FuncSymbol)>,
+    interfaces: Vec<(InterfaceIndex, InterfaceSymbol)>,
+    handlers: Vec<Result<String, String>>,
+}
 
 pub(super) fn qualify(
     package: &mut PackageSymbolTable,
     plan: &BuildPlan,
     embedded: bool,
 ) -> Result<(), String> {
-    let mut handlers = std::collections::HashSet::new();
-    let mut functions = std::collections::HashMap::new();
-    let mut interfaces = std::collections::HashMap::new();
-    let allow_missing = package.ctfe_worker;
-    for target in &plan.targets {
+    let modules = super::ordered_map(&plan.targets, |target| {
+        let mut names = ModuleNames::default();
         let Some(file) = package.file(FileId::from_target(target.id.0)) else {
-            assert!(allow_missing, "analyzed file");
-            continue;
+            assert!(package.ctfe_worker, "analyzed file");
+            return names;
         };
         for (_, index, symbol) in file.functions.entries() {
             if embedded {
@@ -31,18 +41,17 @@ pub(super) fn qualify(
                         || !symbol.params.is_empty()
                         || symbol.ret_type.is_some()
                     {
-                        return Err(format!(
+                        names.handlers.push(Err(format!(
                             "Interrupt handler {} requires one interrupt attribute and a void signature with no parameters",
                             symbol.name
-                        ));
+                        )));
+                        return names;
                     }
-                    if !handlers.insert(name.clone()) {
-                        return Err(format!("Duplicate interrupt handler symbol: {name}"));
-                    }
+                    names.handlers.push(Ok(name.clone()));
                     let mut linked = symbol.clone();
                     linked.name = name;
                     linked.attributes.insert(FuncAttribute::Cabi);
-                    functions.insert(index, linked);
+                    names.functions.push((index, linked));
                     continue;
                 }
             }
@@ -51,7 +60,7 @@ pub(super) fn qualify(
             {
                 let mut linked = symbol.clone();
                 linked.name = name;
-                functions.insert(index, linked);
+                names.functions.push((index, linked));
             }
         }
         for (_, index, symbol) in file.interfaces.entries() {
@@ -60,9 +69,26 @@ pub(super) fn qualify(
             {
                 let mut linked = symbol.clone();
                 linked.name = name;
-                interfaces.insert(index, linked);
+                names.interfaces.push((index, linked));
             }
         }
+        names
+    });
+    let mut handlers = std::collections::HashSet::new();
+    let mut functions =
+        std::collections::HashMap::with_capacity(modules.iter().map(|m| m.functions.len()).sum());
+    let mut interfaces =
+        std::collections::HashMap::with_capacity(modules.iter().map(|m| m.interfaces.len()).sum());
+    // Replay invalid signatures and cross-module duplicates in declaration order.
+    for module in modules {
+        for handler in module.handlers {
+            let name = handler?;
+            if !handlers.insert(name.clone()) {
+                return Err(format!("Duplicate interrupt handler symbol: {name}"));
+            }
+        }
+        functions.extend(module.functions);
+        interfaces.extend(module.interfaces);
     }
     package.install_linkage(functions, interfaces);
     Ok(())
@@ -81,8 +107,11 @@ fn qualification_keeps_semantic_declarations_intact() {
     let root = tempfile::tempdir().unwrap();
     let entry = root.path().join("main.mml");
     std::fs::write(&entry, "func main()->i32{return 0;}").unwrap();
-    let plan = BuildPlan::discover(&entry, &mlc_builder::plan::ImportResolver { lib_dirs: vec![] })
-        .unwrap();
+    let plan = BuildPlan::discover(
+        &entry,
+        &mlc_builder::plan::ImportResolver { lib_dirs: vec![] },
+    )
+    .unwrap();
     let mut modules = Pipeline::load(&plan, mlc_manifest::Target::default().triplet()).unwrap();
     let mut package = PackageSymbolTable::new();
     let pipeline = Pipeline::new(&plan, Default::default(), Mode::Compile);

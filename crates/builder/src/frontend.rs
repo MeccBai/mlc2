@@ -24,6 +24,13 @@ pub enum Mode {
     Index,
 }
 
+/// Owned, package-independent work. Commit in build-plan order.
+pub struct PreparedDeclaration {
+    id: TargetIndex,
+    imports: Vec<FileId>,
+    ast: AbstractSyntaxTree,
+}
+
 pub struct Pipeline<'a> {
     mode: Mode,
     plan: &'a BuildPlan,
@@ -100,6 +107,20 @@ impl<'a> Pipeline<'a> {
         release: bool,
         configure: impl FnOnce(&mut Config),
     ) -> AbstractSyntaxTree {
+        let prepared =
+            self.prepare_declaration(id, module, file, release, package.ctfe_worker, configure);
+        self.publish_declaration(package, prepared)
+    }
+
+    pub fn prepare_declaration(
+        &self,
+        id: TargetIndex,
+        module: TempModule,
+        file: String,
+        release: bool,
+        ctfe_worker: bool,
+        configure: impl FnOnce(&mut Config),
+    ) -> PreparedDeclaration {
         let target = &self.plan.targets[id.0];
         let owner = FileId::from_target(id.0);
         let mut config = GlobalConfig::for_file(
@@ -111,21 +132,38 @@ impl<'a> Pipeline<'a> {
             WarningHandle::new(file),
         );
         config.set_target_layout(self.layout);
-        config.set_ctfe_worker(package.ctfe_worker);
+        config.set_ctfe_worker(ctfe_worker);
         config.set_release_build(release);
         target.input.configure_builtins(&mut config);
         if let TargetInput::Source { lines, .. } = &target.input {
             config.set_source_lines(lines.clone());
         }
         configure(&mut config);
-        package.set_imports(
-            owner,
-            self.plan
+        PreparedDeclaration {
+            id,
+            imports: self
+                .plan
                 .visible_imports(id)
                 .into_iter()
-                .map(|id| FileId::from_target(id.0)),
-        );
-        let mut ast = AbstractSyntaxTree::new(config, module, target.usings.clone());
+                .map(|id| FileId::from_target(id.0))
+                .collect(),
+            ast: AbstractSyntaxTree::new(config, module, target.usings.clone()),
+        }
+    }
+
+    pub fn publish_declaration(
+        &self,
+        package: &mut PackageSymbolTable,
+        prepared: PreparedDeclaration,
+    ) -> AbstractSyntaxTree {
+        let PreparedDeclaration {
+            id,
+            imports,
+            mut ast,
+        } = prepared;
+        let owner = FileId::from_target(id.0);
+        let target = &self.plan.targets[id.0];
+        package.set_imports(owner, imports);
         ast.export(package);
         if !ast.config.is_poisoned()
             && let TargetInput::Declaration(artifact) = &target.input

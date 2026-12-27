@@ -10,6 +10,7 @@
 
 ## 实现文档
 
+- [CGU 提前生成与并发预算实验（已回退）](cgu-experiments.md)
 - [GSIR 标准库定义期检查审计](gsir-audit.md)
 
 - [架构审查与调整建议](architecture-review.md) · [长期设计决策](../design.md) · [标准库实现与能力缺口](stdlib.md)

@@ -1,3 +1,4 @@
+mod timing;
 use std::sync::atomic::{AtomicUsize, Ordering};
 // A worker holding an Active lease must not steal a task which can wait
 // for that lease. A nested host compilation continues on this same worker.
@@ -24,7 +25,7 @@ pub fn parallelism(jobs: usize) -> usize {
 pub trait Batch: Sized + Send + Sync {
     fn worker_batch(&self) -> Self;
     fn fork(&self) -> Self;
-    fn join_worker(&mut self, view: Self);
+    fn join_worker(&mut self, view: &mut Self);
     fn commit_workers(&mut self, batch: Self) -> bool;
 }
 
@@ -55,8 +56,10 @@ pub fn parallel_with<B: Batch, J: Sync, R: Send, G>(
     {
         return None;
     }
+    let clock = timing::Clock::new();
     let workers = rayon::current_num_threads().min(jobs.len());
     let mut batch = package.worker_batch();
+    let prepared = clock.now();
     let run = |seed: &B| {
         let cursor = AtomicUsize::new(0);
         let results: Vec<_> = (0..workers)
@@ -69,20 +72,24 @@ pub fn parallel_with<B: Batch, J: Sync, R: Send, G>(
                 RESOLVING.set(true);
                 let _resolving = Resolving;
                 let _guard = enter();
+                let start = clock.now();
                 let mut view = seed.fork();
+                let forked = clock.now();
                 let mut output = Vec::new();
                 let mut i = first;
                 while let Some(job) = jobs.get(i) {
                     output.push((i, analyze(job, &mut view)));
                     i = cursor.fetch_add(1, Ordering::Relaxed);
                 }
-                Some((view, output))
+                Some((view, output, (start, forked, clock.now())))
             })
             .collect();
         results
     };
+    let mut seeded = prepared;
     let results = if let Some(publish) = publish {
         let seed = batch.fork();
+        seeded = clock.now();
         rayon::join(
             || {
                 RESOLVING.set(true);
@@ -96,12 +103,33 @@ pub fn parallel_with<B: Batch, J: Sync, R: Send, G>(
     } else {
         run(&batch)
     };
+    let parallel_done = clock.now();
+    let stats = clock
+        .enabled()
+        .then(|| timing::Workers::collect(results.iter().map(|(_, _, times)| *times)));
     let mut ordered = Vec::with_capacity(jobs.len());
-    for (view, output) in results {
-        batch.join_worker(view);
+    let joining = clock.now();
+    let mut teardown = std::time::Duration::ZERO;
+    for (mut view, output, _) in results {
+        batch.join_worker(&mut view);
+        let merged = clock.now();
+        drop(view);
+        teardown += clock.now() - merged;
         ordered.extend(output);
     }
-    if !package.commit_workers(batch) {
+    let joined = clock.now();
+    let committed = package.commit_workers(batch);
+    if let Some(stats) = stats {
+        stats.report(
+            prepared,
+            seeded,
+            parallel_done,
+            (joined - joining - teardown, teardown),
+            clock.now() - joined,
+            committed,
+        );
+    }
+    if !committed {
         return None;
     }
     ordered.sort_unstable_by_key(|(index, _)| *index);
@@ -125,7 +153,7 @@ mod tests {
         fn fork(&self) -> Self {
             Self::default()
         }
-        fn join_worker(&mut self, view: Self) {
+        fn join_worker(&mut self, view: &mut Self) {
             self.count += view.count;
         }
         fn commit_workers(&mut self, batch: Self) -> bool {

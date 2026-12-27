@@ -4,6 +4,27 @@ use mlc_core::arena::Index;
 use mlc_instance::Batch;
 use mlc_instance::signature::Template;
 
+#[test]
+fn type_only_changes_survive_sparse_commit_and_a_read_only_round() {
+    let mut package = TargetSymbols::<Model>::new();
+    let id = FileId::from_target(0);
+    package.register(id).unwrap();
+    let mut batch = package.worker_batch();
+    let mut worker = batch.fork();
+    let ty = worker
+        .file_mut(id)
+        .unwrap()
+        .types
+        .insert_instance("only".into(), CompileType::TypePack(vec![]));
+    assert!(batch.file(id).unwrap().types.contains(ty));
+    batch.join_worker(&mut worker);
+    drop(worker);
+    assert!(package.commit_workers(batch));
+    let batch = package.worker_batch();
+    assert!(package.commit_workers(batch));
+    assert!(package.file(id).unwrap().types.contains(ty));
+}
+
 impl InstanceOrder<Model> for FuncIndex {
     fn sort_key(&self, _: &TargetSymbols<Model>) -> (usize, String) {
         (self.file_id().index(), self.raw().to_string())
@@ -51,7 +72,8 @@ fn export_during_body_analysis_commits_files_and_shared_instances_together() {
     assert!(
         matches!(batch.resolve_context(old).request_instance(&key), Request::Use(id) if id == instance)
     );
-    batch.join_worker(body);
+    batch.join_worker(&mut body);
+    drop(body);
     assert!(package.commit_workers(batch));
     assert_eq!(
         package.file(new).unwrap().types.get(ty),

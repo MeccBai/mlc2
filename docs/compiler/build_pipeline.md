@@ -17,6 +17,10 @@
 4. 函数和方法实例完成 ELIR 后将 `Callable` 放入当前包的完成队列。每轮 `analyze` 取出新实例，与当前模块的普通函数一起执行安全检查。调用点使用签名中的生命周期契约，递归调用无需等待其他函数体的来源分析。原始 ELIR 保留在定义模块中。
 5. `finish` 处理最后一轮分析后新增的实例，包括 CTFE 显式请求的入口，返回去重后的实例身份。链接名称确定后，生成端从定义模块获取 ELIR，在副本上插入保护和执行优化。未优化构建可以逐个生成实例，优化构建先完成跨模块可达性裁剪。生成的函数文本按顺序移入 `Vec<String>`，再与声明和调试元数据拼接。
 
+每批开始时，协调线程创建一次只读 Arena 快照。各 worker 共享快照，首次通过可变接口访问某个文件时才复制该文件的视图。本地表同时记录修改范围。每个命名 Arena 在建批时仅准备共享的 OnceLock，首次写入才创建增量表、锁和分页目录。只读查询不会触发分配。合并时仅遍历本地表，保留有实例或命名 Arena 增量的文件。并行发布的新文件仅在协调线程的本地表中可见。成功提交时先释放快照，再向原文件表提交修改并加入新文件，未修改文件保留原有函数体和初始化器。失败时丢弃整批修改并回滚类型。
+
+CLI 按 target 估计声明预发布成本。每个工作线程提供 4 KiB 预算，线程数按至少两个计算。成本取模块内函数和接口声明（含函数体）的平均源码跨度，向上取整且至少为 384 字节。无此类声明的模块计 2 KiB。达到预算后停止追加，单个大模块可以超出预算。模块出队时按自身成本释放额度，依赖仍须等摘要提交。该预算只控制预发布范围，不参与缓存键或 CGU 分组。
+
 增量构建可以恢复已验证模块的摘要。LSP 收集诊断和索引，不执行宿主程序。[后端准备阶段](../../crates/builder/src/elir.rs)只处理已检查的 ELIR，负责运行期保护和可选优化。普通目标在检查完成后排除 CTFE 入口。
 
 ## 编译线程栈保护
@@ -373,6 +377,28 @@ CLI 前端通过 [LazyExecutor](../../crates/ctfe/src/lazy.rs) 共享冻结的�
 4. 复用已验证模块的产物记录，重新采集重编或产物失效的模块。成功链接或复用链接结果后，加锁合并目标快照并原子替换整个索引。
 
 设置 `$env:MLC_TIMINGS = "1"` 可向 stderr 输出阶段耗时。前端计时包含 CTFE，多个对象任务可能并行执行，分项不能直接相加。
+
+| 计时项 | 范围 |
+| --- | --- |
+| `fingerprints.source` | 按模块并行计算独立输入指纹，包含驱动生成内容或声明文件 |
+| `fingerprints.dependencies` | 按拓扑顺序组合依赖指纹、判定脏节点并更新接口哈希 |
+| `frontend.declaration_prepare` | 生成各模块的配置、可见导入集合和初始 AST，按计划顺序收集并行结果 |
+| `frontend.snapshot_write` | 后台序列化及写入前端快照，和对象构建重叠。与语法缓存共用发布队列，在提交依赖快照前等待完成 |
+| `build.supplement_object` | 实例和启动代码的独立对象缓存检查及生成，和模块对象并行，计入 `build.object_graph` |
+| `frontend.declaration_publish` | 首批和后续各批声明发布的累计耗时，可与函数分析重叠 |
+| `instances.worker_batch`、`instances.seed_fork` | 建立批次、为重叠发布创建只读种子视图 |
+| `instances.worker_start`、`instances.fork`、`instances.analyze` | 从种子就绪到最后完成的 worker 开始派生视图的间隔、该 worker 派生视图和分析任务的耗时。间隔内其他线程可能正在工作 |
+| `instances.parallel_finish` | 最后一个 worker 完成后到并行区退出，含可能未完成的声明发布、汇合及种子释放 |
+| `instances.join_worker` | 顺序合并各 worker 本地实例和收集结果 |
+| `instances.drop_worker` | 合并后单独释放 worker 视图的时间 |
+| `instances.commit_workers`、`instances.rollback` | 成功提交或失败回滚的调用耗时，每轮只输出一项，不含后续串行重试 |
+| `instances.fork_sum`、`instances.analyze_sum` | 各 worker 耗时之和，包含并行重叠，不计入墙钟分项 |
+| `instances.batch_tail` | 每次并行分析中最早与最晚完成的工作线程的时间差，不含协调线程提交，不能等同于可节省的时间 |
+| `frontend.summary_extract` | 各批接口摘要提取的累计耗时，摘要按原顺序提交 |
+| `frontend.link_names` | 并行生成模块链接名称、顺序检查冲突并安装映射 |
+| `frontend.module_prepare` | 缓存 IR 取用、模块初始化名称、函数分类和入口检查 |
+| `fingerprints.ir` | CGU 分割后，常规模块实际交给后端的 IR 指纹计算 |
+| `build.ir_to_object_request` | 全部模块和补充 IR 就绪至首次常规模块编译回调的间隔，包含前端缓存保存和对象准备，未触发回调时不输出 |
 
 普通 Hello World 推荐 `import std;` 后调用 `std::println!("Hello World!");`。
 C 字符串互操作测试另外使用显式固定长度数组：

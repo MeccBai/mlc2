@@ -21,6 +21,46 @@ struct Module {
     reused: Option<String>,
 }
 
+enum Prepared {
+    External(TargetIndex, Option<String>),
+    Source {
+        module: Module,
+        initializer: String,
+        helpers: Vec<Function>,
+    },
+}
+
+impl Module {
+    fn entry(&self, package: &PackageSymbolTable) -> Result<Option<(String, LlvmType)>, Report> {
+        let mut entry = None;
+        let main = package
+            .config(FileId::from_target(self.id.0))
+            .unwrap()
+            .symbol_name("main");
+        for function in &self.functions {
+            let Function::Func(body) = function else {
+                continue;
+            };
+            let symbol = package.get_function(body.symbol, false);
+            if symbol.name != "main" && symbol.name != main {
+                continue;
+            }
+            let abi = symbol.llvm_func(package).map_err(|e| e.to_string())?;
+            if !symbol.params.is_empty()
+                || abi.is_variadic()
+                || !matches!(abi.result().ty, LlvmType::Void | LlvmType::Int(32))
+            {
+                return Err(
+                    "Executable main must have no parameters and return i32 or void".into(),
+                );
+            }
+            entry = Some((abi.name().to_owned(), abi.result().ty.clone()));
+        }
+
+        Ok(entry)
+    }
+}
+
 pub(super) struct Output {
     pub generated: Generated,
     pub entry: Option<(String, LlvmType)>,
@@ -40,9 +80,8 @@ impl OutputPlan<'_> {
             plan,
             triplet,
             kind,
-            codegen,
-            module_configs,
             safe,
+            ..
         } = self;
         for (id, _) in &asts {
             if package
@@ -56,30 +95,49 @@ impl OutputPlan<'_> {
             mlc_builder::elir::prepare_globals(package, FileId::from_target(id.0), safe);
         }
         let package = &*package;
-        let mut pending = vec![];
-        let mut initializers = vec![];
-        let mut global_inits = vec![];
-        let init_names: std::collections::HashMap<_, _> = plan
-            .targets
-            .iter()
-            .filter_map(|target| {
-                let name = match &target.input {
-                    TargetInput::Source { .. } => Some(
-                        mlc_semantic::ast::symbol_name::SymbolName::module_initializer(
-                            &target.module_name,
-                        ),
-                    ),
-                    // Shared libraries run their own module startup via llvm.global_ctors.
-                    TargetInput::Declaration(manifest) if manifest.shared => None,
-                    TargetInput::Declaration(manifest) => {
-                        manifest.manifest.config.global_init.clone()
-                    }
-                    TargetInput::Builtin(_) => None,
-                };
-                name.map(|name| (target.id, name))
-            })
-            .collect();
+        timing.mark("globals");
+        let prepared = self.prepare(package, asts, session);
+        // Indexed collection preserves plan order for startup, helpers and
+        // diagnostics. Only one module can contribute the executable entry.
+        let mut init_names = vec![None; plan.targets.len()];
+        let mut pending = Vec::with_capacity(prepared.len());
+        let mut global_inits = Vec::with_capacity(prepared.len());
+        let mut initializers = Vec::new();
+        let mut helpers = Vec::new();
         let mut entry = None;
+        for item in prepared {
+            let (module, initializer, generated) = match item {
+                Prepared::External(id, init) => {
+                    init_names[id.0] = init;
+                    continue;
+                }
+                Prepared::Source {
+                    module,
+                    initializer,
+                    helpers,
+                } => (module, initializer, helpers),
+            };
+            let id = module.id;
+            global_inits.push((id.0, initializer.clone()));
+            if id == plan.entry || kind == TargetKind::Shared {
+                initializers.push(initializer.clone());
+            }
+            init_names[id.0] = Some(initializer);
+            helpers.extend(generated);
+            #[cfg(test)]
+            if module.reused.is_none() {
+                incremental::LOWERED.with_borrow_mut(|ids| ids.push(id.0));
+            }
+            if id == plan.entry {
+                if module.reused.is_some() {
+                    entry = session.entry();
+                } else if kind == TargetKind::Bin {
+                    entry = module.entry(package)?;
+                }
+            }
+            pending.push(module);
+        }
+        timing.mark("module_prepare");
         let mut instances: Vec<_> = keys.into_iter()
             .filter(|key| !matches!(key, Callable::Function(id) if package.get_function(*id, false).constant))
             .collect();
@@ -87,81 +145,6 @@ impl OutputPlan<'_> {
             Callable::Function(id) => package.get_function(*id, false).name.clone(),
             Callable::Interface(id) => package.get_interface(*id, false).name.clone(),
         });
-        timing.mark("globals");
-        let mut helpers = Vec::new();
-        for (id, ast) in asts {
-            if !matches!(plan.targets[id.0].input, TargetInput::Source { .. }) {
-                continue;
-            }
-            let codegen = module_configs.get(&id.0).copied().unwrap_or(codegen);
-            let reused = session.reuse(id.0);
-            if session.analyze(id.0)
-                || !package
-                    .file(ast.config.file_id())
-                    .unwrap()
-                    .globals
-                    .is_empty()
-            {
-                session.record(id.0, &ast);
-            }
-            let init_name = &init_names[&id];
-            global_inits.push((id.0, init_name.clone()));
-            if id == plan.entry || kind == TargetKind::Shared {
-                initializers.push(init_name.clone());
-            }
-
-            let (mut generated, regular): (Vec<_>, Vec<_>) = ast
-                .body
-                .into_iter()
-                .filter(|f| !mlc_builder::elir::is_instance(package, f))
-                .filter(|f| !matches!(f, Function::Func(body) if package.get_function(body.symbol,false).constant))
-                .partition(|f| matches!(f, Function::Func(body) if session.is_helper(id.0, &package.get_function(body.symbol, false).name)));
-            helpers.append(&mut generated);
-            if reused.is_some() {
-                if id == plan.entry {
-                    entry = session.entry();
-                }
-                // Instance requests trigger body analysis even when the module IR is cached.
-                // Keep its pre-optimization edges to cover calls in the reused object.
-                pending.push(Module {
-                    id,
-                    config: codegen,
-                    functions: regular,
-                    reused,
-                });
-                continue;
-            }
-            #[cfg(test)]
-            incremental::LOWERED.with_borrow_mut(|ids| ids.push(id.0));
-            if id == plan.entry && kind == TargetKind::Bin {
-                let main = ast.config.symbol_name("main");
-                for function in &regular {
-                    let Function::Func(body) = function else {
-                        continue;
-                    };
-                    let symbol = package.get_function(body.symbol, false);
-                    if symbol.name != "main" && symbol.name != main {
-                        continue;
-                    }
-                    let abi = symbol.llvm_func(package).map_err(|e| e.to_string())?;
-                    if !symbol.params.is_empty()
-                        || abi.is_variadic()
-                        || !matches!(abi.result().ty, LlvmType::Void | LlvmType::Int(32))
-                    {
-                        return Err(
-                            "Executable main must have no parameters and return i32 or void".into(),
-                        );
-                    }
-                    entry = Some((abi.name().to_owned(), abi.result().ty.clone()));
-                }
-            }
-            pending.push(Module {
-                id,
-                config: codegen,
-                functions: regular,
-                reused,
-            });
-        }
         let any_instances = !instances.is_empty() || !helpers.is_empty();
         let (ir, has_instances) =
             self.lower_instances(package, &mut pending, instances, helpers)?;
@@ -178,7 +161,7 @@ impl OutputPlan<'_> {
             if let Some(ir) = reused {
                 return Ok((id.0, ir));
             }
-            let init_name = &init_names[&id];
+            let init_name = init_names[id.0].as_ref().unwrap();
             let mut generator = IrGenerator::with_config(triplet.into(), config);
             let dll = kind == TargetKind::Shared
                 && triplet.contains("windows")
@@ -190,7 +173,7 @@ impl OutputPlan<'_> {
             let dependencies = plan.targets[id.0]
                 .requires
                 .iter()
-                .filter_map(|dependency| init_names.get(dependency).cloned())
+                .filter_map(|dependency| init_names[dependency.0].clone())
                 .collect::<Vec<_>>();
             startup::append_initializer(&mut ir, init_name, &dependencies, &file_initializers);
             Ok((id.0, ir))
@@ -212,6 +195,7 @@ impl OutputPlan<'_> {
             startup::finish_supplement(ir, kind, entry.clone(), &initializers, has_instances)?;
         timing.mark("instance_ir");
         let generated = Generated {
+            ir_ready: mlc_builder::timing::Timer::new("build"),
             ctfe: Default::default(),
             summaries: session.summaries(),
             modules,
@@ -224,6 +208,87 @@ impl OutputPlan<'_> {
             entry,
             any_instances,
         })
+    }
+
+    fn prepare(
+        self,
+        package: &PackageSymbolTable,
+        asts: Vec<(TargetIndex, AbstractSyntaxTree)>,
+        session: &mut incremental::Session,
+    ) -> Vec<Prepared> {
+        let Self {
+            plan,
+            codegen,
+            module_configs,
+            ..
+        } = self;
+        // Cache mutations stay on the caller. Workers only consult immutable
+        // helper names and own the AST and cached IR for one target each.
+        let reused: Vec<_> = asts
+            .iter()
+            .map(|(id, ast)| {
+                if !matches!(plan.targets[id.0].input, TargetInput::Source { .. }) {
+                    return None;
+                }
+                let reused = session.reuse(id.0);
+                if session.analyze(id.0)
+                    || !package
+                        .file(ast.config.file_id())
+                        .unwrap()
+                        .globals
+                        .is_empty()
+                {
+                    session.record(id.0, ast);
+                }
+                reused
+            })
+            .collect();
+        let prepare = |((id, ast), reused): ((TargetIndex, AbstractSyntaxTree), Option<String>)| {
+            let target = &plan.targets[id.0];
+            let initializer = match &target.input {
+                TargetInput::Source { .. } => {
+                    mlc_semantic::ast::symbol_name::SymbolName::module_initializer(
+                        &target.module_name,
+                    )
+                }
+                // Shared libraries run their own startup via llvm.global_ctors.
+                TargetInput::Declaration(artifact) if !artifact.shared => {
+                    return Prepared::External(id, artifact.manifest.config.global_init.clone());
+                }
+                _ => return Prepared::External(id, None),
+            };
+            // Keep pre-optimization edges even for reused IR: a fresh instance
+            // request may have made us analyze that module again.
+            let mut functions = ast.body;
+            functions.retain(|f| {
+                !mlc_builder::elir::is_instance(package, f)
+                    && !matches!(f, Function::Func(body) if package.get_function(body.symbol, false).constant)
+            });
+            let helpers = functions
+                .extract_if(.., |f| match f {
+                    Function::Func(body) => {
+                        session.is_helper(id.0, &package.get_function(body.symbol, false).name)
+                    }
+                    Function::Interface(_) => false,
+                })
+                .collect();
+            let module = Module {
+                id,
+                config: module_configs.get(&id.0).copied().unwrap_or(codegen),
+                functions,
+                reused,
+            };
+            Prepared::Source {
+                module,
+                initializer,
+                helpers,
+            }
+        };
+        if mlc_instance::parallelism(asts.len()) > 1 {
+            asts.into_par_iter().zip_eq(reused).map(prepare).collect()
+        } else {
+            asts.into_iter().zip(reused).map(prepare).collect()
+        }
     }
 
     fn lower_instances(

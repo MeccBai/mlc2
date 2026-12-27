@@ -31,12 +31,24 @@ mod test_support;
 mod tests;
 
 pub struct Generated {
+    pub ir_ready: mlc_builder::timing::Timer<'static>,
     pub ctfe: std::collections::BTreeMap<usize, std::path::PathBuf>,
     pub summaries: Vec<artifacts::InterfaceSummary>,
     pub modules: Vec<(usize, String)>,
     pub supplement: Option<String>,
     pub global_inits: Vec<(usize, String)>,
     pub entry_return: Option<LlvmType>,
+}
+
+/// Preserve plan order for diagnostics and commits. Nested CTFE must not steal
+/// work that can depend on a lease held by the current resolver.
+fn ordered_map<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
+    use rayon::prelude::*;
+    if mlc_instance::parallelism(items.len()) > 1 {
+        items.par_iter().map(map).collect()
+    } else {
+        items.iter().map(map).collect()
+    }
 }
 
 #[cfg(test)]
@@ -67,10 +79,11 @@ pub fn generate_with_module_configs(
     ctfe_max_time: std::time::Duration,
     safe: mlc_builder::project::SafeConfig,
     ctfe_out: bool,
-    frontend_root: Option<&std::path::Path>,
+    cache: Option<(&std::path::Path, &mlc_builder::publication::Batch)>,
     embedded_compiler: Option<&mlc_builder::llvm::IrCompiler>,
 ) -> Result<Generated, Report> {
     let mut timing = mlc_builder::timing::Timer::new("frontend");
+    let frontend_root = cache.map(|(root, _)| root);
     let inert = expansion::inert(plan);
     let mut session = incremental::Session::open(
         plan,
@@ -148,7 +161,8 @@ pub fn generate_with_module_configs(
         session.invalidate_ctfe();
     }
     let publisher = Pipeline::new(plan, target_layout, Mode::Compile);
-    let export = |package: &mut PackageSymbolTable, id: mlc_builder::plan::TargetIndex, module| {
+    let ctfe_worker = package.ctfe_worker;
+    let prepare = |id: mlc_builder::plan::TargetIndex, module| {
         let target = &plan.targets[id.0];
         let codegen = module_configs.get(&id.0).copied().unwrap_or(codegen);
         let file = match &target.input {
@@ -159,7 +173,7 @@ pub fn generate_with_module_configs(
             }
             _ => target.file.to_string_lossy().into_owned(),
         };
-        publisher.export(package, id, module, file, codegen.optimized, |config| {
+        publisher.prepare_declaration(id, module, file, codegen.optimized, ctfe_worker, |config| {
             config.set_statement_locations(codegen.debug_info);
             if codegen.debug_info && !matches!(target.input, TargetInput::Source { .. }) {
                 if let TargetInput::Declaration(artifact) = &target.input
@@ -172,14 +186,42 @@ pub fn generate_with_module_configs(
             }
         })
     };
-    let mut frontier = frontier::Frontier::new(plan, rayon::current_num_threads().max(2) * 2);
+    let inputs: Vec<_> = plan
+        .order
+        .iter()
+        .map(|&id| (id, parsed_modules.remove(&id.0).unwrap()))
+        .collect();
+    let build = |(id, module): (_, mlc_syntax::parser::out::TempModule)| {
+        let cost = frontier::cost(&module);
+        (id, cost, prepare(id, module))
+    };
+    let prepared: Vec<_> = if mlc_instance::parallelism(inputs.len()) > 1 {
+        use rayon::prelude::*;
+        inputs.into_par_iter().map(build).collect()
+    } else {
+        inputs.into_iter().map(build).collect()
+    };
+    let mut declarations: Vec<_> = (0..plan.targets.len()).map(|_| None).collect();
+    let mut costs = vec![0; plan.targets.len()];
+    for (id, cost, declaration) in prepared {
+        costs[id.0] = cost;
+        declarations[id.0] = Some(declaration);
+    }
+    timing.mark("declaration_prepare");
+    let mut frontier = frontier::Frontier::new(plan, rayon::current_num_threads().max(2), costs);
     let mut modules: Vec<_> = (0..plan.targets.len()).map(|_| None).collect();
     let mut published = Vec::new();
-    for &id in frontier.reserve(&plan.order, 0) {
-        let ast = export(&mut package, id, parsed_modules.remove(&id.0).unwrap());
-        published.push((id, ast));
+    let publish_time = mlc_builder::timing::Accumulator::default();
+    {
+        let _span = publish_time.start();
+        for &id in frontier.reserve(&plan.order) {
+            let ast =
+                publisher.publish_declaration(&mut package, declarations[id.0].take().unwrap());
+            published.push((id, ast));
+        }
     }
     timing.mark("export");
+    let summary_time = mlc_builder::timing::Accumulator::default();
     while completed < plan.order.len() {
         for (id, ast) in published.drain(..) {
             if let Err(mut error) = checked(&ast, plan.strict_for(id.0)) {
@@ -213,7 +255,7 @@ pub fn generate_with_module_configs(
             }
             current.push((id, ast));
         }
-        let ids = frontier.reserve(&plan.order, completed + current.len());
+        let ids = frontier.reserve(&plan.order);
         let mut ready = current.iter_mut().map(|(_, ast)| ast).collect::<Vec<_>>();
         if !ids.is_empty() {
             let mut replay_error = None;
@@ -231,7 +273,8 @@ pub fn generate_with_module_configs(
                     match restored {
                         Ok(mut modules) => {
                             for id in ids {
-                                parsed_modules.insert(id.0, modules.remove(&id.0).unwrap());
+                                declarations[id.0] =
+                                    Some(prepare(*id, modules.remove(&id.0).unwrap()));
                             }
                         }
                         Err(error) => {
@@ -240,8 +283,10 @@ pub fn generate_with_module_configs(
                         }
                     }
                 }
+                let _span = publish_time.start();
                 for &id in ids {
-                    let ast = export(view, id, parsed_modules.remove(&id.0).unwrap());
+                    let ast =
+                        publisher.publish_declaration(view, declarations[id.0].take().unwrap());
                     let failed = ast.config.is_poisoned();
                     published.push((id, ast));
                     if failed {
@@ -256,13 +301,31 @@ pub fn generate_with_module_configs(
         } else if !ready.is_empty() {
             pipeline.analyze_modules(&mut package, &mut ready)?;
         }
-        // Publish summaries before evaluating the consumers' cache keys.
-        for ast in ready {
-            let file = ast.config.file_id();
-            let id = file.target_index();
+        // Extract from the immutable package, then replay diagnostics and commit
+        // in frontier order before any consumer evaluates its cache key.
+        let summaries = {
+            let _span = summary_time.start();
+            let files: Vec<_> = ready
+                .iter()
+                .map(|ast| {
+                    let file = ast.config.file_id();
+                    (!ast.config.is_poisoned()
+                        && matches!(
+                            plan.targets[file.target_index()].input,
+                            TargetInput::Source { .. }
+                        ))
+                    .then_some(file)
+                })
+                .collect();
+            ordered_map(&files, |file| {
+                file.map(|id| artifacts::InterfaceSummary::extract(&package, id))
+            })
+        };
+        for (ast, summary) in ready.into_iter().zip(summaries) {
+            let id = ast.config.file_id().target_index();
             checked(ast, plan.strict_for(id))?;
-            if matches!(plan.targets[id].input, TargetInput::Source { .. }) {
-                session.record_summary(id, artifacts::InterfaceSummary::extract(&package, file)?);
+            if let Some(summary) = summary {
+                session.record_summary(id, summary?);
             }
         }
         completed += current.len();
@@ -277,8 +340,11 @@ pub fn generate_with_module_configs(
         .map(|&id| (id, modules[id.0].take().unwrap()))
         .collect();
     let instances = pipeline.finish(&mut package)?;
+    timing.record("summary_extract", &summary_time);
+    timing.record("declaration_publish", &publish_time);
     timing.mark("analysis");
     names::qualify(&mut package, plan, embedded_compiler.is_some())?;
+    timing.mark("link_names");
     let output::Output {
         mut generated,
         entry,
@@ -300,6 +366,7 @@ pub fn generate_with_module_configs(
         entry,
         any_instances,
         executor.take_dependencies(),
+        cache.map(|(_, batch)| batch),
     )?;
     timing.mark("save");
     Ok(generated)

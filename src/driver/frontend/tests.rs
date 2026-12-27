@@ -238,6 +238,55 @@ fn array_initializers_allow_missing_elements_and_reject_braces_and_excess() {
 }
 
 #[test]
+fn parallel_frontier_preserves_summary_and_linkage_order() {
+    let root = tempfile::tempdir().unwrap();
+    let entry = root.path().join("main.mml");
+    std::fs::write(
+        &entry,
+        "import left; import right; func main()->i32{return left::read()+right::read();}",
+    )
+    .unwrap();
+    for (name, value) in [("left", 1), ("right", 2)] {
+        std::fs::write(
+            root.path().join(format!("{name}.mml")),
+            format!("export global const k={value}; export func read()->i32{{return k;}}"),
+        )
+        .unwrap();
+    }
+    let plan = BuildPlan::discover(
+        &entry,
+        &mlc_builder::plan::ImportResolver { lib_dirs: vec![] },
+    )
+    .unwrap();
+    let build = |threads| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap()
+            .install(|| {
+                generate(
+                    &plan,
+                    mlc_manifest::Target::default().triplet(),
+                    TargetKind::Bin,
+                )
+            })
+            .unwrap()
+    };
+    let serial = build(1);
+    let parallel = build(2);
+    assert_eq!(serial.summaries, parallel.summaries);
+    assert_eq!(serial.modules, parallel.modules);
+    assert_eq!(
+        parallel
+            .summaries
+            .iter()
+            .filter(|s| !s.global_signatures.is_empty())
+            .count(),
+        2
+    );
+}
+
+#[test]
 fn exported_globals_use_resolved_signatures_and_shared_instance_storage() {
     let root = tempfile::tempdir().unwrap();
     let entry = root.path().join("main.mml");

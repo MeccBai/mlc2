@@ -40,12 +40,16 @@ impl<M: TableModel> Default for TargetSymbols<M> {
 impl<M: TableModel> TargetSymbols<M> {
     /// Resolution needs imported signatures, bindings and cached instance
     /// identities. Previously generated bodies remain with the coordinator.
-    pub fn worker_view(&self) -> Self {
+    fn worker_view(&self) -> Self {
         let mut arenas = ArenaStore::new();
         for (id, file) in self.arenas.iter() {
             let view = file.worker_view();
             arenas.register(id, view).unwrap();
         }
+        self.with_worker_arenas(arenas)
+    }
+
+    fn with_worker_arenas(&self, arenas: ArenaStore<SymbolTable<M>>) -> Self {
         Self {
             claims: self.claims.clone(),
             linkage: None,
@@ -315,7 +319,7 @@ where
     M::Callable: InstanceOrder<M>,
 {
     fn fork(&self) -> Self {
-        self.worker_view()
+        self.with_worker_arenas(self.arenas.fork())
     }
     fn worker_batch(&self) -> Self {
         let mut batch = self.worker_view();
@@ -329,14 +333,27 @@ where
             file.generics.parameters.begin_workers();
             file.generics.units.begin_workers();
         }
+        batch.arenas.begin_batch();
         batch
     }
-    fn join_worker(&mut self, mut view: Self) {
+    fn join_worker(&mut self, view: &mut Self) {
         self.completed_instances
             .append(&mut view.completed_instances);
-        for (id, table) in view.package.arenas.into_files() {
+        for (id, table) in view.package.arenas.edits() {
+            let instances = &table.instances;
+            if instances.keys.is_empty()
+                && instances.functions.is_empty()
+                && instances.interfaces.is_empty()
+                && !table.functions.has_worker_changes()
+                && !table.interfaces.has_worker_changes()
+                && !table.types.has_worker_changes()
+                && !table.generics.parameters.has_worker_changes()
+                && !table.generics.units.has_worker_changes()
+            {
+                continue;
+            }
             let dest = &mut self.file_mut(id).unwrap().instances;
-            dest.join(table.instances);
+            dest.join(std::mem::take(&mut table.instances));
         }
     }
     fn commit_workers(&mut self, mut batch: Self) -> bool {
@@ -355,20 +372,25 @@ where
         // analyze its original snapshot. Only those original files have deltas.
         let previous = std::mem::replace(&mut self.package, batch.package);
         self.imported_data = batch.imported_data;
-        for (id, mut previous_file) in previous.arenas.into_files() {
-            let file = self.file_mut(id).unwrap();
+        let edits = std::mem::replace(&mut self.arenas, previous.arenas);
+        edits.commit_into(&mut self.arenas, |file, updated| {
+            let mut previous_file = std::mem::replace(file, updated);
+            // Release the old segments before end_workers uses Arc::make_mut.
+            previous_file
+                .instances
+                .commit(std::mem::take(&mut file.instances));
+            std::mem::swap(&mut previous_file.instances, &mut file.instances);
+            std::mem::swap(
+                &mut previous_file.global_initializers,
+                &mut file.global_initializers,
+            );
+            drop(previous_file);
             file.functions.end_workers();
             file.interfaces.end_workers();
             file.types.end_workers();
             file.generics.parameters.end_workers();
             file.generics.units.end_workers();
-            // Worker snapshots omit previously generated bodies and initializers.
-            previous_file
-                .instances
-                .commit(std::mem::take(&mut file.instances));
-            file.instances = previous_file.instances;
-            file.global_initializers = previous_file.global_initializers;
-        }
+        });
         true
     }
 }

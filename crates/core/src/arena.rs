@@ -26,7 +26,7 @@ pub struct NamedArena<T, I: Index> {
     file_id: FileId,
     declarations: Arc<Segment<T, I>>,
     instances: Arc<Segment<T, I>>,
-    workers: Option<Arc<Delta<T, I>>>,
+    workers: Option<Arc<OnceLock<Box<Delta<T, I>>>>>,
     holders: HashMap<I, (String, T)>,
     frozen: bool,
 }
@@ -59,6 +59,13 @@ impl<T, I: Index> PartialEq for Delta<T, I> {
 }
 impl<T, I: Index> Eq for Delta<T, I> {}
 impl<T, I: Index> Delta<T, I> {
+    fn create() -> Box<Self> {
+        Box::new(Self {
+            state: Mutex::new((0, HashMap::new())),
+            pages: Default::default(),
+        })
+    }
+
     fn slot(&self, index: usize) -> &OnceLock<(String, I, T)> {
         let page = (index + 1).ilog2() as usize;
         let size = 1usize << page;
@@ -70,13 +77,20 @@ impl<T, I: Index> Delta<T, I> {
 impl<T: Clone, I: Index> NamedArena<T, I> {
     pub fn begin_workers(&mut self) {
         assert!(self.workers.is_none());
-        self.workers = Some(Arc::new(Delta {
-            state: Mutex::new((0, HashMap::new())),
-            pages: Default::default(),
-        }));
+        self.workers = Some(Arc::default());
+    }
+    // Reads never allocate a delta. All clones share the first writer's pages.
+    fn delta(&self) -> Option<&Delta<T, I>> {
+        self.workers.as_ref()?.get().map(Box::as_ref)
+    }
+    pub fn has_worker_changes(&self) -> bool {
+        self.delta().is_some()
     }
     pub fn end_workers(&mut self) {
-        let delta = Arc::into_inner(self.workers.take().unwrap()).expect("worker views still live");
+        let cell = Arc::into_inner(self.workers.take().unwrap()).expect("worker views still live");
+        let Some(delta) = cell.into_inner() else {
+            return;
+        };
         let (count, names) = delta.state.into_inner().unwrap();
         let instances = Arc::make_mut(&mut self.instances);
         let start = instances.values.len();
@@ -96,6 +110,7 @@ impl<T: Clone, I: Index> NamedArena<T, I> {
         let Some(delta) = &self.workers else {
             return self.insert_instance(name, value);
         };
+        let delta = delta.get_or_init(Delta::create);
         let mut state = delta.state.lock().unwrap();
         let id = I::new(
             self.file_id,
@@ -107,7 +122,13 @@ impl<T: Clone, I: Index> NamedArena<T, I> {
     }
     pub fn alias(&mut self, name: String, id: I) {
         if let Some(delta) = &self.workers {
-            delta.state.lock().unwrap().1.insert(name, id);
+            delta
+                .get_or_init(Delta::create)
+                .state
+                .lock()
+                .unwrap()
+                .1
+                .insert(name, id);
         } else if self.frozen {
             if !self.declarations.names.contains_key(&name) {
                 Arc::make_mut(&mut self.instances).names.insert(name, id);
@@ -128,7 +149,9 @@ impl<T: Clone, I: Index> NamedArena<T, I> {
     pub fn forget_name(&mut self, name: &str) {
         if let Some(delta) = &self.workers {
             self.holders.retain(|_, (key, _)| key != name);
-            delta.state.lock().unwrap().1.remove(name);
+            if let Some(delta) = delta.get() {
+                delta.state.lock().unwrap().1.remove(name);
+            }
         } else if Arc::make_mut(&mut self.instances)
             .names
             .remove(name)
@@ -165,6 +188,7 @@ impl<T: Clone, I: Index> NamedArena<T, I> {
         }
         if let Some(delta) = &self.workers {
             assert!(dynamic);
+            let delta = delta.get_or_init(Delta::create);
             let mut state = delta.state.lock().unwrap();
             if let Some(id) = state.1.get(&name) {
                 return *id;
@@ -215,7 +239,7 @@ impl<T: Clone, I: Index> NamedArena<T, I> {
         if let Some((_, value)) = self.holders.get(&index) {
             return Some(value);
         }
-        let delta = self.workers.as_ref()?;
+        let delta = self.delta()?;
         let slot = index.slot() - self.instances.values.len();
         // Readers never allocate a page or take the allocation lock.
         let page = (slot + 1).ilog2() as usize;
@@ -255,16 +279,7 @@ impl<T: Clone, I: Index> NamedArena<T, I> {
                     .iter()
                     .find_map(|(id, (key, _))| (key == name).then_some(*id))
             })
-            .or_else(|| {
-                self.workers
-                    .as_ref()?
-                    .state
-                    .lock()
-                    .unwrap()
-                    .1
-                    .get(name)
-                    .copied()
-            })
+            .or_else(|| self.delta()?.state.lock().unwrap().1.get(name).copied())
     }
     pub fn get_by_name(&self, name: &String) -> Option<I> {
         self.lookup(name)
@@ -282,6 +297,7 @@ impl<T: Clone, I: Index> NamedArena<T, I> {
                 .remove(index)
                 .expect("worker-local type holder");
             let slot = index.slot() - self.instances.values.len();
+            let delta = delta.get().expect("allocated worker holder");
             assert!(delta.slot(slot).set((name.clone(), *index, data)).is_ok());
             delta.state.lock().unwrap().1.insert(name, *index);
         } else {
@@ -289,7 +305,7 @@ impl<T: Clone, I: Index> NamedArena<T, I> {
         }
     }
     pub fn names(&self) -> impl Iterator<Item = (&String, &I)> {
-        let new = self.workers.iter().flat_map(|delta| {
+        let new = self.delta().into_iter().flat_map(|delta| {
             let state = delta.state.lock().unwrap();
             state
                 .1
@@ -318,6 +334,22 @@ impl<T: Clone, I: Index> NamedArena<T, I> {
 mod tests {
     use super::NamedArena;
     use crate::index::ArenaIndex;
+
+    #[test]
+    fn reads_and_duplicate_inserts_do_not_start_a_delta() {
+        let mut arena = NamedArena::<_, ArenaIndex<()>>::empty();
+        let id = arena.insert_instance("old".into(), 1);
+        arena.freeze();
+        arena.begin_workers();
+        let mut worker = arena.clone();
+        assert_eq!(worker.lookup("missing"), None);
+        assert_eq!(worker.insert_instance("old".into(), 2), id);
+        assert_eq!(worker.names().count(), 1);
+        assert!(!arena.has_worker_changes());
+        drop(worker);
+        arena.end_workers();
+        assert_eq!(arena.get(id), &1);
+    }
 
     #[test]
     fn workers_share_indices_and_merge_only_published_slots() {

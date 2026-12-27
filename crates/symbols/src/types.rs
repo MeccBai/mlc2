@@ -102,6 +102,9 @@ impl TypeArena {
     pub fn begin_workers(&mut self) {
         self.local.begin_workers();
     }
+    pub fn has_worker_changes(&self) -> bool {
+        self.local.has_worker_changes()
+    }
     pub fn end_workers(&mut self) {
         self.local.end_workers();
     }

@@ -12,7 +12,7 @@ mod tests {
         let file = FileId::from_target(0);
         package.register(file).unwrap();
         let batch = package.worker_batch();
-        let mut worker = batch.worker_view();
+        let mut worker = batch.fork();
         let types = &mut worker.file_mut(file).unwrap().types;
         let base = types.insert("str".into(), CompileType::Str);
         let temporary = types.insert(

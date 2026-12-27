@@ -689,6 +689,7 @@ dependencies = [
  "mlc_diagnostic",
  "mlc_examples",
  "mlc_formatter",
+ "mlc_instance",
  "mlc_linker",
  "mlc_macros",
  "mlc_manifest",

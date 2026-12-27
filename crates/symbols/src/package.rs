@@ -186,7 +186,10 @@ impl<M: Module> PackageSymbolTable<M> {
     pub fn arenas(&self) -> &ArenaStore<M> {
         &self.arenas
     }
-    pub fn file_mut(&mut self, id: FileId) -> Option<&mut M> {
+    pub fn file_mut(&mut self, id: FileId) -> Option<&mut M>
+    where
+        M: Clone,
+    {
         self.arenas.get_mut(id)
     }
 

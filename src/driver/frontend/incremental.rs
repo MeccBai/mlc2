@@ -2,7 +2,7 @@
 use super::{Generated, LlvmType};
 use mlc_builder::{
     artifacts::{self, DependencyHash, Manifest, content_hash, semantic_hash},
-    plan::{BuildPlan, TargetInput},
+    plan::{BuildPlan, Target, TargetInput},
 };
 use mlc_diagnostic::Diagnostic;
 use mlc_semantic::ast::symbol_name::SymbolName;
@@ -38,6 +38,28 @@ pub(super) struct Session {
     state: Snapshot,
     dirty: Vec<bool>,
     changed_interfaces: BTreeSet<usize>,
+}
+
+fn source_fingerprint(target: &Target) -> Result<String, String> {
+    match &target.input {
+        TargetInput::Source {
+            text,
+            module,
+            generated,
+            ..
+        } => {
+            let source = content_hash(text.as_bytes());
+            if *generated == 0 {
+                Ok(source)
+            } else {
+                semantic_hash(&(source, &module[module.len() - generated..]))
+            }
+        }
+        TargetInput::Declaration(manifest) => {
+            Ok(content_hash(&artifacts::to_binary(&manifest.manifest)?))
+        }
+        TargetInput::Builtin(_) => Ok(target.module_name.clone()),
+    }
 }
 
 impl Session {
@@ -140,7 +162,13 @@ impl Session {
             ..Default::default()
         });
         session.path = Some(path);
-        for &id in &plan.order {
+        // Only the source component is independent. Fold dependency hashes
+        // and surface serialization errors in the original topological order.
+        let mut timing = mlc_builder::timing::Timer::new("fingerprints");
+        let sources = super::ordered_map(&plan.order, |id| source_fingerprint(&plan.targets[id.0]));
+        timing.mark("source");
+        for (&id, source) in plan.order.iter().zip(sources) {
+            let source = source?;
             let target = &plan.targets[id.0];
             let deps = target
                 .requires
@@ -156,25 +184,6 @@ impl Session {
                 })
                 .collect::<BTreeMap<_, _>>();
             let file = &mut session.state.files[id.0];
-            let source = match &target.input {
-                TargetInput::Source {
-                    text,
-                    module,
-                    generated,
-                    ..
-                } => {
-                    let source = content_hash(text.as_bytes());
-                    if *generated == 0 {
-                        source
-                    } else {
-                        semantic_hash(&(source, &module[module.len() - generated..]))?
-                    }
-                }
-                TargetInput::Declaration(manifest) => {
-                    content_hash(&artifacts::to_binary(&manifest.manifest)?)
-                }
-                TargetInput::Builtin(_) => target.module_name.clone(),
-            };
             let input = semantic_hash(&(source, &deps))?;
             session.dirty[id.0] = file.input != input;
             if !session.dirty[id.0] {
@@ -195,6 +204,7 @@ impl Session {
                 TargetInput::Builtin(_) => DependencyHash::default(),
             };
         }
+        timing.mark("dependencies");
         Ok(session)
     }
 
@@ -275,6 +285,7 @@ impl Session {
             }
         }
         Some(Generated {
+            ir_ready: mlc_builder::timing::Timer::new("build"),
             ctfe: self.state.ctfe.clone(),
             summaries: self.summaries(),
             modules,
@@ -394,6 +405,7 @@ impl Session {
         entry: Option<(String, LlvmType)>,
         instances: bool,
         dependencies: BTreeMap<usize, BTreeSet<usize>>,
+        publication: Option<&mlc_builder::publication::Batch>,
     ) -> Result<(), String> {
         let Some(path) = self.path else { return Ok(()) };
         self.state.entry = entry.map(|(name, ty)| (name, ty == LlvmType::Void));
@@ -406,7 +418,15 @@ impl Session {
         for (id, ir) in &generated.modules {
             self.state.files[*id].ir.clone_from(ir);
         }
-        artifacts::cache::write(&path, &self.state)
+        let save = move || {
+            let clock = mlc_builder::timing::Timer::new("frontend");
+            let result = artifacts::cache::write(&path, &self.state);
+            clock.elapsed("snapshot_write");
+            result
+        };
+        publication
+            .expect("snapshot path requires a publication batch")
+            .submit(save)
     }
 }
 
@@ -431,6 +451,7 @@ mod tests {
             BuildPlan::discover(&root.join("main.mml"), &ImportResolver { lib_dirs: vec![] })
                 .unwrap();
         let plan = std::sync::Arc::new(plan);
+        let publication = mlc_builder::publication::Batch::new().unwrap();
         let generated = generate_with_module_configs(
             &plan,
             mlc_manifest::Target::default().triplet(),
@@ -441,10 +462,11 @@ mod tests {
             std::time::Duration::from_secs(3),
             Default::default(),
             false,
-            Some(root),
+            Some((root, &publication)),
             None,
         )
         .unwrap();
+        publication.finish().unwrap();
         for (counter, expected) in [(&ANALYZED, analyzed), (&LOWERED, lowered)] {
             let actual = counter
                 .take()
@@ -676,6 +698,7 @@ mod tests {
                 BuildPlan::discover(&root.join("main.mml"), &ImportResolver { lib_dirs: vec![] })
                     .unwrap();
             let plan = std::sync::Arc::new(plan);
+            let publication = mlc_builder::publication::Batch::new().unwrap();
             let result = generate_with_module_configs(
                 &plan,
                 mlc_manifest::Target::default().triplet(),
@@ -689,10 +712,11 @@ mod tests {
                 std::time::Duration::from_secs(3),
                 Default::default(),
                 false,
-                Some(root),
+                Some((root, &publication)),
                 None,
             )
             .unwrap();
+            publication.finish().unwrap();
             ANALYZED.take();
             let lowered = LOWERED.take();
             assert_eq!(lowered.contains(&plan.entry.0), value == 1);
