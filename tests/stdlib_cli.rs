@@ -2099,3 +2099,56 @@ func main()->i32 {{
         );
     }
 }
+
+#[test]
+fn async_file_read() {
+    let (_, result) = compile(include_str!("../crates/examples/sources/async_read.mml"), true);
+    success(&result);
+    assert!(String::from_utf8_lossy(&result.stdout).contains("42 ready"));
+}
+
+#[test]
+fn async_file_read_requires_join() {
+    let (_, out) = compile(
+        "import std::fs; func main()->i32{var task=std::fs::read_async(\"missing\");return 0;}",
+        false,
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && err.contains("must be unlocked"), "{err}");
+}
+
+#[test]
+fn async_file_read_handles_empty_binary_and_missing_files() {
+    let (_, result) = compile(
+        r#"
+import std::fs;
+import std::base;
+import std::utils;
+func main() -> i32 {
+    std::fs::write("empty", "").unwrap();
+    var bytes = std::base::String::new();
+    var i:u64 = 0;
+    while i < 131073 {
+        bytes.push_byte(cast<i8>(i % 127));
+        i += 1;
+    }
+    std::fs::write("data", bytes.view()).unwrap();
+    var first = std::fs::read_async("empty");
+    var second = std::fs::read_async("data");
+    val content = second.join().unwrap();
+    val empty = first.join().unwrap();
+    std::fs::remove_file("empty").unwrap();
+    std::fs::remove_file("data").unwrap();
+    if empty.len() != 0 || !str::eq(content.view(), bytes.view()) { return 1; }
+    var missing = std::fs::read_async("data");
+    val result = missing.join();
+    if val failure:std::utils::Failure<std::fs::Error> = result {
+        if failure.error == std::fs::Error::Open { return 0; }
+    }
+    return 2;
+}
+"#,
+        true,
+    );
+    success(&result);
+}

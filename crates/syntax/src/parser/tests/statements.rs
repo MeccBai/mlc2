@@ -218,3 +218,22 @@ fn rejects_deprecated_range_operator() {
     let (_, errors) = parse(&lexed.tokens, source.len());
     assert!(!errors.is_empty());
 }
+
+#[test]
+fn if_variant_synthesizes_an_empty_default_and_keeps_the_binding_span() {
+    let source = "func main(){if val item:Box<i32> = next() {return;}}";
+    let module = parse_ok(source);
+    let TempGlobalStmt::Func(function) = &module[0].0 else {
+        panic!()
+    };
+    let TempStmt::VariantMatch {
+        binding, branches, ..
+    } = &function.body.as_ref().unwrap().statements[0].0
+    else {
+        panic!()
+    };
+    assert_eq!(&source[binding.1.start..binding.1.end], "item");
+    assert_eq!(branches.len(), 2);
+    assert!(branches[0].0.is_some());
+    assert!(branches[1].0.is_none() && branches[1].1.statements.is_empty());
+}

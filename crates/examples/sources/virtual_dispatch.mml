@@ -33,10 +33,10 @@ func advance(counter: std::meta::VMutPtr<Counter>) -> i32 {
 
 #[unsafe]#
 func owned_counter() -> i32 {
-    var storage: res = std::mem::alloc<Double>(1);
+    val storage: res = std::mem::alloc<Double>(1);
     $storage = Double{40};
     // Move storage into the owning pointer. Mem releases it on scope exit.
-    var owner: res = std::meta::ResVPtr(Owners, storage);
+    val owner: res = std::meta::ResVPtr(Owners, storage);
     return advance(owner);
 }
 

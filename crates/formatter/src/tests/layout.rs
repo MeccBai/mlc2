@@ -291,3 +291,12 @@ func after(){}"#,
     );
     assert!(output.contains("}\n\n\nfunc after"), "{output}");
 }
+
+#[test]
+fn conditional_union_bindings_keep_if_syntax() {
+    let output = stable(
+        "func f(v:Value){if val x:Box<i32> = @mut v{$x=1;}else if var y:i32=v{y+=1;}else{return;}}",
+    );
+    assert!(output.contains("if val x: Box<i32> = @mut v {"), "{output}");
+    assert!(output.contains("} else if var y: i32 = v {"), "{output}");
+}

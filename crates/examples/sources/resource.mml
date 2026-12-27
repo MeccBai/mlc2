@@ -17,7 +17,7 @@ func close(handle: i32) {
 
 func main() -> i32 {
     anonymous {
-        var original: res<Handle> = 0;
+        val original: res<Handle> = 0;
         var owner: res<Handle> = original;
         var empty: res<Handle> = -1;
         // Only owner still holds a live handle when this block ends.

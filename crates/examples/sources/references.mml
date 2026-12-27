@@ -16,8 +16,12 @@ func first(a: '0 $i32, b: '1 $i32) -> '0 $i32 {
 }
 
 func main() -> i32 {
-    var value = 41;
-    increment(@mut value);
+    var value = 40;
+    val pointer = @mut value;
+    // Sequential calls can reuse the same mutable reference.
+    // Two mutable arguments in a single call must refer to disjoint places.
+    increment(pointer);
+    increment(pointer);
     var other = 0;
     val view = first(@value, @other);
     other = 1;

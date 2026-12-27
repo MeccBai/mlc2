@@ -20,5 +20,5 @@ func main() -> i32 {
         State::Stopped => "stopped"
     };
     println!("{}", label);
-    return 0;
+    return raw - 1;
 }

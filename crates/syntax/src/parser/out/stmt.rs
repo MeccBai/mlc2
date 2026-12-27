@@ -37,6 +37,13 @@ pub struct TempEnvBinding {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum TempVariantBinding {
+    Match,
+    Var,
+    Val,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum TempForBinding {
     Value,
     Ref,
@@ -83,6 +90,7 @@ pub enum TempStmt {
         scope: TempScope,
     },
     VariantMatch {
+        kind: TempVariantBinding,
         binding: Spanned<String>,
         value: Spanned<TempExpr>,
         branches: Vec<(Option<Spanned<super::TempType>>, TempScope)>,

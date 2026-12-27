@@ -41,9 +41,12 @@ impl Eval<'_> {
     }
     fn value(&mut self, r: &ExprResult) -> Value {
         match r {
-            ExprResult::Variable { id, .. } | ExprResult::Global { id, .. } => {
+            ExprResult::Variable { id, .. } => {
+                self.locations(vec![Path::direct(self.trace.local(id))])
+            }
+            ExprResult::Global { id, .. } => {
                 let mut p = Place::local(id);
-                p.global = matches!(r, ExprResult::Global { .. });
+                p.global = true;
                 self.locations(vec![Path::direct(p)])
             }
             ExprResult::TypedPlace(t) | ExprResult::TypedValue(t) => self.temps[&t.id.0].clone(),
@@ -702,17 +705,22 @@ impl Analysis<'_> {
             // A direct projection such as @make()[0] borrows an unnamed owner.
             // Keep its storage separate from the references stored inside it.
             if let Some((ty, declaration)) = temporary_owner(inst, self.symbols) {
-                let place = Place::local(&VariableId {
-                    name: format!("#temp{}", dst.0),
-                    ty,
-                    declaration,
-                    constant: false,
-                });
+                let place = Place::scoped(
+                    &VariableId {
+                        name: format!("#temp{}", dst.0),
+                        ty,
+                        declaration,
+                        constant: false,
+                    },
+                    self.scope,
+                );
                 ev.state.store_value(place.clone(), &v, true);
                 if !v.ids.is_empty() {
                     ev.node.effects.push(Effect::Store(place.clone()));
                 }
-                owners.push(place.clone());
+                if !body.block_temporaries(e) {
+                    owners.push(place.clone());
+                }
                 v.holders = Relation::default();
                 for (slot, ids) in &ev.state.slots {
                     if slot.overlaps(&place) {
@@ -759,9 +767,6 @@ impl Analysis<'_> {
             });
         }
         ev.node.result = v.ids.clone();
-        if body.block_temporaries(e) {
-            ev.node.block_owners = std::mem::take(&mut owners);
-        }
         for owner in owners {
             ev.state.store(owner.clone(), &Origins::new(), true);
             ev.state.expired.extend(

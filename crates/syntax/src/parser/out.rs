@@ -17,6 +17,7 @@ pub use func::{
 };
 pub use stmt::{
     MacroOrigin, TempCheck, TempEnvBinding, TempForBinding, TempMatchPattern, TempScope, TempStmt,
+    TempVariantBinding,
 };
 pub use types::{TempArrayLength, TempPath, TempType};
 

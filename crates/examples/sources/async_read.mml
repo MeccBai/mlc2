@@ -1,0 +1,20 @@
+// async-read: Overlap a Windows file read with independent work.
+// Run: mlc run async_read.mml
+// Expected output: 42 ready
+import std;
+import std::fs;
+
+func main() -> i32 {
+    val dir = "mlc-async-read-demo";
+    val path = "mlc-async-read-demo/input.txt";
+    std::fs::create_dir(dir).unwrap();
+    std::fs::write(path, "ready").unwrap();
+    var pending = std::fs::read_async(path);
+    var answer = 0;
+    while answer < 42 { answer += 1; }
+    val text = pending.join().unwrap();
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+    std::println!("{} {}", answer, text.view());
+    return 0;
+}

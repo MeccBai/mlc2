@@ -197,6 +197,7 @@ impl Frame<'_> {
                 ))
             }
             Operation::VariantMatch {
+                kind,
                 binding,
                 value,
                 branches,
@@ -209,6 +210,7 @@ impl Frame<'_> {
                     .collect();
                 Some(StatementBuilder::create_variant_match(
                     self.config,
+                    *kind,
                     binding.clone(),
                     value,
                     arms,

@@ -154,6 +154,7 @@ impl<'a> Binder<'a> {
                     .collect::<Option<_>>()?,
             }),
             TempStmt::VariantMatch {
+                kind,
                 binding,
                 value,
                 branches,
@@ -172,6 +173,7 @@ impl<'a> Binder<'a> {
                     })
                     .collect::<Option<_>>()?;
                 Instruction::Emit(Operation::VariantMatch {
+                    kind: *kind,
                     slot,
                     binding: binding.clone(),
                     value,

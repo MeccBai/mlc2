@@ -25,7 +25,7 @@ func consume(owner: res<Buffer>) {
 #[unsafe]#
 func main() -> i32 {
     // Bind the C return value immediately. A saved pointer cannot be promoted later.
-    var buffer: res<Buffer> = c_std::lib::malloc(32);
+    val buffer: res<Buffer> = c_std::lib::malloc(32);
     // Passing the resource moves ownership into consume.
     consume(buffer);
     return 0;

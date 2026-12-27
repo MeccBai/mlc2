@@ -8,7 +8,7 @@ use crate::ast::{
     types::{self, CompileType, resolve_type},
 };
 use mlc_diagnostic::error::{CompileError, IllegalUseError};
-use mlc_syntax::parser::out::{Spanned, TempType};
+use mlc_syntax::parser::out::{Spanned, TempType, TempVariantBinding};
 use std::sync::Arc;
 
 fn resolve_branch(
@@ -72,6 +72,7 @@ fn resolve_branch(
 impl super::StatementBuilder {
     pub fn create_variant_match<B: super::StatementBody>(
         config: &mut Config,
+        kind: TempVariantBinding,
         binding: Spanned<String>,
         value: mlc_expression::Input<'_>,
         branches: Vec<(Option<Spanned<TempType>>, B)>,
@@ -182,6 +183,11 @@ impl super::StatementBuilder {
                 candidate
             } else {
                 candidate.make_ref(symbols, mutable)
+            };
+            let var_type = match kind {
+                TempVariantBinding::Match => var_type,
+                TempVariantBinding::Val => var_type.with_immutability(true, symbols),
+                TempVariantBinding::Var => var_type.with_immutability(false, symbols),
             };
             let variable = Arc::new(Binding {
                 constant: Default::default(),

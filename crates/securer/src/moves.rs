@@ -34,8 +34,21 @@ pub(super) fn check_globals(initializers: &GlobalInitializers) -> Result<(), Saf
     checker.run(Moved::default())
 }
 
+// Lexical depth is stable across loop iterations. Sibling frames never
+// coexist: their locals are retired before their outgoing states merge.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+struct ScopeTag(u32);
+
+impl ScopeTag {
+    const OUTSIDE: Self = Self(0);
+    fn child(self) -> Self {
+        Self(self.0 + 1)
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 struct Place {
+    scope: ScopeTag,
     root: VariableId,
     global: bool,
     projections: Vec<Projection>,
@@ -79,9 +92,16 @@ impl Projection {
 impl Place {
     fn local(binding: &VariableId) -> Self {
         Self {
+            scope: ScopeTag::OUTSIDE,
             root: binding.clone(),
             global: false,
             projections: vec![],
+        }
+    }
+    fn scoped(binding: &VariableId, scope: ScopeTag) -> Self {
+        Self {
+            scope,
+            ..Self::local(binding)
         }
     }
     fn project(mut self, projection: Projection) -> Self {
@@ -294,6 +314,7 @@ impl Facts<'_> {
     fn place(&self, result: &ExprResult) -> Option<Place> {
         match result {
             ExprResult::Variable { id, .. } | ExprResult::Global { id, .. } => Some(Place {
+                scope: ScopeTag::OUTSIDE,
                 root: id.clone(),
                 global: matches!(result, ExprResult::Global { .. }),
                 projections: vec![],

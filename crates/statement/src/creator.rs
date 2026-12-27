@@ -412,12 +412,19 @@ impl super::StatementBuilder {
                 Some(op),
             ),
             TempStmt::VariantMatch {
+                kind,
                 binding,
                 value,
                 branches,
-            } => {
-                Self::create_variant_match(config, binding, syntax(value), branches, symbols, view)
-            }
+            } => Self::create_variant_match(
+                config,
+                kind,
+                binding,
+                syntax(value),
+                branches,
+                symbols,
+                view,
+            ),
             TempStmt::Variable(temp_var) => {
                 Self::create_variable(config, temp_var.into(), symbols, context)
             }

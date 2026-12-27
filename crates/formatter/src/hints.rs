@@ -611,9 +611,16 @@ impl<'a> Hints<'a> {
                     }
                 }
                 TempStmt::VariantMatch {
-                    value, branches, ..
+                    kind,
+                    value,
+                    branches,
+                    ..
                 } => {
-                    self.expr(value);
+                    if matches!(kind, mlc_syntax::parser::out::TempVariantBinding::Match) {
+                        self.expr(value);
+                    } else {
+                        self.header(value, *span);
+                    }
                     for (ty, scope) in branches {
                         if let Some(ty) = ty {
                             self.ty(ty);

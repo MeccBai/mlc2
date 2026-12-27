@@ -41,6 +41,7 @@ func main()->i32 {
     var nested:Result<Value> = Value{Inner{q}};
     match(y=@nested){Value=>{},i32=>{return 4;}}
     var r:res=std::mem::alloc<i32>(1);
+    r[0]=42;
     var specialized=Result<Inner>{Inner{r}};
     match(y=@specialized){Inner=>{},i32=>{return 5;}}
     var final_owner:res=specialized;
@@ -48,6 +49,9 @@ func main()->i32 {
     allocation[0]=11;
     var pointer:Pointer=allocation;
     match(y=@pointer){res $mut i32=>{if(($y)[0]!=11){return 6;}},i32=>{return 7;}}
+    // Both the unmatched default and the selected payload must drop exactly once.
+    if val number:i32=pointer {return number+8;}
+    if val inner:Inner=final_owner {if(inner.p[0]!=42){return 9;}} else {return 10;}
     return 0;
 }
 "#,

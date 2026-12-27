@@ -123,16 +123,27 @@ fn bundled_driver_derives_names_again_after_an_enum_edit() {
 #[cfg(windows)]
 #[test]
 fn specialization_project_generates_and_runs() {
+    run_example("specialization", "Fixed: 175, Percent: 170");
+}
+
+#[cfg(windows)]
+#[test]
+fn if_variant_project_generates_and_runs() {
+    run_example("if-variant", "borrowed=41\nlocal=42");
+}
+
+#[cfg(windows)]
+fn run_example(name: &str, expected: &str) {
     let _guard = EXAMPLE_BUILD.lock().unwrap_or_else(|e| e.into_inner());
     let root = tempfile::tempdir().unwrap();
     let mlc = env!("CARGO_BIN_EXE_mlc");
     let generated = Command::new(mlc)
         .current_dir(root.path())
-        .args(["example", "specialization", "-o", "offers"])
+        .args(["example", name, "-o", name])
         .output()
         .unwrap();
     assert!(generated.status.success(), "{generated:?}");
-    let project = root.path().join("offers");
+    let project = root.path().join(name);
     std::fs::write(project.join("config.toml"), "").unwrap();
     let result = Command::new(mlc)
         .env("MLC", support::library())
@@ -143,8 +154,8 @@ fn specialization_project_generates_and_runs() {
     assert!(result.status.success(), "{result:?}");
     assert!(
         String::from_utf8_lossy(&result.stdout)
-            .lines()
-            .any(|line| line == "Fixed: 175, Percent: 170"),
+            .replace("\r\n", "\n")
+            .contains(expected),
         "{result:?}"
     );
 }

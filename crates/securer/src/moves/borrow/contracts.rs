@@ -20,10 +20,10 @@ pub(super) fn creates(inst: &ExprInst, symbols: &dyn TypeLookup) -> bool {
 #[derive(Default, Clone)]
 pub(super) struct Obligations {
     // An active obligation may be pending on every path or only some of them.
-    pending: Vec<(VariableId, bool)>,
+    pending: Vec<(Place, bool)>,
 }
 impl Obligations {
-    pub(super) fn lock(&mut self, b: &VariableId) {
+    pub(super) fn lock(&mut self, b: &Place) {
         self.pending.push((b.clone(), true));
     }
     pub(super) fn merge(&mut self, other: Self) {
@@ -43,7 +43,7 @@ impl Obligations {
             .sum()
     }
     pub(super) fn ensure_free(&self, b: &VariableId, span: Span) -> Result<(), SafetyError> {
-        if self.pending.iter().any(|(v, _)| v == b) {
+        if self.pending.iter().any(|(v, _)| &v.root == b) {
             return Err(SafetyError {
                 kind: SafetyErrorKind::LockedTransfer,
                 span,
@@ -71,23 +71,26 @@ impl Obligations {
         let index = self
             .pending
             .iter()
-            .position(|(b, definite)| *definite && *b == place.root)
+            .position(|(b, definite)| *definite && b == place)
             .ok_or(error)?;
         self.pending.swap_remove(index);
         Ok(place.clone())
     }
-    pub(super) fn leave(&self, b: &VariableId) -> Result<(), SafetyError> {
-        if self.pending.iter().any(|(v, _)| v == b) {
-            return Err(SafetyError {
-                kind: SafetyErrorKind::PendingTask,
-                span: b.declaration,
-            });
+    fn pending_error(place: &Place) -> SafetyError {
+        SafetyError {
+            kind: SafetyErrorKind::PendingTask,
+            span: place.root.declaration,
+        }
+    }
+    pub(super) fn leave(&self, scope: ScopeTag) -> Result<(), SafetyError> {
+        if let Some((place, _)) = self.pending.iter().find(|(p, _)| p.scope == scope) {
+            return Err(Self::pending_error(place));
         }
         Ok(())
     }
     pub(super) fn finish(&self) -> Result<(), SafetyError> {
-        if let Some((b, _)) = self.pending.first() {
-            self.leave(b)?;
+        if let Some((place, _)) = self.pending.first() {
+            return Err(Self::pending_error(place));
         }
         Ok(())
     }

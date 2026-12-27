@@ -198,6 +198,13 @@ pub const EXAMPLES: &[Example] = &[
         "value=42\n"
     ),
     example!(
+        "if-variant",
+        "Unpack a union with if val and if var",
+        "if_variant",
+        "Types and resources",
+        "borrowed=41\nlocal=42\n"
+    ),
+    example!(
         "globals",
         "Static and runtime global initialization with a mutable local copy",
         "globals",
@@ -266,6 +273,13 @@ pub const EXAMPLES: &[Example] = &[
         "two_phase_borrow",
         "Types and resources",
         "second=1 third=7\n"
+    ),
+    example!(
+        "async-read",
+        "Overlap Windows file I/O with computation without a worker thread",
+        "async_read",
+        "Concurrency",
+        "42 ready\n"
     ),
     example!(
         "threads",

@@ -6,7 +6,7 @@ use crate::lexer::{TokenPack, token::Token};
 use super::{
     MatchPattern, ParseExtra, Scope, Spanned, Statement,
     expr::{expression_parser, iterator_expression_parser},
-    out::{Span, TempEnvBinding, TempForBinding, TempVar},
+    out::{Span, TempEnvBinding, TempForBinding, TempVar, TempVariantBinding},
     split::{ident, keyword, operator, spanned_ident, type_parser},
 };
 
@@ -130,19 +130,42 @@ where
                 statements: vec![statement],
             }));
 
+            let pattern = keyword(Token::Variable)
+                .to(TempVariantBinding::Var)
+                .or(keyword(Token::Value).to(TempVariantBinding::Val))
+                .then(spanned_ident())
+                .then_ignore(operator(Token::Colon))
+                .then(type_parser())
+                .then_ignore(operator(Token::Assign));
             keyword(Token::If)
-                .ignore_then(condition.clone())
+                .ignore_then(pattern.or_not())
+                .then(condition.clone())
                 .then(value_scope.clone())
                 .then(keyword(Token::Else).ignore_then(else_scope).or_not())
-                .map_with(|((condition, then_scope), else_scope), extra| {
-                    (
-                        Statement::If {
+                .map_with(|(((pattern, condition), then_scope), else_scope), extra| {
+                    let statement = match pattern {
+                        Some(((kind, binding), ty)) => Statement::VariantMatch {
+                            kind,
+                            binding,
+                            value: condition,
+                            branches: vec![
+                                (Some(ty), then_scope),
+                                (
+                                    None,
+                                    else_scope.unwrap_or_else(|| Scope {
+                                        origin: None,
+                                        statements: Vec::new(),
+                                    }),
+                                ),
+                            ],
+                        },
+                        None => Statement::If {
                             condition,
                             then_scope,
                             else_scope,
                         },
-                        extra.span(),
-                    )
+                    };
+                    (statement, extra.span())
                 })
         })
         .map(|(statement, _)| statement);
@@ -191,6 +214,7 @@ where
                     .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace)),
             )
             .map(|((binding, value), branches)| Statement::VariantMatch {
+                kind: TempVariantBinding::Match,
                 binding,
                 value,
                 branches,

@@ -10,7 +10,7 @@ using _ = std::println;
 #[unsafe]#
 func main() -> i32 {
     // Raw, uninitialized storage owned by a resource with automatic RAII cleanup.
-    var pointer: res $mut i32 = std::mem::alloc<i32>(1);
+    val pointer: res $mut i32 = std::mem::alloc<i32>(1);
     // Allocation failure terminates the program without unwinding.
     $pointer = 42;
     println!("allocated value={}", $pointer);

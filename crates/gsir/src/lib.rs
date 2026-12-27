@@ -55,6 +55,7 @@ pub enum Operation {
         branches: Vec<(Pattern, Block)>,
     },
     VariantMatch {
+        kind: mlc_syntax::parser::out::TempVariantBinding,
         slot: usize,
         binding: Spanned<String>,
         value: Operand,

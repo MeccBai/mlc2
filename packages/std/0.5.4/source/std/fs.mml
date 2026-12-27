@@ -17,3 +17,7 @@ export using _ = {
 export import std::fs::directory;
 #[os(windows,linux)]#
 export using _ = std::fs::directory::read_dir;
+#[os(windows)]#
+export import std::fs::overlapped;
+#[os(windows)]#
+export using _ = {std::fs::overlapped::AsyncRead, std::fs::overlapped::read_async};

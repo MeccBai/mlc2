@@ -1,0 +1,27 @@
+// if-variant: Borrow a union payload, then take it by value.
+// Run: mlc run if_variant.mml
+// Expected output (/ separates lines): borrowed=41 / local=42
+import std;
+
+union Reading = i32 | bool;
+
+func main() -> i32 {
+    var reading: Reading = 40;
+    // The binding is fixed, but the reference allows writes.
+    if val number: i32 = @mut reading {
+        $number += 1;
+    }
+    if val flag: bool = @reading {
+        std::println!("flag={}", $flag);
+    } else if val current: i32 = @reading {
+        std::println!("borrowed={}", $current);
+    }
+    // A by-value match gives this branch its own mutable binding.
+    if var local: i32 = reading {
+        local += 1;
+        std::println!("local={}", local);
+    } else {
+        return 1;
+    }
+    return 0;
+}

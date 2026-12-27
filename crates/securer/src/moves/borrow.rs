@@ -89,13 +89,13 @@ enum Effect {
 }
 #[derive(Default)]
 struct Node {
-    block_owners: Vec<Place>,
     prev: Vec<Edge>,
     effects: Vec<Effect>,
     result: Origins,
 }
 #[derive(Default)]
 struct Trace {
+    scopes: HashMap<VariableId, ScopeTag>,
     generations: Generations,
     checking_contract: bool,
     allowed: Vec<ReturnSource>,
@@ -106,6 +106,10 @@ struct Trace {
     sites: HashMap<usize, Vec<usize>>,
 }
 impl Trace {
+    fn local(&self, binding: &VariableId) -> Place {
+        Place::scoped(binding, self.scopes[binding])
+    }
+
     fn input(
         &mut self,
         entry: &mut State,
@@ -245,6 +249,7 @@ impl Domain for State {
 
 #[derive(Clone, Copy)]
 struct Analysis<'a> {
+    scope: ScopeTag,
     enclosing: Option<Expr>,
     body: &'a LinearBody,
     lifetime_check: bool,
@@ -303,6 +308,7 @@ fn analyze(
     };
     let mut entry = State::default();
     for (index, param) in body.parameters().iter().enumerate() {
+        trace.scopes.insert(param.clone(), ScopeTag::OUTSIDE);
         if param.ty.is_empty() {
             continue;
         }
@@ -342,6 +348,7 @@ fn analyze(
     }
     let trace = RefCell::new(trace);
     Analysis {
+        scope: ScopeTag::OUTSIDE,
         enclosing: None,
         body,
         symbols,
@@ -352,20 +359,6 @@ fn analyze(
     Ok(trace.into_inner())
 }
 impl Analysis<'_> {
-    fn leave_places(&self, s: &mut State, local: impl Fn(&Place) -> bool) {
-        s.slots.retain(|(p, _)| !local(p));
-        if !self.lifetime_check {
-            return;
-        }
-        let trace = self.trace.borrow();
-        for (_, ids) in &s.slots {
-            s.expired.extend(
-                ids.iter()
-                    .copied()
-                    .filter(|&i| local(&trace.loans[i].place)),
-            );
-        }
-    }
     fn external(&self, p: &Place) -> bool {
         p.global
             || (matches!(p.projections.first(), Some(Projection::Indirect(_)))
@@ -376,6 +369,18 @@ impl Analysis<'_> {
 }
 impl Forward for Analysis<'_> {
     type State = State;
+    fn child(&self) -> Self {
+        Self {
+            scope: self.scope.child(),
+            ..*self
+        }
+    }
+    fn bind(&self, binding: &VariableId) {
+        self.trace
+            .borrow_mut()
+            .scopes
+            .insert(binding.clone(), self.scope);
+    }
     fn iteration(&self, condition: Expr, _: &[Stmt], _: Option<&Stmt>) -> (Self, bool) {
         self.trace
             .borrow_mut()
@@ -411,8 +416,9 @@ impl Forward for Analysis<'_> {
         let Some(v) = self.eval(e, &mut s, false)? else {
             return Ok(None);
         };
+        let place = self.trace.borrow().local(b);
         if v.fresh {
-            s.tasks.lock(b);
+            s.tasks.lock(&place);
         }
         if !v.ids.is_empty() {
             self.trace
@@ -421,9 +427,9 @@ impl Forward for Analysis<'_> {
                 .get_mut(&e)
                 .unwrap()
                 .effects
-                .push(Effect::Store(Place::local(b)));
+                .push(Effect::Store(place.clone()));
         }
-        s.store_value(Place::local(b), &v, true);
+        s.store_value(place, &v, true);
         Ok(Some(s))
     }
     fn assign(&self, l: Expr, r: Expr, mut s: State) -> Result<Option<State>, SafetyError> {
@@ -449,7 +455,7 @@ impl Forward for Analysis<'_> {
                     span: self.body.span(r),
                 });
             }
-            s.tasks.lock(&p.place.root);
+            s.tasks.lock(&p.place);
         }
         if self.lifetime_check
             && left.paths.iter().any(|path| self.external(&path.place))
@@ -522,38 +528,29 @@ impl Forward for Analysis<'_> {
     fn variant(&self, e: Expr, b: &VariableId, s: &mut State) {
         // Only the selected payload can carry loans out of a consuming match.
         // In a borrowed match the binding itself is a reference.
+        let place = Place::scoped(b, self.scope);
         if expr::carries(b.ty, self.symbols) {
             let mut trace = self.trace.borrow_mut();
             let node = trace.nodes.get_mut(&e).unwrap();
-            node.effects.push(Effect::Store(Place::local(b)));
-            s.store(Place::local(b), &node.result, true);
+            node.effects.push(Effect::Store(place.clone()));
+            s.store(place, &node.result, true);
         } else {
-            s.store(Place::local(b), &Origins::new(), true);
+            s.store(place, &Origins::new(), true);
         }
     }
-    fn leave_variant(&self, binding: &VariableId, s: &mut State) {
-        self.leave_places(s, |place| place.root == *binding);
-    }
-    fn leave(&self, s: &mut State, stmts: &[Stmt]) -> Result<(), SafetyError> {
-        for stmt in stmts {
-            if let Stmt::ValueBlock { binding, .. } | Stmt::Declare { binding, .. } = stmt {
-                s.tasks.leave(binding)?;
-            }
-            if let Stmt::Declare { initializer, .. } = stmt
-                && self.body.block_temporaries(*initializer)
-                && let Some(node) = self.trace.borrow().nodes.get(initializer)
-            {
-                self.leave_places(s, |p| {
-                    node.block_owners.iter().any(|owner| p.same_root(owner))
-                });
+    fn leave(&self, state: &mut State) -> Result<(), SafetyError> {
+        state.tasks.leave(self.scope)?;
+        state.slots.retain(|(place, _)| place.scope != self.scope);
+        if self.lifetime_check {
+            let trace = self.trace.borrow();
+            for (_, ids) in &state.slots {
+                state.expired.extend(
+                    ids.iter()
+                        .copied()
+                        .filter(|&id| trace.loans[id].place.scope == self.scope),
+                );
             }
         }
-        let local = |p: &Place| {
-            stmts
-                .iter()
-                .any(|stmt| matches!(stmt,Stmt::ValueBlock{binding,..} | Stmt::Declare{binding,..} if *binding==p.root))
-        };
-        self.leave_places(s, local);
         Ok(())
     }
 }

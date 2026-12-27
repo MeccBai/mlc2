@@ -14,7 +14,7 @@ func add_batch(totals: $std::Mutex<Totals>) -> i32 {
     while i < 100 {
         // Keep the guard on this thread and release it at the end of each iteration.
         var held = totals->get();
-        var data = held.get_mut();
+        val data = held.get_mut();
         data->items += 1;
         data->total += 3;
         i += 1;

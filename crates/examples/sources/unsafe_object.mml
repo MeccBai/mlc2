@@ -20,10 +20,10 @@ unit Job {
 
 #[unsafe]#
 func main() -> i32 {
-    var ticket: res<Ticket> = 7;
+    val ticket: res<Ticket> = 7;
     // The allocation owns the ticket. The returned pointer has no automatic cleanup.
-    var job = std::mem::unsafe_create(Job{ticket, 40});
-    var slot = std::mem::address<i32>(std::mem::get_addr(@mut job->value));
+    val job = std::mem::unsafe_create(Job{ticket, 40});
+    val slot = std::mem::address<i32>(std::mem::get_addr(@mut job->value));
     $slot += 2;
     std::println!("value={}", job->value);
     // Delete through the original pointer. Both job and slot are now invalid.

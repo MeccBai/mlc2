@@ -49,6 +49,7 @@ mlc run swap.mml
 | 类型与资源 | [methods](../../crates/examples/sources/methods.mml) | 按值与借用接收者、点号与箭头 |
 | 类型与资源 | [enums](../../crates/examples/sources/enums.mml) | 枚举类型与穷举匹配 |
 | 类型与资源 | [unions](../../crates/examples/sources/unions.mml) | 带数据的候选类型与解包 |
+| 类型与资源 | [if-variant](../../crates/examples/sources/if_variant.mml) | 用 if val 和 if var 按类型解包 |
 | 类型与资源 | [globals](../../crates/examples/sources/globals.mml) | 全局常量、只依赖常量的初始化函数与局部可变副本 |
 | 类型与资源 | [memory](../../crates/examples/sources/memory.mml) | 分配、初始化、显式释放 |
 | 类型与资源 | [resources](../../crates/examples/sources/resources.mml) | 借用作用域、move 与自动释放 |
@@ -59,6 +60,7 @@ mlc run swap.mml
 | 类型与资源 | [nested-resources](../../crates/examples/sources/nested_resources.mml) | 嵌套资源的空值初始化和替换 |
 | 类型与资源 | [iterator-lifetime](../../crates/examples/sources/iterator_lifetime.mml) | 迭代器最后一次使用后扩容 |
 | 类型与资源 | [two-phase-borrow](../../crates/examples/sources/two_phase_borrow.mml) | 可变调用的实参求值期间读取接收者 |
+| 并发 | [async-read](../../crates/examples/sources/async_read.mml) | Windows 重叠文件读取，在 join 前执行独立计算 |
 | 并发 | [threads](../../crates/examples/sources/threads.mml) | 显式原子内存序、线程启动和 join |
 | 并发 | [shared-owners](../../crates/examples/sources/shared_owners.mml) | `Rc` 的局部共享、`Arc` 跨线程共享和引用计数 |
 | 并发 | [mutex](../../crates/examples/sources/mutex.mml) | 在同一个 `MutexRef` 作用域内更新两个字段 |

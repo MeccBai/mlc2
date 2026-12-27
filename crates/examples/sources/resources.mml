@@ -16,15 +16,15 @@ func consume(memory: res $mut i32) -> i32 {
 
 #[unsafe]#
 func main() -> i32 {
-    var owner: res = std::mem::alloc<i32>(1);
+    val owner: res = std::mem::alloc<i32>(1);
     $owner = 21;
     var observed = 0;
     anonymous {
         // Without res, this borrows rather than transferring ownership.
         val view = owner;
         observed = $view;
-    // Move owner only after the borrow ends.
     }
+    // Move owner only after the borrow ends.
     val result = consume(owner);
     // owner has moved; do not read or release it again.
     println!(

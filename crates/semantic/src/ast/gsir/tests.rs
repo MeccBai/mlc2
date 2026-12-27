@@ -579,3 +579,54 @@ mod proof;
 mod structure;
 mod tuple;
 mod union;
+
+#[test]
+fn if_variant_lowering_preserves_generic_payload_and_default() {
+    let ast = analyze(
+        "unit End {};
+         union Step<T> = T | End;
+         func<T> take(input:Step<T>, fallback:T)->T {
+             if val item:T = input { return item; } else { return fallback; }
+         }
+         func first(x:Step<i32>)->i32 { return take<i32>(x,1); }",
+    );
+    assert!(!ast.config.is_poisoned(), "{:?}", ast.config.error_handle());
+    let instance = ast.symbols.instances.functions.values().next().unwrap();
+    let Statement::VariantMatch(selection) = &instance.body[0] else {
+        panic!("expected variant match");
+    };
+    assert!(selection.owned);
+    assert_eq!(selection.branches.len(), 1);
+    assert!(selection.default.is_some());
+    assert!(instance.elir.is_ok());
+}
+
+#[test]
+fn if_variant_scopes_and_write_permissions() {
+    let check = |body: &str| {
+        analyze(&format!(
+            "union U = i32 | bool;
+             func main() {{var u:U=1; {body}}}"
+        ))
+        .config
+        .is_poisoned()
+    };
+    for body in [
+        "if val x:i32=u {x=2;}",
+        "if var x:i32=@u {$x=2;}",
+        "if val x:i32=@mut u {x=@mut u;}",
+        "if var x:i32=u {} else {x=2;}",
+        "if var x:i32=u {} x=2;",
+        "if val x:f64=u {}",
+        "if val x:i32=1 {}",
+    ] {
+        assert!(check(body), "{body}");
+    }
+    for body in [
+        "if var x:i32=u {x=2;}",
+        "if val x:i32=@mut u {$x=2;}",
+        "if false {} else if val x:i32=u {} else if true {}",
+    ] {
+        assert!(!check(body), "{body}");
+    }
+}

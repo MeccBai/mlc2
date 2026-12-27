@@ -543,3 +543,48 @@ fn conditional_reborrow_paths_are_alternatives() {
         assert_eq!(run(body), Err(SafetyErrorKind::BorrowConflict), "{body}");
     }
 }
+
+#[test]
+fn if_variant_consumes_owned_union_even_on_the_fallback_path() {
+    let run = |body: &str| {
+        analyze(&format!(
+            "unit Owner {{pub p:res $mut i32;}};
+             union U = Owner | i32;
+             func consume(value:U) {{}}
+             func main(value:U) {{ {body} }}"
+        ))
+        .map(drop)
+        .map_err(|e| e.kind)
+    };
+    for body in [
+        "if val n:i32=value {} else {consume(value);}",
+        "if var n:i32=value {} consume(value);",
+    ] {
+        assert_eq!(run(body), Err(SafetyErrorKind::UseAfterMove), "{body}");
+    }
+    assert_eq!(run("if val n:i32=@value {} consume(value);"), Ok(()));
+}
+
+#[test]
+fn scope_exit_expires_only_borrows_of_departing_locals() {
+    let run = |body: &str| {
+        analyze(&format!(
+            "union U = i32 | bool;
+             func main(flag:bool)->i32{{var a=1;var p=@a;{body}return $p;}}"
+        ))
+        .map(drop)
+        .map_err(|e| e.kind)
+    };
+    for body in [
+        "anonymous {var b=2;p=@b;}",
+        "while(flag){var b=2;p=@b;break;}",
+        "while(flag){var b=2;p=@b;continue;}",
+        "var u:U=1; if var x:i32=u {p=@x;}",
+    ] {
+        assert_eq!(run(body), Err(SafetyErrorKind::ExpiredBorrow), "{body}");
+    }
+    assert_eq!(
+        run("anonymous {var b=2;anonymous {p=@b;}val n=$p;p=@a;}"),
+        Ok(())
+    );
+}

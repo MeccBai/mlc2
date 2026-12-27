@@ -892,6 +892,26 @@ func main() -> i32 {
 
 每次只注入一层。若 `union Outer = Value | bool;`，可以写 `val x: Outer = Value{42};`，不能写 `val x: Outer = 42;`。选择成员时不做数值提升或引用退化，`i32` 不匹配 `i64`，`$mut T` 不匹配 `$T`。取出成员仍需匹配。
 
+只关心一个候选时，可以用 `if val` 或 `if var`。冒号后写候选类型，绑定只在匹配成功的分支内可见。省略 `else` 等价于空的默认分支。
+
+```mml
+union Reading = i32 | bool;
+
+func read() -> i32 {
+    var reading: Reading = 40;
+    if val n: i32 = @mut reading {
+        $n += 1;
+    }
+    if var value: i32 = reading {
+        value += 1;
+        return value;
+    }
+    return 0;
+}
+```
+
+右侧只求值一次，所有权与 `match` 相同。按值匹配会消耗需要移动的 Union，即使未命中也一样。要保留原值，可用 `@reading` 或 `@mut reading`。这时绑定分别是只读引用或可变引用，`val` 固定绑定，`var` 允许重新赋值。可以接 `else if val`、`else if var` 或普通 `else if`。
+
 泛型函数在定义时就要证明每种允许的输入都能匹配某个成员。显式构造和隐式注入遵守同一条规则。
 
 ```mml
@@ -1583,6 +1603,18 @@ func main() -> i32 {
 标记 `#[atomic]#` 后，字段数量、类型、可见性和读写遵循普通规则。实现者自行决定哪些字段标为 `pub`，并负责保证并发访问安全。直接读写字段不会自动变成原子操作。该标记也可用于常量泛型、union 和带 `#[async]#` 的类型。
 
 `std::atomic` 的整数原子操作只访问对象起始位置的 8、16、32 或 64 位整数字段，不会原子地更新整个对象。空类型、union 或起始字段非整数的类型不能直接作为这些操作的存储。多个字段需要独立原子访问时，可以组合多个 `std::atomic::AtomicNumeric<T>`，通过各自的 `load<order>()` 等方法访问。
+
+Windows 上的 `std::fs::read_async` 展示了不创建工作线程的 `#[async]#` 用法。它同步打开文件并查询大小，再用 `ReadFile` 提交重叠读取。系统可以立即完成，也可以在调用方继续计算时完成。运行 `mlc example async-read` 查看完整示例。
+
+```mml
+var pending = std::fs::read_async("input.txt");
+var answer = 0;
+while answer < 42 { answer += 1; }
+val text = pending.join().unwrap();
+std::println!("{} {}", answer, text.view());
+```
+
+每个请求持有独立的文件句柄和缓冲区。调用方必须恰好调用一次 `join()`，它等待完成、关闭句柄并返回 `Result<String, std::fs::Error>`。路径无效和打开失败也通过这个结果报告。一次读取整个普通文件，最大长度为 4,294,967,295 字节，超限或短读返回 `Error::Read`。
 
 `std::thread::spawn` 接收一个 `func(T) -> R` 函数指针和一个输入值。多个输入可以装入一个 unit。运行 `mlc example threads` 可以查看下面的示例，两个线程各自累加 1000 次，输出 2000。
 

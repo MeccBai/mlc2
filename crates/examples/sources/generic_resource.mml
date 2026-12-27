@@ -15,9 +15,9 @@ func<T> unregister(data: $T) {
 
 
 func main() -> i32 {
-    var sample = 42;
+    val sample = 42;
     anonymous {
-        var token: res<Registration, $i32> = @sample;
+        val token: res<Registration, $i32> = @sample;
         var moved = token;
         var empty: res<Registration, $i32> = null;
     }

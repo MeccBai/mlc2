@@ -38,7 +38,11 @@ impl<S: Domain> Flow<S> {
 
 pub(super) trait Forward: Copy {
     type State: Domain;
-    fn leave(&self, _state: &mut Self::State, _stmts: &[Stmt]) -> Result<(), SafetyError> {
+    fn child(&self) -> Self {
+        *self
+    }
+    fn bind(&self, _binding: &VariableId) {}
+    fn leave(&self, _state: &mut Self::State) -> Result<(), SafetyError> {
         Ok(())
     }
     fn return_void(&self, _state: Self::State) -> Result<(), SafetyError> {
@@ -62,7 +66,6 @@ pub(super) trait Forward: Copy {
         self.read(expr, state).map(drop)
     }
     fn variant(&self, expr: Expr, binding: &VariableId, state: &mut Self::State);
-    fn leave_variant(&self, _binding: &VariableId, _state: &mut Self::State) {}
     fn iteration(&self, _condition: Expr, _body: &[Stmt], _step: Option<&Stmt>) -> (Self, bool) {
         (*self, false)
     }
@@ -75,16 +78,31 @@ pub(super) trait Forward: Copy {
         statements: &[Stmt],
         moved: Self::State,
     ) -> Result<Flow<Self::State>, SafetyError> {
+        self.scoped(|child| child.statements(statements, moved))
+    }
+    fn statements(
+        &self,
+        statements: &[Stmt],
+        moved: Self::State,
+    ) -> Result<Flow<Self::State>, SafetyError> {
         let mut flow = Flow::next(Some(moved));
         for statement in statements {
             let Some(moved) = flow.next.take() else { break };
             flow.merge(self.statement(statement, moved)?);
         }
+        Ok(flow)
+    }
+    fn scoped(
+        &self,
+        run: impl FnOnce(&Self) -> Result<Flow<Self::State>, SafetyError>,
+    ) -> Result<Flow<Self::State>, SafetyError> {
+        let child = self.child();
+        let mut flow = run(&child)?;
         for state in [&mut flow.next, &mut flow.breaks, &mut flow.continues]
             .into_iter()
             .flatten()
         {
-            self.leave(state, statements)?;
+            child.leave(state)?;
         }
         Ok(flow)
     }
@@ -99,11 +117,14 @@ pub(super) trait Forward: Copy {
             Stmt::Initialize {
                 binding,
                 initializer,
-            }
-            | Stmt::Declare {
+            } => Flow::next(self.declare(binding, *initializer, moved)?),
+            Stmt::Declare {
                 binding,
                 initializer,
-            } => Flow::next(self.declare(binding, *initializer, moved)?),
+            } => {
+                self.bind(binding);
+                Flow::next(self.declare(binding, *initializer, moved)?)
+            }
             Stmt::Assign { left, right, .. } => Flow::next(self.assign(*left, *right, moved)?),
             Stmt::Evaluate(expr) => Flow::next(self.read(*expr, moved)?),
             Stmt::Return(expr) => {
@@ -138,16 +159,16 @@ pub(super) trait Forward: Copy {
                 condition,
                 execution,
                 body,
-            } => {
+            } => self.scoped(|child| {
                 let mut init = match init {
-                    Some(init) => self.statement(init, moved)?,
+                    Some(init) => child.statement(init, moved)?,
                     None => Flow::next(Some(moved)),
                 };
                 if let Some(moved) = init.next.take() {
-                    init.merge(self.loop_body(*condition, body, execution.as_deref(), moved)?);
+                    init.merge(child.loop_body(*condition, body, execution.as_deref(), moved)?);
                 }
-                init
-            }
+                Ok(init)
+            })?,
             Stmt::Match { value, branches } => {
                 let mut unmatched = self.read(*value, moved)?;
                 let mut flow = Flow::default();
@@ -178,26 +199,24 @@ pub(super) trait Forward: Copy {
                 };
                 let mut flow = Flow::default();
                 for (_, binding, statements) in branches {
-                    let mut matched = moved.clone();
-                    self.variant(*value, binding, &mut matched);
-                    let mut branch = self.block(statements, matched)?;
-                    for state in [&mut branch.next, &mut branch.breaks, &mut branch.continues]
-                        .into_iter()
-                        .flatten()
-                    {
-                        self.leave_variant(binding, state);
-                    }
-                    flow.merge(branch);
+                    flow.merge(self.scoped(|child| {
+                        let mut matched = moved.clone();
+                        child.bind(binding);
+                        child.variant(*value, binding, &mut matched);
+                        child.statements(statements, matched)
+                    })?);
                 }
                 if let Some(default) = default {
                     flow.merge(self.block(default, moved)?);
                 }
                 flow
             }
-            Stmt::ValueBlock {
-                body: statements, ..
+            Stmt::ValueBlock { binding, body } => {
+                // Initialize writes this outer binding from within a child arm.
+                self.bind(binding);
+                self.block(body, moved)?
             }
-            | Stmt::Block(statements) => self.block(statements, moved)?,
+            Stmt::Block(statements) => self.block(statements, moved)?,
             Stmt::Break => Flow {
                 breaks: Some(moved),
                 ..Flow::default()
