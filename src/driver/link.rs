@@ -6,12 +6,9 @@ use mlc_builder::{
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    process::Command,
 };
 
-#[cfg(windows)]
-mod response;
-pub(crate) mod targets;
+use mlc_linker::{LinkRequest, Lld, OutputKind, targets};
 
 pub fn archiver_path(cli: &Cli) -> Result<PathBuf, String> {
     if let Some(path) = &cli.archiver {
@@ -145,134 +142,46 @@ pub fn link(
     mode: BuildMode,
     known: &HashMap<&Path, BuildMode>,
 ) -> Result<(), String> {
-    let debug = mode.debug_info();
-    let parent = output.parent().ok_or("Output has no parent")?;
-    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    let staging = tempfile::tempdir_in(parent).map_err(|e| e.to_string())?;
-    let staged = staging
-        .path()
-        .join(output.file_name().ok_or("Output has no filename")?);
-    let mut command = if kind == TargetKind::Static {
-        let mut command = Command::new(archiver_path(cli)?);
-        command.arg("rcs").arg(&staged).args(objects);
-        command
-    } else {
-        let lld = linker_path(cli, triplet)?;
-        let mut command = Command::new(&lld);
-        if !lld.is_file() {
-            return Err(format!("Distribution linker not found: {}", lld.display()));
+    let kind = match kind {
+        TargetKind::Static => {
+            return mlc_linker::archive(
+                &archiver_path(cli)?,
+                objects,
+                output,
+                crate::output::warning,
+            );
         }
-        let runtime = runtime_path(cli, triplet)?;
-        let profile = targets::profile(triplet)?;
-        command.args(profile.arguments(&runtime, objects, &staged, kind)?);
-        if mode == BuildMode::Release {
-            if triplet.ends_with("-msvc") {
-                command.args(["/opt:lldlto=3,lldltocgo=3", "/lldemit:llvm"]);
-            } else {
-                command.args(["--lto-O3", "--lto-CGO3", "--Xlink=/lldemit:llvm"]);
-            }
-            command.args(&cli.link_args);
-            run_linker(&mut command, staging.path())?;
-            let merged = staging.path().join("post-lto.obj");
-            let bitcode =
-                std::fs::read(&staged).map_err(|e| format!("Reading Full LTO output: {e}"))?;
-            mlc_builder::llvm::IrCompiler::with_optimization(triplet, true)
-                .and_then(|compiler| compiler.emit_post_lto(&bitcode, &merged))
-                .map_err(|e| format!("Post-LTO inlining failed: {e}"))?;
-            let inputs = post_lto_inputs(merged, objects, known)?;
-            command = Command::new(&lld);
-            command.args(profile.arguments(&runtime, &inputs, &staged, kind)?);
-        }
-        if debug {
-            let pdb = staged.with_extension(mlc_manifest::PDB_EXTENSION);
-            if triplet.ends_with("msvc") {
-                command
-                    .arg("/debug:full")
-                    .arg("/opt:noref")
-                    .arg("/opt:noicf")
-                    .arg(format!("/pdb:{}", pdb.display()))
-                    .arg(format!(
-                        "/pdbaltpath:{}",
-                        output.with_extension(mlc_manifest::PDB_EXTENSION).display()
-                    ));
-            } else {
-                command.arg(format!("--pdb={}", pdb.display())).arg(format!(
-                    "--Xlink=/pdbaltpath:{}",
-                    output.with_extension(mlc_manifest::PDB_EXTENSION).display()
-                ));
-            }
-        }
-        if kind == TargetKind::Shared && triplet.contains("windows") {
-            let import = staged.with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION);
-            if triplet.ends_with("msvc") {
-                command.arg(format!("/implib:{}", import.display()));
-            } else {
-                command.arg(format!("--out-implib={}", import.display()));
-            }
-        }
-        command.args(&cli.link_args);
-        command
+        TargetKind::Bin => OutputKind::Bin,
+        TargetKind::Shared => OutputKind::Shared,
+        TargetKind::Driver => unreachable!("Driver uses the host linker"),
     };
-    run_linker(&mut command, staging.path())?;
-    publish(debug, kind, triplet, &staged, output)
-}
-
-fn run_linker(command: &mut Command, _staging: &Path) -> Result<(), String> {
-    let result = command.output();
-    #[cfg(windows)]
-    let result = match result {
-        // ERROR_FILENAME_EXCED_RANGE before launch. Never retry a linker failure.
-        Err(e) if e.raw_os_error() == Some(206) => response::run(command, _staging),
-        other => other,
+    let post_lto = |bitcode: &[u8], merged: &Path| {
+        mlc_builder::llvm::IrCompiler::with_optimization(triplet, true)
+            .and_then(|compiler| compiler.emit_post_lto(bitcode, merged))
+            .map_err(|e| format!("Post-LTO inlining failed: {e}"))?;
+        post_lto_inputs(merged.to_owned(), objects, known)
     };
-    let result = result.map_err(|e| {
-        format!(
-            "Cannot launch linker/archiver: {e}\nExpected executable: {}",
-            command.get_program().to_string_lossy()
-        )
-    })?;
-    if !result.status.success() {
-        return Err(format!(
-            "Link failed ({}):\n{}\n{}",
-            result.status,
-            String::from_utf8_lossy(&result.stdout),
-            String::from_utf8_lossy(&result.stderr)
-        ));
-    }
-    if !result.stderr.is_empty() {
-        crate::output::warning(String::from_utf8_lossy(&result.stderr).into_owned());
-    }
-    Ok(())
-}
-
-fn publish(
-    debug: bool,
-    kind: TargetKind,
-    triplet: &str,
-    staged: &Path,
-    output: &Path,
-) -> Result<(), String> {
-    // Staging is inside the output directory. Each completed file is already
-    // on the destination volume and can replace its predecessor atomically.
-    let replace = |from: &Path, to: &Path| {
-        std::fs::rename(from, to).map_err(|e| format!("Cannot publish {}: {e}", to.display()))
+    let backend = Lld {
+        tool: &linker_path(cli, triplet)?,
+        runtime: &runtime_path(cli, triplet)?,
+        post_lto: if mode == BuildMode::Release {
+            Some(&post_lto)
+        } else {
+            None
+        },
     };
-    if debug && kind != TargetKind::Static {
-        replace(
-            &staged.with_extension(mlc_manifest::PDB_EXTENSION),
-            &output.with_extension(mlc_manifest::PDB_EXTENSION),
-        )?;
-    }
-    if kind == TargetKind::Shared && triplet.contains("windows") {
-        let import = staged.with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION);
-        if import.is_file() {
-            replace(
-                &import,
-                &output.with_extension(mlc_manifest::WINDOWS_LIBRARY_EXTENSION),
-            )?;
-        }
-    }
-    replace(staged, output)
+    mlc_linker::link(
+        &backend,
+        &LinkRequest {
+            objects,
+            output,
+            kind,
+            triplet,
+            debug: mode.debug_info(),
+            args: &cli.link_args,
+            warning: crate::output::warning,
+        },
+    )
 }
 
 #[cfg(test)]
@@ -312,43 +221,4 @@ fn post_lto_reuses_source_modes_and_probes_only_unknown_inputs() {
             .unwrap_err()
             .contains("missing.lib")
     );
-}
-
-#[cfg(test)]
-#[test]
-fn publish_replaces_staged_outputs_without_copying() {
-    let dir = tempfile::tempdir().unwrap();
-    let stage = tempfile::tempdir_in(dir.path()).unwrap();
-    let output = dir.path().join("sample.dll");
-    let staged = stage.path().join("sample.dll");
-    for extension in ["dll", "lib", "pdb"] {
-        std::fs::write(output.with_extension(extension), b"old").unwrap();
-        std::fs::write(staged.with_extension(extension), b"new").unwrap();
-    }
-    publish(
-        true,
-        TargetKind::Shared,
-        "x86_64-pc-windows-gnu",
-        &staged,
-        &output,
-    )
-    .unwrap();
-    for extension in ["dll", "lib", "pdb"] {
-        assert_eq!(
-            std::fs::read(output.with_extension(extension)).unwrap(),
-            b"new"
-        );
-        assert!(!staged.with_extension(extension).exists());
-    }
-    assert!(
-        publish(
-            false,
-            TargetKind::Bin,
-            "x86_64-pc-windows-gnu",
-            &staged,
-            &output
-        )
-        .is_err()
-    );
-    assert_eq!(std::fs::read(output).unwrap(), b"new");
 }

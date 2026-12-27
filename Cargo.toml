@@ -48,6 +48,7 @@ members = [
     "crates/host",
     "crates/codegen",
     "crates/builder",
+    "crates/linker",
     "crates/examples",
     "crates/formatter",
     "crates/ffi_parser",
@@ -83,6 +84,7 @@ mlc_ctfe = { path = "crates/ctfe" }
 mlc_host = { path = "crates/host" }
 mlc_codegen = { path = "crates/codegen" }
 mlc_builder = { path = "crates/builder" }
+mlc_linker = { path = "crates/linker" }
 mlc_examples = { path = "crates/examples" }
 mlc_formatter = { path = "crates/formatter" }
 ffi_parser = { path = "crates/ffi_parser" }
@@ -115,6 +117,7 @@ mlc_macros.workspace = true
 mlc_ctfe.workspace = true
 mlc_codegen.workspace = true
 mlc_builder.workspace = true
+mlc_linker.workspace = true
 mlc_examples.workspace = true
 toml.workspace = true
 clap.workspace = true

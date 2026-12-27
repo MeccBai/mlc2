@@ -55,7 +55,7 @@ fn oversized_command_is_retried_with_one_response_file() {
     let mut command = Command::new(std::env::current_exe().unwrap());
     let long_arg = "a directory\\source.obj".repeat(2000);
     command.arg(&long_arg);
-    super::run_linker(&mut command, stage.path()).unwrap();
+    super::run_linker(&mut command, stage.path(), |_| {}).unwrap();
     let text = std::fs::read_to_string(stage.path().join("link.rsp")).unwrap();
     assert_eq!(text, format!("\"{long_arg}\"\n"));
 }

@@ -588,3 +588,58 @@ fn scope_exit_expires_only_borrows_of_departing_locals() {
         Ok(())
     );
 }
+
+#[test]
+fn sibling_scopes_and_three_exits() {
+    let src = "func main(flag:bool,i:i32)->i32{
+        var a=1;var p=@a;
+        while(flag){
+            anonymous {
+                match(i){
+                    0 => {var x=2;p=@x;break;},
+                    1 => {var y=3;p=@y;continue;},
+                    _ => {p=@a;}
+                }
+            }
+        }
+        return $p;
+    }";
+    assert_eq!(
+        analyze(src).unwrap_err().kind,
+        SafetyErrorKind::ExpiredBorrow
+    );
+    analyze(&src.replace("p=@x;", "p=@a;").replace("p=@y;", "p=@a;")).unwrap();
+}
+
+#[test]
+fn non_exiting_loop_restores_sibling_context() {
+    analyze(
+        "func main(flag:bool)->i32{
+        var a=1;val p=@a;
+        if(flag){while(true){if(false){break;}continue;}}
+        else{anonymous {val q=p;return $q;}}
+        return $p;
+    }",
+    )
+    .unwrap();
+}
+
+#[test]
+fn resource_cleanup_preserves_distinct_loop_exits() {
+    let src = "func main(data:res $mut i32,flag:bool,i:i32)->i32{
+        var owner:res=data;var x=0;var p=@x;
+        while(flag){
+            var q:res=owner;
+            if(i==0){p=@q[0];break;}
+            if(i==1){owner=q;continue;}
+            if(i==2){break;}
+            return q[0];
+        }
+        return $p;
+    }";
+    assert_eq!(
+        analyze(src).unwrap_err().kind,
+        SafetyErrorKind::ExpiredBorrow
+    );
+    analyze(&src.replace("p=@q[0];", "val y=q[0];")).unwrap();
+}

@@ -29,10 +29,14 @@ impl<S: Domain> Flow<S> {
         }
     }
 
-    fn merge(&mut self, other: Self) {
-        join(&mut self.next, other.next);
-        join(&mut self.breaks, other.breaks);
-        join(&mut self.continues, other.continues);
+    fn take_next(&mut self) -> S {
+        self.next.take().expect("unreachable statement")
+    }
+    #[inline(never)]
+    fn drain_from(&mut self, other: &mut Self) {
+        join(&mut self.next, other.next.take());
+        join(&mut self.breaks, other.breaks.take());
+        join(&mut self.continues, other.continues.take());
     }
 }
 
@@ -71,173 +75,218 @@ pub(super) trait Forward: Copy {
     }
     fn back_edge(&self, _condition: Expr, _state: &mut Self::State) {}
     fn run(&self, state: Self::State) -> Result<(), SafetyError> {
-        self.block(self.body().statements(), state).map(drop)
+        let mut flow = Flow::next(Some(state));
+        self.child().block(self.body().statements(), &mut flow)
     }
-    fn block(
-        &self,
-        statements: &[Stmt],
-        moved: Self::State,
-    ) -> Result<Flow<Self::State>, SafetyError> {
-        self.scoped(|child| child.statements(statements, moved))
+
+    // The caller owns one fresh flow per lexical scope. Only its own exits
+    // are retired here, never pending breaks from an enclosing sequence.
+    #[inline(always)]
+    fn block(&self, body: &[Stmt], flow: &mut Flow<Self::State>) -> Result<(), SafetyError> {
+        self.sequence(body, flow)?;
+        self.finish(flow)
     }
-    fn statements(
-        &self,
-        statements: &[Stmt],
-        moved: Self::State,
-    ) -> Result<Flow<Self::State>, SafetyError> {
-        let mut flow = Flow::next(Some(moved));
-        for statement in statements {
-            let Some(moved) = flow.next.take() else { break };
-            flow.merge(self.statement(statement, moved)?);
-        }
-        Ok(flow)
-    }
-    fn scoped(
-        &self,
-        run: impl FnOnce(&Self) -> Result<Flow<Self::State>, SafetyError>,
-    ) -> Result<Flow<Self::State>, SafetyError> {
-        let child = self.child();
-        let mut flow = run(&child)?;
+
+    #[inline(never)]
+    fn finish(&self, flow: &mut Flow<Self::State>) -> Result<(), SafetyError> {
         for state in [&mut flow.next, &mut flow.breaks, &mut flow.continues]
             .into_iter()
             .flatten()
         {
-            child.leave(state)?;
+            self.leave(state)?;
         }
-        Ok(flow)
+        Ok(())
     }
 
-    fn statement(
-        &self,
-        statement: &Stmt,
-        moved: Self::State,
-    ) -> Result<Flow<Self::State>, SafetyError> {
-        let flow = match statement {
-            Stmt::SourcePosition(_) => Flow::next(Some(moved)),
-            Stmt::Initialize {
-                binding,
-                initializer,
-            } => Flow::next(self.declare(binding, *initializer, moved)?),
-            Stmt::Declare {
-                binding,
-                initializer,
-            } => {
-                self.bind(binding);
-                Flow::next(self.declare(binding, *initializer, moved)?)
+    #[inline(never)]
+    fn nested(&self, body: &[Stmt], outer: &mut Flow<Self::State>) -> Result<(), SafetyError> {
+        let mut local = Flow::next(outer.next.take());
+        self.child().block(body, &mut local)?;
+        outer.drain_from(&mut local);
+        Ok(())
+    }
+
+    // Dispatch in the sequence frame. Only transfer functions which consume
+    // the current state take ownership, without allocating a result Flow.
+    fn sequence(&self, body: &[Stmt], flow: &mut Flow<Self::State>) -> Result<(), SafetyError> {
+        for stmt in body {
+            if flow.next.is_none() {
+                break;
             }
-            Stmt::Assign { left, right, .. } => Flow::next(self.assign(*left, *right, moved)?),
-            Stmt::Evaluate(expr) => Flow::next(self.read(*expr, moved)?),
-            Stmt::Return(expr) => {
-                if let Some(expr) = expr {
-                    self.returned(*expr, moved)?;
-                } else {
-                    self.return_void(moved)?;
+            match stmt {
+                Stmt::SourcePosition(_) => (),
+                Stmt::Declare {
+                    binding,
+                    initializer,
                 }
-                Flow::default()
-            }
-            Stmt::If {
-                condition,
-                then_branch,
-                else_branch,
-            } => {
-                let Some(moved) = self.read(*condition, moved)? else {
-                    return Ok(Flow::default());
-                };
-                let known = boolean(self.body().result(*condition));
-                let mut flow = Flow::default();
-                if known != Some(false) {
-                    flow.merge(self.block(then_branch, moved.clone())?);
+                | Stmt::Initialize {
+                    binding,
+                    initializer,
+                } => {
+                    if matches!(stmt, Stmt::Declare { .. }) {
+                        self.bind(binding)
+                    }
+                    flow.next = self.declare(binding, *initializer, flow.take_next())?;
                 }
-                if known != Some(true) {
-                    flow.merge(self.block(else_branch.as_deref().unwrap_or_default(), moved)?);
+                Stmt::Assign { left, right, .. } => {
+                    flow.next = self.assign(*left, *right, flow.take_next())?
                 }
-                flow
-            }
-            Stmt::While { condition, body } => self.loop_body(*condition, body, None, moved)?,
-            Stmt::For {
-                init,
-                condition,
-                execution,
-                body,
-            } => self.scoped(|child| {
-                let mut init = match init {
-                    Some(init) => child.statement(init, moved)?,
-                    None => Flow::next(Some(moved)),
-                };
-                if let Some(moved) = init.next.take() {
-                    init.merge(child.loop_body(*condition, body, execution.as_deref(), moved)?);
+                Stmt::Evaluate(e) => flow.next = self.read(*e, flow.take_next())?,
+                Stmt::Return(Some(e)) => self.returned(*e, flow.take_next())?,
+                Stmt::Return(None) => self.return_void(flow.take_next())?,
+                Stmt::Break => join(&mut flow.breaks, flow.next.take()),
+                Stmt::Continue => join(&mut flow.continues, flow.next.take()),
+                Stmt::Block(ss) => self.nested(ss, flow)?,
+                Stmt::ValueBlock { binding, body } => {
+                    self.bind(binding);
+                    self.nested(body, flow)?
                 }
-                Ok(init)
-            })?,
-            Stmt::Match { value, branches } => {
-                let mut unmatched = self.read(*value, moved)?;
-                let mut flow = Flow::default();
-                for (pattern, statements) in branches {
-                    let Some(moved) = unmatched.take() else { break };
-                    let matched = match pattern {
-                        Some(pattern) => self.read(*pattern, moved)?,
-                        None => Some(moved),
-                    };
-                    if let Some(matched) = matched {
-                        flow.merge(self.block(statements, matched.clone())?);
-                        if pattern.is_some() {
-                            unmatched = Some(matched);
-                        }
+                Stmt::If {
+                    condition,
+                    then_branch,
+                    else_branch,
+                } => {
+                    flow.next = self.read(*condition, flow.take_next())?;
+                    if flow.next.is_none() {
+                        break;
+                    }
+                    let other = else_branch.as_deref().unwrap_or_default();
+                    match boolean(self.body().result(*condition)) {
+                        Some(true) => self.nested(then_branch, flow)?,
+                        Some(false) => self.nested(other, flow)?,
+                        None => self.branch(then_branch, other, flow)?,
                     }
                 }
-                join(&mut flow.next, unmatched);
-                flow
+                Stmt::Match { value, branches } => self.patterns(*value, branches, flow)?,
+                Stmt::VariantMatch {
+                    value,
+                    branches,
+                    default,
+                    ..
+                } => self.variants(*value, branches, default.as_deref(), flow)?,
+                Stmt::While { condition, body } => self.loop_body(*condition, body, None, flow)?,
+                Stmt::For {
+                    init,
+                    condition,
+                    execution,
+                    body,
+                } => self.for_loop(
+                    init.as_deref(),
+                    *condition,
+                    execution.as_deref(),
+                    body,
+                    flow,
+                )?,
             }
-            Stmt::VariantMatch {
-                value,
-                branches,
-                default,
-                ..
-            } => {
-                let Some(moved) = self.read(*value, moved)? else {
-                    return Ok(Flow::default());
-                };
-                let mut flow = Flow::default();
-                for (_, binding, statements) in branches {
-                    flow.merge(self.scoped(|child| {
-                        let mut matched = moved.clone();
-                        child.bind(binding);
-                        child.variant(*value, binding, &mut matched);
-                        child.statements(statements, matched)
-                    })?);
-                }
-                if let Some(default) = default {
-                    flow.merge(self.block(default, moved)?);
-                }
-                flow
-            }
-            Stmt::ValueBlock { binding, body } => {
-                // Initialize writes this outer binding from within a child arm.
-                self.bind(binding);
-                self.block(body, moved)?
-            }
-            Stmt::Block(statements) => self.block(statements, moved)?,
-            Stmt::Break => Flow {
-                breaks: Some(moved),
-                ..Flow::default()
-            },
-            Stmt::Continue => Flow {
-                continues: Some(moved),
-                ..Flow::default()
-            },
-        };
-        Ok(flow)
+        }
+        Ok(())
     }
 
+    // Keep the branch-local accumulators out of the common recursive frame.
+    #[inline(never)]
+    fn branch(
+        &self,
+        yes: &[Stmt],
+        no: &[Stmt],
+        outer: &mut Flow<Self::State>,
+    ) -> Result<(), SafetyError> {
+        let mut left = Flow::next(outer.next.clone());
+        self.child().block(yes, &mut left)?;
+        let mut right = Flow::next(outer.next.take());
+        self.child().block(no, &mut right)?;
+        left.drain_from(&mut right);
+        outer.drain_from(&mut left);
+        Ok(())
+    }
+    #[inline(never)]
+    fn patterns(
+        &self,
+        value: Expr,
+        branches: &[(Option<Expr>, Vec<Stmt>)],
+        outer: &mut Flow<Self::State>,
+    ) -> Result<(), SafetyError> {
+        let mut unmatched = self.read(value, outer.take_next())?;
+        let mut result = Flow::default();
+        for (pat, ss) in branches {
+            let Some(input) = unmatched.take() else { break };
+            let matched = match pat {
+                Some(p) => {
+                    unmatched = self.read(*p, input)?;
+                    unmatched.clone()
+                }
+                None => Some(input),
+            };
+            if matched.is_none() {
+                break;
+            }
+            let mut arm = Flow::next(matched);
+            self.child().block(ss, &mut arm)?;
+            result.drain_from(&mut arm)
+        }
+        join(&mut result.next, unmatched);
+        outer.drain_from(&mut result);
+        Ok(())
+    }
+    #[inline(never)]
+    fn variants(
+        &self,
+        value: Expr,
+        branches: &[(usize, VariableId, Vec<Stmt>)],
+        default: Option<&[Stmt]>,
+        outer: &mut Flow<Self::State>,
+    ) -> Result<(), SafetyError> {
+        let Some(input) = self.read(value, outer.take_next())? else {
+            return Ok(());
+        };
+        let mut result = Flow::default();
+        for (_, binding, ss) in branches {
+            let child = self.child();
+            let mut matched = input.clone();
+            child.bind(binding);
+            child.variant(value, binding, &mut matched);
+            let mut arm = Flow::next(Some(matched));
+            child.block(ss, &mut arm)?;
+            result.drain_from(&mut arm);
+        }
+        if let Some(ss) = default {
+            let mut arm = Flow::next(Some(input));
+            self.child().block(ss, &mut arm)?;
+            result.drain_from(&mut arm);
+        }
+        outer.drain_from(&mut result);
+        Ok(())
+    }
+    #[inline(never)]
+    fn for_loop(
+        &self,
+        init: Option<&Stmt>,
+        condition: Expr,
+        step: Option<&Stmt>,
+        body: &[Stmt],
+        outer: &mut Flow<Self::State>,
+    ) -> Result<(), SafetyError> {
+        let child = self.child();
+        let mut local = Flow::next(outer.next.take());
+        if let Some(s) = init {
+            child.sequence(std::slice::from_ref(s), &mut local)?;
+        }
+        if local.next.is_some() {
+            child.loop_body(condition, body, step, &mut local)?;
+        }
+        child.finish(&mut local)?;
+        outer.drain_from(&mut local);
+        Ok(())
+    }
+    #[inline(never)]
     fn loop_body(
         &self,
         condition: Expr,
         statements: &[Stmt],
         execution: Option<&Stmt>,
-        entry: Self::State,
-    ) -> Result<Flow<Self::State>, SafetyError> {
+        outer: &mut Flow<Self::State>,
+    ) -> Result<(), SafetyError> {
         let (iteration, counter) = self.iteration(condition, statements, execution);
-        let mut header = entry;
+        let mut header = outer.take_next();
         let mut exit = None;
         let known = boolean(self.body().result(condition));
         loop {
@@ -250,15 +299,16 @@ pub(super) trait Forward: Copy {
             if known == Some(false) {
                 break;
             }
-            let mut flow = iteration.block(statements, tested)?;
-            join(&mut exit, flow.breaks);
-            join(&mut flow.next, flow.continues);
+            let mut flow = Flow::next(Some(tested));
+            iteration.child().block(statements, &mut flow)?;
+            join(&mut exit, flow.breaks.take());
+            join(&mut flow.next, flow.continues.take());
             if let Some(execution) = execution
-                && let Some(moved) = flow.next.take()
+                && flow.next.is_some()
             {
-                flow = iteration.statement(execution, moved)?;
-                join(&mut exit, flow.breaks);
-                join(&mut flow.next, flow.continues);
+                iteration.sequence(std::slice::from_ref(execution), &mut flow)?;
+                join(&mut exit, flow.breaks.take());
+                join(&mut flow.next, flow.continues.take());
             }
             let Some(mut back) = flow.next else { break };
             if counter {
@@ -286,6 +336,7 @@ pub(super) trait Forward: Copy {
                 _ => element,
             });
         }
-        Ok(Flow::next(exit))
+        outer.next = exit;
+        Ok(())
     }
 }

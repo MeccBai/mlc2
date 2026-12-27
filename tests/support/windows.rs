@@ -1,8 +1,5 @@
 //! Test executables use exactly the production MSVC linker argument table.
-#[allow(dead_code)]
-#[path = "../../src/driver/link/targets.rs"]
-mod targets;
-use mlc_builder::project::TargetKind;
+use mlc_linker::{targets, OutputKind};
 use mlc_manifest::Target;
 use std::{
     path::{Path, PathBuf},
@@ -22,7 +19,7 @@ pub fn link(objects: &[PathBuf], executable: &Path) -> Output {
     let runtime = runtime(installation, target);
     let args = targets::profile(target.triplet())
         .unwrap()
-        .arguments(&runtime, objects, executable, TargetKind::Bin)
+        .arguments(&runtime, objects, executable, OutputKind::Bin)
         .unwrap();
     Command::new(linker)
         .args(args)

@@ -1,0 +1,8 @@
+[package]
+name = "mlc_linker"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mlc_manifest.workspace = true
+tempfile.workspace = true

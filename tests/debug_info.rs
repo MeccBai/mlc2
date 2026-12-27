@@ -130,7 +130,7 @@ fn debug_and_release_are_mutually_exclusive() {
 #[ignore = "Requires bundled lld-link and MSVC/UCRT libraries"]
 fn project_mode_pdb_and_cache_are_consistent() {
     let root = fixture();
-    fs::write(root.path().join("Project.toml"), "[Project]\nName='debug-test'\nVersion='1'\nOutputDir='build'\nMode='release'\n[[Project.Targets]]\nName='app'\nEntry='main.mml'\nType='bin'\nMode='debug'\n").unwrap();
+    fs::write(root.path().join("Project.toml"), "[Project]\nName='debug-test'\nVersion='1'\nOutputDir='build'\nMode='release'\n[[Project.Targets]]\nName='app'\nEntry='main.mml'\nType='bin'\nMode='debug'\nRequires=[{Name='std',Version='Latest',Type='Source'}]\n").unwrap();
     invoke(root.path(), &["build", "app", "--config", "config.toml"]);
     let pdb = root.path().join("build/debug/app.pdb");
     let executable = root.path().join("build/debug/app.exe");

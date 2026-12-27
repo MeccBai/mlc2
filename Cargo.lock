@@ -689,6 +689,7 @@ dependencies = [
  "mlc_diagnostic",
  "mlc_examples",
  "mlc_formatter",
+ "mlc_linker",
  "mlc_macros",
  "mlc_manifest",
  "mlc_semantic",
@@ -884,6 +885,14 @@ dependencies = [
  "mlc_eval",
  "mlc_semantic",
  "mlc_syntax",
+]
+
+[[package]]
+name = "mlc_linker"
+version = "0.5.4"
+dependencies = [
+ "mlc_manifest",
+ "tempfile",
 ]
 
 [[package]]

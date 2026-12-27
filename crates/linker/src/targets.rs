@@ -1,6 +1,6 @@
 #[path = "targets/msvc.rs"]
 mod msvc;
-use mlc_builder::project::TargetKind;
+use crate::OutputKind;
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
@@ -113,14 +113,14 @@ impl Profile {
         runtime: &Path,
         objects: &[PathBuf],
         output: &Path,
-        kind: TargetKind,
+        kind: OutputKind,
     ) -> Result<Vec<OsString>, String> {
         if self.msvc {
             let roots = self.library_roots(runtime)?;
             let mut args: Vec<OsString> = self.flags.iter().map(OsString::from).collect();
             args.push(format!("/out:{}", output.display()).into());
             args.push(
-                if kind == TargetKind::Shared {
+                if kind == OutputKind::Shared {
                     "/dll"
                 } else {
                     "/subsystem:console"
@@ -137,11 +137,11 @@ impl Profile {
             return Ok(args);
         }
         let mut args: Vec<OsString> = self.flags.iter().map(OsString::from).collect();
-        if kind == TargetKind::Shared {
+        if kind == OutputKind::Shared {
             args.push("--shared".into());
         }
         args.extend([OsString::from("-o"), output.as_os_str().to_owned()]);
-        let startup = if kind == TargetKind::Shared {
+        let startup = if kind == OutputKind::Shared {
             "dllcrt2.o"
         } else {
             "crt2.o"
@@ -200,7 +200,7 @@ mod tests {
                 runtime.path(),
                 &[PathBuf::from("main.obj")],
                 Path::new("app.exe"),
-                TargetKind::Bin,
+                OutputKind::Bin,
             )
             .unwrap();
         assert!(args.contains(&OsString::from("/subsystem:console")));
@@ -216,7 +216,7 @@ mod tests {
                 runtime.path(),
                 &[],
                 Path::new("app.dll"),
-                TargetKind::Shared,
+                OutputKind::Shared,
             )
             .unwrap();
         assert!(args.contains(&OsString::from("/dll")));

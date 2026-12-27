@@ -310,7 +310,7 @@ pub(super) fn host_services() -> mlc_ctfe::HostServices {
         output: crate::output::ctfe_output,
         check: |ast| checked(ast, false).map_err(|error| error.to_string()),
         qualify: |package, plan| names::qualify(package, plan, false),
-        library_roots: |triplet, root| super::link::targets::profile(triplet)?.library_roots(root),
+        library_roots: |triplet, root| mlc_linker::targets::profile(triplet)?.library_roots(root),
         repository: std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
     }
 }
