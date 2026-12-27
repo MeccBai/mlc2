@@ -66,6 +66,7 @@ pub(super) trait Forward: Copy {
     fn iteration(&self, _condition: Expr, _body: &[Stmt], _step: Option<&Stmt>) -> (Self, bool) {
         (*self, false)
     }
+    fn back_edge(&self, _condition: Expr, _state: &mut Self::State) {}
     fn run(&self, state: Self::State) -> Result<(), SafetyError> {
         self.block(self.body().statements(), state).map(drop)
     }
@@ -249,6 +250,7 @@ pub(super) trait Forward: Copy {
                     _ => element,
                 });
             }
+            iteration.back_edge(condition, &mut back);
             let previous_len = header.size();
             header.merge(back);
             if previous_len == header.size() {

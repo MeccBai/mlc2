@@ -3,6 +3,8 @@ mod contracts;
 mod expr;
 mod signature;
 pub use expr::carries;
+mod generation;
+use generation::{Generation, Generations};
 mod live;
 use live::{Demand, Relation};
 mod routes;
@@ -49,22 +51,39 @@ type Origins = BTreeSet<usize>;
 struct Path {
     place: Place,
     via: Option<usize>,
+    holder: Option<Box<Place>>,
 }
 impl Path {
     fn direct(place: Place) -> Self {
-        Self { place, via: None }
+        Self {
+            place,
+            via: None,
+            holder: None,
+        }
     }
 }
+#[derive(Clone)]
 struct Loan {
+    generation: Generation,
     site: Option<TempId>,
     place: Place,
     mutable: bool,
     parents: Origins,
 }
+struct Argument {
+    loans: Origins,
+    stored: Origins,
+    holder: Option<Box<Place>>,
+    span: Span,
+}
+
 enum Effect {
     Use(Demand),
     Store(Place),
-    Access(Path, bool, Span),
+    // One access selects one of these addresses. Distinct call arguments
+    // instead require their permissions simultaneously.
+    Access(Vec<Path>, bool, Span),
+    Call(Vec<Argument>),
     Borrow(Origins, Span),
     Activate(Origins, Span),
 }
@@ -77,6 +96,7 @@ struct Node {
 }
 #[derive(Default)]
 struct Trace {
+    generations: Generations,
     checking_contract: bool,
     allowed: Vec<ReturnSource>,
     inputs: HashMap<usize, (ReturnSource, TypeIndex)>,
@@ -100,6 +120,7 @@ impl Trace {
             self.inputs.insert(id, (source.into(), ty));
         }
         self.loans.push(Loan {
+            generation: Generation::Current,
             site: None,
             place: storage.project(Projection::Indirect(Element::Fixed(0))),
             mutable,
@@ -149,6 +170,7 @@ impl Trace {
 
 #[derive(Clone)]
 struct Edge {
+    back: Option<Expr>,
     from: Expr,
     possible: Option<Relation>,
 }
@@ -193,7 +215,11 @@ impl Domain for State {
         self.restrict_edges();
         other.restrict_edges();
         for edge in other.tails {
-            if let Some(old) = self.tails.iter_mut().find(|e| e.from == edge.from) {
+            if let Some(old) = self
+                .tails
+                .iter_mut()
+                .find(|e| e.from == edge.from && e.back == edge.back)
+            {
                 old.possible.as_mut().unwrap().merge(edge.possible.unwrap());
             } else {
                 self.tails.push(edge)
@@ -219,6 +245,7 @@ impl Domain for State {
 
 #[derive(Clone, Copy)]
 struct Analysis<'a> {
+    enclosing: Option<Expr>,
     body: &'a LinearBody,
     lifetime_check: bool,
     symbols: &'a dyn mlc_semantic::ast::linear::CallLookup,
@@ -236,6 +263,10 @@ pub(crate) fn check(
         analyze(body, symbols, true)?;
     }
     if !contracts
+        && !body
+            .parameters()
+            .iter()
+            .any(|p| !p.ty.is_empty() && p.ty.is_ref(symbols))
         && !body.instruction_stream().iter().any(|i| {
             matches!(
                 i,
@@ -311,6 +342,7 @@ fn analyze(
     }
     let trace = RefCell::new(trace);
     Analysis {
+        enclosing: None,
         body,
         symbols,
         trace: &trace,
@@ -344,6 +376,22 @@ impl Analysis<'_> {
 }
 impl Forward for Analysis<'_> {
     type State = State;
+    fn iteration(&self, condition: Expr, _: &[Stmt], _: Option<&Stmt>) -> (Self, bool) {
+        self.trace
+            .borrow_mut()
+            .generations
+            .enter(condition, self.enclosing);
+        (
+            Self {
+                enclosing: Some(condition),
+                ..*self
+            },
+            false,
+        )
+    }
+    fn back_edge(&self, condition: Expr, state: &mut State) {
+        self.trace.borrow_mut().advance(condition, state);
+    }
     fn body(&self) -> &LinearBody {
         self.body
     }
@@ -418,14 +466,14 @@ impl Forward for Analysis<'_> {
         let mut trace = self.trace.borrow_mut();
         let node = trace.nodes.get_mut(&r).unwrap();
         let strong = left.paths.len() == 1;
-        for path in left.paths {
+        for path in &left.paths {
             s.store_value(path.place.clone(), &right, strong);
             if strong && !right.ids.is_empty() {
                 node.effects.push(Effect::Store(path.place.clone()));
             }
-            node.effects
-                .push(Effect::Access(path, true, self.body.span(l)));
         }
+        node.effects
+            .push(Effect::Access(left.paths, true, self.body.span(l)));
         Ok(Some(s))
     }
     fn return_void(&self, s: State) -> Result<(), SafetyError> {

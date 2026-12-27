@@ -307,6 +307,37 @@ fn branch_demand_tracks_the_holder_of_each_copy() {
 }
 
 #[test]
+fn loop_borrows_distinguish_current_and_earlier_iterations() {
+    let run = |body: &str| {
+        analyze(&format!(
+            "func main()->i32{{var a=1;var b=2;var i=0;var x=0;var p=@mut b;{body}return x+$p;}}"
+        ))
+        .map(drop)
+        .map_err(|e| e.kind)
+    };
+    for body in [
+        "while(i<2){x=$p;p=@mut a;i=i+1;}",
+        "while(i<2){val n=@mut a;$n=3;x=$p;p=n;break;}",
+        "while(i<2){$p=7;x=$p;p=@mut a;i=i+1;}",
+        "while(i<2){x=$p;while(i<2){p=@mut a;break;}i=i+1;}",
+        "while(i<2){val n=@$p;x=$n;p=@mut a;i=i+1;}",
+        "while(i<2){while(i<2){x=$p;p=@mut a;i=i+1;}break;}",
+    ] {
+        assert_eq!(run(body), Ok(()), "{body}");
+    }
+    for body in [
+        "while(i<2){val n=@mut a;x=$p;p=n;i=i+1;}",
+        "while(i<2){val n=@mut a;$n=3;x=$p;p=n;i=i+1;}",
+        "while(i<2){val n=@mut a;$n=3;x=$p;p=n;i=i+1;continue;}",
+        "while(i<2){while(i<2){val n=@mut a;x=$p;p=n;break;}i=i+1;}",
+        "while(i<2){while(i<2){val n=@mut a;x=$p;p=n;i=i+1;}break;}",
+        "while(i<2){p=@mut a;a=3;i=i+1;}",
+    ] {
+        assert_eq!(run(body), Err(SafetyErrorKind::BorrowConflict), "{body}");
+    }
+}
+
+#[test]
 fn projected_loans_and_parameter_aliases() {
     use SafetyErrorKind::*;
     let run = |src: &str| analyze(src).map(drop).map_err(|e| e.kind);
@@ -455,6 +486,59 @@ fn call_reservations_allow_reads_but_not_aliasing_or_nested_writes() {
         "also_read(@mut a,@a);",
         "val p=@mut a; store(p,a);",
         "val p=@a; store(@mut a,2); val copy=$p;",
+    ] {
+        assert_eq!(run(body), Err(SafetyErrorKind::BorrowConflict), "{body}");
+    }
+}
+
+#[test]
+fn simultaneous_arguments_need_independent_permissions() {
+    let run = |params: &str, body: &str| {
+        analyze(&format!(
+            "unit Pair{{pub a:i32;pub b:i32;}};
+             func both(d:$mut i32,e:$mut i32){{$d=$e;}}
+             func shared(d:$i32,e:$i32){{val x=$d+$e;}}
+             func main({params}){{{body}}}"
+        ))
+        .map(drop)
+        .map_err(|e| e.kind)
+    };
+    let conflict = Err(SafetyErrorKind::BorrowConflict);
+    assert_eq!(run("p:$mut i32", "both(p,p);"), conflict);
+    assert_eq!(run("p:$i32", "shared(p,p);"), Ok(()));
+    for body in [
+        "var a=1;val p=@mut a;both(p,p);",
+        "var a=1;val p=@mut a;val q=p;both(p,q);",
+        "var a=1;val p=@mut a;both(@mut $p,@mut $p);",
+        "var a=1;var b=2;var p=@mut a;if(flag){p=@mut b;}both(p,@mut a);",
+    ] {
+        assert_eq!(run("flag:bool", body), conflict, "{body}");
+    }
+    assert_eq!(run("", "var t=Pair{1,2};both(@mut t.a,@mut t.b);"), Ok(()));
+}
+
+#[test]
+fn conditional_reborrow_paths_are_alternatives() {
+    let run = |body: &str| {
+        analyze(&format!(
+            "func put(p:$mut i32){{$p=1;}}
+             func main(flag:bool)->i32{{var a=1;var p=@mut a;{body}}}"
+        ))
+        .map(drop)
+        .map_err(|e| e.kind)
+    };
+    for body in [
+        "if(flag){p=@mut $p;}return $p;",
+        "if(flag){val q=@mut $p;p=q;}return $p;",
+        "if(flag){p=@mut $p;}$p=3;return a;",
+        "if(flag){p=@mut $p;}$p=$p+1;return $p;",
+        "if(flag){p=@mut $p;}put(p);put(p);return $p;",
+    ] {
+        assert_eq!(run(body), Ok(()), "{body}");
+    }
+    for body in [
+        "if(flag){p=@mut $p;}val q=@mut $p;$p=3;return $q;",
+        "if(flag){p=@mut $p;}val q=@$p;put(p);return $q;",
     ] {
         assert_eq!(run(body), Err(SafetyErrorKind::BorrowConflict), "{body}");
     }

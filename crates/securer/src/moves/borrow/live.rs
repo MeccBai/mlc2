@@ -8,7 +8,7 @@ impl Relation {
     pub(super) fn size(&self) -> usize {
         self.0.iter().map(|(_, ids)| ids.len()).sum()
     }
-    fn get(&self, place: &Place) -> Option<&Origins> {
+    pub(super) fn get(&self, place: &Place) -> Option<&Origins> {
         self.0.iter().find(|(p, _)| p == place).map(|(_, ids)| ids)
     }
     pub(super) fn add(&mut self, place: &Place, ids: &Origins) {
@@ -63,13 +63,15 @@ impl Demand {
             false
         });
     }
-    fn ids(&self) -> impl Iterator<Item = usize> + '_ {
-        self.direct
-            .iter()
-            .chain(self.held.0.iter().flat_map(|(_, ids)| ids))
-            .copied()
+    fn entries(&self) -> impl Iterator<Item = (Option<&Place>, usize)> + '_ {
+        self.direct.iter().map(|&id| (None, id)).chain(
+            self.held
+                .0
+                .iter()
+                .flat_map(|(p, ids)| ids.iter().map(move |&id| (Some(p), id))),
+        )
     }
-    fn restrict(&mut self, mask: &Relation) {
+    pub(super) fn restrict(&mut self, mask: &Relation) {
         self.held
             .retain(|p, id| mask.get(p).is_some_and(|ids| ids.contains(&id)));
     }
@@ -105,17 +107,36 @@ impl Trace {
                 match effect {
                     Effect::Use(read) => live.read(read),
                     Effect::Store(target) => live.store(target),
-                    Effect::Access(path, write, span) => {
-                        self.access(&live, &reserved, &path.place, path.via, *write, *span)?;
-                        live.direct.extend(path.via);
+                    Effect::Access(paths, write, span) => {
+                        // All alternatives see the same successor demand.
+                        for path in paths {
+                            self.access(
+                                &live,
+                                &reserved,
+                                &path.place,
+                                path.via.map(|id| (id, path.holder.as_deref())),
+                                *write,
+                                *span,
+                            )?;
+                        }
+                        for path in paths {
+                            if let Some(id) = path.via {
+                                if let Some(holder) = &path.holder {
+                                    live.held.add(holder, &Origins::from([id]));
+                                } else {
+                                    live.direct.insert(id);
+                                }
+                            }
+                        }
                     }
+                    Effect::Call(args) => self.call_access(&mut live, &reserved, args)?,
                     Effect::Activate(ids, span) => {
                         for &id in ids {
                             self.access(
                                 &live,
                                 &reserved,
                                 &self.loans[id].place,
-                                Some(id),
+                                Some((id, None)),
                                 true,
                                 *span,
                             )?;
@@ -127,7 +148,14 @@ impl Trace {
                         for &id in ids {
                             let loan = &self.loans[id];
                             let exclusive = loan.mutable && !reserved.remove(&id);
-                            self.access(&live, &reserved, &loan.place, Some(id), exclusive, *span)?;
+                            self.access(
+                                &live,
+                                &reserved,
+                                &loan.place,
+                                Some((id, None)),
+                                exclusive,
+                                *span,
+                            )?;
                             live.direct.extend(&loan.parents);
                         }
                     }
@@ -136,9 +164,13 @@ impl Trace {
             for edge in &node.prev {
                 let mut reaching = live.clone();
                 if let Some(mask) = &edge.possible {
-                    reaching.restrict(mask);
+                    if let Some(condition) = edge.back {
+                        self.generations.previous(condition, &mut reaching, mask);
+                    } else {
+                        reaching.restrict(mask);
+                    }
                 }
-                if edge.from >= e {
+                if edge.back.is_some() || edge.from >= e {
                     let seen = back.entry(edge.from).or_default();
                     reaching.unseen(seen);
                 }
@@ -149,19 +181,77 @@ impl Trace {
         }
         Ok(())
     }
+    fn call_access(
+        &self,
+        live: &mut Demand,
+        reserved: &Origins,
+        args: &[Argument],
+    ) -> Result<(), SafetyError> {
+        // An access through a loan is normally authorized by that loan.
+        // This does not authorize granting a second argument the same access.
+        for (index, arg) in args.iter().enumerate() {
+            for &id in arg.loans.iter().chain(&arg.stored) {
+                let loan = &self.loans[id];
+                for other in &args[..index] {
+                    if other.loans.iter().chain(&other.stored).any(|&peer| {
+                        let peer = &self.loans[peer];
+                        (loan.mutable || peer.mutable) && loan.place.overlaps(&peer.place)
+                    }) {
+                        return Err(SafetyError {
+                            kind: SafetyErrorKind::BorrowConflict,
+                            span: arg.span,
+                        });
+                    }
+                }
+                self.access(
+                    live,
+                    reserved,
+                    &loan.place,
+                    Some((
+                        id,
+                        arg.holder.as_deref().filter(|_| arg.loans.contains(&id)),
+                    )),
+                    loan.mutable,
+                    arg.span,
+                )?;
+            }
+        }
+        for arg in args {
+            if let Some(holder) = &arg.holder {
+                live.held.add(holder, &arg.loans);
+            } else {
+                live.direct.extend(&arg.loans);
+            }
+            live.direct.extend(&arg.stored);
+        }
+        Ok(())
+    }
+
     fn access(
         &self,
         live: &Demand,
         reserved: &Origins,
         p: &Place,
-        via: Option<usize>,
+        via: Option<(usize, Option<&Place>)>,
         write: bool,
         span: Span,
     ) -> Result<(), SafetyError> {
-        for id in live.ids() {
+        for (holder, id) in live.entries() {
             let loan = &self.loans[id];
             if (!write && (!loan.mutable || reserved.contains(&id) || !p.overlaps(&loan.place)))
-                || via.is_some_and(|v| v == id || self.loans[v].parents.contains(&id))
+                || via.is_some_and(|(v, source)| {
+                    if v != id {
+                        // A precise scalar holder cannot hold both its incoming
+                        // loans at once. Other holders remain independently live.
+                        return (source.is_some() && source == holder)
+                            || self.loans[v].parents.contains(&id);
+                    }
+                    // Equality of two summaries alone is not proof of permission.
+                    match loan.generation {
+                        Generation::Current => true,
+                        Generation::Earlier(_) => source.is_some() && source == holder,
+                    }
+                })
             {
                 continue;
             }

@@ -142,6 +142,7 @@ impl Trace {
                 }
                 let next = self.loans.len();
                 self.loans.push(Loan {
+                    generation: Generation::Current,
                     site: None,
                     place: place.project(indirect),
                     mutable: self.loans[id].mutable,

@@ -7,6 +7,7 @@ pub(super) struct Value {
     // Loans crossed while addressing a place. Only a new borrow of the
     // place depends on these loans. Reading a stored reference forwards it.
     through_loans: Origins,
+    source_holder: Option<Box<Place>>,
     pub(super) ids: Origins,
     pub(super) holders: Relation,
     pub(super) fields: BTreeMap<Vec<SourceStep>, Origins>,
@@ -21,6 +22,7 @@ impl Value {
     }
 }
 struct Eval<'a> {
+    enclosing: Option<Expr>,
     symbols: &'a dyn mlc_semantic::ast::linear::CallLookup,
     state: &'a mut State,
     trace: &'a mut Trace,
@@ -49,6 +51,21 @@ impl Eval<'_> {
             ExprResult::Const { .. }
             | ExprResult::ConstantData { .. }
             | ExprResult::WideInt { .. } => Value::default(),
+        }
+    }
+    fn remember_holder(&self, value: &mut Value) {
+        if let [path] = &value.paths[..]
+            && (value.ids.len() > 1
+                || value
+                    .ids
+                    .iter()
+                    .any(|&id| matches!(self.trace.loans[id].generation, Generation::Earlier(_))))
+            && let [(holder, ids)] = value.holders.0.as_slice()
+            && *holder == path.place
+            && *ids == value.ids
+            && path.place.restored_by(&path.place)
+        {
+            value.source_holder = Some(Box::new(path.place.clone()));
         }
     }
     fn demand(
@@ -101,16 +118,20 @@ impl Eval<'_> {
     fn consume(&mut self, r: &ExprResult, write: bool, span: Span) -> Result<Value, SafetyError> {
         let mut v = self.value(r);
         let span = operand_span(r).unwrap_or(span);
+        self.remember_holder(&mut v);
         let source = v.read_source();
-        for path in v.paths.drain(..) {
-            if path.place.projections.is_empty() {
-                self.state.tasks.ensure_free(&path.place.root, span)?;
+        if !v.paths.is_empty() {
+            for path in &v.paths {
+                if path.place.projections.is_empty() {
+                    self.state.tasks.ensure_free(&path.place.root, span)?;
+                }
             }
-            // A by-value copy reads the representation without an atomic load.
             let exclusive = write || contracts::copies_atomic(r, self.symbols);
-            self.node
-                .effects
-                .push(Effect::Access(path, exclusive, span))
+            self.node.effects.push(Effect::Access(
+                std::mem::take(&mut v.paths),
+                exclusive,
+                span,
+            ));
         }
         self.demand(&v.ids, source, span)?;
         v.through_loans.clear();
@@ -128,6 +149,7 @@ impl Eval<'_> {
         // before the call accesses them. Stored references remain exclusive.
         let start = self.node.effects.len();
         let mut activate = Origins::new();
+        let mut arguments = Vec::new();
         // While checking a body, keep nested result loans in distinct
         // storage so a forwarded inner reference cannot become an outer one.
         let depth = if self.trace.checking_contract && sources.is_some() {
@@ -142,33 +164,21 @@ impl Eval<'_> {
             if value.reservation {
                 activate.extend(&value.ids);
             }
-            for &id in &value.ids {
-                let loan = &self.trace.loans[id];
-                // An exclusive receiver can access the mutable references it holds.
-                // A live reborrow of one of those references blocks that access.
-                if loan.mutable {
-                    for child in self.state.load(&loan.place) {
-                        let held = &self.trace.loans[child];
-                        if held.mutable {
-                            self.node.effects.push(Effect::Access(
-                                Path {
-                                    place: held.place.clone(),
-                                    via: Some(child),
-                                },
-                                true,
-                                operand_span(arg).unwrap_or(span),
-                            ));
-                        }
+            if !value.ids.is_empty() {
+                let mut stored = Origins::new();
+                // A receiver can also access references stored inside it.
+                for &id in &value.ids {
+                    let loan = &self.trace.loans[id];
+                    if loan.mutable {
+                        stored.extend(self.state.load(&loan.place));
                     }
                 }
-                self.node.effects.push(Effect::Access(
-                    Path {
-                        place: loan.place.clone(),
-                        via: Some(id),
-                    },
-                    loan.mutable,
-                    operand_span(arg).unwrap_or(span),
-                ));
+                arguments.push(Argument {
+                    loans: value.ids.clone(),
+                    stored,
+                    holder: value.source_holder,
+                    span: operand_span(arg).unwrap_or(span),
+                });
             }
             // All arguments participate in access checks, only selected loans escape.
             let Some(sources) = sources else {
@@ -208,6 +218,9 @@ impl Eval<'_> {
                 }
             }
         }
+        if !arguments.is_empty() {
+            self.node.effects.push(Effect::Call(arguments));
+        }
         if let Some(deepest) = nested.pop() {
             nested.insert(0, std::mem::replace(&mut result.ids, deepest));
         }
@@ -229,6 +242,7 @@ impl Eval<'_> {
                     .map(|id| Path {
                         place: place.clone(),
                         via: Some(id),
+                        holder: None,
                     })
                     .collect()
             };
@@ -250,11 +264,12 @@ impl Eval<'_> {
         Ok(result)
     }
     fn through(&mut self, mut v: Value, index: Element, span: Span) -> Result<Value, SafetyError> {
-        for path in &v.paths {
+        if !v.paths.is_empty() {
             self.node
                 .effects
-                .push(Effect::Access(path.clone(), false, span));
+                .push(Effect::Access(v.paths.clone(), false, span));
         }
+        self.remember_holder(&mut v);
         let source = v.read_source();
         self.demand(&v.ids, source, span)?;
         let mut through_loans = v.through_loans;
@@ -284,6 +299,7 @@ impl Eval<'_> {
                     Path {
                         place,
                         via: Some(id),
+                        holder: v.source_holder.clone(),
                     }
                 })
                 .collect()
@@ -335,6 +351,7 @@ impl Eval<'_> {
             } else {
                 candidates.push(loans.len());
                 loans.push(Loan {
+                    generation: Generation::Current,
                     site: Some(site),
                     place: path.place,
                     mutable,
@@ -342,6 +359,9 @@ impl Eval<'_> {
                 });
                 loans.len() - 1
             };
+            if let Some(condition) = self.enclosing {
+                self.trace.generations.register(condition, id);
+            }
             ids.insert(id);
         }
         self.node.effects.push(Effect::Borrow(ids.clone(), span));
@@ -402,12 +422,14 @@ impl Analysis<'_> {
         let prev = std::mem::replace(
             &mut state.tails,
             vec![Edge {
+                back: None,
                 from: e,
                 possible: None,
             }],
         );
         let mut trace = self.trace.borrow_mut();
         let mut ev = Eval {
+            enclosing: self.enclosing,
             symbols: self.symbols,
             trace: &mut trace,
             state,
@@ -599,6 +621,7 @@ impl Analysis<'_> {
                                 let path = Path {
                                     place: loan.place.clone(),
                                     via: Some(id),
+                                    holder: None,
                                 };
                                 captured.extend(
                                     ev.borrow(
