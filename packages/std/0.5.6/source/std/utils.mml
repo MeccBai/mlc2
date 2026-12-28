@@ -32,16 +32,18 @@ export func<F, T: std::meta::Types> lambda(
     return Lambda::new(f, cap);
 }
 
-Lambda<F, C>::func new(f: 'F, cap: 'C) -> 'Lambda<F, C> {
-    return Lambda { f, cap };
-}
+impl Lambda<F, C> {
+    func new(f: 'F, cap: 'C) -> 'Lambda<F, C> {
+        return Lambda { f, cap };
+    }
 
-#[operator(Call)]#
-api Lambda<F, C>::func<F: Callable<std::meta::return_of<F, C::Types, args.types>, C::Types, args.types>> call(
-    $self,
-    args: std::meta::Args
-) -> std::meta::return_of<F, C::Types, args.types> {
-    return self->f(std::meta::Args(self->cap), args);
+    #[operator(Call)]#
+    api func<F: Callable<std::meta::return_of<F, C::Types, args.types>, C::Types, args.types>> call(
+        $self,
+        args: std::meta::Args
+    ) -> std::meta::return_of<F, C::Types, args.types> {
+        return self->f(std::meta::Args(self->cap), args);
+    }
 }
 
 export generic CallableMut(F, R, Args:std::meta::Types) = interface F {
@@ -61,16 +63,18 @@ export func<F, T: std::meta::Types> lambda_mut(
     return LambdaMut::new(f, cap);
 }
 
-LambdaMut<F, C>::func new(f: 'F, cap: 'C) -> 'LambdaMut<F, C> {
-    return LambdaMut { f, cap };
-}
+impl LambdaMut<F, C> {
+    func new(f: 'F, cap: 'C) -> 'LambdaMut<F, C> {
+        return LambdaMut { f, cap };
+    }
 
-#[operator(CallMut)]#
-api LambdaMut<F, C>::func<F: CallableMut<std::meta::return_of<F, C::Types, args.types>, C::Types, args.types>> call(
-    $mut self,
-    args: std::meta::Args
-) -> std::meta::return_of<F, C::Types, args.types> {
-    return self->f(std::meta::Args(self->cap), args);
+    #[operator(CallMut)]#
+    api func<F: CallableMut<std::meta::return_of<F, C::Types, args.types>, C::Types, args.types>> call(
+        $mut self,
+        args: std::meta::Args
+    ) -> std::meta::return_of<F, C::Types, args.types> {
+        return self->f(std::meta::Args(self->cap), args);
+    }
 }
 
 export generic CallableOnce(F, R, Args:std::meta::Types) = interface F {
@@ -90,16 +94,18 @@ export func<F, T: std::meta::Types> lambda_once(
     return LambdaOnce::new(f, cap);
 }
 
-LambdaOnce<F, C>::func new(f: 'F, cap: 'C) -> 'LambdaOnce<F, C> {
-    return LambdaOnce { f, cap };
-}
+impl LambdaOnce<F, C> {
+    func new(f: 'F, cap: 'C) -> 'LambdaOnce<F, C> {
+        return LambdaOnce { f, cap };
+    }
 
-#[operator(CallOnce)]#
-api LambdaOnce<F, C>::func<F: CallableOnce<std::meta::return_of<F, C::Types, args.types>, C::Types, args.types>> call(
-    mut self,
-    args: std::meta::Args
-) -> std::meta::return_of<F, C::Types, args.types> {
-    return self.f(std::meta::Args(self.cap), args);
+    #[operator(CallOnce)]#
+    api func<F: CallableOnce<std::meta::return_of<F, C::Types, args.types>, C::Types, args.types>> call(
+        mut self,
+        args: std::meta::Args
+    ) -> std::meta::return_of<F, C::Types, args.types> {
+        return self.f(std::meta::Args(self.cap), args);
+    }
 }
 
 export macro func tuple!(args: std::meta::Args) -> std::meta::Tuple<args.types> {
@@ -216,34 +222,38 @@ func report_unwrap_failure(location:str) {}
 #[os(windows), arch(i686,aarch64,arm,armv7,armv7r,armv8)]#
 func report_unwrap_failure(location:str) {}
 
-doc {
-    summary: "Read the successful value. Terminates execution on failure.",
-    returns: "Successful payload.",
-}
-api Result<T,U>::func unwrap('self) -> 'T {
-    match value = self {
-        T => {
-            return value;
-        },
-        _ => {
-            report_unwrap_failure(std::builtin::source_location());
-            std::builtin::abort();
+impl Result<T,U> {
+    doc {
+        summary: "Read the successful value. Terminates execution on failure.",
+        returns: "Successful payload.",
+    }
+    api func unwrap('self) -> 'T {
+        match value = self {
+            T => {
+                return value;
+            },
+            _ => {
+                report_unwrap_failure(std::builtin::source_location());
+                std::builtin::abort();
+            }
         }
     }
 }
 
-doc {
-    summary: "Read the present value. Terminates execution when absent.",
-    returns: "Present payload.",
-}
-api Option<T>::func unwrap('self) -> 'T {
-    match value = self {
-        T => {
-            return value;
-        },
-        _ => {
-            report_unwrap_failure(std::builtin::source_location());
-            std::builtin::abort();
+impl Option<T> {
+    doc {
+        summary: "Read the present value. Terminates execution when absent.",
+        returns: "Present payload.",
+    }
+    api func unwrap('self) -> 'T {
+        match value = self {
+            T => {
+                return value;
+            },
+            _ => {
+                report_unwrap_failure(std::builtin::source_location());
+                std::builtin::abort();
+            }
         }
     }
 }

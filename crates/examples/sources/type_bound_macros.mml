@@ -15,12 +15,16 @@ unit Box<T> {
     value:T;
 };
 
-Point::func new(x:i32, y:i32) -> Point {
-    return Point{x, y};
+impl Point {
+    func new(x:i32, y:i32) -> Point {
+        return Point{x, y};
+    }
 }
 
-Box<T>::func new(value:'T) -> 'Box<T> {
-    return Box{value};
+impl Box<T> {
+    func new(value:'T) -> 'Box<T> {
+        return Box{value};
+    }
 }
 
 macro<T> func dump!($self) {
@@ -34,7 +38,9 @@ macro<T> func dump!($self) {
 }
 
 
-pub Box<i32>::func dump($self) = dump!<Box<i32>>();
+impl Box<i32> {
+    pub func dump($self) = dump!<Box<i32>>();
+}
 
 
 // Point applies this reusable group and supplies the receiver type.

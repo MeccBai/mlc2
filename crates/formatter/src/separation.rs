@@ -15,6 +15,8 @@ pub(super) fn gaps(lexed: &Lexed, module: &TempModule) -> Vec<usize> {
         if previous_span == span {
             continue;
         }
+        let from = owner_start(previous);
+        let to = owner_start(next);
         let category = directive(previous);
         if category.is_some() {
             group_count = if previous_category == category {
@@ -26,7 +28,7 @@ pub(super) fn gaps(lexed: &Lexed, module: &TempModule) -> Vec<usize> {
             group_count = 0;
         }
         previous_category = category;
-        let blank_lines = match previous {
+        let mut blank_lines = match previous {
             TempGlobalStmt::Func(_)
             | TempGlobalStmt::Interface(_)
             | TempGlobalStmt::MacroFunc(_) => 2,
@@ -36,9 +38,16 @@ pub(super) fn gaps(lexed: &Lexed, module: &TempModule) -> Vec<usize> {
             _ if category.is_some() && category != directive(next) => group_count.min(2),
             _ => 0,
         };
-        let index = lexed
+        if from != to && from.is_some() {
+            blank_lines = 2;
+            previous_category = None;
+        }
+        let mut index = lexed
             .tokens
             .partition_point(|(_, token_span)| token_span.start < span.start);
+        if let Some(start) = to.filter(|_| from != to) {
+            index = lexed.tokens.partition_point(|(_, sp)| sp.start < start) - 1;
+        }
         gaps[index] = blank_lines;
     }
     gaps
@@ -60,4 +69,13 @@ fn directive(item: &TempGlobalStmt) -> Option<Directive> {
         TempGlobalStmt::MacroBinding(_) => Some(Directive::MacroBinding),
         _ => None,
     }
+}
+
+fn owner_start(item: &TempGlobalStmt) -> Option<usize> {
+    let symbol = match item {
+        TempGlobalStmt::Interface(f) => &f.symbol,
+        TempGlobalStmt::MacroBinding(b) => &b.symbol,
+        _ => return None,
+    };
+    symbol.owner.as_ref().map(|(_, span)| span.start)
 }

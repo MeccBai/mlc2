@@ -24,7 +24,9 @@ fn associated_types_project_through_constrained_parameters_and_packs() {
         "import std::meta;
          using _ = std::meta::Tuple;
          unit Cell<T> { pub using Item=T; pub value:T; }
-         pub Cell<T>::func get(self)->T {return self.value;}
+         impl Cell<T> {
+             pub func get(self)->T {return self.value;}
+         }
          generic Readable(T)=interface T {using Item; func get(self)->Item;};
          func<I:Readable> read(c:I)->I::Item { return c.get(); }
          generic Readers(P:std::meta::Types)=all(P,Readable);
@@ -63,8 +65,10 @@ fn callable_projections_resolve_actual_operator_and_function_signatures() {
     valid(
         "import std::meta;
          unit Offset { pub n:i32; }
-         #[operator(Call)]#
-         pub Offset::func add($self,x:i32)->i32{return self->n+x;}
+         impl Offset {
+             #[operator(Call)]#
+             pub func add($self,x:i32)->i32{return self->n+x;}
+         }
          generic Callable(F,R,A:std::meta::Types)=interface F {
              #[operator(Call)]# func invoke($self,args:A)->R;
          };

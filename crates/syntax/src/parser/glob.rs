@@ -9,13 +9,13 @@ use super::{
     func::{function_parser, interface_parser},
     generic::generic_parser,
     out::{
-        Span, TempEnum, TempFunc, TempGeneric, TempGenericParam, TempGlobalStmt, TempInterface,
-        TempModule, TempPath, TempType, TempUnit, TempUnitMember, TempUsing, TempVar,
-        TempVisibility,
+        Span, TempEnum, TempFunc, TempGeneric, TempGenericParam, TempGlobalStmt, TempModule,
+        TempPath, TempType, TempUnit, TempUnitMember, TempUsing, TempVar, TempVisibility,
     },
     split::{attributes, keyword, operator, path, spanned_ident, type_parser, visibility},
 };
 
+mod implementation;
 mod resource;
 enum RawItem {
     Driver(TempFunc),
@@ -24,9 +24,7 @@ enum RawItem {
     Import(TempPath),
     Function(TempFunc),
     Macro(super::out::TempMacroFunc),
-    MacroBinding(super::out::TempMacroBinding),
     MacroUnit(super::out::TempMacroUnit),
-    Interface(TempInterface),
     Unit {
         primary: bool,
         resource: Option<super::out::TempResource>,
@@ -54,10 +52,10 @@ enum RawItem {
 type ConditionalItem = (Vec<String>, Spanned<TempGlobalStmt>);
 pub(super) type DocumentedItem = (Option<super::documentation::DocBlock>, ConditionalItem);
 
-// Only grouped aliases need a list. Ordinary declarations go straight into the module.
 enum ParsedItem {
     Single(ConditionalItem),
     Aliases(Vec<ConditionalItem>),
+    Impl(Vec<DocumentedItem>),
 }
 
 fn item_parser<'tokens, I>() -> impl Parser<'tokens, I, ParsedItem, ParseExtra<'tokens>> + Clone
@@ -240,7 +238,6 @@ where
     let generic = generic_parser().map(RawItem::Generic);
 
     let function = function_parser().map(RawItem::Function);
-    let interface = interface_parser().map(RawItem::Interface);
 
     let variant = super::split::custom_attributes()
         .then(
@@ -382,7 +379,6 @@ where
         .then(choice((
             super::macros::declaration().map(RawItem::Macro),
             super::macros::unit().map(RawItem::MacroUnit),
-            super::macros::binding(true).map(RawItem::MacroBinding),
             inject,
             driver,
             attribute,
@@ -393,7 +389,6 @@ where
             using,
             generic,
             enum_,
-            interface,
             function,
         )))
         .try_map(|((attributes, (visibility, visibility_span)), raw), span| {
@@ -406,9 +401,7 @@ where
                     "Set attributes on individual macro bindings",
                 ));
             }
-            if !matches!(raw, RawItem::Interface(_) | RawItem::MacroBinding(_))
-                && matches!(visibility, TempVisibility::Public | TempVisibility::Api)
-            {
+            if matches!(visibility, TempVisibility::Public | TempVisibility::Api) {
                 return Err(Rich::custom(
                     visibility_span,
                     "pub and api are only valid for interfaces",
@@ -454,11 +447,6 @@ where
                     function.visibility = visibility;
                     TempGlobalStmt::MacroFunc(function)
                 }
-                RawItem::MacroBinding(mut binding) => {
-                    binding.symbol.visibility = visibility;
-                    binding.symbol.attributes = attributes;
-                    TempGlobalStmt::MacroBinding(binding)
-                }
                 RawItem::MacroUnit(mut unit) => {
                     unit.attributes = attributes;
                     unit.visibility = visibility;
@@ -468,11 +456,6 @@ where
                     function.symbol.visibility = visibility;
                     function.symbol.attributes = attributes;
                     TempGlobalStmt::Func(function)
-                }
-                RawItem::Interface(mut interface) => {
-                    interface.symbol.visibility = visibility;
-                    interface.symbol.attributes = attributes;
-                    TempGlobalStmt::Interface(interface)
                 }
                 RawItem::Unit {
                     primary,
@@ -546,7 +529,6 @@ where
         .labelled("module declaration");
 
     choice((global_variable, declaration))
-        .labelled("module item")
         .boxed()
 }
 
@@ -562,18 +544,16 @@ where
     documented_module_parser().map(|items| items.into_iter().map(|(_, (_, item))| item).collect())
 }
 
-pub(super) fn documented_module_parser<'tokens, I>() -> impl Parser<
-    'tokens,
-    I,
-    Vec<DocumentedItem>,
-    extra::Err<ParseError<'tokens>>,
-> + Clone
+pub(super) fn documented_module_parser<'tokens, I>()
+-> impl Parser<'tokens, I, Vec<DocumentedItem>, extra::Err<ParseError<'tokens>>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
     let declarations = super::documentation::parser()
         .or_not()
         .then(item_parser())
+        .or(implementation::parser().map(|items| (None, ParsedItem::Impl(items))))
+        .labelled("module item")
         .repeated();
     empty()
         .to(Vec::new())
@@ -583,13 +563,17 @@ where
             if !extra.state().is_empty() {
                 let conditions = match &item {
                     ParsedItem::Single((conditions, _)) => conditions.clone(),
-                    ParsedItem::Aliases(_) => Vec::new(),
+                    ParsedItem::Aliases(_) | ParsedItem::Impl(_) => Vec::new(),
                 };
-                module.extend(extra.state().drain(..).map(|(f, span)| {
-                    (None, (conditions.clone(), (f, span)))
-                }));
+                module.extend(
+                    extra
+                        .state()
+                        .drain(..)
+                        .map(|(f, span)| (None, (conditions.clone(), (f, span)))),
+                );
             }
             match item {
+                ParsedItem::Impl(items) => module.extend(items),
                 ParsedItem::Single(item) => module.push((doc, item)),
                 ParsedItem::Aliases(aliases) => {
                     module.extend(aliases.into_iter().map(|item| (doc.clone(), item)))

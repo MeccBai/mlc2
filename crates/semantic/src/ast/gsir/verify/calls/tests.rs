@@ -92,10 +92,14 @@ fn symbolic_call_results_keep_nested_owners_and_parameter_identity() {
     ] {
         let source = format!(
             "export unit<A> Box {{pub value:A;}}
-             Box<A>::func new(value:A)->Box<A>{{return Box<A>{{value}};}}
-             api Box<A>::func read($self)->$A{{return @self->value;}}
+             impl Box<A> {{
+                 func new(value:A)->Box<A>{{return Box<A>{{value}};}}
+                 api func read($self)->$A{{return @self->value;}}
+             }}
              export unit<V> Outer {{pub value:Box<V>;}}
-             api Outer<V>::func inner($self)->Box<V>{{return self->value;}}
+             impl Outer<V> {{
+                 api func inner($self)->Box<V>{{return self->value;}}
+             }}
              func<U> wrap(x:U)->Box<U>{{return Box<U>{{x}};}}
              func<T> probe(x:T,outer:Outer<T>){{val b={binding};b.{operation}();}}"
         );

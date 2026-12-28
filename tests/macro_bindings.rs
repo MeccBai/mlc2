@@ -10,7 +10,9 @@ import std::fmt;
 import std::meta;
 import std::reflect;
 unit Sample { value:$i32; };
-Sample::func new(value:$i32)->Sample { return Sample{value}; }
+impl Sample {
+    func new(value:$i32)->Sample { return Sample{value}; }
+}
 macro<T> func verify!($self) -> std::String {
     static for member in std::meta::members_of<T>() {
         static if std::meta::require_check(member.type, std::fmt::Display) {
@@ -21,8 +23,10 @@ macro<T> func verify!($self) -> std::String {
         } else { std::meta::panic!("one-level reference rejected"); }
     }
 }
-pub Sample::func verify($self) -> std::String = verify!<Sample>();
-pub Sample::func format($self) -> std::String = std::reflect::format!<Sample>();
+impl Sample {
+    pub func verify($self) -> std::String = verify!<Sample>();
+    pub func format($self) -> std::String = std::reflect::format!<Sample>();
+}
 func main() {
     var n = 42;
     var r = @n;
@@ -52,8 +56,10 @@ fn imported_println_can_format_a_callers_public_non_exported_type() {
 import std;
 import std::reflect;
 unit Point { x:i32; y:i32; }
-Point::func new(x:i32,y:i32)->Point { return Point{x,y}; }
-pub Point::func format($self) -> std::String = std::reflect::format!<Point>();
+impl Point {
+    func new(x:i32,y:i32)->Point { return Point{x,y}; }
+    pub func format($self) -> std::String = std::reflect::format!<Point>();
+}
 func main() -> i32 {
     var point = Point::new(1,2);
     std::println!("{}", point);
@@ -116,7 +122,9 @@ macro<T> func verify!($self) {
     std::meta::assert(std::meta::is_func<func(i32) -> i32>());
     static if std::meta::is_unit<Choice>() { std::meta::panic!("unexpected unit"); }
 }
-pub Sample::func verify($self) = verify!<Sample>();
+impl Sample {
+    pub func verify($self) = verify!<Sample>();
+}
 func main() {}
 "#,
     );
@@ -153,8 +161,10 @@ fn binds_an_imported_macro_to_the_callers_type() {
     let (_, output) = compile_files(
         "import support_macros; import std; import std::fmt;
          unit Point { x:i32; };
-         Point::func new(x:i32)->Point { return Point{x}; }
-         pub Point::func dump($self) = support_macros::dump!<Point>();
+         impl Point {
+             func new(x:i32)->Point { return Point{x}; }
+             pub func dump($self) = support_macros::dump!<Point>();
+         }
          func main() { var point = Point::new(42); point.dump(); }",
         &[("support_macros.mml", &exported)],
     );
@@ -168,8 +178,8 @@ fn binds_an_imported_macro_to_the_callers_type() {
 #[test]
 fn type_bound_macros_cannot_derive_for_imported_types() {
     for binding in [
-        "pub foreign::Point::func dump($self) = dump!<foreign::Point>();",
-        "using Alias=foreign::Point; pub Alias::func dump($self) = dump!<Alias>();",
+        "impl foreign::Point { pub func dump($self) = dump!<foreign::Point>(); }",
+        "using Alias=foreign::Point; impl Alias { pub func dump($self) = dump!<Alias>(); }",
     ] {
         let (_, output) = compile_files(
             &format!("import foreign;\n{DUMP}\n{binding}\nfunc main() {{}}"),
@@ -191,7 +201,9 @@ fn exported_macro_unit_can_reuse_a_private_macro() {
     let (_, output) = compile_files(
         "import support_macros; import std; import std::fmt;
          unit Point: support_macros::Able { x:i32; };
-         Point::func new(x:i32)->Point { return Point{x}; }
+         impl Point {
+             func new(x:i32)->Point { return Point{x}; }
+         }
          func main() { var point = Point::new(42); point.dump(); }",
         &[("support_macros.mml", &module)],
     );
@@ -221,19 +233,29 @@ fn binds_dump_to_private_fields_and_expands_macro_unit() {
     let (root, output) = compile(&format!(
         r#"{DUMP}
 unit Point {{ x:i32; y:i32; }};
-Point::func new(x:i32,y:i32)->Point {{ return Point{{x,y}}; }}
+impl Point {{
+    func new(x:i32,y:i32)->Point {{ return Point{{x,y}}; }}
+}}
 unit Empty: DumpAble && OtherAble {{}};
 unit Box<T> {{ value:T; }};
-Box<i32>::func new(value:i32)->Box<i32> {{ return Box<i32>{{value}}; }}
-pub Point::func dump($self) = dump!<Point>();
-pub Box<i32>::func dump($self) = dump!<Box<i32>>();
+impl Box<i32> {{
+    func new(value:i32)->Box<i32> {{ return Box<i32>{{value}}; }}
+}}
+impl Point {{
+    pub func dump($self) = dump!<Point>();
+}}
+impl Box<i32> {{
+    pub func dump($self) = dump!<Box<i32>>();
+}}
 macro unit DumpAble {{
     func dump($self) = dump!();
 }};
 macro unit OtherAble {{
     pub func other($self) = dump!();
 }};
-pub Empty::func show($self) {{ self->dump(); }}
+impl Empty {{
+    pub func show($self) {{ self->dump(); }}
+}}
 func main() {{
     var point = Point::new(1,2);
     point.dump();
@@ -268,7 +290,9 @@ fn rejects_fields_that_do_not_satisfy_the_constraint() {
         r#"{DUMP}
 unit Hidden {{}};
 unit Point {{ field: Hidden; }};
-Point::func dump($self) = dump!<Point>();
+impl Point {{
+    func dump($self) = dump!<Point>();
+}}
 func main() {{}}
 "#
     ));
@@ -286,7 +310,7 @@ fn interface_binding_distinguishes_receivers_from_function_generics() {
         ("<U> dump($self)", "expected 0 generic parameter(s), found 1"),
     ] {
         let (_, output) = compile(&format!(
-            "{DUMP}\nunit Point {{}}; pub Point::func {signature} = dump!<Point>(); func main() {{}}"
+            "{DUMP}\nunit Point {{}}; impl Point {{ pub func {signature} = dump!<Point>(); }} func main() {{}}"
         ));
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success());
@@ -298,7 +322,7 @@ fn interface_binding_distinguishes_receivers_from_function_generics() {
 fn type_bound_macro_requires_a_matching_interface_binding() {
     for (source, message) in [
         (
-            "unit Point {}; unit Other {}; Point::func dump($self) = dump!<Other>(); func main() {}",
+            "unit Point {}; unit Other {}; impl Point { func dump($self) = dump!<Other>(); } func main() {}",
             "owner must match",
         ),
         (
@@ -317,7 +341,7 @@ fn type_bound_macro_requires_a_matching_interface_binding() {
 fn misspelled_reflection_path_reports_the_missing_function() {
     let dump = DUMP.replace("std::meta::members_of", "std::relfect::members_of");
     let (_, output) = compile(&format!(
-        "{dump} unit Point {{ x:i32; }}; pub Point::func dump($self) = dump!<Point>(); func main() {{}}"
+        "{dump} unit Point {{ x:i32; }}; impl Point {{ pub func dump($self) = dump!<Point>(); }} func main() {{}}"
     ));
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -331,7 +355,7 @@ fn misspelled_reflection_path_reports_the_missing_function() {
 fn assert_reports_the_argument_type_instead_of_requiring_a_spelling() {
     let dump = DUMP.replace("require_check(field_type,", "require_check(member,");
     let (_, output) = compile(&format!(
-        "{dump} unit Point {{ x:i32; }}; pub Point::func dump($self) = dump!<Point>(); func main() {{}}"
+        "{dump} unit Point {{ x:i32; }}; impl Point {{ pub func dump($self) = dump!<Point>(); }} func main() {{}}"
     ));
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -348,7 +372,9 @@ import std;
 import std::meta;
 generic Number(T) = std::meta::is_integer(T);
 unit Point { x:i32; };
-Point::func new(x:i32)->Point { return Point{x}; }
+impl Point {
+    func new(x:i32)->Point { return Point{x}; }
+}
 using fields = std::meta::members_of;
 macro<T> func verify!($self) {
     static for member in fields<T>() {
@@ -357,7 +383,9 @@ macro<T> func verify!($self) {
         static match (member.type) { Number => {} _ => { std::meta::panic!(); } }
     }
 }
-pub Point::func verify($self) = verify!<Point>();
+impl Point {
+    pub func verify($self) = verify!<Point>();
+}
 func main(){var value=Point::new(1);value.verify();}
 "#;
     let (_, result) = compile(source);
@@ -384,7 +412,9 @@ import std;
 import std::meta;
 generic Number(T) = std::meta::is_integer(T);
 unit Point<T:Number> { x:T; };
-Point<i32>::func new(x:i32)->Point<i32> { return Point<i32>{x}; }
+impl Point<i32> {
+    func new(x:i32)->Point<i32> { return Point<i32>{x}; }
+}
 using fields = std::meta::members_of;
 macro<T> func verify!($self) {
     static for member in fields<T>() {
@@ -395,7 +425,9 @@ macro<T> func verify!($self) {
         }
     }
 }
-pub Point<i32>::func verify($self) = verify!<Point<i32>>();
+impl Point<i32> {
+    pub func verify($self) = verify!<Point<i32>>();
+}
 func main() {var p=Point<i32>::new(1);p.verify();}
 "#,
     );
@@ -449,8 +481,10 @@ macro<T> func test!($self) -> Color {
     return result;
 }
 
-pub Item::func test($self) -> Color = test!<Item>();
-Item::func new(color:Color)->Item { return Item{color}; }
+impl Item {
+    pub func test($self) -> Color = test!<Item>();
+    func new(color:Color)->Item { return Item{color}; }
+}
 func main() { var item = Item::new(Color::Blue); item.test(); }
 "#;
     let (_, result) = compile(source);
@@ -528,7 +562,9 @@ unit Counter { pub n:i32; };
 macro<T> func<U> first!($self,args:std::meta::Pack<U>)->U {
     static for arg in args {return arg;}
 }
-pub Counter::func<U> first($self,a:U,b:U)->U=first!<Counter>();
+impl Counter {
+    pub func<U> first($self,a:U,b:U)->U=first!<Counter>();
+}
 func main()->i32{var c=Counter{1};return c.first(1,2);}
 "#;
     let (_, out) = compile(source);
@@ -546,7 +582,7 @@ fn pack_declarations_and_bindings_reject_invalid_shapes() {
         "macro func<T> bad!(xs:std::meta::Pack<T,T>){}",
         "macro func bad!(xs:std::meta::Pack){}",
         "macro<T> func<T> bad!($self){}",
-        "macro<T> func<U> bad!($self,args:std::meta::Pack<U>){} pub A::func<U> bad($self,x:U,y:bool)=bad!<A>();",
+        "macro<T> func<U> bad!($self,args:std::meta::Pack<U>){} impl A { pub func<U> bad($self,x:U,y:bool)=bad!<A>(); }",
     ] {
         let (_, out) = compile(&format!(
             "import std::meta; unit A {{}}; {decl} func main(){{}}"
@@ -568,7 +604,9 @@ export macro<T> func read!($self)->i32 {return private_value();}
 "#;
     let source = r#"import provider;
 unit Point {pub x:i32;};
-pub Point::func read($self)->i32 = provider::read!<Point>();
+impl Point {
+    pub func read($self)->i32 = provider::read!<Point>();
+}
 func main()->i32 {val p=Point{0}; return p.read();}
 "#;
     let (_, out) = compile_files(
@@ -585,17 +623,19 @@ func main()->i32 {val p=Point{0}; return p.read();}
 fn reflected_dump_without_caller_fmt_reports_missing_display_at_invocation() {
     let source = r#"import std::reflect;
 unit Point {pub x:i32;};
-pub Point::func dump($self) = std::reflect::dump!<Point>();
+impl Point {
+    pub func dump($self) = std::reflect::dump!<Point>();
+}
 func main(){val p=Point{1};p.dump();}
 "#;
     let (_, good) = compile(source);
     assert!(good.status.success(), "{good:?}");
-    let bad=source.replace("func main()", "unit Line {pub p:Point;};\npub Line::func dump($self) = std::reflect::dump!<Line>();\nfunc main()");
+    let bad=source.replace("func main()", "unit Line {pub p:Point;};\nimpl Line { pub func dump($self) = std::reflect::dump!<Line>(); }\nfunc main()");
     let (_, out) = compile(&bad);
     let errors = String::from_utf8_lossy(&out.stderr);
     assert!(
         !out.status.success()
-            && errors.contains("main.mml:5:30")
+            && errors.contains("main.mml:7:36")
             && errors.contains("assert failed")
             && !errors.contains("Unknown function"),
         "{errors}"
@@ -619,7 +659,7 @@ fn nested_macro_diagnostic_points_to_outer_call() {
 fn caller_imports_do_not_authorize_macro_body_names() {
     let provider =
         "import std::meta; export macro<T> func read!($self)->i32{return secret::read();}";
-    let source = "import provider; import secret; unit P {pub x:i32;};\npub P::func read($self)->i32 = provider::read!<P>();\nfunc main(){}";
+    let source = "import provider; import secret; unit P {pub x:i32;};\nimpl P { pub func read($self)->i32 = provider::read!<P>(); }\nfunc main(){}";
     let (_, out) = compile_files(
         source,
         &[
@@ -629,7 +669,7 @@ fn caller_imports_do_not_authorize_macro_body_names() {
     );
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
-        err.contains("Unknown function") && err.contains("main.mml:2:32"),
+        err.contains("Unknown function") && err.contains("main.mml:2:38"),
         "{err}"
     );
 }
@@ -640,8 +680,12 @@ fn nested_dump_accepts_display_from_binding_module() {
 import std::reflect;
 unit Point {pub x:i32;pub y:i32;};
 unit Line {pub start:Point;pub end:Point;};
-pub Point::func format($self)->std::String = std::reflect::format!<Point>();
-pub Line::func dump($self) = std::reflect::dump!<Line>();
+impl Point {
+    pub func format($self)->std::String = std::reflect::format!<Point>();
+}
+impl Line {
+    pub func dump($self) = std::reflect::dump!<Line>();
+}
 func main(){val line=Line{Point{5,56},Point{19,232}};line.dump();}
 "#;
     let (root, out) = compile(source);
@@ -672,7 +716,9 @@ import provider;
 using Number = i32;
 using Element = i64;
 unit Box<T> {pub item:T;};
-pub Box<Number>::func read($self,values:$[Number:2])->Number = provider::read!<Box<i32>>();
+impl Box<Number> {
+    pub func read($self,values:$[Number:2])->Number = provider::read!<Box<i32>>();
+}
 func main(){}
 "#;
     let files = [("provider.mml", provider)];
@@ -699,9 +745,13 @@ import std::reflect;
 using _ = std::String;
 export unit Point {pub x:i32;pub y:i32;}
 export unit Line {pub start:Point;pub end:Point;}
-api Point::func format($self) -> String = std::reflect::format!<Point>();
-api Point::func dump($self) = std::reflect::dump!<Point>();
-api Line::func dump($self) = std::reflect::dump!<Line>();
+impl Point {
+    api func format($self) -> String = std::reflect::format!<Point>();
+    api func dump($self) = std::reflect::dump!<Point>();
+}
+impl Line {
+    api func dump($self) = std::reflect::dump!<Line>();
+}
 "#;
     let (_, out) = compile_files(
         "import t; func main(){val p=t::Point{5,56};val line=t::Line{p,p};line.dump();}",

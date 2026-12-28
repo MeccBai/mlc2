@@ -8,8 +8,10 @@ fn an_overload_is_exported_with_its_unit() {
         "points",
         r#"
 export unit Point { pub x:i32; };
-#[operator(Add)]#
-pub Point::func add($self, other:$Point)->Point { return Point{self->x + other->x}; }
+impl Point {
+    #[operator(Add)]#
+    pub func add($self, other:$Point)->Point { return Point{self->x + other->x}; }
+}
 "#,
     );
     let exports = points.export(&mut package);
@@ -40,8 +42,10 @@ fn extension_modules_cannot_add_an_overload_to_a_foreign_unit() {
         r#"
 import points;
 using Point = points::Point;
-#[operator(Add)]#
-pub Point::func add($self, other:$Point)->Point { return Point{self->x + other->x}; }
+impl Point {
+    #[operator(Add)]#
+    pub func add($self, other:$Point)->Point { return Point{self->x + other->x}; }
+}
 "#,
     );
     package.set_imports(FileId::new(1), [FileId::new(4)]);

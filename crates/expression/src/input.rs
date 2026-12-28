@@ -233,6 +233,13 @@ impl<'a> Node<'a> {
             _ => None,
         }
     }
+    pub fn is_literal(&self) -> bool {
+        match self {
+            Self::Syntax(TempExpr::Literal { .. }) | Self::Bound(Expr::Literal { .. }, _) => true,
+            Self::Ready(k) => matches!(k.as_ref(), Kind::Literal { .. }),
+            _ => false,
+        }
+    }
     pub fn is_call(&self) -> bool {
         match self {
             Self::Syntax(TempExpr::Call { .. }) | Self::Bound(Expr::Call { .. }, _) => true,

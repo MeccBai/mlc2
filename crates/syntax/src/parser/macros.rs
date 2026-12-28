@@ -164,7 +164,7 @@ where
     } else {
         empty().to(None).boxed()
     };
-    interface_symbol_parser(owner)
+    interface_symbol_parser(false)
         .then_ignore(operator(Token::Assign))
         .then(
             path()
@@ -194,16 +194,10 @@ where
     let member = attributes()
         .then(visibility())
         .then(binding(false))
-        .try_map(|((attributes, visibility), mut binding), span| {
-            if binding.symbol.owner.is_some() {
-                return Err(Rich::custom(
-                    span,
-                    "a macro unit member takes its owner from the unit that applies it",
-                ));
-            }
+        .map_with(|((attributes, visibility), mut binding), extra| {
             binding.symbol.visibility = visibility;
             binding.symbol.attributes = attributes;
-            Ok((binding, span))
+            (binding, extra.span())
         });
     keyword(Token::Macro)
         .ignore_then(keyword(Token::Unit))

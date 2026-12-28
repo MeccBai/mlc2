@@ -19,7 +19,7 @@ where
 {
     let method = attributes()
         .then(visibility())
-        .then(interface_symbol_parser(false))
+        .then(interface_symbol_parser(true))
         .map(|((attributes, visibility), mut symbol)| {
             symbol.attributes = attributes;
             symbol.visibility = visibility;

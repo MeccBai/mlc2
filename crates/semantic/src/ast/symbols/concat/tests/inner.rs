@@ -8,7 +8,7 @@ fn inner_types_functions_and_interfaces_remain_in_their_defining_file() {
         &global,
         &mut package,
         "a",
-        "unit Private {}; enum State { Ready, }; func<T> helper(x:T) -> T { return x; } Private::func<T> method(x:T) -> T { return x; } export unit Public {};",
+        "unit Private {}; enum State { Ready, }; func<T> helper(x:T) -> T { return x; } impl Private { func<T> method(x:T) -> T { return x; } } export unit Public {};",
     );
     let (b, _) = unit(&global, &mut package, "b", "unit Other {};");
     for name in ["a::Private", "a::State", "a::helper", "a::Private::method"] {

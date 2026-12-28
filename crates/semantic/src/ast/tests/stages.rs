@@ -79,7 +79,9 @@ fn bind_generic_functions_and_methods_once_before_instance_analysis() {
         7,
         "unit",
         "unit Holder<T> { pub item:T; }
-         pub Holder<T>::func pick($self, x:T)->T { return x; }
+         impl Holder<T> {
+             pub func pick($self, x:T)->T { return x; }
+         }
          func<T> choose(flag:bool, a:T, b:T)->T { if flag {return a;} return b; }
          func<T> local(x:T)->T { val y = x; return y; }
          func entry()->i32 {

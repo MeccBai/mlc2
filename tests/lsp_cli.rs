@@ -648,7 +648,7 @@ fn semantic_tokens_distinguish_declarations_parameters_and_using_aliases() {
 fn implicit_self_receivers_are_parameters_at_declarations_and_references() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");
-    let text = "export unit Point{pub x:i32;};api Point::func sq($mut self)->i32{return self->x*self->x;}api Point::func get($self)->i32{return self->x;}api Point::func<T> templated($mut self,value:T)->i32{return self->x;}func main(){}";
+    let text = "export unit Point{pub x:i32;};impl Point { api func sq($mut self)->i32{return self->x*self->x;} api func get($self)->i32{return self->x;} api func<T> templated($mut self,value:T)->i32{return self->x;} }func main(){}";
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
     let mut client = Client::new();
@@ -715,7 +715,7 @@ fn missing_import_diagnostics_hide_windows_extended_path_prefixes() {
 fn reflection_macro_binding_indexes_signature_without_expanding_body() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");
-    let text = "import std::fmt; import std::meta; unit Point{pub x:i32;}; macro<T> func impl_read!($self)->i32{static for member in std::meta::members_of<T>(){std::meta::assert(std::meta::require_check(member.type, std::fmt::Display));self->std::meta::replace(member.name);}return 0;} pub Point::func read($self)->i32=impl_read!<Point>(); func main()->i32{var p=Point{1};return p.read();}";
+    let text = "import std::fmt; import std::meta; unit Point{pub x:i32;}; macro<T> func impl_read!($self)->i32{static for member in std::meta::members_of<T>(){std::meta::assert(std::meta::require_check(member.type, std::fmt::Display));self->std::meta::replace(member.name);}return 0;} impl Point { pub func read($self)->i32=impl_read!<Point>(); } func main()->i32{var p=Point{1};return p.read();}";
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
     let mut client = Client::new();
@@ -1153,7 +1153,7 @@ fn edits_track_saved_results_without_parsing_partial_code() {
 fn macro_failures_preserve_unrelated_semantics() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");
-    let text = "unit P {pub x:i32;};\npub P::func foo($self)=missing!<P>();\nfunc main()->i32 {\n    broken!();\n    val answer=42;\n    return answer;\n}";
+    let text = "unit P {pub x:i32;};\nimpl P { pub func foo($self)=missing!<P>(); }\nfunc main()->i32 {\n    broken!();\n    val answer=42;\n    return answer;\n}";
     fs::write(&path, text).unwrap();
     let doc = json!({"uri":uri(&path)});
     let mut client = Client::new();
@@ -1184,7 +1184,7 @@ fn macro_failures_preserve_unrelated_semantics() {
 fn reflected_return_alias_preserves_method_in_index() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");
-    let text = "import std; import std::reflect; using _ = std::String; unit P {pub x:i32;}; pub P::func format($self)->String=std::reflect::format!<P>(); func main(){val p=P{1};val result=p.format();}";
+    let text = "import std; import std::reflect; using _ = std::String; unit P {pub x:i32;}; impl P { pub func format($self)->String=std::reflect::format!<P>(); } func main(){val p=P{1};val result=p.format();}";
     fs::write(&path, text).unwrap();
     let mut client = Client::new();
     let hover = client.request(
@@ -1318,7 +1318,7 @@ func main()->i32 {
     return read(select(@x,@y,true)) + $pick(@x,@y);
 }
 unit View{pub n:i32;}
-pub View::func get('7 $self,n:'9 $i32)->'7 $i32{return @self->n;}"#;
+impl View { pub func get('7 $self,n:'9 $i32)->'7 $i32{return @self->n;} }"#;
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
     let mut client = Client::new();

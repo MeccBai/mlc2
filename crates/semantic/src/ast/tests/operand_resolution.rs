@@ -102,7 +102,7 @@ fn global_initialization_rejects_transitive_reads_and_indirect_calls() {
         "global val state=1;func<T> f(v:T)->i32{return state;}global val x=f<i32>(1);",
     );
     invalid_semantics(
-        "global val state=1;unit U{};pub U::func read($self)->i32{return state;}func start()->i32{val u=U{};return u.read();}global val x=start();",
+        "global val state=1;unit U{};impl U { pub func read($self)->i32{return state;} }func start()->i32{val u=U{};return u.read();}global val x=start();",
     );
     let resource = "resource Handle:i32{null=-1;deconstruct=release(self);}global val state=1;func release(n:i32)->i32{return state;}func start()->i32{var h:res<Handle> = 2;return 0;}";
     valid(resource);
@@ -270,7 +270,7 @@ fn ordinary_call_never_falls_back_to_the_same_named_generic() {
 #[test]
 fn method_call_prepends_a_typed_receiver() {
     let ast = valid(
-        "unit Point{};pub Point::func get($self,index:i32)->i32{return index;}func main(){var point=Point{};var value=point.get(0);}",
+        "unit Point{};impl Point { pub func get($self,index:i32)->i32{return index;} }func main(){var point=Point{};var value=point.get(0);}",
     );
     let OperandSource::Call {
         callee: Callee::Interface(index),
@@ -368,7 +368,7 @@ fn private_members_are_accessible_through_self_only() {
             for receiver in ["self", "other"] {
                 for (operator, indirect) in [(".", false), ("->", true)] {
                     let source = format!(
-                        "unit Owner{{{public}field:i32;}};{public}Owner::func method($self)->i32{{return 1;}} pub Owner::func verify($self,other:Owner)->i32{{return {receiver}{operator}{member};}}func main(){{}}",
+                        "unit Owner{{{public}field:i32;}};impl Owner {{ {public}func method($self)->i32{{return 1;}} pub func verify($self,other:Owner)->i32{{return {receiver}{operator}{member};}} }}func main(){{}}",
                     );
                     let accepted = if receiver == "self" {
                         indirect

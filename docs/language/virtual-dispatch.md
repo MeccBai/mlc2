@@ -10,8 +10,10 @@ generic Able(U, T) = interface U {
     func set($mut self, n: T);
 };
 unit A { pub x: i32; };
-pub A::func get($self) -> i32 { return self->x; }
-pub A::func set($mut self, n: i32) { self->x = n; }
+impl A {
+    pub func get($self) -> i32 { return self->x; }
+    pub func set($mut self, n: i32) { self->x = n; }
+}
 
 global const Ables = std::meta::VTable(Able<i32>, A);
 

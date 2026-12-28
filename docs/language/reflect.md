@@ -11,11 +11,15 @@ import std;
 import std::reflect;
 
 export enum Mode(i32) { Start(1), Done(9) };
-api Mode::func format($self) -> std::String = std::reflect::format_enum!<Mode>();
-api Mode::func dump($self) = std::reflect::dump_enum!<Mode>();
+impl Mode {
+    api func format($self) -> std::String = std::reflect::format_enum!<Mode>();
+    api func dump($self) = std::reflect::dump_enum!<Mode>();
+}
 
 export unit Task { pub mode:Mode; }
-api Task::func format($self) -> std::String = std::reflect::format!<Task>();
+impl Task {
+    api func format($self) -> std::String = std::reflect::format!<Task>();
+}
 
 func main() -> i32 {
     std::println!("{}", Mode::Done);

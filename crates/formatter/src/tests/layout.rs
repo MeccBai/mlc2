@@ -109,11 +109,11 @@ fn comments_and_nested_generic_closers_stay_stable() {
 #[test]
 fn associated_calls_and_owner_type_arguments_use_list_layout() {
     let output = stable(
-        "Owner<FirstLongConcreteTypeName,SecondLongConcreteTypeName>::func make(){} func main(){Owner<i32,bool>::make(first_argument_extended_x,second_argument_extended_x);}",
+        "impl Owner<FirstLongConcreteTypeName,SecondLongConcreteTypeName> { func make(){} } func main(){Owner<i32,bool>::make(first_argument_extended_x,second_argument_extended_x);}",
     );
     assert!(
         output.contains(
-            "Owner<\n    FirstLongConcreteTypeName,\n    SecondLongConcreteTypeName\n>::func make()"
+            "Owner<\n    FirstLongConcreteTypeName,\n    SecondLongConcreteTypeName\n> {\n    func make()"
         ),
         "{output}"
     );
@@ -243,15 +243,16 @@ fn generic_macro_packs() {
 #[test]
 fn documented_generic_method_owner_is_tight() {
     let output = stable(
-        r#"doc {
+        r#"impl Vec < T > { doc {
     summary: "Get the current element count.",
     returns: "The number of elements.",
 }
-api Vec < T >::func len($self) -> u64 {
+api func len($self) -> u64 {
     return self -> length;
-}"#,
+} }"#,
     );
-    assert!(output.contains("api Vec<T>::func len($self)"), "{output}");
+    assert!(output.starts_with("impl Vec<T> {\n    doc {"), "{output}");
+    assert!(output.contains("api func len($self)"), "{output}");
 }
 
 #[test]

@@ -15,16 +15,18 @@ unit Cursor {
     pending: bool;
 };
 
-Cursor::func new(value: '$u64) -> 'Cursor {
-    return Cursor {value, true};
-}
+impl Cursor {
+    func new(value: '$u64) -> 'Cursor {
+        return Cursor {value, true};
+    }
 
-pub Cursor::func has_next($self) -> bool { return self->pending; }
-pub Cursor::func to_next($mut self) { self->pending = false; }
-pub Cursor::func get_value($mut self) -> u64 {
-    if !self->pending { std::builtin::abort(); }
-    self->pending = false;
-    return $(self->value);
+    pub func has_next($self) -> bool { return self->pending; }
+    pub func to_next($mut self) { self->pending = false; }
+    pub func get_value($mut self) -> u64 {
+        if !self->pending { std::builtin::abort(); }
+        self->pending = false;
+        return $(self->value);
+    }
 }
 
 func<T, I: std::collection::iter::IterValue<T>> first(var iter: 'I) -> 'T {

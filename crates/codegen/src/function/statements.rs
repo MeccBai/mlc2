@@ -76,12 +76,19 @@ impl FunctionGenerator<'_> {
                 }
             }
             Stmt::Evaluate(expression) => {
-                // A discarded call still owns its result, even without a binding.
-                use mlc_semantic::ast::linear::ExprResult;
-                if let ExprResult::TypedValue(result) = self.expressions.result(*expression)
-                    && result.ty.has_res(self.package)
-                {
-                    let ty = result.ty;
+                // An aggregate literal owns its slot. A projected place belongs
+                // to its base and must never be dropped independently.
+                use mlc_semantic::ast::linear::{ExprInst, ExprResult};
+                let owner = match self.expressions.result(*expression) {
+                    ExprResult::TypedValue(result) => Some(result.ty),
+                    ExprResult::TypedPlace(_) => self
+                        .expressions
+                        .instructions(*expression)
+                        .last()
+                        .and_then(ExprInst::aggregate_owner),
+                    _ => None,
+                };
+                if let Some(ty) = owner.filter(|ty| ty.has_res(self.package)) {
                     let slot = self.storage_aligned(
                         IrGenerator::type_lowering(ty, self.package),
                         Some(ty.align(self.package)),

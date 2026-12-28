@@ -20,6 +20,7 @@ fn starts_declaration(token: &TokenPack) -> bool {
                     | ResourcePolicy
                     | Generic
                     | Enum
+                    | Impl
                     | Unit
                     | Union
                     | Constant
@@ -90,7 +91,7 @@ mod tests {
             r#"doc { summary: "hello" } #[os(windows)]# export func f(){}"#,
             "export const func g(n:i32)->i32 check n>0 override {} {return n;}",
             "macro func h!() check true override {} {}",
-            "Point::func get(self)->i32 {return self->x;}",
+            "impl Point { func get(self)->i32 {return self->x;} }",
             "enum E { A, B }",
             "unit F;",
         ];

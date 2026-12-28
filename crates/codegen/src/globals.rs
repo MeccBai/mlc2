@@ -65,12 +65,18 @@ impl IrGenerator {
             }
         }
     }
-    pub(super) fn declare_globals(
+    pub(super) fn declare_body_dependencies(
         &mut self,
         body: &mlc_semantic::ast::linear::LinearBody,
         package: &PackageSymbolTable,
     ) {
         let mut visited = HashSet::new();
+        // Inline aggregates may have no local binding or ABI signature.
+        for inst in body.instruction_stream() {
+            if let Some(owner) = inst.aggregate_owner() {
+                self.ensure_type(owner, package, &mut visited);
+            }
+        }
         body.visit_globals(|id| {
             let key = format!("global::{}", id.name);
             if self.remember_symbol(key.clone()) {
@@ -193,7 +199,7 @@ impl IrGenerator {
             if initializers.body.statements().is_empty() {
                 return;
             }
-            generator.declare_globals(&initializers.body, package);
+            generator.declare_body_dependencies(&initializers.body, package);
             let generated = FunctionGenerator::globals(file, package, &generator.strings);
             generator.add_resources(&generated.resources, &generated.intrinsics, package);
             for call in &generated.calls {

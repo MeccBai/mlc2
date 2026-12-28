@@ -793,16 +793,18 @@ export func<F: Callable, T: std::meta::Types> lambda(
     return Lambda::new(f, cap);
 }
 
-Lambda<F, C>::func new(f: 'F, cap: 'C) -> 'Lambda<F, C> {
-    return Lambda { f, cap };
-}
+impl Lambda<F, C> {
+    func new(f: 'F, cap: 'C) -> 'Lambda<F, C> {
+        return Lambda { f, cap };
+    }
 
-#[operator(Call)]#
-api Lambda<F, C>::func<F: Callable> call(
-    $self,
-    args: std::meta::Args
-) -> std::meta::return_of<F> {
-    return self->f(std::meta::Args(self->cap), args);
+    #[operator(Call)]#
+    api func<F: Callable> call(
+        $self,
+        args: std::meta::Args
+    ) -> std::meta::return_of<F> {
+        return self->f(std::meta::Args(self->cap), args);
+    }
 }`,
             ],
         ];

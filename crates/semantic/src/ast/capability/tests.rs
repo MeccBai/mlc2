@@ -29,7 +29,7 @@ fn disjunction_preserves_only_shared_signatures_and_tries_alternatives() {
         "generic A(T) = interface T { func get($self)->i32; func extra($self); };
         generic B(U) = interface U {func get($self)->i32;};
         generic C(X) = A(X) || B(X);
-        unit Item {} pub Item::func get($self)->i32 {return 7;}
+        unit Item {} impl Item { pub func get($self)->i32 {return 7;} }
         func<T:C> verify(x:T){}
         func main(){verify(Item{});}",
         true,
@@ -85,8 +85,10 @@ fn local_types_must_match_every_occurrence_and_its_bound() {
                 "import std::meta;
         generic Number(T) = std::meta::is_integer(T) || std::meta::is_float(T);
         generic Pair(T) = interface<R:Number> T {{func get($self)->R; func set($mut self,v:R);}};
-        unit A {{}} pub A::func get($self)->{output}{{return {value};}}
-        pub A::func set($mut self,v:{input}){{}}
+        unit A {{}} impl A {{ pub func get($self)->{output}{{return {value};}} }}
+        impl A {{
+            pub func set($mut self,v:{input}){{}}
+        }}
         func<T:Pair> verify(x:T){{}} func main(){{verify(A{{}});}}"
             ),
             ok,
@@ -135,7 +137,7 @@ fn interface_source_contract_is_directional() {
         analyze(
             &format!(
                 "generic Get(T)=interface T {{func get($self,a:'$i32,b:$i32)->'$i32;}};
-        unit A {{}} pub A::func get($self,a:{a}$i32,b:{b}$i32)->'$i32 {{return {source};}}
+        unit A {{}} impl A {{ pub func get($self,a:{a}$i32,b:{b}$i32)->'$i32 {{return {source};}} }}
         func<T:Get> verify(){{}} func main(){{verify<A>();}}"
             ),
             ok,

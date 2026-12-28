@@ -32,13 +32,15 @@ export func<I:Lazy<T>, F:CallableMut<std::meta::return_of<F, T>, T>, T> map(sour
     return Map<I, F, T>::new(source, callback);
 }
 
-Map<I, F, T>::func new(source: I, callback: F) -> Map<I, F, T> {
-    return Map<I, F, T>{source, callback};
-}
+impl Map<I, F, T> {
+    func new(source: I, callback: F) -> Map<I, F, T> {
+        return Map<I, F, T>{source, callback};
+    }
 
-api Map<I, F, T>::func<I:Lazy<T>, F:CallableMut<std::meta::return_of<F, T>, T>> next($mut 'self) -> 'Option<std::meta::return_of<F, T>> {
-    val item = self->source.next()?;
-    return (self->callback)(item);
+    api func<I:Lazy<T>, F:CallableMut<std::meta::return_of<F, T>, T>> next($mut 'self) -> 'Option<std::meta::return_of<F, T>> {
+        val item = self->source.next()?;
+        return (self->callback)(item);
+    }
 }
 
 export unit Filter<I, F, T> {
@@ -54,15 +56,17 @@ export func<I:Lazy<T>, F:CallableMut<bool, $T>, T> filter(source: I, predicate: 
     return Filter<I, F, T>::new(source, predicate);
 }
 
-Filter<I, F, T>::func new(source: I, predicate: F) -> Filter<I, F, T> {
-    return Filter<I, F, T>{source, predicate};
-}
+impl Filter<I, F, T> {
+    func new(source: I, predicate: F) -> Filter<I, F, T> {
+        return Filter<I, F, T>{source, predicate};
+    }
 
-api Filter<I, F, T>::func<I:Lazy<T>, F:CallableMut<bool, $T>> next($mut 'self) -> 'Option<T> {
-    while true {
-        val item = self->source.next()?;
-        if (self->predicate)(@item) {
-            return item;
+    api func<I:Lazy<T>, F:CallableMut<bool, $T>> next($mut 'self) -> 'Option<T> {
+        while true {
+            val item = self->source.next()?;
+            if (self->predicate)(@item) {
+                return item;
+            }
         }
     }
 }
@@ -80,16 +84,18 @@ export func<I:Lazy<T>, T> skip(source: I, count: u64) -> Skip<I, T> {
     return Skip<I, T>::new(source, count);
 }
 
-Skip<I, T>::func new(source: I, count: u64) -> Skip<I, T> {
-    return Skip<I, T>{source, count};
-}
-
-api Skip<I, T>::func<I:Lazy<T>> next($mut 'self) -> 'Option<T> {
-    while self->remaining > 0 {
-        self->source.next()?;
-        self->remaining -= 1;
+impl Skip<I, T> {
+    func new(source: I, count: u64) -> Skip<I, T> {
+        return Skip<I, T>{source, count};
     }
-    return self->source.next();
+
+    api func<I:Lazy<T>> next($mut 'self) -> 'Option<T> {
+        while self->remaining > 0 {
+            self->source.next()?;
+            self->remaining -= 1;
+        }
+        return self->source.next();
+    }
 }
 
 export unit First<I, T> {
@@ -105,16 +111,18 @@ export func<I:Lazy<T>, T> first(source: I, count: u64) -> First<I, T> {
     return First<I, T>::new(source, count);
 }
 
-First<I, T>::func new(source: I, count: u64) -> First<I, T> {
-    return First<I, T>{source, count};
-}
-
-api First<I, T>::func<I:Lazy<T>> next($mut 'self) -> 'Option<T> {
-    if self->remaining == 0 {
-        return None{};
+impl First<I, T> {
+    func new(source: I, count: u64) -> First<I, T> {
+        return First<I, T>{source, count};
     }
-    self->remaining -= 1;
-    return self->source.next();
+
+    api func<I:Lazy<T>> next($mut 'self) -> 'Option<T> {
+        if self->remaining == 0 {
+            return None{};
+        }
+        self->remaining -= 1;
+        return self->source.next();
+    }
 }
 
 generic Source(I) = interface I { using R = I::Item; } && Lazy(I, R);
@@ -138,26 +146,30 @@ export macro func group!(args: std::meta::Args) -> Group<args.types>
     return Group::new(std::meta::Tuple(args));
 }
 
-Group<I>::func<I:Sources> new(sources: Tuple<I>) -> Group<I> {
-    return Group<I>{sources, false};
+impl Group<I> {
+    func<I:Sources> new(sources: Tuple<I>) -> Group<I> {
+        return Group<I>{sources, false};
+    }
 }
 
 func<I:Lazy<T>, T> pull(source: $mut 'I) -> 'Option<T> {
     return source->next();
 }
 
-api Group<I>::func<I:Sources> next($mut 'self) -> 'Option<Tuple<I::Item>> {
-    if self->done {
-        return None{};
-    }
-    self->done = true;
-    val row = Tuple<I::Item>{
-        static for field in std::meta::members_of<Tuple<I>>() {
-            pull(@mut self->sources.std::meta::replace(field.name))?
+impl Group<I> {
+    api func<I:Sources> next($mut 'self) -> 'Option<Tuple<I::Item>> {
+        if self->done {
+            return None{};
         }
-    };
-    self->done = false;
-    return row;
+        self->done = true;
+        val row = Tuple<I::Item>{
+            static for field in std::meta::members_of<Tuple<I>>() {
+                pull(@mut self->sources.std::meta::replace(field.name))?
+            }
+        };
+        self->done = false;
+        return row;
+    }
 }
 
 export unit Zip<I, J, A, B> {
@@ -174,17 +186,19 @@ export func<I:Lazy<A>, J:Lazy<B>, A, B> zip(left: I, right: J) -> Zip<I, J, A, B
     return Zip<I, J, A, B>::new(left, right);
 }
 
-Zip<I, J, A, B>::func new(left: I, right: J) -> Zip<I, J, A, B> {
-    return Zip<I, J, A, B>{left, right, false};
-}
-
-api Zip<I, J, A, B>::func<I:Lazy<A>, J:Lazy<B>> next($mut 'self) -> 'Option<Tuple<A, B>> {
-    if self->done {
-        return None{};
+impl Zip<I, J, A, B> {
+    func new(left: I, right: J) -> Zip<I, J, A, B> {
+        return Zip<I, J, A, B>{left, right, false};
     }
-    self->done = true;
-    val a = self->left.next()?;
-    val b = self->right.next()?;
-    self->done = false;
-    return Tuple<A, B>{a, b};
+
+    api func<I:Lazy<A>, J:Lazy<B>> next($mut 'self) -> 'Option<Tuple<A, B>> {
+        if self->done {
+            return None{};
+        }
+        self->done = true;
+        val a = self->left.next()?;
+        val b = self->right.next()?;
+        self->done = false;
+        return Tuple<A, B>{a, b};
+    }
 }

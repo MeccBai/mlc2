@@ -57,8 +57,10 @@ func first(t:Tuple<i32,str>)->i32 {return t._0;}
 func nothing(n:$mut i32)->Tuple<> { $n+=1; return std::tuple!(); }
 func add(x:i32,y:i32)->i32{return x+y;}
 unit Sum {}
-#[operator(Call)]#
-pub Sum::func combine($self,x:i32,y:i32)->i32{return x+y;}
+impl Sum {
+    #[operator(Call)]#
+    pub func combine($self,x:i32,y:i32)->i32{return x+y;}
+}
 func make(n:$mut i32)->Tuple<i32,i32>{
     $n+=1;
     return std::tuple!(3,4);

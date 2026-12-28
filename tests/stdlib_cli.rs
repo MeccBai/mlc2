@@ -227,10 +227,12 @@ func main()->i32 {
 import std;
 import std::pipe;
 export unit Counter {pub n:u64;}
-#[operator(CallMut)]#
-api Counter::func apply($mut self,x:u64)->u64 {
-    self->n+=1;
-    return self->n+x;
+impl Counter {
+    #[operator(CallMut)]#
+    api func apply($mut self,x:u64)->u64 {
+        self->n+=1;
+        return self->n+x;
+    }
 }
 func main()->i32 {
     val it=std::range(0,10) | std::pipe::map(Counter{0}) | std::pipe::first(3) | std::Vec::from_iter;
@@ -270,10 +272,12 @@ func main()->i32 {
 import std;
 import std::pipe;
 export unit Countdown {pub n:i32;}
-api Countdown::func next($mut self)->std::Option<i32>{
- if self->n==0 {return std::Option{std::None{}};}
- self->n-=1;
- return std::Option{self->n};
+impl Countdown {
+    api func next($mut self)->std::Option<i32>{
+     if self->n==0 {return std::Option{std::None{}};}
+     self->n-=1;
+     return std::Option{self->n};
+    }
 }
 func main()->i32 {
  val a=Countdown{5} | std::pipe::first(2) | std::Vec::from_iter;
@@ -463,10 +467,12 @@ fn iterator_loops_support_values_references_mutation_and_range_edges() {
     let source = r#"
 import std;
 unit Cursor { pub slot:$mut u64; pub more:bool; };
-pub Cursor::func has_next($self) -> bool { return self->more; }
-pub Cursor::func to_next($mut self) { self->more = false; }
-pub Cursor::func get_ref($self) -> $u64 { return self->slot; }
-pub Cursor::func get_mut($mut self) -> $mut u64 { return self->slot; }
+impl Cursor {
+    pub func has_next($self) -> bool { return self->more; }
+    pub func to_next($mut self) { self->more = false; }
+    pub func get_ref($self) -> $u64 { return self->slot; }
+    pub func get_mut($mut self) -> $mut u64 { return self->slot; }
+}
 func main() -> i32 {
     var total:u64 = 0;
     var range:std::RangeIter = std::range(cast<u64>(0), cast<u64>(4));
@@ -494,14 +500,14 @@ func main() -> i32 {
     assert!(!invalid.status.success());
     assert!(String::from_utf8_lossy(&invalid.stderr).contains("for requires IterMut<T>"));
     for replacement in [
-        "pub Cursor::func get_mut($self) -> $mut u64 { return self->slot; }",
-        "pub Cursor::func get_mut($mut self) -> $u64 { return self->slot; }",
+        "pub func get_mut($self) -> $mut u64 { return self->slot; }",
+        "pub func get_mut($mut self) -> $u64 { return self->slot; }",
         "",
     ] {
         let invalid = source
             .replace("get_ref($self) -> $u64", "get_ref($self) -> $mut u64")
             .replace(
-                "pub Cursor::func get_mut($mut self) -> $mut u64 { return self->slot; }",
+                "pub func get_mut($mut self) -> $mut u64 { return self->slot; }",
                 replacement,
             );
         let (_, result) = compile(&invalid, false);
@@ -536,23 +542,25 @@ fn iterator_constraints_each_accept_the_minimal_protocol() {
         ("Iter", ""),
         (
             "IterValue<i32>",
-            "pub Cursor::func get_value($mut self) -> i32 { return self->item; }",
+            "impl Cursor { pub func get_value($mut self) -> i32 { return self->item; } }",
         ),
         (
             "IterRef<i32>",
-            "pub Cursor::func get_ref($self) -> $i32 { return @self->item; }",
+            "impl Cursor { pub func get_ref($self) -> $i32 { return @self->item; } }",
         ),
         (
             "IterMut<i32>",
-            "pub Cursor::func get_mut($mut self) -> $mut i32 { return @mut self->item; }",
+            "impl Cursor { pub func get_mut($mut self) -> $mut i32 { return @mut self->item; } }",
         ),
     ] {
         let source = format!(
             r#"
 import std::collection;
 unit Cursor {{ pub item:i32; }};
-pub Cursor::func has_next($self) -> bool {{ return true; }}
-pub Cursor::func to_next($mut self) {{ self->item = self->item + 1; }}
+impl Cursor {{
+    pub func has_next($self) -> bool {{ return true; }}
+    pub func to_next($mut self) {{ self->item = self->item + 1; }}
+}}
 {method}
 func<I: std::collection::iter::{bound}> ready(value:I) -> bool {{ return value.has_next(); }}
 func main() -> i32 {{ if (ready<Cursor>(Cursor{{0}})) {{ return 0; }} return 1; }}
@@ -571,13 +579,17 @@ generic Integer(T) = std::meta::is_integer(T);
 generic Item(S, T) = Integer(T) && interface S { func get($self) -> T; };
 generic Wrapped(S, I, T) = Item(I, T) && interface S { func inner($self) -> I; };
 unit Counter { pub current:i32; };
-pub Counter::func has_next($self) -> bool { return true; }
-pub Counter::func to_next($mut self) { self->current = self->current + 1; }
-pub Counter::func get_ref($self) -> $i32 { return @self->current; }
-pub Counter::func get_value('$mut self) -> 'i32 { return self->current; }
-pub Counter::func get($self) -> i32 { return self->current; }
+impl Counter {
+    pub func has_next($self) -> bool { return true; }
+    pub func to_next($mut self) { self->current = self->current + 1; }
+    pub func get_ref($self) -> $i32 { return @self->current; }
+    pub func get_value('$mut self) -> 'i32 { return self->current; }
+    pub func get($self) -> i32 { return self->current; }
+}
 unit Outer { pub counter: Counter; };
-pub Outer::func inner($self) -> Counter { return self->counter; }
+impl Outer {
+    pub func inner($self) -> Counter { return self->counter; }
+}
 func<T, I: std::collection::iter::IterValue<T>> read(var value:I) -> T { return value.get_value(); }
 func<O: Wrapped<Counter, i32>> valid(value:O) -> i32 { var counter = value.inner(); return counter.get(); }
 func main() -> i32 { return read<i32, Counter>(Counter{42}) + valid<Outer>(Outer{Counter{1}}) - 43; }
@@ -688,7 +700,7 @@ fn standard_library_modules_run_together() {
                 .filter_map(|line| line.strip_prefix("drop "))
                 .collect();
             drops.sort_unstable();
-            assert_eq!(drops, ["1", "10", "2", "3", "4", "5", "6", "7", "8", "9"], "{out}");
+            assert_eq!(drops, ["1", "10", "11", "2", "3", "4", "5", "6", "7", "8", "9"], "{out}");
         }
         if name == "reflect" {
             assert!(out.ends_with("[7, 42]\n[5: 6] Mode(9)\nMode(1)[]"), "{out}");
@@ -737,7 +749,9 @@ import std::base;
 import std::fmt;
 using format=std::format;
 export unit Point{pub x:i32;};
-api Point::func format($self)->std::String{return format!("Point({})",self->x);}
+impl Point {
+    api func format($self)->std::String{return format!("Point({})",self->x);}
+}
 func main()->i32{
     var s:std::String=std::String::from("hello");
     s.append(" world");
@@ -771,7 +785,9 @@ import c_std::io;
 using format=std::format;
 func next(p:$mut i32)->i32{$p=$p+1;return $p;}
 export unit Point{pub x:i32;};
-api Point::func format($self)->std::String{return format!("Point({})",self->x);}
+impl Point {
+    api func format($self)->std::String{return format!("Point({})",self->x);}
+}
 #[unsafe]# func main()->i32{
     var calls=0;
     var empty=std::String::new();
@@ -1172,10 +1188,12 @@ fn runtime_safety_reports_reason_without_location() {
 fn owned_receivers_and_result_payloads() {
     for source in [
         r#"unit Point { pub x:i32; };
-pub Point::func read($self)->i32 {return self->x;}
-pub Point::func inc($mut self){self->x+=1;}
-pub Point::func get(self)->i32{return self.x;}
-pub Point::func bumped(mut self)->Point{self.x+=10;return self;}
+impl Point {
+    pub func read($self)->i32 {return self->x;}
+    pub func inc($mut self){self->x+=1;}
+    pub func get(self)->i32{return self.x;}
+    pub func bumped(mut self)->Point{self.x+=10;return self;}
+}
 func main()->i32{var a=Point{1};a.inc();val b=a.bumped(); return b.get()+a.read()-14;}"#,
         r#"import std;
 func make()->std::Result<std::String,i32>{return std::Result{std::String::from("moved")};}
@@ -1512,8 +1530,10 @@ fn standard_pack_macros() {
         r#"
 import std;
 export unit Amount { pub n:i32; };
-#[operator(Add)]#
-api Amount::func plus($self, other:$Amount)->Amount {return Amount{self->n+other->n};}
+impl Amount {
+    #[operator(Add)]#
+    api func plus($self, other:$Amount)->Amount {return Amount{self->n+other->n};}
+}
 func<T:std::Arithmetic> double(x:T)->T {return x+x;}
 func main()->i32 {
     var a = std::vec!(3, 5, 7);
@@ -1575,8 +1595,10 @@ fn operator_constraint_dispatches_in_homogeneous_pack() {
 import std::meta;
 generic Addable(T) = interface T { #[operator(Add)]# func add($self, other:$T)->T; };
 unit Amount { pub n:i32; };
-#[operator(Add)]#
-pub Amount::func plus($self, other:$Amount)->Amount {return Amount{self->n+other->n};}
+impl Amount {
+    #[operator(Add)]#
+    pub func plus($self, other:$Amount)->Amount {return Amount{self->n+other->n};}
+}
 macro func<T:Addable> sum!(initial:T, values:std::meta::Pack<T>)->T {
     var total=initial;
     static for value in values {total=total+value;}
@@ -1621,7 +1643,9 @@ fn size_is_available_as_field_and_method() {
         r#"
 unit Packet {pub size:i32;};
 unit Container {pub count:i32;};
-pub Container::func size($self)->i32{return self->count;}
+impl Container {
+    pub func size($self)->i32{return self->count;}
+}
 func main()->i32 {
     val p=Packet{7};
     val c=Container{7};
@@ -1678,9 +1702,11 @@ fn hash_map_result_does_not_borrow_the_lookup_key() {
         r#"
 import std;
 export unit Key {pub id:$i32;}
-api Key::func hash($self)->u64{return 7;}
-#[operator(Eq)]#
-api Key::func equals($self,other:$Key)->bool{return $(self->id)==$(other->id);}
+impl Key {
+    api func hash($self)->u64{return 7;}
+    #[operator(Eq)]#
+    api func equals($self,other:$Key)->bool{return $(self->id)==$(other->id);}
+}
 func main()->i32{
     val stored=1;
     var query=1;
@@ -1706,10 +1732,14 @@ fn hash_map_collision_and_growth() {
     let source = r#"
 import std;
 export unit Key { pub id:i32; };
-api Key::func hash($self)->u64 {return 7;}
+impl Key {
+    api func hash($self)->u64 {return 7;}
+}
 func<K:std::Hashable> fingerprint(key:K)->u64 {return key.hash();}
-#[operator(Eq)]#
-api Key::func equals($self,other:$Key)->bool {return self->id==other->id;}
+impl Key {
+    #[operator(Eq)]#
+    api func equals($self,other:$Key)->bool {return self->id==other->id;}
+}
 func read(item:std::Option<$i32>)->i32 {
     match (p = @item) {
         $i32 => {return $$p;},
@@ -1751,9 +1781,9 @@ func main()->i32 {
 #[test]
 fn hash_map_rejects_keys_missing_equality_or_hash() {
     for (method, missing) in [
-        ("api Key::func hash($self)->u64{return 1;}", "operator<Eq>"),
+        ("impl Key { api func hash($self)->u64{return 1;} }", "operator<Eq>"),
         (
-            "#[operator(Eq)]# api Key::func equals($self, other:$Key)->bool{return true;}",
+            "impl Key { #[operator(Eq)]# api func equals($self, other:$Key)->bool{return true;} }",
             "hash",
         ),
     ] {
@@ -1944,7 +1974,9 @@ fn infer_associated_owner_through_using() {
         r#"import std;
 export using Handle = std::Rc;
 export unit<T> Boxed { pub item:T; };
-export Boxed<T>::func make(x:T)->Boxed<T> { return Boxed{x}; }
+impl Boxed<T> {
+    export func make(x:T)->Boxed<T> { return Boxed{x}; }
+}
 export using Container = Boxed;
 // main.mml
 import provider;

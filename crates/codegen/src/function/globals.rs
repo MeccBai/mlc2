@@ -32,6 +32,7 @@ impl<'a> FunctionGenerator<'a> {
             };
             let target = generator.expression(target);
             generator.store_range(value, &target, false);
+            generator.finish_temporaries();
         }
         generator.exit(
             ExitKind::Return,

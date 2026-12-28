@@ -36,8 +36,10 @@ fn atomic_method_names_do_not_override_user_implementations() {
         r#"
         export enum Order { Relaxed };
         #[atomic]# export unit<T> AtomicNumeric { value:T; };
-        api AtomicNumeric<T>::func new(v:T)->AtomicNumeric<T>{return AtomicNumeric<T>{v};}
-        api AtomicNumeric<T>::func load($self,order:Order)->T{return cast<T>(42);}
+        impl AtomicNumeric<T> {
+            api func new(v:T)->AtomicNumeric<T>{return AtomicNumeric<T>{v};}
+            api func load($self,order:Order)->T{return cast<T>(42);}
+        }
     "#,
     )
     .unwrap();
@@ -68,9 +70,11 @@ fn user_methods_specialize_on_constant_arguments() {
         r#"
         enum Mode { First, Second };
         unit Example {};
-        pub Example::func<const mode:Mode> pick($self)->i32 {
-            if (mode.value()==Mode::First.value()) {return 7;}
-            return 9;
+        impl Example {
+            pub func<const mode:Mode> pick($self)->i32 {
+                if (mode.value()==Mode::First.value()) {return 7;}
+                return 9;
+            }
         }
         func main()->i32 {
             val x=Example{};
@@ -89,7 +93,9 @@ fn atomic_intrinsics_work_without_the_wrapper() {
         import std::atomic::intrinsics;
         using Order = std::atomic::intrinsics::Order;
         #[atomic]# unit Counter { value: i32; };
-        pub Counter::func new() -> Counter { return Counter{1}; }
+        impl Counter {
+            pub func new() -> Counter { return Counter{1}; }
+        }
         func main() -> i32 {
             val x = Counter::new();
             std::atomic::intrinsics::store(@x, 5, Order::Release);
@@ -203,8 +209,10 @@ fn contract_is_independent_of_thread_names() {
     let src = r#"
 #[async]#
 unit Job{pub id:i32;};
-#[unlock]#
-pub Job::func finish($mut self){}
+impl Job {
+    #[unlock]#
+    pub func finish($mut self){}
+}
 func begin(input:$mut i32)->Job{return Job{1};}
 func main()->i32{var a=0;var j=begin(@mut a);j.finish();a=2;return a-2;}
 "#;
@@ -243,9 +251,11 @@ fn atomic_members_follow_ordinary_visibility_and_access_rules() {
         #[atomic]# union Choice = i32 | str;
         #[atomic]# unit<const N:u64> Buffer { pub data:[i32:N]; };
         #[atomic]# unit<T> Pair { pub label:T; value:i32; };
-        pub Pair<T>::func set($mut self, n:i32) { self->value=n; }
-        pub Pair<T>::func read($self)->i32 { return self->value; }
-        pub Pair<T>::func new(label:T)->Pair<T> {return Pair<T>{label,0};}
+        impl Pair<T> {
+            pub func set($mut self, n:i32) { self->value=n; }
+            pub func read($self)->i32 { return self->value; }
+            pub func new(label:T)->Pair<T> {return Pair<T>{label,0};}
+        }
         func main()->i32 {
             var pair=Pair<f64>::new(1.0);
             pair.label=2.0;
@@ -464,18 +474,22 @@ resource Local:i32 { null=-1; no_send=true; deconstruct=close(self); }
 func close(id:i32) {}
 #[async]#
 unit Job { pub id:i32; };
-#[unlock]#
-pub Job::func finish($mut self){}
+impl Job {
+    #[unlock]#
+    pub func finish($mut self){}
+}
 "#;
     for body in [
         "func begin(x:res<Local>)->Job{return Job{1};}
          func main(){var x:res<Local> =1;var j=begin(x);j.finish();}",
         "func begin(x:res<Local>)->Job{return Job{1};}
          func main(){var x:res<Local> =1;var j=function_call(function_get(begin),x);j.finish();}",
-        "pub Job::func begin(x:res<Local>)->Job{return Job{1};}
+        "impl Job { pub func begin(x:res<Local>)->Job{return Job{1};} }
          func main(){var x:res<Local> =1;var j=Job::begin(x);j.finish();}",
         "#[async]# unit Task { pub x:res<Local>; };
-         #[unlock]# pub Task::func finish($mut self){}
+         impl Task {
+             #[unlock]# pub func finish($mut self){}
+         }
          func begin()->Task{var x:res<Local> =1;return Task{x};}
          func main(){var j=begin();j.finish();}",
     ] {
@@ -618,8 +632,10 @@ fn deref_and_arrow_follow_guard_access() {
         r#"
 import std;
 unit Point { pub x:i32; };
-pub Point::func bump($mut self) { self->x += 1; }
-pub Point::func read($self)->i32 { return self->x; }
+impl Point {
+    pub func bump($mut self) { self->x += 1; }
+    pub func read($self)->i32 { return self->x; }
+}
 func main()->i32 {
     val rc=std::Rc::new(Point{10});
     val arc=std::Arc::new(20);

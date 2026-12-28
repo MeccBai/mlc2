@@ -30,7 +30,9 @@ macro<T> func last_mode!($self) -> Mode {
 }
 
 
-pub Settings::func last_mode($self) -> Mode = last_mode!<Settings>();
+impl Settings {
+    pub func last_mode($self) -> Mode = last_mode!<Settings>();
+}
 
 func main() -> i32 {
     val settings = Settings{Mode::Idle};

@@ -233,7 +233,7 @@ fn mixed_precedence_comparison_infers_boolean_result() {
 
 valid_case!(
     own_interfaces_can_initialize_private_fields,
-    "unit P{pub x:i32;y:i32;}; pub P::func new()->P{return P{1,2};} pub P::func copy($self)->P{return {self->x,self->y};} func main(){var p=P::new();p.copy();}"
+    "unit P{pub x:i32;y:i32;}; impl P { pub func new()->P{return P{1,2};} pub func copy($self)->P{return {self->x,self->y};} } func main(){var p=P::new();p.copy();}"
 );
 semantic_case!(
     plain_function_cannot_initialize_private_fields,
@@ -241,5 +241,5 @@ semantic_case!(
 );
 semantic_case!(
     foreign_interface_cannot_initialize_private_fields,
-    "unit P{x:i32;}; unit Q{}; Q::func make()->P{return {1};}"
+    "unit P{x:i32;}; unit Q{}; impl Q { func make()->P{return {1};} }"
 );

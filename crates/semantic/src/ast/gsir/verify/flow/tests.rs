@@ -26,8 +26,8 @@ fn check(src: &str, expected: Option<&str>) {
 fn bare_return_requires_a_value_in_unused_nonvoid_templates() {
     for source in [
         "func<T> probe(x:T)->T {return;}",
-        "unit Writer {} Writer::func<K> kind(x:K)->u8 {return;}",
-        "export union Maybe<T> = T | bool; api Maybe<T>::func unwrap('self)->'T {return;}",
+        "unit Writer {} impl Writer { func<K> kind(x:K)->u8 {return;} }",
+        "export union Maybe<T> = T | bool; impl Maybe<T> { api func unwrap('self)->'T {return;} }",
         "func<const N:u64> probe()->u64 {if true {return;} return N;}",
     ] {
         check(source, Some("ReturnValueRequired"));

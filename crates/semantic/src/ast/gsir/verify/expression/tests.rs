@@ -16,10 +16,12 @@ fn projected_receivers_require_the_element_capability_before_instantiation() {
                     "generic Readable(R) = interface R {{ func read($self) -> i32; }};
                      unit<T> Buffer {{ pub data:$T; }};
                      unit<T> Envelope {{ pub buffer:Buffer<T>; }};
-                     #[operator(Index)]#
-                     api Buffer<T>::func at($self, i:i32) -> $T {{ return @self->data[i]; }}
-                     #[operator(Deref)]#
-                     api Buffer<T>::func get($self) -> $T {{ return self->data; }}
+                     impl Buffer<T> {{
+                         #[operator(Index)]#
+                         api func at($self, i:i32) -> $T {{ return @self->data[i]; }}
+                         #[operator(Deref)]#
+                         api func get($self) -> $T {{ return self->data; }}
+                     }}
                      func<T{bound}> probe({decl}) -> i32 {{ return {access}; }}"
                 ),
                 pass,

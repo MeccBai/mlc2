@@ -36,7 +36,9 @@ import std::meta;
 using _ = std::meta::Tuple;
 generic Readable(T) = interface T { using Item; func read($self)->T::Item; };
 export unit<T> Cell { pub using Item=T; pub value:Item; }
-api Cell<T>::func read($self)->T {return self->value;}
+impl Cell<T> {
+    api func read($self)->T {return self->value;}
+}
 func<I:Readable> read(c:I)->I::Item {return c.read();}
 generic Readers(P:std::meta::Types) = all(P, Readable);
 unit<I:Readers> Batch {pub using Row=Tuple<I::Item>;pub row:Row;}
@@ -60,7 +62,9 @@ fn associated_item_cross_module() {
 export unit Source {pub using Item=i32; using Local=bool;}
 export unit<T> Holder {pub using Item=T;}
 export generic Reader(T) = interface T {using Item;func read($self)->T::Item;};
-api Source::func read($self)->i32{return 42;}
+impl Source {
+    api func read($self)->i32{return 42;}
+}
 // main.mml
 import provider;
 func<I:provider::Reader> read(x:I)->I::Item{return x.read();}
@@ -89,7 +93,9 @@ fn associated_item_signature_mismatch() {
         r#"
 generic Reader(T) = interface T {using Item;func read($self)->T::Item;};
 export unit Source {pub using Item=i32;}
-api Source::func read($self)->bool{return true;}
+impl Source {
+    api func read($self)->bool{return true;}
+}
 func<I:Reader> use_item(i:I){}
 func main()->i32{use_item(Source{});return 0;}
 "#,
@@ -107,7 +113,9 @@ generic Reader(T) = interface T {using Item; func read($self)->T::Item;} && Inte
 generic Integer(T) = std::meta::is_integer(T);
 generic Same(S, T) = interface S { using Item; } && interface T { using Item; } && S::Item == T::Item;
 export unit Cell { pub using Item=i32; pub value:i32; }
-api Cell::func read($self)->i32 {return self->value;}
+impl Cell {
+    api func read($self)->i32 {return self->value;}
+}
 func<I:Reader> read(c:I)->I::Item {return c.read();}
 func<T,I:Same<T>> same(a:T,b:I){}
 func<T:std::Copy> copy_check(a:T){}
@@ -550,11 +558,15 @@ fn callable_signatures() {
 import std::meta;
 generic Callable(F, R, A:std::meta::Types) = interface F { #[operator(Call)]# func invoke($self,args:A)->R; };
 unit Offset {pub n:i32;}
-#[operator(Call)]#
-pub Offset::func add($self,a:i32,b:bool)->i32{if b{return self->n+a;}return 0;}
+impl Offset {
+    #[operator(Call)]#
+    pub func add($self,a:i32,b:bool)->i32{if b{return self->n+a;}return 0;}
+}
 unit Identity {}
-#[operator(Call)]#
-pub Identity::func<T> take($self,x:T)->T{return x;}
+impl Identity {
+    #[operator(Call)]#
+    pub func<T> take($self,x:T)->T{return x;}
+}
 func<F:Callable<std::meta::return_of<F,std::meta::args_of<F>>,std::meta::args_of<F>>> invoke(f:F,args:std::meta::Args)->std::meta::return_of<F,std::meta::args_of<F>>{return f(args);}
 func<F:Callable<std::meta::return_of<F,std::meta::args_of<F>>,std::meta::args_of<F>>> apply(f:F,x:std::meta::Tuple<std::meta::args_of<F>>)->std::meta::return_of<F,std::meta::args_of<F>>{return f(std::meta::Args(x));}
 func plus(a:i32,b:bool)->i32{if b{return a+1;}return 0;}
@@ -576,8 +588,10 @@ func main()->i32{
     check(
         r#"import std::meta;
 unit Identity {}
-#[operator(Call)]#
-pub Identity::func<T> take($self,x:T)->T{return x;}
+impl Identity {
+    #[operator(Call)]#
+    pub func<T> take($self,x:T)->T{return x;}
+}
 func main()->i32{val a:std::meta::return_of<Identity> = 42;return a;}
 "#,
         Some("unique signature"),
@@ -588,8 +602,10 @@ fn callable_macro() {
     check(
         r#"import std::meta;
 unit Identity {}
-#[operator(Call)]#
-pub Identity::func<T> take($self,x:T)->T{return x;}
+impl Identity {
+    #[operator(Call)]#
+    pub func<T> take($self,x:T)->T{return x;}
+}
 macro func inspect!()->i32{
     var n=0;
     static for t in std::meta::args_of<func(i32,bool)->i32>(){n+=1;}
@@ -627,8 +643,10 @@ fn variadic_call_has_a_return_type_but_no_fixed_parameter_list() {
     let source = r#"import std;
 import std::meta;
 export unit Answer {}
-#[operator(Call)]#
-api Answer::func answer($self,args:std::meta::Args)->i32{return 42;}
+impl Answer {
+    #[operator(Call)]#
+    api func answer($self,args:std::meta::Args)->i32{return 42;}
+}
 "#;
     check(
         &format!(
@@ -649,8 +667,10 @@ fn callable_forward() {
     check(
         r#"import std;
 export unit Offset {pub n:i32;}
-#[operator(Call)]#
-api Offset::func add($self,a:i32)->i32{return self->n+a;}
+impl Offset {
+    #[operator(Call)]#
+    api func add($self,a:i32)->i32{return self->n+a;}
+}
 func bump(x:$mut i32){$x+=1;}
 func add(a:i32,b:i32)->i32{return a+b;}
 func main()->i32{
@@ -672,11 +692,15 @@ fn callable_receiver_modes() {
     check(
         r#"import std;
 export unit Counter {pub n:i32;}
-#[operator(CallMut)]#
-api Counter::func next($mut self,step:i32)->i32{self->n+=step;return self->n;}
+impl Counter {
+    #[operator(CallMut)]#
+    api func next($mut self,step:i32)->i32{self->n+=step;return self->n;}
+}
 export unit Finish {pub n:i32;}
-#[operator(CallOnce)]#
-api Finish::func finish(self,x:i32)->i32{return self.n+x;}
+impl Finish {
+    #[operator(CallOnce)]#
+    api func finish(self,x:i32)->i32{return self.n+x;}
+}
 func main()->i32{
     val add=std::lambda((x:i32,y:i32)->i32{return x+y;},std::tuple!(10));
     if add(2)!=12{return 1;}
@@ -726,8 +750,10 @@ fn return_of_infers_from_argument_structure() {
         r#"import std::meta;
 unit<T> Box {pub value:T;}
 unit Unbox {}
-#[operator(Call)]#
-pub Unbox::func<T> get($self,b:Box<T>)->T{return b.value;}
+impl Unbox {
+    #[operator(Call)]#
+    pub func<T> get($self,b:Box<T>)->T{return b.value;}
+}
 func main()->i32{
     val a:std::meta::return_of<Unbox,Box<i32>> = 42;
     return a-42;
@@ -768,8 +794,10 @@ fn return_projection_rejects_wrong_input_and_respects_inference_order() {
     check(
         r#"import std::meta;
 unit Second {}
-#[operator(Call)]#
-pub Second::func<A,B> pick($self,b:B,a:A)->A{return a;}
+impl Second {
+    #[operator(Call)]#
+    pub func<A,B> pick($self,b:B,a:A)->A{return a;}
+}
 func main()->i32{
     val n:std::meta::return_of<Second,bool,i32> = 42;
     return n-42;
@@ -792,8 +820,10 @@ fn macro_return_projection_uses_input_patterns() {
         r#"import std::meta;
 unit<T> Box {pub value:T;}
 unit Unbox {}
-#[operator(Call)]#
-pub Unbox::func<T> get($self,b:Box<T>)->T{return b.value;}
+impl Unbox {
+    #[operator(Call)]#
+    pub func<T> get($self,b:Box<T>)->T{return b.value;}
+}
 macro func probe!()->i32{
     static if std::meta::is_base(std::meta::return_of<Unbox,Box<i32>>()){return 0;}
     return 1;

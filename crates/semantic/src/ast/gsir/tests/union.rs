@@ -36,7 +36,7 @@ fn symbolic_union_checks_returns_field_assignments_and_interface_results() {
         ),
         (
             "unit Cursor<J> {inner:Step<J>;}
-             pub Cursor<J>::func advance($mut self, item:J) {self->inner = VALUE;}",
+             impl Cursor<J> { pub func advance($mut self, item:J) {self->inner = VALUE;} }",
             "item",
             "false",
         ),

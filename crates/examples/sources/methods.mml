@@ -13,33 +13,35 @@ unit Counter {
     value: i32;
 };
 
-Counter::func new(value: i32) -> Counter {
-    return Counter {value};
-}
+impl Counter {
+    func new(value: i32) -> Counter {
+        return Counter {value};
+    }
 
-doc {
-    summary: "Read the current value.",
-    param @0: "A read-only reference to the counter.",
-    returns: "The current counter value.",
-}
-pub Counter::func read($self) -> i32 {
-    return self -> value;
-}
-
-
-pub Counter::func set($mut self, value: i32) {
-    self -> value = value;
-}
+    doc {
+        summary: "Read the current value.",
+        param @0: "A read-only reference to the counter.",
+        returns: "The current counter value.",
+    }
+    pub func read($self) -> i32 {
+        return self -> value;
+    }
 
 
-// A value receiver modifies its own copy of this counter.
-pub Counter::func doubled(mut self) -> Counter {
-    self.value *= 2;
-    return self;
-}
+    pub func set($mut self, value: i32) {
+        self -> value = value;
+    }
 
-pub Counter::func into_value(self) -> i32 {
-    return self.value;
+
+    // A value receiver modifies its own copy of this counter.
+    pub func doubled(mut self) -> Counter {
+        self.value *= 2;
+        return self;
+    }
+
+    pub func into_value(self) -> i32 {
+        return self.value;
+    }
 }
 
 func main() -> i32 {

@@ -195,8 +195,10 @@ mod tests {
         let source = r#"
 doc { summary: "generic unit", generics @1: "type", member @1: "value" }
 unit Box<T> { pub value:T; }
-doc { param @0: "self", param @1: "pick", returns: "result" }
-pub Box<i32>::func get($self, pick:i32)->i32 { return pick; }
+impl Box<i32> {
+    doc { param @0: "self", param @1: "pick", returns: "result" }
+    pub func get($self, pick:i32)->i32 { return pick; }
+}
 doc { variant @2: "box" }
 union Either = i32 | Box<i32>;
 "#;

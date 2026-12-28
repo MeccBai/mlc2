@@ -2,14 +2,16 @@ use super::stable;
 
 #[test]
 fn macro_bindings_group_like_single_line_declarations() {
-    let first = "pub Point::func dump($self) = dump!<Point>();";
-    let second = "pub Line::func dump($self) = dump!<Line>();";
-    let single = stable(&format!("{first}func main(){{}}"));
-    assert!(single.contains(";\n\nfunc main"), "{single}");
-    let group = stable(&format!("global val x=1;{first}\n\n\n{second}func main(){{}}"));
-    assert!(group.contains("1;\n\npub Point"), "{group}");
-    assert!(group.contains(";\npub Line"), "{group}");
-    assert!(group.contains(";\n\n\nfunc main"), "{group}");
+    let first = "pub func dump($self) = dump!<Point>();";
+    let second = "pub func show($self) = show!<Point>();";
+    let single = stable(&format!("impl Point {{{first}func read(){{}}}}"));
+    assert!(single.contains(";\n\n    func read"), "{single}");
+    let group = stable(&format!(
+        "global val x=1;impl Point {{{first}\n\n\n{second}func read(){{}}}}"
+    ));
+    assert!(group.contains("1;\n\nimpl Point"), "{group}");
+    assert!(group.contains(";\n    pub func show"), "{group}");
+    assert!(group.contains(";\n\n\n    func read"), "{group}");
 }
 
 #[test]

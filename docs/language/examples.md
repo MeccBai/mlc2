@@ -153,8 +153,8 @@ mlc run mutex.mml
 
 ## 其他提示
 
-注意 `unit<T> Box` 与 `Base::func<T>` 的泛型归属不同：前者参数属于类型，
-后者参数属于函数。当前关联泛型示例使用普通 `unit Base {}`，
+注意 `unit<T> Box` 与 `impl Base { func<T>` 的泛型归属不同：前者参数属于类型，
+后者参数属于函数。当前关联泛型示例使用普通 `unit Base {} }`，
 调用写 `Base::swap<i32>(...)`，不能写成 `Base<i32>::swap(...)`。
 
 运行 `mlc example macros` 查看直接调用的宏源码，运行 `mlc example type-bound-macros` 查看生成接口的宏源码。完整展开规则见 [宏文档](macros.md)。语法总览见 [语言文档](language.md)。

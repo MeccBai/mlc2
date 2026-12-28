@@ -138,9 +138,9 @@ fn folding_and_numeric_normalization_keep_use_site_ranges() {
 #[test]
 fn functions_and_generic_instances_use_definition_ranges() {
     let generic = "func<T> identity(x:T)->T{return x;}";
-    let method = "pub Point::func get($mut self, offset:i32)->i32{return self->x+offset;}";
+    let method = "pub func get($mut self, offset:i32)->i32{return self->x+offset;}";
     let source = format!(
-        "unit Point{{pub x:i32;}}; {generic} {method} func main(){{var a=identity(1);var b=identity(1.5);var p=Point{{1}};var x=p.get(2);}}"
+        "unit Point{{pub x:i32;}}; {generic} impl Point {{ {method} }} func main(){{var a=identity(1);var b=identity(1.5);var p=Point{{1}};var x=p.get(2);}}"
     );
     let ast = valid(&source);
     let instances: Vec<_> = ast
@@ -237,9 +237,9 @@ fn unicode_literals_and_following_expressions_use_byte_ranges() {
 
 #[test]
 fn generic_interfaces_share_the_template_range() {
-    let definition = "api Base::func<T> id(x:T)->T{return x;}";
+    let definition = "api func<T> id(x:T)->T{return x;}";
     let source = format!(
-        "export unit Base{{}};{definition}func main(){{var a=Base::id(1);var b=Base::id(1.5);}}"
+        "export unit Base{{}};impl Base {{ {definition} }} func main(){{var a=Base::id(1);var b=Base::id(1.5);}}"
     );
     let ast = valid(&source);
     let instances: Vec<_> = ast

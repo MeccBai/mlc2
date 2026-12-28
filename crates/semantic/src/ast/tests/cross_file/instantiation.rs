@@ -21,7 +21,9 @@ fn imported_capability_resolves_nested_result_in_its_definition_scope() {
         "caller",
         "unit Option<T> {pub value:T;}
          export unit Source {}
-         api Source::func next($mut self)->owner::Option<i32> {return 42;}
+         impl Source {
+             api func next($mut self)->owner::Option<i32> {return 42;}
+         }
          func main() {owner::consume(Source{}); owner::consume<Source,i32>(Source{});}",
     );
     analyze(&mut package, &mut caller);
@@ -42,7 +44,7 @@ fn imported_associated_calls_infer_and_share_explicit_instances() {
     let mut owner = ast(
         1,
         "owner",
-        "export unit Base {}; api Base::func<T> id(x:T)->T { return x; }",
+        "export unit Base {}; impl Base { api func<T> id(x:T)->T { return x; } }",
     );
     publish(&mut package, &mut owner);
     package.set_imports(FileId::new(2), [FileId::new(1)]);
@@ -117,7 +119,7 @@ fn definition_site_hides_caller_methods_and_restores_normal_resolution() {
     let mut caller = ast(
         2,
         "caller",
-        "export unit P {}; api P::func get($self)->i32{return 42;}",
+        "export unit P {}; impl P { api func get($self)->i32{return 42;} }",
     );
     publish(&mut package, &mut caller);
     let mut symbols = package.resolve_context(FileId::new(1));
@@ -140,7 +142,7 @@ fn generic_body_checks_cross_file_method_visibility() {
             2,
             "c",
             &format!(
-                "export unit P {{ pub x:i32; }}; {visibility} P::func get($self) -> i32 {{ return self->x; }}"
+                "export unit P {{ pub x:i32; }}; impl P {{ {visibility} func get($self) -> i32 {{ return self->x; }} }}"
             ),
         );
         publish(&mut package, &mut c);
@@ -290,7 +292,7 @@ fn imported_generic_interfaces_instantiate_their_body_in_owner_arena() {
     let mut b = ast(
         1,
         "b",
-        "export unit P {}; api P::func<T> id(x:T) -> T { var y:T = x; return y; }",
+        "export unit P {}; impl P { api func<T> id(x:T) -> T { var y:T = x; return y; } }",
     );
     publish(&mut package, &mut b);
     package.set_imports(FileId::new(2), [FileId::new(1)]);
@@ -311,7 +313,7 @@ fn imported_associated_types_are_checked_across_arenas() {
             1,
             "b",
             "export unit Box<T> { pub using Item = T; pub value:T; };
-             api Box<T>::func get(self)->T {return self.value;}",
+             impl Box<T> { api func get(self)->T {return self.value;} }",
         );
         publish(&mut package, &mut b);
         package.set_imports(FileId::new(2), [FileId::new(1)]);

@@ -18,7 +18,9 @@ fn a_foreign_constraint_keeps_its_definition_scope_and_authorizes_only_public_me
             "consumer",
             &format!(
                 "export unit A {{}}
-            {visibility} A::func read($self)->i32 {{return 12;}}
+            impl A {{
+                {visibility} func read($self)->i32 {{return 12;}}
+            }}
             func main()->i32 {{return lib::fetch(A{{}});}}"
             ),
         );
@@ -72,7 +74,9 @@ fn imported_capability_accepts_public_methods_local_to_the_template() {
         2,
         "app",
         "unit A {}
-        pub A::func read($self)->i32 {return 12;}
+        impl A {
+            pub func read($self)->i32 {return 12;}
+        }
         func<T:lib::Reader> fetch(x:T)->i32 {return x.read();}
         func main()->i32 {return fetch(A{});}",
     );

@@ -62,7 +62,9 @@ fn constant_folding_preserves_source_usage() {
 fn only_unnecessary_source_var_is_reported() {
     let source = r#"
 unit Cell { pub x:i32; };
-pub Cell::func bump($mut self) { self->x += 1; }
+impl Cell {
+    pub func bump($mut self) { self->x += 1; }
+}
 func main()->i32 {
     var plain = 1;
     var nested = 2;
@@ -123,8 +125,10 @@ fn exclusive_borrow_suggestions_are_local_and_staged() {
     let ast = super::valid(
         r#"
 unit Cell { pub x:i32; };
-pub Cell::func read($mut self)->i32 { return self->x; }
-pub Cell::func write($mut self) { self->x += 1; }
+impl Cell {
+    pub func read($mut self)->i32 { return self->x; }
+    pub func write($mut self) { self->x += 1; }
+}
 func inspect(input:$mut i32)->i32 { return $input; }
 func write(out:$mut i32) { $out=2; }
 func forward(p:$mut i32)->i32 { return inspect(p); }
@@ -149,7 +153,9 @@ fn no_warning_is_local_to_the_callable_and_preserves_errors() {
     let ast = super::valid(
         r#"
 unit Cell { pub x:i32; };
-#[no_warning]# pub Cell::func read($mut self)->i32 { return self->x; }
+impl Cell {
+    #[no_warning]# pub func read($mut self)->i32 { return self->x; }
+}
 #[no_warning]# func destroy(lock:$mut u64) {}
 #[no_warning]# export const func constant()->i32 { var hidden=1; return hidden; }
 func<T> inner(x:T)->T { var visible=x; return visible; }

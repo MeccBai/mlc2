@@ -6,31 +6,34 @@ use std::collections::HashSet;
 
 mod projection;
 
-struct TempTable<T> {
-    base: usize,
-    slots: Vec<Option<T>>,
+#[derive(Default)]
+struct TempSlot {
+    value: Option<Lowered>,
+    // Projections alias another slot. Only an independent result can own cleanup.
+    owner: bool,
 }
 
-impl<T> TempTable<T> {
+struct TempTable {
+    base: usize,
+    slots: Vec<TempSlot>,
+}
+
+impl TempTable {
     fn new(base: usize, end: usize) -> Self {
         Self {
             base,
-            slots: std::iter::repeat_with(|| None).take(end - base).collect(),
+            slots: std::iter::repeat_with(TempSlot::default)
+                .take(end - base)
+                .collect(),
         }
     }
-}
 
-impl<T> std::ops::Index<usize> for TempTable<T> {
-    type Output = Option<T>;
-
-    fn index(&self, id: usize) -> &Self::Output {
-        &self.slots[id - self.base]
-    }
-}
-
-impl<T> std::ops::IndexMut<usize> for TempTable<T> {
-    fn index_mut(&mut self, id: usize) -> &mut Self::Output {
+    fn slot(&mut self, id: usize) -> &mut TempSlot {
         &mut self.slots[id - self.base]
+    }
+
+    fn get(&self, id: usize) -> &Lowered {
+        self.slots[id - self.base].value.as_ref().unwrap()
     }
 }
 
@@ -71,11 +74,12 @@ impl Expander<'_> {
                 });
                 code.push(Instruction::BasicBlock { label });
             }
+            self.retain_temporary(inst, &mut temps, &mut code);
             let (dst, mut value) = match inst {
                 ExprInst::Copy { dst, source } => {
                     let mut src = self.linear_input(source, &temps);
                     code.append(&mut src.code);
-                    let slot = temps[dst.0].get_or_insert_with(|| {
+                    let slot = temps.slot(dst.0).value.get_or_insert_with(|| {
                         let target =
                             destination.filter(|target| target.fresh && result == Some(*dst));
                         let reg = self.initializer_slot(&mut code, &src.value.ty, 1, target);
@@ -133,7 +137,18 @@ impl Expander<'_> {
                 }
             };
             code.append(&mut value.value.code);
-            temps[dst.0] = Some(value);
+            *temps.slot(dst.0) = TempSlot {
+                value: Some(value),
+                owner: matches!(
+                    inst,
+                    ExprInst::Initialize { .. }
+                        | ExprInst::InitializeUnion { .. }
+                        | ExprInst::Call { .. }
+                        | ExprInst::Intrinsic { .. }
+                        | ExprInst::Move { .. }
+                        | ExprInst::Prepare { .. }
+                ),
+            };
         }
         if targets.contains(&end) {
             self.finish_conditional(&mut conditional, end, &mut code);
@@ -178,7 +193,7 @@ impl Expander<'_> {
     fn emit_linear_value(
         &mut self,
         inst: &ExprInst,
-        temps: &TempTable<Lowered>,
+        temps: &TempTable,
         destination: Option<(Destination<'_>, crate::ast::linear::TempId)>,
     ) -> (mlc_semantic::ast::linear::TempId, Lowered) {
         let destination_for = |dst| {
@@ -352,10 +367,6 @@ impl Expander<'_> {
             | ExprInst::MutRefOf { dst, place, .. }
             | ExprInst::SubRef { dst, place, .. } => {
                 use mlc_syntax::operators::Operator;
-                let temporary = match place {
-                    ExprResult::TypedValue(id) if id.ty.has_res(self.symbols) => Some(id.ty),
-                    _ => None,
-                };
                 let place = self.linear_operand(place, temps);
                 let op = if matches!(
                     inst,
@@ -365,12 +376,7 @@ impl Expander<'_> {
                 } else {
                     Operator::AddressOf
                 };
-                let address = self.emit_unary(&op, place);
-                if let Some(ty) = temporary {
-                    self.borrowed_temporaries
-                        .push((ty, address.value.reg.unwrap()));
-                }
-                (dst.id, address)
+                (dst.id, self.emit_unary(&op, place))
             }
             ExprInst::EnumPayload { dst, source } => (dst.id, self.linear_operand(source, temps)),
             ExprInst::Unary { dst, op, input, .. } => {
@@ -393,7 +399,7 @@ impl Expander<'_> {
         }
     }
 
-    fn linear_input(&mut self, operand: &ExprResult, temps: &TempTable<Lowered>) -> Input {
+    fn linear_input(&mut self, operand: &ExprResult, temps: &TempTable) -> Input {
         use crate::ast::linear::ConstantData;
         match operand {
             ExprResult::Const { literal, .. }
@@ -424,7 +430,7 @@ impl Expander<'_> {
         }
     }
 
-    fn linear_operand(&mut self, operand: &ExprResult, temps: &TempTable<Lowered>) -> Lowered {
+    fn linear_operand(&mut self, operand: &ExprResult, temps: &TempTable) -> Lowered {
         let (value, signed) = match operand {
             ExprResult::ConstantData { value, .. } => return self.emit_constant_data(value),
             ExprResult::WideInt { value, bits, .. } => {
@@ -434,11 +440,11 @@ impl Expander<'_> {
             ExprResult::Global { id, .. } => return self.emit_global(&id.name, id.ty),
             ExprResult::Variable { id, .. } => (&self.bindings[&id.name], self.signed(id.ty)),
             ExprResult::TypedPlace(ident) | ExprResult::TypedValue(ident) => {
-                let temp = temps[ident.id.0].as_ref().unwrap();
+                let temp = temps.get(ident.id.0);
                 (&temp.value, temp.signed)
             }
             ExprResult::Value(id) | ExprResult::Place(id) => {
-                let temp = temps[id.0].as_ref().unwrap();
+                let temp = temps.get(id.0);
                 (&temp.value, temp.signed)
             }
         };

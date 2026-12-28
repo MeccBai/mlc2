@@ -25,7 +25,9 @@ fn generic_implementation() {
         r#"import std::meta;
 generic Get(S, T) = interface S {func get($self)->T;};
 unit<T> Wrapper {pub data:T;};
-pub Wrapper<T>::func get($self)->T{return self->data;}
+impl Wrapper<T> {
+    pub func get($self)->T{return self->data;}
+}
 global const Table=std::meta::VTable(Get<i32>,Wrapper<i32>);
 func main()->i32 {
  var a=Wrapper<i32>{42};
@@ -44,11 +46,15 @@ generic Able(S, T) = interface S {
     func set($mut self, n:T);
 };
 unit A { pub x:i32; };
-pub A::func get($self)->i32 {return self->x;}
-pub A::func set($mut self,n:i32){self->x=n;}
+impl A {
+    pub func get($self)->i32 {return self->x;}
+    pub func set($mut self,n:i32){self->x=n;}
+}
 unit B { pub y:i32; };
-pub B::func get($self)->i32 {return self->y+1;}
-pub B::func set($mut self,n:i32){self->y=n;}
+impl B {
+    pub func get($self)->i32 {return self->y+1;}
+    pub func set($mut self,n:i32){self->y=n;}
+}
 global const Ables = std::meta::VTable(Able<i32>, A, B);
 func read(p:std::meta::VPtr<Able<i32>>) -> i32 { return p->get(); }
 func main()->i32 {
@@ -66,11 +72,15 @@ generic Able(S, T) = interface S {
     func set($mut self, n:T);
 };
 unit A { pub x:i32; };
-pub A::func get($self)->i32 {return self->x;}
-pub A::func set($mut self,n:i32){self->x=n;}
+impl A {
+    pub func get($self)->i32 {return self->x;}
+    pub func set($mut self,n:i32){self->x=n;}
+}
 unit B { pub y:i32; };
-pub B::func get($self)->i32 {return self->y+1;}
-pub B::func set($mut self,n:i32){self->y=n;}
+impl B {
+    pub func get($self)->i32 {return self->y+1;}
+    pub func set($mut self,n:i32){self->y=n;}
+}
 global const T = std::meta::ResVTable(Mem, Able<i32>, A, B);
 func read(p:std::meta::VPtr<Able<i32>>)->i32 {return p->get();}
 #[unsafe]# func main()->i32 {
@@ -86,8 +96,10 @@ fn dynamic_calls_with_separate_tables_and_generic_arguments() {
     let result = run(
         r#"import std::meta; import contract; import one;
 unit B { pub x:i32; };
-pub B::func get($self)->i32{return self->x+1;}
-pub B::func set($mut self,n:i32){self->x=n;}
+impl B {
+    pub func get($self)->i32{return self->x+1;}
+    pub func set($mut self,n:i32){self->x=n;}
+}
 global const Table=std::meta::VTable(contract::Able<i32>,B);
 func read(p:std::meta::VPtr<contract::Able<i32>>)->i32{return p->get();}
 func main()->i32{
@@ -106,8 +118,10 @@ func main()->i32{
                 "one.mml",
                 r#"import std::meta; import contract;
 export unit A {pub x:i32;};
-pub A::func get($self)->i32{return self->x;}
-pub A::func set($mut self,n:i32){self->x=n;}
+impl A {
+    pub func get($self)->i32{return self->x;}
+    pub func set($mut self,n:i32){self->x=n;}
+}
 export global const Table=std::meta::VTable(contract::Able<i32>,A);"#,
             ),
         ],
@@ -126,7 +140,9 @@ resource File:i32{null=-1;deconstruct=close(self);}
 #[unsafe]# func close(fd:i32){ c_std::io::putchar(48 + fd); }
 generic Able(T) = interface T { func get($self)->i32; };
 unit A {pub file:res<File>;};
-pub A::func get($self)->i32{return 42;}
+impl A {
+    pub func get($self)->i32{return 42;}
+}
 global const Owners=std::meta::ResVTable(Mem,Able,A);
 #[unsafe]# func exercise(){
     var a:res=std::mem::null_alloc<A>(3);
@@ -162,11 +178,15 @@ generic Able(S, T) = interface S {
     func set($mut self, n:T);
 };
 unit A { pub x:i32; };
-pub A::func get($self)->i32 {return self->x;}
-pub A::func set($mut self,n:i32){self->x=n;}
+impl A {
+    pub func get($self)->i32 {return self->x;}
+    pub func set($mut self,n:i32){self->x=n;}
+}
 unit B { pub y:i32; };
-pub B::func get($self)->i32 {return self->y+1;}
-pub B::func set($mut self,n:i32){self->y=n;}
+impl B {
+    pub func get($self)->i32 {return self->y+1;}
+    pub func set($mut self,n:i32){self->y=n;}
+}
 resource<T> Handle: $T { null=null; deconstruct=release<T>(self); }
 func<T> release(p:$T) {}
 global const T = std::meta::ResVTable(Handle, Able<i32>, A, B);
@@ -217,7 +237,7 @@ fn rejects_invalid_dispatch() {
             "VMutPtr requires a writable reference",
         ),
         (
-            SAMPLE.replace("pub B::func set($mut self,n:i32){self->y=n;}", ""),
+            SAMPLE.replace("pub func set($mut self,n:i32){self->y=n;}", ""),
             "was not found",
         ),
         (

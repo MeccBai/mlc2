@@ -17,7 +17,7 @@ where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
     let interface = visibility()
-        .then(interface_symbol_parser(false))
+        .then(interface_symbol_parser(true))
         .then_ignore(keyword(Token::Semicolon))
         .map(|(visibility, mut symbol)| {
             symbol.visibility = visibility;

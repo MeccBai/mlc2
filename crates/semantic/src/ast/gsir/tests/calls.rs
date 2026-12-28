@@ -22,11 +22,13 @@ fn return_and_argument_contexts_prove_the_inferred_callee_bound() {
             format!("func<T> probe(cb:func({ty})->i32) {{cb(make());}}"),
             format!(
                 "unit Box<X> {{pub value:X;}}
-                pub Box<X>::func new(x:X)->Box<X> {{return Box<X>{{x}};}}
+                impl Box<X> {{
+                    pub func new(x:X)->Box<X> {{return Box<X>{{x}};}}
+                }}
                 func<T> probe()->Box<{ty}> {{return Box::new(make());}}"
             ),
             format!(
-                "unit Sink {{pub n:i32;}} pub Sink::func accept($self,x:{ty}) {{}} func<T> probe(s:Sink) {{s.accept(make());}}"
+                "unit Sink {{pub n:i32;}} impl Sink {{ pub func accept($self,x:{ty}) {{}} }} func<T> probe(s:Sink) {{s.accept(make());}}"
             ),
             format!(
                 "generic Sink(S)=interface S {{func accept($self,x:{ty});}}; func<T:Sink> probe(s:T) {{s.accept(make());}}"

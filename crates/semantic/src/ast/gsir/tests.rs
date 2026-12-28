@@ -216,11 +216,11 @@ fn owner_requirements_and_method_requirements_are_both_in_scope() {
         "generic Read(T)=interface T {func read($self)->i32;};
         generic Clear(T)=interface T {func clear($mut self);};
         unit Box<T:Read>{ pub value:T; }
-        Box<X>::func<X:Clear> reset($mut self, var x:X)->i32 {
+        impl Box<X> { func<X:Clear> reset($mut self, var x:X)->i32 {
             val old=x.read();
             x.clear();
             return old;
-        }",
+        } }",
     );
     assert!(!ast.config.is_poisoned(), "{:?}", ast.config.error_handle());
     assert!(ast.symbols.instances.interfaces.is_empty());
@@ -445,7 +445,9 @@ fn symbolic_associated_call_infers_its_owner_inside_a_nested_initializer() {
     use crate::ast::linear::Callee;
     let ast = analyze(
         "unit Box<T> { pub item:T; }
-         Box<T>::func make(item:T)->Box<T> { return Box<T>{item}; }
+         impl Box<T> {
+             func make(item:T)->Box<T> { return Box<T>{item}; }
+         }
          unit Outer<T> { pub inner:Box<T>; }
          func<T> wrap(item:T)->Outer<T> { return Outer { Box::make(item) }; }
          func number()->Outer<i32> { return wrap(7); }
@@ -509,7 +511,9 @@ fn syntax_and_gsir_propagate_the_same_targets_into_value_branches() {
         (
             "generic Int(T) = T == i32;
              unit Box<T:Int> { pub value:T; }
-             pub Box<T>::func new()->Box<T> { return Box<T>{42}; }
+             impl Box<T> {
+                 pub func new()->Box<T> { return Box<T>{42}; }
+             }
              union One = Box<i32> | bool;",
             "One",
             "if flag { One { Box::new() } } else { One { false } }",

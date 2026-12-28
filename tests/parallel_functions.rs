@@ -25,7 +25,9 @@ fn function_and_instance_ir_are_independent_of_worker_count() {
         root.join("main.mml"),
         r#"func<T> identity(x:T) -> T { return x; }
 unit Box { pub value:i32; }
-pub Box::func read($self) -> i32 { return identity(self->value); }
+impl Box {
+    pub func read($self) -> i32 { return identity(self->value); }
+}
 func left() -> str { return "shared"; }
 func right() -> str { return "shared"; }
 func other() -> str { return "other"; }

@@ -11,12 +11,16 @@ generic Counter(T) = interface T {
 };
 
 unit Single { pub value: i32; };
-pub Single::func step($mut self) { self->value += 1; }
-pub Single::func read($self) -> i32 { return self->value; }
+impl Single {
+    pub func step($mut self) { self->value += 1; }
+    pub func read($self) -> i32 { return self->value; }
+}
 
 unit Double { pub value: i32; };
-pub Double::func step($mut self) { self->value += 2; }
-pub Double::func read($self) -> i32 { return self->value; }
+impl Double {
+    pub func step($mut self) { self->value += 2; }
+    pub func read($self) -> i32 { return self->value; }
+}
 
 global const Views = std::meta::VTable(Counter, Single, Double);
 global const Owners = std::meta::ResVTable(Mem, Counter, Double);

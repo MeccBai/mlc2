@@ -9,6 +9,19 @@ impl<M: Model> ExprResult<M> {
 }
 
 impl<M: Model> ExprInst<M> {
+    /// A freshly constructed aggregate owns its storage even when represented
+    /// as a place. A projected field or element only aliases an existing owner.
+    pub fn aggregate_owner(&self) -> Option<M::TypeIndex> {
+        match self {
+            Self::Initialize {
+                init: Init::Aggregate { owner, .. },
+                ..
+            }
+            | Self::InitializeUnion { owner, .. } => Some(*owner),
+            _ => None,
+        }
+    }
+
     pub fn mutable_global_span(&self) -> Option<Span> {
         self.find_operand(ExprResult::mutable_global_span)
     }

@@ -64,7 +64,7 @@ val offset = -0X2A;
 
 以下单词是保留关键字，不能用作标识符。
 
-doc、macro、static、interface、pre、check、override、union、func、var、val、
+doc、macro、static、interface、pre、check、override、union、impl、func、var、val、
 const、mut、res、resource、unit、using、generic、enum、
 import、export、pub、global、api、in、true、false、if、else、while、for、break、
 continue、match、return、null、anonymous、env。
@@ -312,10 +312,12 @@ Unit 可以像函数一样调用。每个 Unit 只能从下表中选择一种运
 ```mml standalone
 unit Counter { pub count: i32; }
 
-#[operator(CallMut)]#
-pub Counter::func next($mut self) -> i32 {
-    self->count += 1;
-    return self->count;
+impl Counter {
+    #[operator(CallMut)]#
+    pub func next($mut self) -> i32 {
+        self->count += 1;
+        return self->count;
+    }
 }
 
 func main() -> i32 {
@@ -336,11 +338,13 @@ func main() -> i32 {
 ```mml
 unit Holder<T> { pub item:T; };
 
-#[operator(Deref)]#
-pub Holder<T>::func read($self) -> $T { return @self->item; }
+impl Holder<T> {
+    #[operator(Deref)]#
+    pub func read($self) -> $T { return @self->item; }
 
-#[operator(DerefMut)]#
-pub Holder<T>::func write($mut self) -> $mut T { return @mut self->item; }
+    #[operator(DerefMut)]#
+    pub func write($mut self) -> $mut T { return @mut self->item; }
+}
 ```
 
 `$h` 和 `h->field` 读取时使用 `Deref`。赋值、复合赋值和 `@mut` 使用 `DerefMut`。`h->method()` 依据目标方法的接收者选择读写接口。每个运算符只解一层，例如对 `Holder<Holder<Point>>` 写 `($h)->x`。`Rc` 和 `Arc` 需要先获取守卫。读守卫支持 `Deref`，写守卫和 `MutexRef` 同时支持 `Deref`、`DerefMut`。引用不能比守卫活得更久。
@@ -352,9 +356,11 @@ pub Holder<T>::func write($mut self) -> $mut T { return @mut self->item; }
 ```mml standalone
 unit Table { pub x:i32; };
 
-#[operator(Index)]#
-pub Table::func at($self, i:i32) -> i32 {
-    return self->x + i;
+impl Table {
+    #[operator(Index)]#
+    pub func at($self, i:i32) -> i32 {
+        return self->x + i;
+    }
 }
 
 func main() -> i32 {
@@ -370,9 +376,11 @@ func main() -> i32 {
 ```mml standalone
 unit Point { pub x:i32; }
 
-#[operator(Add)]#
-pub Point::func add($self, other:$Point, env offset:i32) -> Point {
-    return Point{self->x + other->x + offset};
+impl Point {
+    #[operator(Add)]#
+    pub func add($self, other:$Point, env offset:i32) -> Point {
+        return Point{self->x + other->x + offset};
+    }
 }
 
 func main() -> i32 {
@@ -462,19 +470,23 @@ C 外部声明来自符号描述文件，不通过无 body 源码函数导入。
 
 ## 10. Interface 与 self
 
-Interface 是绑定在类型上的可调用接口，不是 Rust trait；目前 owner 语法使用类型路径，支持基本类型、Unit 和 Union。
-有 self 时调用传入实例；无 self 时为类型关联调用。泛型列表位于 func 后、名称前。
+所有方法和方法宏绑定都写在 `impl 类型 { ... }` 中。同一类型可以有多个实现块。
+泛型类型写作 `impl Vec<T>`，具体类型的特化写作 `impl Vec<i32>`。方法自己的泛型参数写在 `func` 后、方法名前。
+文档、属性和可见性分别写在块内对应方法之前。实现块不改变模块可见性。
+有接收者的方法通过实例调用，无接收者的方法通过类型名调用，例如 `Counter::create(1)`。
 
 ```mml standalone
 unit Counter { value:i32; }
 
-pub Counter::func read($self) -> i32 {
-    return self->value;
-}
-pub Counter::func increment($mut self) { self->value += 1; }
-pub Counter::func into_value(self) -> i32 { return self.value; }
-pub Counter::func create(value:i32) -> Counter {
-    return Counter{value};
+impl Counter {
+    pub func read($self) -> i32 {
+        return self->value;
+    }
+    pub func increment($mut self) { self->value += 1; }
+    pub func into_value(self) -> i32 { return self.value; }
+    pub func create(value:i32) -> Counter {
+        return Counter{value};
+    }
 }
 func main() -> i32 {
     var counter = Counter::create(1);
@@ -515,8 +527,10 @@ Interface 可以带普通参数、泛型和返回类型。需要动态分派时�
 
 ```mml standalone
 export unit Device { value:i32; }
-Device::func new(value:i32) -> Device { return Device{value}; }
-api Device::func read($self) -> i32 { return self->value; }
+impl Device {
+    func new(value:i32) -> Device { return Device{value}; }
+    api func read($self) -> i32 { return self->value; }
+}
 export func answer() -> i32 { return 42; }
 func main() -> i32 {
     val device = Device::new(answer());
@@ -616,8 +630,10 @@ export unit<T> Cell {
     pub value: Item;
 }
 
-api Cell<T>::func read($self) -> T {
-    return self->value;
+impl Cell<T> {
+    api func read($self) -> T {
+        return self->value;
+    }
 }
 
 func<I:Readable> read(cell: I) -> I::Item {
@@ -679,9 +695,11 @@ func<T> select(x:T, flag:bool) -> T {
 enum Mode { First, Second };
 unit Example {};
 
-pub Example::func<const mode: Mode> pick($self) -> i32 {
-    if (mode.value() == Mode::First.value()) { return 7; }
-    return 9;
+impl Example {
+    pub func<const mode: Mode> pick($self) -> i32 {
+        if (mode.value() == Mode::First.value()) { return 7; }
+        return 9;
+    }
 }
 
 func main() -> i32 {
@@ -833,8 +851,10 @@ unit<T, const M: Mode> Buffer;
 func<const M: Mode> capacity() -> i32;
 
 unit<T, Mode::Fast> Buffer { pub value: T; }
-pub Buffer<T, Mode::Fast>::func read($self) -> T {
-    return self->value;
+impl Buffer<T, Mode::Fast> {
+    pub func read($self) -> T {
+        return self->value;
+    }
 }
 func<Mode::Fast> capacity() -> i32 { return 42; }
 
@@ -1169,11 +1189,13 @@ unit<T> Buffer : std::meta::Unsafe {
     data: res $mut T;
 };
 
-pub Buffer<T>::func new(count: u64) -> Buffer<T> {
-    return Buffer<T>{std::mem::null_alloc<T>(count)};
-}
+impl Buffer<T> {
+    pub func new(count: u64) -> Buffer<T> {
+        return Buffer<T>{std::mem::null_alloc<T>(count)};
+    }
 
-pub Buffer<T>::func first($self) -> T { return self->data[0]; }
+    pub func first($self) -> T { return self->data[0]; }
+}
 
 func main() -> i32 {
     val buffer = Buffer<i32>::new(4);
@@ -1316,8 +1338,10 @@ func put(out:$mut Out*, v:$i32') {
     out->value = v;
 }
 
-pub Out::func set($mut self*, v:$i32') {
-    self->value = v;
+impl Out {
+    pub func set($mut self*, v:$i32') {
+        self->value = v;
+    }
 }
 
 func put_two(a:$mut Out*1, b:$mut Out*2, x:$i32'1, y:$i32'2) {
@@ -1748,7 +1772,7 @@ C ABI 函数不允许泛型，参数中不能出现非 C ABI Unit（包含经 Re
 
 `macro func name!(..., args: std::meta::Args<Constraint>)` 声明异构参数包宏。`macro func<T> name!(args: std::meta::Pack<T>)` 接收同构参数包，可写 `name!<i32>()`。两者都用 `static for` 展开。参数包宏的定义模块需显式导入 `std::meta`。示例、可见性和展开规则见 [宏函数](macros.md)。
 
-`macro<T> func dump!($self)` 声明类型绑定宏。使用 `pub Point::func dump($self) = dump!<Point>();` 生成普通接口方法。也可以用 `macro unit` 定义可复用的方法集合，在 `unit A: B && C {}` 中应用，集合里的 `dump!()` 自动使用 `A` 作为类型实参。类型绑定宏可在展开时查询 Unit 字段并检查字段类型的约束。见 [类型绑定宏](macros.md#类型绑定宏)。
+`macro<T> func dump!($self)` 声明类型绑定宏。使用 `impl Point { pub func dump($self) = dump!<Point>(); }` 生成普通接口方法。也可以用 `macro unit` 定义可复用的方法集合，在 `unit A: B && C {}` 中应用，集合里的 `dump!()` 自动使用 `A` 作为类型实参。类型绑定宏可在展开时查询 Unit 字段并检查字段类型的约束。见 [类型绑定宏](macros.md#类型绑定宏)。
 
 ### 编译期入口
 
@@ -1840,8 +1864,10 @@ if (1) {}
 global var shared = 0;
 // pub 只用于 Interface 或 Unit 字段
 pub func ordinary() {}
-// 借用接收者用 self->value，按值接收者才用 self.value
-Point::func bad($self) -> i32 { return self.value; }
+impl Point {
+    // 借用接收者用 self->value，按值接收者才用 self.value
+    func bad($self) -> i32 { return self.value; }
+}
 // 不允许成员管道
 value | value.method()
 // 使用 function_get(ordinary)

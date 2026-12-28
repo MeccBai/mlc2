@@ -61,6 +61,7 @@ impl std::fmt::Display for Token {
             Self::Mut => "mut",
             Self::Resource => "res",
             Self::ResourcePolicy => "resource",
+            Self::Impl => "impl",
             Self::Unit => "unit",
             Self::Using => "using",
             Self::Generic => "generic",

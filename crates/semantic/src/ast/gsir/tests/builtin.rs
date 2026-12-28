@@ -78,11 +78,11 @@ fn builtin_result_types_reach_following_method_calls() {
         "export const func<const N:u64> probe(s:str)->u64 {val n = str::len(s); n.absent(); return n;}",
         "import std::mem; import std::meta;
          unit<T> List : std::meta::Unsafe {items:res $mut T;}
-         List<T>::func new()->List<T> {
+         impl List<T> { func new()->List<T> {
              var items:res = std::mem::null_alloc<T>(1);
              items.absent();
              return List{items};
-         }",
+         } }",
         "import std::builtin; func<T> probe() {std::builtin::is_debug().absent();}",
         "import std::bit; func<T> probe() {std::bit::not(1).absent();}",
     ] {
@@ -95,11 +95,11 @@ fn builtin_result_types_reach_following_method_calls() {
 
 #[test]
 fn unsafe_permission_follows_the_declaring_function_and_method() {
-    for declaration in ["func<T> probe(x:T)", "Box<T>::func new(x:T)"] {
+    for (prefix, declaration, end) in [("", "func<T> probe(x:T)", ""), ("impl Box<T> {", "func new(x:T)", "}")] {
         for (attr, allowed) in [("", false), ("#[unsafe]#", true)] {
             let source = format!(
                 "import std::mem; unit<T> Box {{pub value:T;}}
-                 {attr} {declaration} {{val p = std::mem::unsafe_create(Box{{x}});}}"
+                 {prefix}{attr} {declaration} {{val p = std::mem::unsafe_create(Box{{x}});}}{end}"
             );
             check(
                 &source,

@@ -19,7 +19,7 @@ fn callable_paths_as_values_are_recognized_but_not_supported() {
         "UnsupportedSymbolValue",
     );
     error_contains(
-        "unit A {}; A::func item() {} func main() { var x = A::item; }",
+        "unit A {}; impl A { func item() {} } func main() { var x = A::item; }",
         "NotAnEnum",
     );
 }
@@ -126,7 +126,7 @@ fn enum_lookup_errors_preserve_names_and_full_path_spans() {
 #[test]
 fn interface_has_priority_over_function_and_preserves_generic_kind() {
     let mut ast =
-        valid("unit A {}; A::func<T> item(a:T) -> T { return a; } func item() {} func main() {}");
+        valid("unit A {}; impl A { func<T> item(a:T) -> T { return a; } } func item() {} func main() {}");
     let function = ast.symbols.functions.get_by_name(&"item".into()).unwrap();
     let mut symbol = ast.symbols.functions.get(function).clone();
     symbol.name = ast.config.symbol_name("A::item");

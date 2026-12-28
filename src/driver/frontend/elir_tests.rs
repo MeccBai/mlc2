@@ -37,13 +37,19 @@ fn borrow_attributes_are_independent_of_runtime_guards() {
     let source = r#"
         unit Boxed { pub n:i32; };
         #[atomic]# unit Counter { n:i32; };
-        pub Boxed::func update($mut self, x:$mut i32) { self->n = $x; }
-        Counter::func touch($mut self) {}
+        impl Boxed {
+            pub func update($mut self, x:$mut i32) { self->n = $x; }
+        }
+        impl Counter {
+            func touch($mut self) {}
+        }
         #[unsafe]# func write(x:$mut i32, y:$i32) { $x = $y; }
         func ignore(x:$mut Counter) {}
         unit Wrapped { pub counters:[Counter:2]; };
         func nested(x:$Wrapped, y:$mut Wrapped) {}
-        pub Boxed::func read($self, x:$i32) { }
+        impl Boxed {
+            pub func read($self, x:$i32) { }
+        }
         func share(x:$i32, y:$i32) { }
         func main() {
             var x = 1;

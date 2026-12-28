@@ -24,7 +24,9 @@ fn associated_alias_checks_public_projection_and_signature() {
             func read($self)->R;
         }} && R == i32;
         unit Cell {{ {member} }}
-        pub Cell::func read($self)->{result} {{return {};}}
+        impl Cell {{
+            pub func read($self)->{result} {{return {};}}
+        }}
         func<T:Reader> probe(t:T)->T::Item {{return t.read();}}
         func test(){{probe(Cell{{}});}}",
                 if result == "i32" { "1" } else { "true" }

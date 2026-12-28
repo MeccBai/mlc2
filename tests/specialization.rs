@@ -41,7 +41,9 @@ const IMPL: &str = r#"
 import base;
 using _ = base::Kind;
 export unit<T,Kind::A> Boxed {pub data:T;}
-api Boxed<T,Kind::A>::func read($self)->T{return self->data;}
+impl Boxed<T,Kind::A> {
+    api func read($self)->T{return self->data;}
+}
 export func<T,Kind::A> pick(x:T)->T{return x;}
 "#;
 #[test]
@@ -100,7 +102,7 @@ fn boundaries() {
     check(
         &[(
             "main",
-            "enum K(i32){A(0)} unit U{} pub U::func<K::A> test($self){} func main(){}",
+            "enum K(i32){A(0)} unit U{} impl U { pub func<K::A> test($self){} } func main(){}",
         )],
         Some("Interfaces cannot"),
     );
@@ -125,7 +127,9 @@ enum K(i32){A(0),B(1)}
 unit<const S:K> Foo;
 unit<K::A> Foo { pub x:i32; }
 unit<K::B> Foo { pub y:bool; }
-pub Foo<K::A>::func read($self)->i32{return self->x;}
+impl Foo<K::A> {
+    pub func read($self)->i32{return self->x;}
+}
 func<const S:K,const U:K> pick(x:i32)->i32;
 func<K::A,K::B> pick(x:i32)->i32{return x+1;}
 func main()->i32{val f=Foo<K::A>{41};val b=Foo<K::B>{true};if b.y{return pick<K::A,K::B>(f.read())-42;}return 1;}
@@ -163,7 +167,7 @@ fn rejected() {
     check(
         &[(
             "main",
-            "enum K(i32){A(0)} unit<const X:K> Bad;pub Bad::func f($self){} func main(){}",
+            "enum K(i32){A(0)} unit<const X:K> Bad;impl Bad { pub func f($self){} } func main(){}",
         )],
         Some("Interfaces must belong"),
     );

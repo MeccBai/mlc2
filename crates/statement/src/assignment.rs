@@ -18,6 +18,11 @@ impl super::StatementBuilder {
         let Some(op) = compound else {
             return Self::assign_place(config, target, value, symbols, context, span, None);
         };
+        // A literal cannot mutate the named slot during evaluation. Keep
+        // updates such as i += 1 visible to loop induction analysis.
+        if target.0.path().is_some() && value.0.is_literal() {
+            return Self::assign_place(config, target, value, symbols, context, span, Some(op));
+        }
         // Resolve the compound target once. Its borrow ends with this statement.
         let mut child = StatementContext::fork_from(context);
         child.push_frame();

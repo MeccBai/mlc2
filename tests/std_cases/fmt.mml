@@ -2,8 +2,10 @@ import std;
 
 export unit Label { pub value:str; };
 
-api Label::func format($self) -> std::String {
-    return std::String::from(self->value);
+impl Label {
+    api func format($self) -> std::String {
+        return std::String::from(self->value);
+    }
 }
 
 func next(value:$mut i32) -> i32 {

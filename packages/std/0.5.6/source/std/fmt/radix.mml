@@ -52,11 +52,27 @@ export func signed(value:i64) -> String {
 export func unsigned(value:u64) -> String {
     return decimal(value, false);
 }
-api i8::func integer_parts($self) -> IntegerParts { return signed_parts(cast<i64>($self)); }
-api i16::func integer_parts($self) -> IntegerParts { return signed_parts(cast<i64>($self)); }
-api i32::func integer_parts($self) -> IntegerParts { return signed_parts(cast<i64>($self)); }
-api i64::func integer_parts($self) -> IntegerParts { return signed_parts(cast<i64>($self)); }
-api u8::func integer_parts($self) -> IntegerParts { return IntegerParts{cast<u64>($self), false}; }
-api u16::func integer_parts($self) -> IntegerParts { return IntegerParts{cast<u64>($self), false}; }
-api u32::func integer_parts($self) -> IntegerParts { return IntegerParts{cast<u64>($self), false}; }
-api u64::func integer_parts($self) -> IntegerParts { return IntegerParts{cast<u64>($self), false}; }
+impl i8 {
+    api func integer_parts($self) -> IntegerParts { return signed_parts(cast<i64>($self)); }
+}
+impl i16 {
+    api func integer_parts($self) -> IntegerParts { return signed_parts(cast<i64>($self)); }
+}
+impl i32 {
+    api func integer_parts($self) -> IntegerParts { return signed_parts(cast<i64>($self)); }
+}
+impl i64 {
+    api func integer_parts($self) -> IntegerParts { return signed_parts(cast<i64>($self)); }
+}
+impl u8 {
+    api func integer_parts($self) -> IntegerParts { return IntegerParts{cast<u64>($self), false}; }
+}
+impl u16 {
+    api func integer_parts($self) -> IntegerParts { return IntegerParts{cast<u64>($self), false}; }
+}
+impl u32 {
+    api func integer_parts($self) -> IntegerParts { return IntegerParts{cast<u64>($self), false}; }
+}
+impl u64 {
+    api func integer_parts($self) -> IntegerParts { return IntegerParts{cast<u64>($self), false}; }
+}

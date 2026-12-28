@@ -59,7 +59,7 @@ fn question_mark_separates_variants_but_attaches_to_operands() {
 
 #[test]
 fn preserves_lifetime_markers() {
-    let text = stable("Point::func get('$self,a:$'$i32)->'$i32;");
+    let text = stable("impl Point { func get('$self,a:$'$i32)->'$i32; }");
     for part in ["'$self", "$'$i32", "-> '$i32"] {
         assert!(text.contains(part), "{text}");
     }
@@ -223,9 +223,9 @@ fn preserves_a_leading_utf8_bom_when_sorting_imports() {
 
 #[test]
 fn write_suffixes_are_tight_without_changing_multiplication() {
-    let stored = stable("A::func next($mut 'self)->'$i32;A::func read($'self)->'$i32;");
+    let stored = stable("impl A { func next($mut 'self)->'$i32; func read($'self)->'$i32; }");
     assert!(stored.contains("$mut 'self") && stored.contains("$'self"), "{stored}");
-    let out = stable("A::func put($mut self * 1,v:$i32 ' 1){var x=1*2;}");
+    let out = stable("impl A { func put($mut self * 1,v:$i32 ' 1){var x=1*2;} }");
     for term in ["$mut self*1", "$i32'1", "1 * 2"] {
         assert!(out.contains(term), "{out}");
     }

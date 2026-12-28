@@ -3,11 +3,43 @@ use crate::ast::linear::{ExprIdent, TempId};
 use crate::expr::access::Projection;
 
 impl Expander<'_> {
+    // A non-consuming access keeps its temporary owner alive to the end of
+    // the expression. Reuse the spill so a later field move clears that slot.
+    pub(super) fn retain_temporary(
+        &mut self,
+        inst: &ExprInst,
+        temps: &mut TempTable,
+        code: &mut Vec<Instruction>,
+    ) {
+        let base = match inst {
+            ExprInst::MemberAddress { base, .. } => base,
+            ExprInst::IndexBase { source, .. }
+            | ExprInst::DerefAddress { source, .. }
+            | ExprInst::RefCopy { source, .. } => source,
+            ExprInst::RefOf { place, .. }
+            | ExprInst::MutRefOf { place, .. }
+            | ExprInst::SubRef { place, .. } => place,
+            _ => return,
+        };
+        let (ExprResult::TypedValue(id) | ExprResult::TypedPlace(id)) = base else {
+            return;
+        };
+        let slot = temps.slot(id.id.0);
+        if !slot.owner || !id.ty.has_res(self.symbols) {
+            return;
+        }
+        slot.owner = false;
+        let value = &mut slot.value.as_mut().unwrap().value;
+        self.address(value);
+        code.append(&mut value.code);
+        self.borrowed_temporaries.push((id.ty, value.reg.unwrap()));
+    }
+
     pub(super) fn snapshot_index_base(
         &mut self,
         source: &ExprResult,
         through_ref: bool,
-        temps: &TempTable<Lowered>,
+        temps: &TempTable,
     ) -> Lowered {
         let mut value = self.linear_operand(source, temps).value;
         let pointer = if through_ref {
@@ -30,7 +62,7 @@ impl Expander<'_> {
     pub(super) fn emit_linear_projection(
         &mut self,
         instruction: &ExprInst,
-        temps: &TempTable<Lowered>,
+        temps: &TempTable,
     ) -> (TempId, Lowered) {
         match instruction {
             ExprInst::MemberAddress {
@@ -117,7 +149,7 @@ impl Expander<'_> {
         check_bounds: bool,
         mut pointer: LlvmValue,
         index: &ExprResult,
-        temps: &TempTable<Lowered>,
+        temps: &TempTable,
     ) -> Lowered {
         let base = self.load(&mut pointer);
         let mut index = self.linear_operand(index, temps);

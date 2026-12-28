@@ -141,6 +141,8 @@ pub enum Token {
     Resource,
     #[token("resource")]
     ResourcePolicy,
+    #[token("impl")]
+    Impl,
     #[token("unit")]
     Unit,
     #[token("using")]

@@ -16,9 +16,11 @@ unit Offset {
     pub amount: i32;
 }
 
-#[operator(Call)]#
-pub Offset::func add($self, value: i32) -> i32 {
-    return value + self->amount;
+impl Offset {
+    #[operator(Call)]#
+    pub func add($self, value: i32) -> i32 {
+        return value + self->amount;
+    }
 }
 
 func<F: Callable> apply(

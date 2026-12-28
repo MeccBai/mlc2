@@ -4,9 +4,11 @@ use crate::diagnostic::error::IllegalUseError;
 
 const ADD: &str = r#"
 unit Point { pub x:i32; };
-#[operator(Add)]#
-pub Point::func add($self, other:$Point) -> Point {
-    return Point{self->x + other->x};
+impl Point {
+    #[operator(Add)]#
+    pub func add($self, other:$Point) -> Point {
+        return Point{self->x + other->x};
+    }
 }
 "#;
 
@@ -15,9 +17,11 @@ fn unit_operators_lower_to_interface_calls_and_keep_precedence() {
     let ast = valid(&format!(
         r#"
 {ADD}
-#[operator(Mul)]#
-pub Point::func mul($self, other:$Point) -> Point {{
-    return Point{{self->x * other->x}};
+impl Point {{
+    #[operator(Mul)]#
+    pub func mul($self, other:$Point) -> Point {{
+        return Point{{self->x * other->x}};
+    }}
 }}
 func main() -> i32 {{
     var a = Point{{2}};
@@ -58,9 +62,11 @@ func main() -> i32 {{
 fn missing_overload_environment_still_allows_explicit_method_call() {
     let declaration = r#"
 unit Point { pub x:i32; };
-#[operator(Add)]#
-pub Point::func add($self, other:$Point, env scale:i32) -> Point {
-    return Point{self->x + other->x*scale};
+impl Point {
+    #[operator(Add)]#
+    pub func add($self, other:$Point, env scale:i32) -> Point {
+        return Point{self->x + other->x*scale};
+    }
 }
 "#;
     valid(&format!(
@@ -89,11 +95,11 @@ func main() {{
 fn overload_declarations_and_operands_are_checked() {
     for source in [
         format!(
-            "{ADD} #[operator(Add)]# pub Point::func second($self, other:$Point)->Point {{return Point{{0}};}}"
+            "{ADD} impl Point {{ #[operator(Add)]# pub func second($self, other:$Point)->Point {{return Point{{0}};}} }}"
         ),
         format!("{ADD} func main(){{var a=Point{{1}};a+1;}}"),
         ADD.replace("add($self", "add($mut self"),
-        ADD.replace("pub Point::", "Point::"),
+        ADD.replace("pub func add", "func add"),
         ADD.replace("operator(Add)", "operator(Unknown)"),
         ADD.replace("-> Point", "-> i32"),
         ADD.replace("other:$Point", "other:$mut Point"),
@@ -117,8 +123,10 @@ fn a_generic_unit_overload_instantiates_for_matching_operands() {
     valid(
         r#"
 unit Box<T> { pub value:T; };
-#[operator(Add)]#
-pub Box<T>::func add($self, other:$Box<T>) -> Box<T> {return Box<T>{other->value};}
+impl Box<T> {
+    #[operator(Add)]#
+    pub func add($self, other:$Box<T>) -> Box<T> {return Box<T>{other->value};}
+}
 func main() {var a=Box<i32>{1};var b=Box<i32>{2};a+b;}
 "#,
     );
@@ -127,24 +135,24 @@ func main() {var a=Box<i32>{1};var b=Box<i32>{2};a+b;}
 #[test]
 fn call_operator_uses_method_receivers_and_arguments() {
     for source in [
-        "unit Adder{pub n:i32;}#[operator(Call)]# pub Adder::func invoke($self,x:i32)->i32{return self->n+x;} func main()->i32{val f=Adder{1};return f(2);}",
-        "unit A{}#[operator(CallOnce)]# pub A::func run(self){} func main(){val a=A{};a();}",
-        "unit A{}#[operator(CallMut)]# pub A::func run($mut self,env key:i32)->i32{return key;}func main(){var a=A{};anonymous env(key=2){a();}}",
-        "unit A{}#[operator(Call)]# pub A::func<T> run($self,x:T)->T{return x;}func main(){val a=A{};a(2);}",
+        "unit Adder{pub n:i32;}impl Adder { #[operator(Call)]# pub func invoke($self,x:i32)->i32{return self->n+x;} } func main()->i32{val f=Adder{1};return f(2);}",
+        "unit A{}impl A { #[operator(CallOnce)]# pub func run(self){} } func main(){val a=A{};a();}",
+        "unit A{}impl A { #[operator(CallMut)]# pub func run($mut self,env key:i32)->i32{return key;} }func main(){var a=A{};anonymous env(key=2){a();}}",
+        "unit A{}impl A { #[operator(Call)]# pub func<T> run($self,x:T)->T{return x;} }func main(){val a=A{};a(2);}",
         "generic Invoke(F)=interface F {#[operator(Call)]# func run($self,n:i32)->i32;};func<F:Invoke> apply(f:F)->i32{return f(2);}func id(n:i32)->i32{return n;}func main()->i32{return apply(function_get(id));}",
     ] {
         valid(source);
     }
     for source in [
-        "unit A{}#[operator(Call)]# pub A::func run(){}",
-        "unit A{}#[operator(Call)]# pub A::func run(self){}",
-        "unit A{}#[operator(CallMut)]# pub A::func run($self){}",
-        "unit A{}#[operator(CallOnce)]# pub A::func run($mut self){}",
-        "unit A{}#[operator(CallMut)]# pub A::func run($mut self){}func main(){val a=A{};a();}",
-        "unit A{}#[operator(Call),operator(CallMut)]# pub A::func run($self){}",
-        "unit A{}#[operator(Call)]# pub A::func run($self){}#[operator(CallOnce)]# pub A::func run2(self){}",
-        "unit A{}#[operator(Call)]# pub A::func run($mut self){}func main(){val a=A{};a();}",
-        "unit A{}#[operator(Call)]# pub A::func run($self,n:i32){}func main(){val a=A{};a();}",
+        "unit A{}impl A { #[operator(Call)]# pub func run(){} }",
+        "unit A{}impl A { #[operator(Call)]# pub func run(self){} }",
+        "unit A{}impl A { #[operator(CallMut)]# pub func run($self){} }",
+        "unit A{}impl A { #[operator(CallOnce)]# pub func run($mut self){} }",
+        "unit A{}impl A { #[operator(CallMut)]# pub func run($mut self){} }func main(){val a=A{};a();}",
+        "unit A{}impl A { #[operator(Call),operator(CallMut)]# pub func run($self){} }",
+        "unit A{}impl A { #[operator(Call)]# pub func run($self){} #[operator(CallOnce)]# pub func run2(self){} }",
+        "unit A{}impl A { #[operator(Call)]# pub func run($mut self){} }func main(){val a=A{};a();}",
+        "unit A{}impl A { #[operator(Call)]# pub func run($self,n:i32){} }func main(){val a=A{};a();}",
         "func<F> take(f:F){f();}func main(){take(1);}",
     ] {
         invalid_semantics(source);
@@ -155,10 +163,12 @@ fn call_operator_uses_method_receivers_and_arguments() {
 fn index_prefers_mutable_receivers_and_preserves_explicit_dereference() {
     let methods = r#"
 unit Cell { pub x:i32; };
-#[operator(Index)]#
-pub Cell::func at($self, i:i32)->$i32 { return @self->x; }
-#[operator(IndexMut)]#
-pub Cell::func at_mut($mut self, i:i32)->$mut i32 { return @mut self->x; }
+impl Cell {
+    #[operator(Index)]#
+    pub func at($self, i:i32)->$i32 { return @self->x; }
+    #[operator(IndexMut)]#
+    pub func at_mut($mut self, i:i32)->$mut i32 { return @mut self->x; }
+}
 "#;
     valid(&format!(
         "{methods} func main()->i32 {{
@@ -172,7 +182,7 @@ pub Cell::func at_mut($mut self, i:i32)->$mut i32 { return @mut self->x; }
         "{methods} func main(){{val a=Cell{{0}}; $a[0]=7;}}"
     ));
     let conflict = format!(
-        "{methods} #[operator(IndexMut)]# pub Cell::func other($mut self, i:i32)->i32 {{return i;}}"
+        "{methods} impl Cell {{ #[operator(IndexMut)]# pub func other($mut self, i:i32)->i32 {{return i;}} }}"
     );
     invalid_semantics(&format!("{conflict} func main(){{var a=Cell{{0}}; a[0];}}"));
     valid(&format!(
@@ -184,9 +194,11 @@ pub Cell::func at_mut($mut self, i:i32)->$mut i32 { return @mut self->x; }
 fn index_overload_accepts_one_integer_and_optional_environment() {
     let declaration = r#"
 unit Table { pub x:i32; };
-#[operator(Index)]#
-pub Table::func at($self, i:i32, env offset:i32) -> i32 {
-    return self->x + i + offset;
+impl Table {
+    #[operator(Index)]#
+    pub func at($self, i:i32, env offset:i32) -> i32 {
+        return self->x + i + offset;
+    }
 }
 "#;
     valid(&format!(
@@ -206,15 +218,15 @@ pub Table::func at($self, i:i32, env offset:i32) -> i32 {
     ));
     for params in ["", ", i:bool", ", i:i32, j:i32"] {
         invalid_semantics(&format!(
-            "unit A {{}}; #[operator(Index)]# pub A::func at($self{params})->i32 {{return 0;}}"
+            "unit A {{}}; impl A {{ #[operator(Index)]# pub func at($self{params})->i32 {{return 0;}} }}"
         ));
     }
-    invalid_semantics("unit A {}; #[operator(Index)]# pub A::func at($self, i:i32) {}");
+    invalid_semantics("unit A {}; impl A { #[operator(Index)]# pub func at($self, i:i32) {} }");
     invalid_semantics(
-        "unit A {}; #[operator(IndexMut)]# pub A::func at($self, i:i32)->i32 {return i;}",
+        "unit A {}; impl A { #[operator(IndexMut)]# pub func at($self, i:i32)->i32 {return i;} }",
     );
     invalid_semantics(
-        "unit A {}; #[operator(Index)]# pub A::func at($mut self, i:i32)->i32 {return i;}",
+        "unit A {}; impl A { #[operator(Index)]# pub func at($mut self, i:i32)->i32 {return i;} }",
     );
 }
 
@@ -240,13 +252,19 @@ fn generic_operators_resolve_on_concrete_instances() {
 
 const DEREF: &str = r#"
 unit Holder<T> { pub item:T; };
-#[operator(DerefMut)]#
-pub Holder<U>::func write($mut self)->$mut U { return @mut self->item; }
-#[operator(Deref)]#
-pub Holder<T>::func read($self)->$T { return @self->item; }
+impl Holder<U> {
+    #[operator(DerefMut)]#
+    pub func write($mut self)->$mut U { return @mut self->item; }
+}
+impl Holder<T> {
+    #[operator(Deref)]#
+    pub func read($self)->$T { return @self->item; }
+}
 unit Point { pub x:i32; };
-pub Point::func inc($mut self) { self->x+=1; }
-pub Point::func value($self)->i32 { return self->x; }
+impl Point {
+    pub func inc($mut self) { self->x+=1; }
+    pub func value($self)->i32 { return self->x; }
+}
 "#;
 
 #[test]
@@ -275,11 +293,11 @@ fn deref_projection_chooses_receiver_and_stops_after_one_layer() {
 #[test]
 fn deref_checks_signature_and_pairing() {
     for methods in [
-        "#[operator(DerefMut)]# pub A::func m($mut self)->$mut i32;",
-        "#[operator(Deref)]# pub A::func r($self)->i32;",
-        "#[operator(Deref)]# pub A::func r($self)->$mut i32;",
-        "#[operator(Deref)]# pub A::func r($self,x:i32)->$i32;",
-        "#[operator(Deref)]# pub A::func r($self)->$i32; #[operator(DerefMut)]# pub A::func m($mut self)->$mut u32;",
+        "impl A { #[operator(DerefMut)]# pub func m($mut self)->$mut i32; }",
+        "impl A { #[operator(Deref)]# pub func r($self)->i32; }",
+        "impl A { #[operator(Deref)]# pub func r($self)->$mut i32; }",
+        "impl A { #[operator(Deref)]# pub func r($self,x:i32)->$i32; }",
+        "impl A { #[operator(Deref)]# pub func r($self)->$i32; #[operator(DerefMut)]# pub func m($mut self)->$mut u32; }",
     ] {
         invalid_semantics(&format!("unit A {{}}; {methods}"));
     }
@@ -290,8 +308,10 @@ fn generic_deref_accepts_environment() {
     valid(
         r#"
 unit Cell { pub x:i32; };
-#[operator(Deref)]#
-pub Cell::func read($self, env scale:i32)->$i32 { return @self->x; }
+impl Cell {
+    #[operator(Deref)]#
+    pub func read($self, env scale:i32)->$i32 { return @self->x; }
+}
 generic Readable(T)=interface T {#[operator(Deref)]# func read($self,env scale:i32)->$i32;};
 func<T:Readable> value(c:T)->i32 { anonymous env(scale=2) {return $c;} }
 func main()->i32 {return value(Cell{1});}
@@ -302,7 +322,7 @@ func main()->i32 {return value(Cell{1});}
 #[test]
 fn generic_call_respects_concrete_receiver_mutability() {
     let method = "generic Invoke(F)=interface F {#[operator(CallMut)]# func run($mut self);};
-        unit A{} #[operator(CallMut)]# pub A::func run($mut self){}";
+        unit A{} impl A { #[operator(CallMut)]# pub func run($mut self){} }";
     valid(&format!(
         "{method} func<F:Invoke> apply(var f:F){{f();}}func main(){{apply(A{{}});}}"
     ));

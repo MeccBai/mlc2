@@ -114,14 +114,16 @@ func<T, R> run_worker(state: $mut State<T, R>) -> u64 {
     return 0;
 }
 
-#[unsafe]#
-pub AsyncResult<T, R>::func start(worker: func(T) -> R, input: T) -> AsyncResult<T, R> {
-    var state: res = std::mem::null_alloc<State<T, R>>(1);
-    state[0].cancel = Atomic::new(0);
-    state[0].worker = worker;
-    state[0].input = input;
-    val handle = native_start(std::mem::get_addr(function_get<T, R>(run_worker)), std::mem::get_addr(@mut state[0]));
-    return AsyncResult{handle, state};
+impl AsyncResult<T, R> {
+    #[unsafe]#
+    pub func start(worker: func(T) -> R, input: T) -> AsyncResult<T, R> {
+        var state: res = std::mem::null_alloc<State<T, R>>(1);
+        state[0].cancel = Atomic::new(0);
+        state[0].worker = worker;
+        state[0].input = input;
+        val handle = native_start(std::mem::get_addr(function_get<T, R>(run_worker)), std::mem::get_addr(@mut state[0]));
+        return AsyncResult{handle, state};
+    }
 }
 
 doc {
@@ -134,22 +136,24 @@ export func<T:std::utils::Send, R:std::utils::Send> spawn(worker: func(T) -> R, 
     return AsyncResult::start(worker, input);
 }
 
-doc {
-    summary: "Wait for the worker and take its result.",
-}
-#[unsafe, unlock]#
-api AsyncResult<T, R>::func join($mut self) -> R {
-    native_wait(self->handle);
-    return self->state[0].result;
-}
+impl AsyncResult<T, R> {
+    doc {
+        summary: "Wait for the worker and take its result.",
+    }
+    #[unsafe, unlock]#
+    api func join($mut self) -> R {
+        native_wait(self->handle);
+        return self->state[0].result;
+    }
 
-doc {
-    summary: "Request cancellation, wait for the worker to stop and discard its result.",
-}
-#[unsafe, unlock]#
-api AsyncResult<T, R>::func abort($mut self) {
-    self->state[0].cancel.store<Order::Release>(1);
-    native_wait(self->handle);
+    doc {
+        summary: "Request cancellation, wait for the worker to stop and discard its result.",
+    }
+    #[unsafe, unlock]#
+    api func abort($mut self) {
+        self->state[0].cancel.store<Order::Release>(1);
+        native_wait(self->handle);
+    }
 }
 
 doc {

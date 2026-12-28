@@ -48,7 +48,7 @@ fn unused_standard_library_shapes_check_fields_and_returns() {
         (
             "unit Pair<K,V> {pub key:K; pub value:V;}
              unit Map<K,V> {entries:res $mut Pair<K,V>; length:u64;}
-             pub Map<K,V>::func len($self)->u64 {return VALUE;}",
+             impl Map<K,V> { pub func len($self)->u64 {return VALUE;} }",
             "self->length",
             "self->entries",
         ),

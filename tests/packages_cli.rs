@@ -44,13 +44,17 @@ Public=['vdpkg::values']
         r#"import std::meta;
 export generic Able(T) = interface T {func get($self)->i32; func set($mut self,n:i32);};
 export unit A {pub x:i32;};
-pub A::func get($self)->i32{return self->x;}
-pub A::func set($mut self,n:i32){self->x=n;}
+impl A {
+    pub func get($self)->i32{return self->x;}
+    pub func set($mut self,n:i32){self->x=n;}
+}
 export unit B {pub x:i32;};
 func offset()->i32{return 1;}
 global val delta=offset();
-pub B::func get($self)->i32{return self->x+delta;}
-pub B::func set($mut self,n:i32){self->x=n;}
+impl B {
+    pub func get($self)->i32{return self->x+delta;}
+    pub func set($mut self,n:i32){self->x=n;}
+}
 export global const Table=std::meta::VTable(Able,A,B);"#,
     )
     .unwrap();
@@ -387,7 +391,9 @@ export func<const M:Mode> offset()->i32;
 import sorting::base;
 using _ = sorting::base::Mode;
 export unit<T,Mode::Fast> Boxed {pub data:T;}
-api Boxed<T,Mode::Fast>::func read($self)->T{return self->data;}
+impl Boxed<T,Mode::Fast> {
+    api func read($self)->T{return self->data;}
+}
 export func<Mode::Fast> offset()->i32{return 2;}
 "#,
     )

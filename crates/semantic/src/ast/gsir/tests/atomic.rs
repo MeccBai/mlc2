@@ -7,7 +7,7 @@ fn probe(body: &str) -> AnalyzedAst {
          using _ = {{std::atomic::intrinsics::Order, std::atomic::intrinsics::load,
              std::atomic::intrinsics::store, std::atomic::intrinsics::compare_exchange}};
          #[atomic]# export unit<T> Cell {{ value:T; }};
-         api Cell<T>::func<const order:Order> probe($self, value:T) {{ {body} }}"
+         impl Cell<T> {{ api func<const order:Order> probe($self, value:T) {{ {body} }} }}"
     ));
     assert!(ast.symbols.instances.interfaces.is_empty());
     ast

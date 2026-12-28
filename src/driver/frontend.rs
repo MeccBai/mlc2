@@ -201,6 +201,19 @@ pub fn generate_with_module_configs(
     } else {
         inputs.into_iter().map(build).collect()
     };
+    if let Some(error) = macro_error {
+        // Expansion failed before body analysis. Check declarations in dependency
+        // order, independent of the speculative publication window.
+        let mut report = Report::from(error);
+        for (id, _, declaration) in prepared {
+            let ast = publisher.publish_declaration(&mut package, declaration);
+            if let Err(errors) = checked(&ast, plan.strict_for(id.0)) {
+                report.diagnostics.extend(errors.diagnostics);
+                break;
+            }
+        }
+        return Err(report);
+    }
     let mut declarations: Vec<_> = (0..plan.targets.len()).map(|_| None).collect();
     let mut costs = vec![0; plan.targets.len()];
     for (id, cost, declaration) in prepared {
@@ -224,17 +237,9 @@ pub fn generate_with_module_configs(
     let summary_time = mlc_builder::timing::Accumulator::default();
     while completed < plan.order.len() {
         for (id, ast) in published.drain(..) {
-            if let Err(mut error) = checked(&ast, plan.strict_for(id.0)) {
-                if let Some(macro_error) = macro_error {
-                    error.diagnostics.insert(0, Diagnostic::error(macro_error));
-                }
-                return Err(error);
-            }
+            checked(&ast, plan.strict_for(id.0))?;
             modules[id.0] = Some(ast);
             frontier.publish(id);
-        }
-        if let Some(error) = macro_error {
-            return Err(error.into());
         }
         let mut current = Vec::new();
         frontier.require_ready();

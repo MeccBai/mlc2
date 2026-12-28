@@ -7,7 +7,9 @@ fn capability_result_pattern_infers_a_nested_unit_argument() {
          generic Source(I, Element) = interface I {func take($mut self)->Wrapper<Element>;};
          generic Wrapped(S, Data)=Source(S, Data);
          unit MySource {}
-         pub MySource::func take($mut self)->Wrapper<i32> {return Wrapper<i32>{42};}
+         impl MySource {
+             pub func take($mut self)->Wrapper<i32> {return Wrapper<i32>{42};}
+         }
          func<I:Wrapped<T>,T> use_item(source:I) {}
          func main(){use_item(MySource{});}",
     );
@@ -21,7 +23,9 @@ fn call_operator_and_function_pointer_infer_arguments_and_result() {
              #[operator(Call)]# func invoke($self,args:Args)->Out;
          };
          unit Predicate {}
-         #[operator(Call)]# pub Predicate::func test($self,x:i32)->bool {return true;}
+         impl Predicate {
+             #[operator(Call)]# pub func test($self,x:i32)->bool {return true;}
+         }
          func pred(x:i32)->bool {return false;}
          func<F:Invoke<R,T>,R,T> accept(f:F) {}
          func<F:Invoke<std::meta::return_of<F,T>,T>,T> infer_input(f:F) {}
@@ -38,8 +42,10 @@ fn optional_method_and_conflicting_results_cannot_supply_inferred_arguments() {
         invalid_semantics(&format!(
             "generic Source(I,V) = {bound};
              unit S {{}}
-             pub S::func first($self)->i32 {{return 1;}}
-             pub S::func second($self)->bool {{return false;}}
+             impl S {{
+                 pub func first($self)->i32 {{return 1;}}
+                 pub func second($self)->bool {{return false;}}
+             }}
              func<I:Source<T>,T> accept(x:I) {{}}
              func main(){{accept(S{{}});}}"
         ));
@@ -78,7 +84,9 @@ fn inferred_results_are_local_and_do_not_override_explicit_types() {
 #[test]
 fn union_context_requires_a_named_constructor_and_unique_template() {
     let declarations = "unit Box<T> {};
-        pub Box<T>::func new() -> Box<T> { return Box<T>{}; }
+        impl Box<T> {
+            pub func new() -> Box<T> { return Box<T>{}; }
+        }
         union One = Box<i32> | bool;
         union Either = Box<i32> | Box<i64>;";
     valid(&format!(
@@ -97,7 +105,7 @@ fn union_context_requires_a_named_constructor_and_unique_template() {
 #[test]
 fn infers_associated_swap_and_reuses_explicit_instances() {
     let ast = valid(
-        "unit Base {}; pub Base::func<T> swap(a:$mut T,b:$mut T) { val temp=$a; $a=$b; $b=temp; } func main() { var a=10; var b=100; var fa=20.0; var fb=80.0; Base::swap(@mut a,@mut b); Base::swap(@mut fa,@mut fb); Base::swap<i32>(@mut a,@mut b); Base::swap<f64>(@mut fa,@mut fb); }",
+        "unit Base {}; impl Base { pub func<T> swap(a:$mut T,b:$mut T) { val temp=$a; $a=$b; $b=temp; } } func main() { var a=10; var b=100; var fa=20.0; var fb=80.0; Base::swap(@mut a,@mut b); Base::swap(@mut fa,@mut fb); Base::swap<i32>(@mut a,@mut b); Base::swap<f64>(@mut fa,@mut fb); }",
     );
     assert_eq!(ast.symbols.instances.interfaces.len(), 2);
 }
@@ -106,27 +114,27 @@ fn infers_associated_swap_and_reuses_explicit_instances() {
 fn associated_inference_preserves_diagnostics() {
     for (declaration, call, message) in [
         (
-            "pub Base::func<T> same(a:T,b:T) {}",
+            "impl Base { pub func<T> same(a:T,b:T) {} }",
             "Base::same(1,true);",
             "Conflicting inferred types",
         ),
         (
-            "pub Base::func<T> missing() {}",
+            "impl Base { pub func<T> missing() {} }",
             "Base::missing();",
             "Cannot infer generic parameter `T`",
         ),
         (
-            "pub Base::func<T> f(a:T,b:T) {}",
+            "impl Base { pub func<T> f(a:T,b:T) {} }",
             "Base::f(1);",
             "Argument count does not match",
         ),
         (
-            "pub Base::func<T> f(a:$mut T) {}",
+            "impl Base { pub func<T> f(a:$mut T) {} }",
             "var a=1; Base::f(@a);",
             "Type mismatch",
         ),
         (
-            "generic Integer { generic_is_int; }; pub Base::func<T:Integer> f(a:T) {}",
+            "generic Integer { generic_is_int; }; impl Base { pub func<T:Integer> f(a:T) {} }",
             "Base::f(1.0);",
             "Legacy generic constraints",
         ),

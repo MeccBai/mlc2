@@ -7,14 +7,16 @@ unit Pair {
     pub values: [i32:2];
 };
 
-#[operator(Index)]#
-pub Pair::func at('$self, index:u64) -> '$i32 {
-    return @self->values[index];
-}
+impl Pair {
+    #[operator(Index)]#
+    pub func at('$self, index:u64) -> '$i32 {
+        return @self->values[index];
+    }
 
-#[operator(IndexMut)]#
-pub Pair::func at_mut('$mut self, index:u64) -> '$mut i32 {
-    return @mut self->values[index];
+    #[operator(IndexMut)]#
+    pub func at_mut('$mut self, index:u64) -> '$mut i32 {
+        return @mut self->values[index];
+    }
 }
 
 func main() -> i32 {

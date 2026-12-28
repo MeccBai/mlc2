@@ -205,7 +205,9 @@ macro<T> func<U> first!($self, args:std::meta::Pack<U>) -> U {
     }
 }
 
-pub Counter::func<U> first($self, a:U, b:U) -> U = first!<Counter>();
+impl Counter {
+    pub func<U> first($self, a:U, b:U) -> U = first!<Counter>();
+}
 
 func main() -> i32 {
     val c = Counter{1};
@@ -400,10 +402,12 @@ unit Point {
     y: i32;
 };
 
-pub Point::func dump($self) = dump!<Point>();
+impl Point {
+    pub func dump($self) = dump!<Point>();
+}
 ```
 
-绑定左侧声明生成方法的 owner、方法名、接收者和可见性。右侧的 `dump!<Point>()` 指定宏及其编译期类型实参。`self` 由左侧的接口签名提供，所以右侧参数列表为空。对于这个示例，类型实参必须与接收者的 owner 一致。接收者必须与宏声明完全一致。例如，`dump!($self)` 要绑定到 `dump($self)`，写成 `dump(self)` 会变成按值接收。`macro<T>` 只能通过绑定展开，绑定完成后使用 `point.dump()` 调用生成的方法。
+`impl Point` 指定生成方法所属的类型。块内的绑定左侧声明方法名、接收者和可见性。右侧的 `dump!<Point>()` 指定宏及其编译期类型实参。`self` 由左侧的接口签名提供，所以右侧参数列表为空。对于这个示例，类型实参必须与接收者的 owner 一致。接收者必须与宏声明完全一致。例如，`dump!($self)` 要绑定到 `dump($self)`，写成 `dump(self)` 会变成按值接收。`macro<T>` 只能通过绑定展开，绑定完成后使用 `point.dump()` 调用生成的方法。
 
 `pub` 由绑定处决定。上例生成公开方法，省略 `pub` 则按普通接口的默认可见性处理。生成体可以通过自己的 `self` 访问私有字段，包括上例的 `x` 和 `y`。通过其他对象访问字段时，仍执行普通可见性检查。
 
@@ -422,7 +426,7 @@ unit Point: DumpAble {
 
 `Point: DumpAble` 为 `Point` 生成 `dump()`。同一个集合可以应用到多个 Unit。用 `unit A: B && C && D {}` 按顺序应用多个集合。各集合生成的方法名必须互不冲突，且不能与 Unit 已声明的方法冲突。通过 `export macro unit` 可以让导入方应用集合。
 
-当前集合应用支持非泛型 Unit。具体的泛型实例继续使用直接绑定，例如 `pub Box<i32>::func dump($self) = dump!<Box<i32>>();`。
+当前集合应用支持非泛型 Unit。具体的泛型实例继续使用直接绑定，例如 `impl Box<i32> { pub func dump($self) = dump!<Box<i32>>(); }`。
 
 绑定时，宏声明和接口声明中的类型别名分别按各自模块的 `using` 解析。参数、返回值和嵌套泛型实参可以使用不同的别名，只要最终类型相同。引用的可变性和数组长度仍须一致。
 
@@ -434,10 +438,14 @@ using _ = std::String;
 export unit Point { pub x:i32; pub y:i32; }
 unit Line { pub start:Point; pub end:Point; }
 
-pub Point::func dump($self) = std::reflect::dump!<Point>();
-api Point::func format($self) -> String = std::reflect::format!<Point>();
-pub Line::func dump($self) = std::reflect::dump!<Line>();
-pub Line::func format($self) -> String = std::reflect::format!<Line>();
+impl Point {
+    pub func dump($self) = std::reflect::dump!<Point>();
+    api func format($self) -> String = std::reflect::format!<Point>();
+}
+impl Line {
+    pub func dump($self) = std::reflect::dump!<Line>();
+    pub func format($self) -> String = std::reflect::format!<Line>();
+}
 
 
 func main() {
@@ -460,12 +468,14 @@ func main() {
 本节开头手写的 `dump!` 等价于生成以下接口。字段之间没有分隔符，末尾也没有换行。需要调整输出时，在宏体中显式写入分隔符或改用 `println!`。
 
 ```text
-pub Point::func dump($self) {
-    const name = "Point";
-    std::print!("{}:{{", name);
-    std::print!("{}:{}", "x", self->x);
-    std::print!("{}:{}", "y", self->y);
-    std::print!("}}");
+impl Point {
+    pub func dump($self) {
+        const name = "Point";
+        std::print!("{}:{{", name);
+        std::print!("{}:{}", "x", self->x);
+        std::print!("{}:{}", "y", self->y);
+        std::print!("}}");
+    }
 }
 ```
 

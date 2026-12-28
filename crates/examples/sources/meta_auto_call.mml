@@ -21,7 +21,9 @@ macro<T> func text!($self) -> std::String {
 }
 
 
-pub Reading::func text($self) -> std::String = text!<Reading>();
+impl Reading {
+    pub func text($self) -> std::String = text!<Reading>();
+}
 
 func main() -> i32 {
     val sample = 42;

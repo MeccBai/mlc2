@@ -92,8 +92,8 @@ fn count_mismatch_submits_call_span() {
 #[test]
 fn associated_calls_check_arguments_and_report_the_call_span() {
     for (declaration, call) in [
-        ("pub Box::func new(value:i32) {}", "Box::new()"),
-        ("pub Box::func<T> new(value:T) {}", "Box::new<i32>()"),
+        ("impl Box { pub func new(value:i32) {} }", "Box::new()"),
+        ("impl Box { pub func<T> new(value:T) {} }", "Box::new<i32>()"),
     ] {
         assert_error(
             &format!("unit Box {{}}; {declaration} func main() {{ {call}; }}"),

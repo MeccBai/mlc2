@@ -10,15 +10,15 @@ semantic_case!(
 );
 semantic_case!(
     c_interface_cannot_have_generics,
-    "unit Owner {}; #[c_abi]# Owner::func<T> call(value:T) {} func main() {}"
+    "unit Owner {}; impl Owner { #[c_abi]# func<T> call(value:T) {} } func main() {}"
 );
 semantic_case!(
     c_unit_cannot_have_interface,
-    "#[c_abi]# unit C {}; C::func method() {} func main() {}"
+    "#[c_abi]# unit C {}; impl C { func method() {} } func main() {}"
 );
 semantic_case!(
     c_unit_cannot_have_generic_interface,
-    "#[c_abi]# unit C {}; C::func<T> method(value:T) {} func main() {}"
+    "#[c_abi]# unit C {}; impl C { func<T> method(value:T) {} } func main() {}"
 );
 semantic_case!(
     c_function_rejects_language_unit,
@@ -30,7 +30,7 @@ semantic_case!(
 );
 semantic_case!(
     c_interface_rejects_language_unit_parameter,
-    "unit Owner {}; unit Native {}; #[c_abi]# Owner::func call(value:Native) {} func main() {}"
+    "unit Owner {}; unit Native {}; impl Owner { #[c_abi]# func call(value:Native) {} } func main() {}"
 );
 valid_case!(
     c_function_accepts_c_unit,

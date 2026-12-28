@@ -297,24 +297,36 @@ where
         .boxed()
 }
 
+type InterfaceOwner = (
+    super::Spanned<super::out::TempPath>,
+    Vec<super::Spanned<super::TypeExpr>>,
+);
+
+pub(super) fn interface_owner<'tokens, I>()
+-> impl Parser<'tokens, I, InterfaceOwner, ParseExtra<'tokens>> + Clone
+where
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+{
+    type_parser().try_map(|(ty, span), _| match ty {
+        super::TypeExpr::Path(path) => Ok(((path, span), vec![])),
+        super::TypeExpr::Generic { base, args } => Ok(((base, span), args)),
+        _ => Err(Rich::custom(span, "expected an interface owner type")),
+    })
+}
+
 pub fn interface_symbol_parser<'tokens, I>(
-    require_owner: bool,
+    allow_qualified_requirement: bool,
 ) -> impl Parser<'tokens, I, TempInterfaceSymbol, ParseExtra<'tokens>> + Clone
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
-    let owner = type_parser()
-        .try_map(|(ty, span), _| match ty {
-            super::TypeExpr::Path(path) => Ok(((path, span), vec![])),
-            super::TypeExpr::Generic { base, args } => Ok(((base, span), args)),
-            _ => Err(Rich::custom(span, "expected an interface owner type")),
-        })
-        .then_ignore(operator(Token::ColonColon))
-        .map(Some);
-    let owner = if require_owner {
-        owner.boxed()
+    let owner = if allow_qualified_requirement {
+        interface_owner()
+            .then_ignore(operator(Token::ColonColon))
+            .or_not()
+            .boxed()
     } else {
-        owner.or_not().map(Option::flatten).boxed()
+        empty().to(None).boxed()
     };
 
     owner
@@ -380,7 +392,7 @@ pub fn interface_parser<'tokens, I>()
 where
     I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
 {
-    interface_symbol_parser(true)
+    interface_symbol_parser(false)
         .then(body_parser())
         .validate(|(symbol, body), _, emitter| {
             if symbol

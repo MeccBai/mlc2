@@ -22,57 +22,59 @@ export unit File : std::meta::Unsafe {
     stream: res<FileOwner,u64>;
 }
 
-#[unsafe]#
-File::func open_stream(path:str, mode:str) -> Result<File,Error> {
-    if !std::fs::path::valid(path) { return Failure{Error::InvalidPath}; }
-    val c_path = String::from(path);
-    val c_mode = String::from(mode);
-    val raw = std::mem::get_addr(c_std::io::fopen(c_path.as_ptr(), c_mode.as_ptr()));
-    if raw == 0 { return Failure{Error::Open}; }
-    val stream:res<FileOwner,u64> = raw;
-    return File{raw,stream};
-}
+impl File {
+    #[unsafe]#
+    func open_stream(path:str, mode:str) -> Result<File,Error> {
+        if !std::fs::path::valid(path) { return Failure{Error::InvalidPath}; }
+        val c_path = String::from(path);
+        val c_mode = String::from(mode);
+        val raw = std::mem::get_addr(c_std::io::fopen(c_path.as_ptr(), c_mode.as_ptr()));
+        if raw == 0 { return Failure{Error::Open}; }
+        val stream:res<FileOwner,u64> = raw;
+        return File{raw,stream};
+    }
 
-api File::func open(path:str) -> Result<File,Error> {
-    return File::open_stream(path,"rb");
-}
+    api func open(path:str) -> Result<File,Error> {
+        return File::open_stream(path,"rb");
+    }
 
-api File::func create(path:str) -> Result<File,Error> {
-    return File::open_stream(path,"wb");
-}
+    api func create(path:str) -> Result<File,Error> {
+        return File::open_stream(path,"wb");
+    }
 
-api File::func append(path:str) -> Result<File,Error> {
-    return File::open_stream(path,"ab");
-}
+    api func append(path:str) -> Result<File,Error> {
+        return File::open_stream(path,"ab");
+    }
 
-// These methods change the native stream cursor or buffer through raw.
-#[no_warning]#
-api File::func read($mut self) -> Result<String,Error> {
-    var result = String::new();
-    val buffer:res = std::mem::alloc<i8>(4096);
-    while true {
-        val count = c_std::io::fread(@mut buffer[0],1,4096,std::mem::address<i8>(self->raw));
-        if count != 0 { result.append(str::from_parts(@buffer[0],count)); }
-        if count < 4096 {
-            if c_std::io::ferror(std::mem::address<i8>(self->raw)) != 0 { return Failure{Error::Read}; }
-            return result;
+    // These methods change the native stream cursor or buffer through raw.
+    #[no_warning]#
+    api func read($mut self) -> Result<String,Error> {
+        var result = String::new();
+        val buffer:res = std::mem::alloc<i8>(4096);
+        while true {
+            val count = c_std::io::fread(@mut buffer[0],1,4096,std::mem::address<i8>(self->raw));
+            if count != 0 { result.append(str::from_parts(@buffer[0],count)); }
+            if count < 4096 {
+                if c_std::io::ferror(std::mem::address<i8>(self->raw)) != 0 { return Failure{Error::Read}; }
+                return result;
+            }
         }
     }
-}
 
-#[no_warning]#
-api File::func write($mut self, bytes:str) -> Result<u64,Error> {
-    val size = str::len(bytes);
-    if c_std::io::fwrite(str::as_ptr(bytes),1,size,std::mem::address<i8>(self->raw)) != size {
-        return Failure{Error::Write};
+    #[no_warning]#
+    api func write($mut self, bytes:str) -> Result<u64,Error> {
+        val size = str::len(bytes);
+        if c_std::io::fwrite(str::as_ptr(bytes),1,size,std::mem::address<i8>(self->raw)) != size {
+            return Failure{Error::Write};
+        }
+        return size;
     }
-    return size;
-}
 
-#[no_warning]#
-api File::func flush($mut self) -> Result<bool,Error> {
-    if c_std::io::fflush(std::mem::address<i8>(self->raw)) != 0 { return Failure{Error::Flush}; }
-    return true;
+    #[no_warning]#
+    api func flush($mut self) -> Result<bool,Error> {
+        if c_std::io::fflush(std::mem::address<i8>(self->raw)) != 0 { return Failure{Error::Flush}; }
+        return true;
+    }
 }
 
 export func read(path:str) -> Result<String,Error> {

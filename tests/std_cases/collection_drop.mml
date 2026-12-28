@@ -24,8 +24,10 @@ func main() -> i32 {
     var d = std::collection::VecDeque<Value>::new();
     d.push_back(item(1));
     d.push_front(item(2));
+    d.push_back(item(11));
+    if d.pop_back().unwrap().id != 11 { return 11; }
     val a = d.pop_back().unwrap();
-    if a.id != 1 { return 1; }
+    if a.id != 1 || d.front().unwrap()->id != 2 { return 1; }
     var l = std::collection::LinkedList<Value>::new();
     l.push_front(item(3));
     l.push_back(item(4));

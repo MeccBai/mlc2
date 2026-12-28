@@ -183,7 +183,7 @@ fn ctfe_rejects_pointer_results_before_execution() {
 
 #[test]
 fn ctfe_updates_string_view_slots_in_a_stack_array() {
-    let source = r#"export const func<T> split(pattern:str, seed:T)->T {
+    let source = r#"export const func<const N:u64> split(pattern:str, seed:[str:N])->[str:N] {
             var parts=seed;
             parts[0]=str::from_parts(str::as_ptr(pattern),cast<u64>(1));
             return parts;
@@ -192,7 +192,7 @@ fn ctfe_updates_string_view_slots_in_a_stack_array() {
 import provider;
 func main()->i32 {
             const seed:[str:2]=["long","tail"];
-            const parts=provider::split("abc",seed);
+            const parts=provider::split<2>("abc",seed);
             return cast<i32>(str::len(parts[0]));
         }"#;
     let (root, output) = compile(source, HOST);
@@ -484,7 +484,7 @@ fn cached_nongeneric_constant_functions_use_the_host_artifact() {
 #[test]
 fn sourceless_generic_ctfe_links_the_defining_modules_host_helper() {
     run_static_ctfe(
-        "func twice(x:i32)->i32{return x*2;} export const func<T> calc(x:T)->i32{return twice(x);}",
+        "func twice(x:i32)->i32{return x*2;} export generic Int32(T) = T == i32; export const func<T:Int32> calc(x:T)->i32{return twice(x);}",
         "math::calc<i32>(21)",
         true,
     );
@@ -662,14 +662,14 @@ fn invoke_cached(root: &std::path::Path, args: &[&str]) -> Output {
 }
 #[test]
 fn definition_site_applies_to_inferred_bounds_without_changing_ordinary_generics() {
-    let method = "api types::Body::func get($self)->i32{return self->x;}";
+    let method = "impl types::Body { api func get($self)->i32{return self->x;} }";
     for (constant, in_caller) in [(true, false), (true, true), (false, true)] {
         let root = tempfile::tempdir().unwrap();
         let root = root.path();
         fs::write(root.join("config.toml"), "").unwrap();
         let mut types = "export unit Body{pub x:i32;};".to_owned();
         if !in_caller {
-            types.push_str("api Body::func get($self)->i32{return self->x;}");
+            types.push_str("impl Body { api func get($self)->i32{return self->x;} }");
         }
         fs::write(root.join("types.mml"), types).unwrap();
         let modifier = if constant { "const " } else { "" };

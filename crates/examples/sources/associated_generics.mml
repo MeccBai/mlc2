@@ -8,10 +8,12 @@ using _ = std::println;
 unit Base {
 };
 
-pub Base::func<T> swap(a: $mut T, b: $mut T) {
-    val temporary = $a;
-    $a = $b;
-    $b = temporary;
+impl Base {
+    pub func<T> swap(a: $mut T, b: $mut T) {
+        val temporary = $a;
+        $a = $b;
+        $b = temporary;
+    }
 }
 
 

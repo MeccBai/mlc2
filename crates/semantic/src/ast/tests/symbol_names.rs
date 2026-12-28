@@ -45,7 +45,7 @@ fn duplicate_names_across_symbol_categories_are_rejected() {
         "func<T> a(x:T) {} func a() {}",
         "unit A { x:i32; x:i32; };",
         "enum A { X, X, };",
-        "unit A { x:i32; }; A::func x() {}",
+        "unit A { x:i32; }; impl A { func x() {} }",
     ] {
         let ast = invalid_semantics(source);
         assert!(format!("{:?}", ast.config.error_handle().errors).contains("DuplicateSymbol"));

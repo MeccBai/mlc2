@@ -59,7 +59,7 @@ fn inferred_using_rejects_empty_groups_and_non_paths() {
 fn numbered_reference_slots_are_signature_local() {
     parse_ok("func f(a:'7 $'2 $i32,cb:func('1 $i32)->'1 $i32)->'2 $i32;");
     parse_ok("func f(d:'9 Duo<$i32,$i32>,a:'3 [$i32:2])->'9 $i32;");
-    parse_ok("func f(a:'$i32)->'0 $i32; A::func read('4 $self)->'4 $i32;");
+    parse_ok("func f(a:'$i32)->'0 $i32; impl A { func read('4 $self)->'4 $i32; }");
     for source in [
         "func f(a:'1 $i32)->'2 $i32;",
         "func f(a:'0 '1 $i32);",
@@ -80,7 +80,7 @@ fn numbered_reference_slots_are_signature_local() {
 #[test]
 fn associated_signature_positions() {
     let module = parse_ok(
-        "func pick(a:'$i32,b:$'$i32)->'$i32; Client::func get('$mut self)->'$mut i32; using Callback = func('$i32) -> '$i32;",
+        "func pick(a:'$i32,b:$'$i32)->'$i32; impl Client { func get('$mut self)->'$mut i32; } using Callback = func('$i32) -> '$i32;",
     );
     let TempGlobalStmt::Func(f) = &module[0].0 else {
         panic!()
@@ -124,7 +124,7 @@ fn parses_import() {
 #[test]
 fn env_parameters_are_marked_on_function_and_interface_signatures() {
     let module = parse_ok(
-        "func request(path:str, env KEY:str, env API:str) {} Client::func request($self, path:str, env KEY:str);",
+        "func request(path:str, env KEY:str, env API:str) {} impl Client { func request($self, path:str, env KEY:str); }",
     );
     let TempGlobalStmt::Func(function) = &module[0].0 else {
         panic!("expected function");
@@ -145,7 +145,7 @@ fn env_parameters_must_form_the_tail() {
     for source in [
         "func request(env KEY:str, path:str) {}",
         "func request(env KEY:str, ...) {}",
-        "Client::func request(env KEY:str, self) {}",
+        "impl Client { func request(env KEY:str, self) {} }",
     ] {
         let lexed = tokenize(source).unwrap();
         let (_, errors) = parse(&lexed.tokens, source.len());
@@ -156,7 +156,7 @@ fn env_parameters_must_form_the_tail() {
 #[test]
 fn variadic_marker_is_the_last_function_or_interface_parameter() {
     let module = parse_ok(
-        "func tt(...) -> int; func mixed(a:i32, ...) -> int; Point::func method($self, a:i32, ...); generic G { func required($self, ...); };",
+        "func tt(...) -> int; func mixed(a:i32, ...) -> int; impl Point { func method($self, a:i32, ...); } generic G { func required($self, ...); };",
     );
 
     let TempGlobalStmt::Func(first) = &module[0].0 else {
@@ -194,7 +194,7 @@ fn rejects_parameters_after_variadic_marker() {
     for source in [
         "func tt(..., a:i32);",
         "func tt(a:i32, ..., b:i32);",
-        "Point::func tt(..., a:i32);",
+        "impl Point { func tt(..., a:i32); }",
         "generic G { func tt(..., a:i32); };",
     ] {
         let lexed = tokenize(source).unwrap();
@@ -222,8 +222,8 @@ fn only_interfaces_accept_pub_and_api_visibility() {
         }
     }
 
-    parse_ok("pub Point::func inspect($self);");
-    parse_ok("api Point::func inspect($self);");
+    parse_ok("impl Point { pub func inspect($self); }");
+    parse_ok("impl Point { api func inspect($self); }");
     parse_ok("export func run();");
 }
 
@@ -316,7 +316,7 @@ fn parses_explicit_generics_method_mutability_enum_and_c_abi() {
     let module = parse_ok(
         "generic number { generic_is_int; }; \
          #[c_abi]# func<T:number> identity(value:T) -> T { return value; } \
-         unit Point { x:i32; }; Point::func set($mut self, value:i32) {} \
+         unit Point { x:i32; }; impl Point { func set($mut self, value:i32) {} } \
          enum State { Waiting, Running };",
     );
 
@@ -408,7 +408,9 @@ fn preserves_generic_requirement_and_constraint_spans() {
 #[test]
 fn preserves_declaration_and_nested_name_spans() {
     let source = "unit Point<T> { x:i32; }; func run(value:i32,...) {} \
-                  Point::func get($self, index:i32) {} \
+                  impl Point {
+                      func get($self, index:i32) {}
+                  } \
                   generic Numeric { func verify($self); }; \
                   enum State { Ready }; using Alias = i32; global var count:i32 = 0;";
     let module = parse_ok(source);
@@ -461,7 +463,7 @@ fn preserves_declaration_and_nested_name_spans() {
 
 #[test]
 fn distinguishes_free_functions_and_interfaces_without_receivers() {
-    let module = parse_ok("func make() {} Point::func make() {}");
+    let module = parse_ok("func make() {} impl Point { func make() {} }");
     assert!(matches!(&module[0].0, TempGlobalStmt::Func(function)
         if function.symbol.name == "make" && function.body.is_some()));
     assert!(matches!(&module[1].0, TempGlobalStmt::Interface(interface)
@@ -471,7 +473,7 @@ fn distinguishes_free_functions_and_interfaces_without_receivers() {
 
 #[test]
 fn interface_owner_keeps_its_own_span() {
-    let source = "pkg::Point::func read($self);";
+    let source = "impl pkg::Point { func read($self); }";
     let module = parse_ok(source);
     let TempGlobalStmt::Interface(interface) = &module[0].0 else {
         panic!("expected an interface");
@@ -484,9 +486,11 @@ fn interface_owner_keeps_its_own_span() {
 #[test]
 fn receiver_flags_live_only_on_interface_symbol() {
     let module = parse_ok(
-        "Point::func read($self, value:i32) {} \
-         Point::func write($mut self, value:i32) {} \
-         Point::func make(value:i32) {}",
+        "impl Point { func read($self, value:i32) {} } \
+         impl Point {
+             func write($mut self, value:i32) {}
+         } \
+         impl Point { func make(value:i32) {} }",
     );
     for ((item, _), (has_self, mutable)) in
         module
@@ -505,7 +509,7 @@ fn receiver_flags_live_only_on_interface_symbol() {
 
 #[test]
 fn temp_dump_includes_interface_and_generic_requirements() {
-    let module = parse_ok("generic G { func run($self); }; Point::func run($self) {}");
+    let module = parse_ok("generic G { func run($self); }; impl Point { func run($self) {} }");
     let generic_dump = module[0].0.dump();
     assert!(generic_dump.contains("Interface Requirement: run"));
     assert!(generic_dump.contains("Has self: true"));
@@ -520,7 +524,9 @@ fn temp_dump_includes_interface_and_generic_requirements() {
 fn temp_dump_covers_every_global_item() {
     let module = parse_ok(
         "import std::io; unit Point { x:i32; }; func run() {} \
-         Point::func get($self) {} using Number = i32; \
+         impl Point {
+             func get($self) {}
+         } using Number = i32; \
          generic Numeric { generic_is_int; }; \
          enum State { Ready }; global var count:i32 = 0;",
     );
@@ -551,7 +557,7 @@ fn temp_dump_covers_every_global_item() {
 fn rejects_self_outside_first_interface_parameter() {
     for source in [
         "func invalid($self) {}",
-        "Point::func invalid(value:i32, self) {}",
+        "impl Point { func invalid(value:i32, self) {} }",
         "generic G { func invalid(value:i32, mut self); };",
     ] {
         let lexed = tokenize(source).unwrap();
@@ -562,10 +568,10 @@ fn rejects_self_outside_first_interface_parameter() {
 
 #[test]
 fn rejects_ampersand_and_explicit_self_annotations() {
-    assert!(tokenize("Point::func set(&self) {}").is_err());
+    assert!(tokenize("impl Point { func set(&self) {} }").is_err());
     for source in [
-        "Point::func set(self:$Point) {}",
-        "Point::func set(mut self:$Point) {}",
+        "impl Point { func set(self:$Point) {} }",
+        "impl Point { func set(mut self:$Point) {} }",
     ] {
         let lexed = tokenize(source).unwrap();
         let (_, errors) = parse(&lexed.tokens, source.len());
@@ -739,7 +745,7 @@ fn driver_words_are_contextual_and_entry_is_restricted() {
 #[test]
 fn write_groups_are_directional_and_independent_of_returns() {
     let m = parse_ok(
-        "func save(a:$mut A*8,b:$mut B*,x:'8 $i32',y:$mut i32'8)->'8 $i32; A::func set($mut self*,v:$i32');",
+        "func save(a:$mut A*8,b:$mut B*,x:'8 $i32',y:$mut i32'8)->'8 $i32; impl A { func set($mut self*,v:$i32'); }",
     );
     let TempGlobalStmt::Func(f) = &m[0].0 else {
         panic!()
@@ -760,5 +766,36 @@ fn write_groups_are_directional_and_independent_of_returns() {
     ] {
         let tokens = tokenize(s).unwrap();
         assert!(!parse(&tokens.tokens, s.len()).1.is_empty(), "{s}");
+    }
+}
+
+#[test]
+fn impl_groups_methods_and_bindings_by_owner() {
+    let source = "impl Box<T> { pub func read($self) {} func dump($self) = dump!<Box<T>>(); } impl Box<T> { func make() {} }";
+    let module = parse_ok(source);
+    assert_eq!(module.len(), 3);
+    for (item, _) in module.iter() {
+        let symbol = match item {
+            TempGlobalStmt::Interface(f) => &f.symbol,
+            TempGlobalStmt::MacroBinding(b) => &b.symbol,
+            _ => panic!(),
+        };
+        let span = symbol.owner.as_ref().unwrap().1;
+        assert_eq!(&source[span.start..span.end], "Box<T>");
+        assert_eq!(symbol.owner_args.len(), 1);
+    }
+}
+
+#[test]
+fn methods_require_an_impl_block() {
+    for source in [
+        "Point::func read($self) {}",
+        "pub Point::func dump($self) = dump!<Point>();",
+        "impl Point { Point::func read($self) {} }",
+        "impl Point { impl Other {} }",
+    ] {
+        let lexed = tokenize(source).unwrap();
+        let (_, errors) = parse(&lexed.tokens, source.len());
+        assert!(!errors.is_empty(), "{source}");
     }
 }

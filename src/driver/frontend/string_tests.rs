@@ -186,8 +186,10 @@ fn unsafe_memory_marker_is_local_to_the_defining_module() {
 import std::meta;
 import std::mem;
 export unit Buffer : std::meta::Unsafe {};
-api Buffer::func create()->Buffer { var p:res=std::mem::alloc<i32>(1); return Buffer{}; }
-api Buffer::func test($self) { var p:res=std::mem::null_alloc<i32>(1); }
+impl Buffer {
+    api func create()->Buffer { var p:res=std::mem::alloc<i32>(1); return Buffer{}; }
+    api func test($self) { var p:res=std::mem::null_alloc<i32>(1); }
+}
 "#,
     )
     .unwrap();
@@ -198,7 +200,9 @@ api Buffer::func test($self) { var p:res=std::mem::null_alloc<i32>(1); }
                 r#"
 import bridge;
 import std::mem;
-{attribute} bridge::Buffer::func extra($self) {{ var p:res=std::mem::alloc<i32>(1); }}
+impl bridge::Buffer {{
+    {attribute} func extra($self) {{ var p:res=std::mem::alloc<i32>(1); }}
+}}
 func main()->i32 {{ var b=bridge::Buffer::create(); b.test(); return 0; }}
 "#
             ),

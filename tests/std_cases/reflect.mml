@@ -1,8 +1,10 @@
 import std;
 import std::reflect;
 export enum Mode(i32) { Start(1), Done(9) };
-api Mode::func format($self) -> std::String = std::reflect::format_enum!<Mode>();
-api Mode::func dump($self) = std::reflect::dump_enum!<Mode>();
+impl Mode {
+    api func format($self) -> std::String = std::reflect::format_enum!<Mode>();
+    api func dump($self) = std::reflect::dump_enum!<Mode>();
+}
 func main() -> i32 {
     var v = std::Vec<i32>::new();
     v.push(7);

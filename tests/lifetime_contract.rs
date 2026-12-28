@@ -41,7 +41,7 @@ fn contracts() {
         "func wrong(a:'$i32)->$i32{return a;}func main()->i32{val a=1;return $wrong(@a);}",
         Some(BAD),
     );
-    let callable = "unit Pick{pub value:i32;} #[operator(Call)]# pub Pick::func get('$self,extra:$i32)->'$i32{return @self->value;}";
+    let callable = "unit Pick{pub value:i32;} impl Pick { #[operator(Call)]# pub func get('$self,extra:$i32)->'$i32{return @self->value;} }";
     for (changed, error) in [("f.value", Some("Access conflicts")), ("other", None)] {
         check(
             &format!(
@@ -93,7 +93,7 @@ fn contracts() {
         None,
     );
     check(
-        "unit Value{pub data:i32;}pub Value::func read('$self,b:$i32)->'$i32{return @self->data;}func main()->i32{val a=Value{0};var b=1;val p=a.read(@b);b=2;return $p;}",
+        "unit Value{pub data:i32;}impl Value { pub func read('$self,b:$i32)->'$i32{return @self->data;} }func main()->i32{val a=Value{0};var b=1;val p=a.read(@b);b=2;return $p;}",
         None,
     );
     check(
@@ -137,7 +137,7 @@ fn numbered_slots() {
         Some(BAD),
     );
     check(
-        "unit View{pub n:i32;}pub View::func get('7 $self,n:'9 $i32)->'7 $i32{return @self->n;}func main()->i32{val v=View{1};var n=2;val r=v.get(@n);n=3;return $r;}",
+        "unit View{pub n:i32;}impl View { pub func get('7 $self,n:'9 $i32)->'7 $i32{return @self->n;} }func main()->i32{val v=View{1};var n=2;val r=v.get(@n);n=3;return $r;}",
         None,
     );
 }

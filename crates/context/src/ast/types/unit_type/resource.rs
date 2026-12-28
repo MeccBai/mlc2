@@ -129,7 +129,12 @@ pub fn releases(
     symbols: &(impl crate::ast::types::TypeLookup + ?Sized),
 ) -> HashSet<FuncIndex> {
     let mut types = body.parameters().iter().map(|p| p.ty).collect::<Vec<_>>();
-    use crate::ast::linear::Stmt;
+    use crate::ast::linear::{ExprInst, Stmt};
+    types.extend(
+        body.instruction_stream()
+            .iter()
+            .filter_map(ExprInst::aggregate_owner),
+    );
     crate::ast::linear::visitor::visit_statements(body.statements(), &mut |stmt| match stmt {
         Stmt::ValueBlock { binding, .. } | Stmt::Declare { binding, .. } => types.push(binding.ty),
         Stmt::Assign { target_type, .. } => types.push(*target_type),

@@ -81,7 +81,7 @@ runtimes、packages，以及项目配置的输出、缓存和库目录。静态�
 所有输出先暂存，再逐文件原子替换；文件系统写入失败不保证整个项目回滚。
 格式未改变的文件不会重写，保留时间戳。
 
-宏绑定声明（例如 `pub Point::func dump($self) = dump!<Point>();`）和 `import`、`global val` 一样按同类分组。连续绑定之间不留空行。后面还有其他声明时，单条绑定后空一行，连续多条后空两行。
+宏绑定声明（例如 `impl Point { pub func dump($self) = dump!<Point>(); }`）和 `import`、`global val` 一样按同类分组。连续绑定之间不留空行。后面还有其他声明时，单条绑定后空一行，连续多条后空两行。
 
 `--rename` 按声明语法收集名称。类型、泛型参数和枚举项使用 `UpperCamelCase`，
 常量使用 `SCREAMING_SNAKE_CASE`，函数、宏、字段、参数和局部变量使用 `snake_case`。

@@ -126,7 +126,7 @@ impl IrGenerator {
             return;
         }
         if let Ok(body) = func.elir() {
-            self.declare_globals(body, package);
+            self.declare_body_dependencies(body, package);
         }
         self.add_resources(&generated.resources, &generated.intrinsics, package);
         let mut visited = HashSet::new();

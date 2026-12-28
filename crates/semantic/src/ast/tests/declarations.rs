@@ -41,11 +41,11 @@ valid_case!(
 );
 valid_case!(
     receiver_free_interface_declaration,
-    "unit Point {}; Point::func create() -> i32 { return 1; } func main() {}"
+    "unit Point {}; impl Point { func create() -> i32 { return 1; } } func main() {}"
 );
 valid_case!(
     interfaces_have_independent_generic_contexts,
-    "unit Point {}; Point::func<T> choose(value:$T) -> $T { return value; } func<T> choose(value:T) -> T { return value; } func main() { var p = choose<i32>(1); }"
+    "unit Point {}; impl Point { func<T> choose(value:$T) -> $T { return value; } } func<T> choose(value:T) -> T { return value; } func main() { var p = choose<i32>(1); }"
 );
 
 syntax_case!(
@@ -65,7 +65,7 @@ syntax_case!(no_api_global_variable, "api global const a:i32 = 1;");
 semantic_case!(unknown_member_type, "unit Point { x:Missing; };");
 semantic_case!(unknown_parameter_type, "func wrong(value:Missing) {}");
 semantic_case!(unknown_return_type, "func wrong() -> Missing {}");
-semantic_case!(unknown_interface_owner, "Missing::func wrong() {}");
+semantic_case!(unknown_interface_owner, "impl Missing { func wrong() {} }");
 semantic_case!(duplicate_function_parameter, "func wrong(a:i32,a:i32) {}");
 syntax_case!(public_free_function_is_illegal, "pub func wrong() {}");
 syntax_case!(api_unit_is_illegal, "api unit Wrong {};");
@@ -86,7 +86,7 @@ fn attribute_groups_resolve_known_enums_and_warn_for_unknown_names() {
 #[test]
 fn unit_and_interface_attributes_are_typed_sets() {
     let ast = valid(
-        "#[c_abi,c_abi,unknown]# unit Point {}; unit Owner {}; #[c_abi,c_abi]# pub Owner::func create() {} func main() {}",
+        "#[c_abi,c_abi,unknown]# unit Point {}; unit Owner {}; impl Owner { #[c_abi,c_abi]# pub func create() {} } func main() {}",
     );
     let unit = ast
         .symbols

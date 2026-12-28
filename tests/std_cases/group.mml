@@ -9,10 +9,12 @@ export unit Counted {
     pub limit: i32;
 }
 
-api Counted::func next($mut self) -> std::Option<i32> {
-    $self->count += 1;
-    if $self->count > self->limit { return std::Option{std::utils::None{}}; }
-    return std::Option{$self->count};
+impl Counted {
+    api func next($mut self) -> std::Option<i32> {
+        $self->count += 1;
+        if $self->count > self->limit { return std::Option{std::utils::None{}}; }
+        return std::Option{$self->count};
+    }
 }
 
 func exercise(a: $mut i32, b: $mut i32, c: $mut i32) {

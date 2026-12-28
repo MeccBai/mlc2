@@ -12,11 +12,11 @@ fn external_instance_calls_require_export_and_public_independently() {
         let mut owner = ast(
             1,
             "b",
-            &format!("export unit One {{}}; {visibility} One::func f($self) {{}}"),
+            &format!("export unit One {{}}; impl One {{ {visibility} func f($self) {{}} }}"),
         );
         publish(&mut package, &mut owner);
         for (id, source, allowed) in [
-            (2, "b::One::func m($self) { self->f(); }", self_allowed),
+            (2, "impl b::One { func m($self) { self->f(); } }", self_allowed),
             (3, "func m(x:$b::One) { x->f(); }", object_allowed),
             (4, "func m(x:$b::One) { b::One::f(x); }", object_allowed),
         ] {
@@ -37,7 +37,7 @@ fn external_instance_calls_require_export_and_public_independently() {
 fn exported_declarations_reject_private_types_before_body_analysis() {
     for declaration in [
         "export func make() -> One {}",
-        "export One::func new() {}",
+        "impl One { export func new() {} }",
         "export func take(x:[$One:2]) {}",
         "export func take(callback:func() -> One) {}",
         "export unit Box<T> { value:T; }; export func take(x:Box<One>) {}",
@@ -76,7 +76,7 @@ fn interface_visibility_keeps_public_and_export_independent() {
             let mut owner = ast(
                 1,
                 "owner",
-                &format!("export unit P {{}}; {visibility} P::func{signature}"),
+                &format!("export unit P {{}}; impl P {{ {visibility} func{signature} }}"),
             );
             let exports = owner.export(&mut package);
             assert!(

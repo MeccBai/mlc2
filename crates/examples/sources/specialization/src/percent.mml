@@ -10,10 +10,12 @@ export unit<T, Discount::Percent> Offer {
     pub cap: T;
 }
 
-api Offer<T, Discount::Percent>::func<T: DiscountNumber> saving($self, price: T, hundred: T) -> T {
-    val saving = price * self->rate / hundred;
-    if saving > self->cap { return self->cap; }
-    return saving;
+impl Offer<T, Discount::Percent> {
+    api func<T: DiscountNumber> saving($self, price: T, hundred: T) -> T {
+        val saving = price * self->rate / hundred;
+        if saving > self->cap { return self->cap; }
+        return saving;
+    }
 }
 
 export func<Discount::Percent> label() -> str {

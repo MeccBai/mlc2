@@ -20,7 +20,7 @@ fn unknown_bounds_fail_at_declaration_for_functions_units_and_methods() {
     for source in [
         "func<T:Missing> f(x:T) {}",
         "unit Box<T:Missing> { value:T; }",
-        "unit P {} api P::func<T:Missing> f(x:T) {}",
+        "unit P {} impl P { api func<T:Missing> f(x:T) {} }",
     ] {
         assert_error(
             source,
@@ -34,7 +34,7 @@ fn unknown_bounds_fail_at_declaration_for_functions_units_and_methods() {
 fn generic_unit_and_method_validate_concrete_argument_count() {
     for source in [
         "unit Box<T> {pub value:T;} func main(){val x=Box<i32,bool>{1};}",
-        "unit P {} pub P::func<T> f(x:T) {} func main(){P::f<i32,bool>(1);}",
+        "unit P {} impl P { pub func<T> f(x:T) {} } func main(){P::f<i32,bool>(1);}",
     ] {
         assert_eq!(
             invalid_semantics(source)
@@ -53,10 +53,10 @@ fn generic_unit_and_method_validate_concrete_argument_count() {
 fn instantiated_call_requires_a_visible_method_with_a_compatible_signature() {
     for method in [
         "",
-        "P::func get($self) -> i32 { return 1; }",
-        "pub P::func get($self) -> bool { return true; }",
-        "pub P::func get($mut self) -> i32 { return 1; }",
-        "pub P::func get($self,x:i32) -> i32 { return x; }",
+        "impl P { func get($self) -> i32 { return 1; } }",
+        "impl P { pub func get($self) -> bool { return true; } }",
+        "impl P { pub func get($mut self) -> i32 { return 1; } }",
+        "impl P { pub func get($self,x:i32) -> i32 { return x; } }",
     ] {
         let source = format!(
             "unit P {{}}; {method} func<T> read(x:T)->i32 {{ return x.get(); }} func main() {{ read<P>(P{{}}); }}"

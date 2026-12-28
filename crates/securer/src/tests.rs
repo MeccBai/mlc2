@@ -197,7 +197,9 @@ fn loop_can_move_distinct_elements_with_a_proven_advancing_index() {
         }
     }";
     assert!(analyze(source).is_ok());
+    assert!(analyze(&source.replace("i = i + 1;", "i += 1;")).is_ok());
     for invalid in [
+        source.replace("i = i + 1;", "i += 0;"),
         source.replace("i = i + 1;", ""),
         source.replace("initial[i]", "initial[0]"),
         source.replace("i = i + 1;", "next[i] = initial[i]; i = i + 1;"),
@@ -752,7 +754,9 @@ fn parameter_write_contracts_check_sources_and_callers() {
 fn stored_receiver_contract_distinguishes_the_owner() {
     for receiver in ["$'self", "$mut 'self"] {
         let source = format!("unit Holder{{pub data:$i32;}};
-            pub Holder::func get({receiver})->'$i32{{return self->data;}}
+            impl Holder {{
+                pub func get({receiver})->'$i32{{return self->data;}}
+            }}
             func main()->i32{{var a=1;var p=@a;anonymous{{var h=Holder{{@a}};p=h.get();}}return $p;}}");
         analyze(&source).unwrap();
         assert_eq!(

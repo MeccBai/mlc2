@@ -28,7 +28,9 @@ fn string_return_obeys_the_interface_signature() {
     let source = r#"
 generic Named(T) = interface T { func name($self) -> str; };
 unit Item {}
-pub Item::func name($self) -> str { return "item"; }
+impl Item {
+    pub func name($self) -> str { return "item"; }
+}
 func<T:Named> read(item:$T) -> str { return item->name(); }
 func main() -> i32 { val item=Item{}; val s = read(@item); return cast<i32>(str::len(s))-4; }
 "#;
