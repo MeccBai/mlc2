@@ -288,6 +288,10 @@ pub enum CapabilityExpr {
         parameters: Vec<TempGenericParam>,
         requirements: Vec<Spanned<TempConstraints>>,
     },
+    MacroUnit {
+        target: Spanned<TempType>,
+        unit: Spanned<TempPath>,
+    },
 }
 
 impl CapabilityExpr {
@@ -301,6 +305,7 @@ impl CapabilityExpr {
                 };
                 format!("({} {op} {})", left.0.dump(), right.0.dump())
             }
+            Self::MacroUnit { target, unit } => format!("{}:{}", target.0.dump(), unit.0.segments.join("::")),
             Self::Equal(left, right) => format!("{} == {}", left.0.dump(), right.0.dump()),
             Self::Call(path, args) => format!(
                 "{}({})",

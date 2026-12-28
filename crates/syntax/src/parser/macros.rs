@@ -209,7 +209,6 @@ where
                 .collect::<Vec<Spanned<_>>>()
                 .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace)),
         )
-        .then_ignore(keyword(Token::Semicolon))
         .map(|((name, _), bindings)| TempMacroUnit {
             attributes: Vec::new(),
             name,

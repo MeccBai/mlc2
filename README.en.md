@@ -55,7 +55,7 @@ func main() -> i32 {
 
 Two examples are worth reading in the standard library source.
 
-- [`std::lambda`](packages/std/0.5.6/source/std/utils.mml) uses generics and a tuple to store a function and its bound arguments. Calling `plus_two(40)` passes the stored `2` and the supplied `40` to the original function.
-- [`std::format!`](packages/std/0.5.6/source/std/fmt.mml) uses macros to traverse a heterogeneous argument pack and check the format string against its arguments at compile time. The [same tools](docs/language/macros.md) let you build your own formatting protocols and diagnostics.
+- [`std::lambda`](packages/std/0.6.0/source/std/utils.mml) uses generics and a tuple to store a function and its bound arguments. Calling `plus_two(40)` passes the stored `2` and the supplied `40` to the original function.
+- [`std::format!`](packages/std/0.6.0/source/std/fmt.mml) uses macros to traverse a heterogeneous argument pack and check the format string against its arguments at compile time. The [same tools](docs/language/macros.md) let you build your own formatting protocols and diagnostics.
 
 [Design decisions](docs/design.md) · [Standard library guide](docs/language/stdlib.md) · [Build pipeline and caching](docs/compiler/build_pipeline.md)

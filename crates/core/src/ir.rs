@@ -318,6 +318,8 @@ pub enum ExprInst<M: Model> {
         dst: ExprIdent<M>,
         base: ExprResult<M>,
         owner: M::TypeIndex,
+        /// An owning repack transfers the complete base into a new representation.
+        consumes_base: bool,
         through_ref: bool,
         field: usize,
         span: Span,

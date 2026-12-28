@@ -26,8 +26,8 @@ fn analyze(source: &str, valid: bool) -> AnalyzedAst {
 #[test]
 fn disjunction_preserves_only_shared_signatures_and_tries_alternatives() {
     let ast = analyze(
-        "generic A(T) = interface T { func get($self)->i32; func extra($self); };
-        generic B(U) = interface U {func get($self)->i32;};
+        "generic A(T) = interface T { func get($self)->i32; func extra($self); }
+        generic B(U) = interface U {func get($self)->i32;}
         generic C(X) = A(X) || B(X);
         unit Item {} impl Item { pub func get($self)->i32 {return 7;} }
         func<T:C> verify(x:T){}
@@ -68,7 +68,7 @@ fn public_associated_type_and_projection_order_are_required() {
         );
     }
     analyze(
-        "generic Bad(T) = T::Item == i32 && interface T { using Item; };",
+        "generic Bad(T) = T::Item == i32 && interface T { using Item; }",
         false,
     );
 }
@@ -84,7 +84,7 @@ fn local_types_must_match_every_occurrence_and_its_bound() {
             &format!(
                 "import std::meta;
         generic Number(T) = std::meta::is_integer(T) || std::meta::is_float(T);
-        generic Pair(T) = interface<R:Number> T {{func get($self)->R; func set($mut self,v:R);}};
+        generic Pair(T) = interface<R:Number> T {{func get($self)->R; func set($mut self,v:R);}}
         unit A {{}} impl A {{ pub func get($self)->{output}{{return {value};}} }}
         impl A {{
             pub func set($mut self,v:{input}){{}}
@@ -113,7 +113,7 @@ fn all_visits_private_members_but_accepts_empty_unit() {
 fn active_is_not_proof_and_conflicting_requirements_are_rejected() {
     analyze("generic A(T)=B(T);generic B(T)=A(T);", false);
     analyze(
-        "generic A(T)=interface T {func get($self)->i32;} && interface T {func get($self)->bool;};",
+        "generic A(T)=interface T {func get($self)->i32;} && interface T {func get($self)->bool;}",
         false,
     );
 }
@@ -122,7 +122,7 @@ fn numeric_operators_have_no_named_method_requirement() {
     for (ty, ok) in [("i32", true), ("f64", true), ("bool", false)] {
         analyze(
             &format!(
-                "generic Add(T)=interface T {{#[operator(Add)]# func add($self,other:$T)->T;}};
+                "generic Add(T)=interface T {{#[operator(Add)]# func add($self,other:$T)->T;}}
             func<T:Add> verify(){{}} func main(){{verify<{ty}>();}}"
             ),
             ok,
@@ -136,7 +136,7 @@ fn interface_source_contract_is_directional() {
         let b = if source == "b" { "'" } else { "" };
         analyze(
             &format!(
-                "generic Get(T)=interface T {{func get($self,a:'$i32,b:$i32)->'$i32;}};
+                "generic Get(T)=interface T {{func get($self,a:'$i32,b:$i32)->'$i32;}}
         unit A {{}} impl A {{ pub func get($self,a:{a}$i32,b:{b}$i32)->'$i32 {{return {source};}} }}
         func<T:Get> verify(){{}} func main(){{verify<A>();}}"
             ),
@@ -158,7 +158,7 @@ fn callable_checks_pack_elements_and_self_sources_on_function_pointers() {
                 "import std::meta;
             generic Call(F,R,Args:std::meta::Types)=interface F {{
                 #[operator(Call)]# func call($self,args:Args)->R;
-            }};
+            }}
             func<T:{bound}> verify(f:T){{}}
             func first(x:i32,y:bool)->i32{{return x;}}
             func main(){{verify(function_get(first));}}"

@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn inferred_using_expands_to_individual_path_aliases() {
-    let source = "using _ = std::Vec; export using _ = {std::Option, std::collection::HashMap,};";
+    let source = "using _ = std::Vec; export using _ = {std::Option, std::collection::HashMap,}";
     let module = parse_ok(source);
     assert_eq!(module.len(), 3);
     for (i, (item, _)) in module.iter().enumerate() {
@@ -41,11 +41,11 @@ fn ffi_marker_only_accepts_generated_signatures() {
 #[test]
 fn inferred_using_rejects_empty_groups_and_non_paths() {
     for source in [
-        "using _ = {};",
+        "using _ = {}",
         "using _ = std::macro::Args;",
         "using _ = std::generic::is_integer;",
         "using _ = std::Vec<i32>;",
-        "using _ = {a::B, c::D<i32>};",
+        "using _ = {a::B, c::D<i32>}",
         "using _ = $a::B;",
         "using Name = {a::B};",
     ] {
@@ -156,7 +156,7 @@ fn env_parameters_must_form_the_tail() {
 #[test]
 fn variadic_marker_is_the_last_function_or_interface_parameter() {
     let module = parse_ok(
-        "func tt(...) -> int; func mixed(a:i32, ...) -> int; impl Point { func method($self, a:i32, ...); } generic G { func required($self, ...); };",
+        "func tt(...) -> int; func mixed(a:i32, ...) -> int; impl Point { func method($self, a:i32, ...); } generic G { func required($self, ...); }",
     );
 
     let TempGlobalStmt::Func(first) = &module[0].0 else {
@@ -195,7 +195,7 @@ fn rejects_parameters_after_variadic_marker() {
         "func tt(..., a:i32);",
         "func tt(a:i32, ..., b:i32);",
         "impl Point { func tt(..., a:i32); }",
-        "generic G { func tt(..., a:i32); };",
+        "generic G { func tt(..., a:i32); }",
     ] {
         let lexed = tokenize(source).unwrap();
         let (_, errors) = parse(&lexed.tokens, source.len());
@@ -207,10 +207,10 @@ fn rejects_parameters_after_variadic_marker() {
 fn only_interfaces_accept_pub_and_api_visibility() {
     for declaration in [
         "import std::io;",
-        "unit Point {};",
+        "unit Point {}",
         "using PointAlias = Point;",
-        "generic Number {};",
-        "enum Color { Red };",
+        "generic Number {}",
+        "enum Color { Red }",
         "func run();",
     ] {
         for visibility in ["pub", "api"] {
@@ -282,7 +282,7 @@ fn variable_declarations_require_initializers() {
 
 #[test]
 fn parses_public_and_private_unit_members() {
-    let module = parse_ok("unit Point { pub x:i32; y:i32; };");
+    let module = parse_ok("unit Point { pub x:i32; y:i32; }");
     let TempGlobalStmt::Unit(unit) = &module[0].0 else {
         panic!("expected a unit");
     };
@@ -293,7 +293,7 @@ fn parses_public_and_private_unit_members() {
 
 #[test]
 fn rejects_export_as_unit_member_visibility() {
-    let source = "unit Point { export x:i32; };";
+    let source = "unit Point { export x:i32; }";
     let lexed = tokenize(source).unwrap();
     let (_, errors) = parse(&lexed.tokens, source.len());
     assert!(!errors.is_empty());
@@ -314,10 +314,10 @@ fn rejects_exported_global_variables() {
 #[test]
 fn parses_explicit_generics_method_mutability_enum_and_c_abi() {
     let module = parse_ok(
-        "generic number { generic_is_int; }; \
+        "generic number { generic_is_int; } \
          #[c_abi]# func<T:number> identity(value:T) -> T { return value; } \
-         unit Point { x:i32; }; impl Point { func set($mut self, value:i32) {} } \
-         enum State { Waiting, Running };",
+         unit Point { x:i32; } impl Point { func set($mut self, value:i32) {} } \
+         enum State { Waiting, Running }",
     );
 
     let TempGlobalStmt::Func(function) = &module[1].0 else {
@@ -356,7 +356,7 @@ fn parses_explicit_generics_method_mutability_enum_and_c_abi() {
 #[test]
 fn generic_interface_requirement_has_only_a_symbol() {
     let module = parse_ok(
-        "generic Addable { pub func add($mut self, rhs:i32) -> i32; Point::func make() -> Point; };",
+        "generic Addable { pub func add($mut self, rhs:i32) -> i32; Point::func make() -> Point; }",
     );
     let TempGlobalStmt::Generic(generic) = &module[0].0 else {
         panic!("expected a generic declaration");
@@ -382,7 +382,7 @@ fn generic_interface_requirement_has_only_a_symbol() {
 
 #[test]
 fn preserves_generic_requirement_and_constraint_spans() {
-    let source = "generic G { generic_max_bits<16>; func verify($self); }; unit U<T:G> {};";
+    let source = "generic G { generic_max_bits<16>; func verify($self); } unit U<T:G> {}";
     let module = parse_ok(source);
     let TempGlobalStmt::Generic(generic) = &module[0].0 else {
         panic!("expected a generic declaration");
@@ -407,12 +407,12 @@ fn preserves_generic_requirement_and_constraint_spans() {
 
 #[test]
 fn preserves_declaration_and_nested_name_spans() {
-    let source = "unit Point<T> { x:i32; }; func run(value:i32,...) {} \
+    let source = "unit Point<T> { x:i32; } func run(value:i32,...) {} \
                   impl Point {
                       func get($self, index:i32) {}
                   } \
-                  generic Numeric { func verify($self); }; \
-                  enum State { Ready }; using Alias = i32; global var count:i32 = 0;";
+                  generic Numeric { func verify($self); } \
+                  enum State { Ready } using Alias = i32; global var count:i32 = 0;";
     let module = parse_ok(source);
     let at = |span: out::Span| &source[span.into_range()];
 
@@ -509,7 +509,7 @@ fn receiver_flags_live_only_on_interface_symbol() {
 
 #[test]
 fn temp_dump_includes_interface_and_generic_requirements() {
-    let module = parse_ok("generic G { func run($self); }; impl Point { func run($self) {} }");
+    let module = parse_ok("generic G { func run($self); } impl Point { func run($self) {} }");
     let generic_dump = module[0].0.dump();
     assert!(generic_dump.contains("Interface Requirement: run"));
     assert!(generic_dump.contains("Has self: true"));
@@ -523,12 +523,12 @@ fn temp_dump_includes_interface_and_generic_requirements() {
 #[test]
 fn temp_dump_covers_every_global_item() {
     let module = parse_ok(
-        "import std::io; unit Point { x:i32; }; func run() {} \
+        "import std::io; unit Point { x:i32; } func run() {} \
          impl Point {
              func get($self) {}
          } using Number = i32; \
-         generic Numeric { generic_is_int; }; \
-         enum State { Ready }; global var count:i32 = 0;",
+         generic Numeric { generic_is_int; } \
+         enum State { Ready } global var count:i32 = 0;",
     );
     let labels = [
         "Import:",
@@ -558,7 +558,7 @@ fn rejects_self_outside_first_interface_parameter() {
     for source in [
         "func invalid($self) {}",
         "impl Point { func invalid(value:i32, self) {} }",
-        "generic G { func invalid(value:i32, mut self); };",
+        "generic G { func invalid(value:i32, mut self); }",
     ] {
         let lexed = tokenize(source).unwrap();
         let (_, errors) = parse(&lexed.tokens, source.len());
@@ -703,7 +703,7 @@ fn driver_syntax_preserves_reflection_inputs_and_attributes() {
             #[logos::regex("[0-9]+", 10)]#
             #[logos::regex(  other(a  b, "x\")", 003.10e-2)  )]#
             Number(0)
-        };
+        }
         inject logos::generate#(std::meta::code_of(Token), 1+2);
     "#,
     );
@@ -793,6 +793,41 @@ fn methods_require_an_impl_block() {
         "pub Point::func dump($self) = dump!<Point>();",
         "impl Point { Point::func read($self) {} }",
         "impl Point { impl Other {} }",
+    ] {
+        let lexed = tokenize(source).unwrap();
+        let (_, errors) = parse(&lexed.tokens, source.len());
+        assert!(!errors.is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn global_variables_require_a_semicolon_even_after_a_braced_initializer() {
+    parse_ok(
+        "macro unit A { pub func dump($self) = dump!(); }
+              unit Point:A { pub x:i32; }
+              using _ = {std::Vec, std::String}
+              generic G(T) = interface T { func read($self); }
+              global val p = Point{1};
+              global const q = Point{2};
+              func main() {}",
+    );
+    for source in [
+        "macro unit A { pub func dump($self) = dump!(); };",
+        "unit X {};",
+        "enum E { A, B };",
+        "impl X {};",
+        "func f() {};",
+        "generic G {};",
+        "generic G(T) = interface T { func f($self); };",
+        "using _ = {std::Vec};",
+        "global val p = Point{1}",
+        "global const q = Point{2}",
+        "macro unit A { pub func dump($self) = dump!() }",
+        "using _ = std::Vec",
+        "import std",
+        "global val n = Point{1}.x",
+        "generic G(T) = interface T { func read($self); } && Other(T)",
+        "func main() { val p = Point{1} }",
     ] {
         let lexed = tokenize(source).unwrap();
         let (_, errors) = parse(&lexed.tokens, source.len());

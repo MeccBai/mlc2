@@ -1,5 +1,11 @@
 use super::*;
 
+enum ProjectionBase {
+    Direct,
+    ThroughRef,
+    Consumed,
+}
+
 impl<M: Model> LinearBody<M> {
     fn project(
         &mut self,
@@ -7,7 +13,7 @@ impl<M: Model> LinearBody<M> {
         owner: M::TypeIndex,
         ty: M::TypeIndex,
         field: usize,
-        through_ref: bool,
+        mode: ProjectionBase,
         span: Span,
     ) -> ExprResult<M> {
         let dst = temporary(self.temp(), ty);
@@ -15,7 +21,8 @@ impl<M: Model> LinearBody<M> {
             dst,
             base,
             owner,
-            through_ref,
+            consumes_base: matches!(mode, ProjectionBase::Consumed),
+            through_ref: matches!(mode, ProjectionBase::ThroughRef),
             field,
             span,
         });
@@ -95,7 +102,12 @@ impl<M: Model> LinearBody<M> {
                 let (base, _) = self.lower_input(*source);
                 let mut values = Vec::new();
                 for (field, ty) in fields {
-                    let place = self.project(base.clone(), owner, ty, field, false, span);
+                    let mode = if reborrow.is_none() {
+                        ProjectionBase::Consumed
+                    } else {
+                        ProjectionBase::Direct
+                    };
+                    let place = self.project(base.clone(), owner, ty, field, mode, span);
                     if field == 0
                         && let Some(mutable) = reborrow
                     {
@@ -138,10 +150,12 @@ impl<M: Model> LinearBody<M> {
                 span,
             } => {
                 let (base, _) = self.lower_operand_source(*base);
-                let slots = self.project(base.clone(), owner, table, 1, false, span);
-                let method = self.project(slots, row, method, slot, true, span);
+                let slots =
+                    self.project(base.clone(), owner, table, 1, ProjectionBase::Direct, span);
+                let method =
+                    self.project(slots, row, method, slot, ProjectionBase::ThroughRef, span);
                 let pointer = self.read(method);
-                let receiver = self.project(base, owner, data, 0, false, span);
+                let receiver = self.project(base, owner, data, 0, ProjectionBase::Direct, span);
                 let mut args = vec![self.lower_transfer(
                     receiver,
                     Transfer::RefCopy { ty: data, mutable },
@@ -252,6 +266,7 @@ impl<M: Model> LinearBody<M> {
                     dst,
                     base,
                     owner,
+                    consumes_base: false,
                     through_ref,
                     field,
                     span,

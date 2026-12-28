@@ -173,7 +173,7 @@ fn loops_match_and_nested_exits() {
 #[test]
 fn calls_and_member_assignments() {
     emit(
-        "unit Point { pub x:i32; }; func add(a:i32) -> i32 { return a+1; } func main() { var point = Point{1}; point.x = add(point.x); var array = [1,2]; array[0] = point.x; var ref = @mut point.x; $ref = 4; }",
+        "unit Point { pub x:i32; } func add(a:i32) -> i32 { return a+1; } func main() { var point = Point{1}; point.x = add(point.x); var array = [1,2]; array[0] = point.x; var ref = @mut point.x; $ref = 4; }",
         "calls",
     );
 }
@@ -211,7 +211,7 @@ fn continue_cleans_the_element_and_break_also_cleans_the_iterator() {
 #[test]
 fn indirect_returns_and_parameter_storage() {
     emit(
-        "unit Pair { pub a:i64; pub b:i64; }; func identity(value:Pair) -> Pair { return value; } func consume(a:i64,b:i64) { var pair = Pair{a,b}; var next = identity(pair); next.a = a; } func main() {}",
+        "unit Pair { pub a:i64; pub b:i64; } func identity(value:Pair) -> Pair { return value; } func consume(a:i64,b:i64) { var pair = Pair{a,b}; var next = identity(pair); next.a = a; } func main() {}",
         "indirect",
     );
 }
@@ -219,7 +219,7 @@ fn indirect_returns_and_parameter_storage() {
 #[test]
 fn recursive_aggregate_and_context_typed_initializers() {
     let ir = emit(
-        "unit Inner { pub x:i8; pub y:i32; }; unit Outer { pub inner:Inner; pub n:i32; }; func main() { var p:Inner = {1,2}; var q = Outer{{3,4},5}; var array = [q,q]; array[0].n = p.y; }",
+        "unit Inner { pub x:i8; pub y:i32; } unit Outer { pub inner:Inner; pub n:i32; } func main() { var p:Inner = {1,2}; var q = Outer{{3,4},5}; var array = [q,q]; array[0].n = p.y; }",
         "nested-init",
     );
     assert!(ir.contains("llvm.memset.p0.i64"));
@@ -249,7 +249,7 @@ fn strings_copy_decoded_bytes_and_deduplicate_module_constants() {
 #[test]
 fn split_parameter_definition_and_return_roundtrip_validate_in_llvm() {
     let (ast, package) = parse(
-        "unit Pair { pub a:i64; pub b:i64; }; func identity(var pair:Pair) -> Pair { pair.a = pair.b; return pair; }",
+        "unit Pair { pub a:i64; pub b:i64; } func identity(var pair:Pair) -> Pair { pair.a = pair.b; return pair; }",
     );
     let function = &ast.body[0];
     let abi = match function {

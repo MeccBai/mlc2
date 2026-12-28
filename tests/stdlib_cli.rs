@@ -35,8 +35,8 @@ fn compile_with_flags(source: &str, run: bool, flags: &[&str]) -> (tempfile::Tem
 fn control_values_evaluate_in_order() {
     let (_, result) = compile(
         r#"
-unit Good { pub value:i32; };
-unit Bad { pub error:i32; };
+unit Good { pub value:i32; }
+unit Bad { pub error:i32; }
 union Answer = Good | Bad;
 func difference(a:i32,b:i32)->i32 { return a-b; }
 func choose(x:i32)->i64 {
@@ -68,7 +68,7 @@ fn control_values_transfer_ownership_once() {
 import c_std::io;
 resource Token:i32 {null=-1; deconstruct=finish(self);}
 #[unsafe]# func finish(n:i32){ c_std::io::putchar(n); }
-unit Payload {pub token:res<Token>;};
+unit Payload {pub token:res<Token>;}
 func make(x:bool)->Payload {
     return if x { var t:res<Token> = 65; Payload{t} } else { var t:res<Token> = 66; Payload{t} };
 }
@@ -126,11 +126,11 @@ fn control_values_reject_invalid_paths() {
 fn inferred_using_reexports_every_path() {
     let (_, output) = compile(
         r#"import std;
-export using _ = {std::Vec, std::Option};
+export using _ = {std::Vec, std::Option}
 export func create() -> Option<Vec<i32>> { return Option { Vec::new() }; }
 // main.mml
 import provider;
-using _ = {provider::Vec, provider::Option};
+using _ = {provider::Vec, provider::Option}
 func make() -> Option<Vec<i32>> { return provider::create(); }
 func main() -> i32 {
     var items = make();
@@ -146,7 +146,7 @@ fn inferred_using_paths_work_with_std() {
     let (_, output) = compile(
         r#"import std;
 using _ = std::String;
-using _ = {std::Vec, std::Option,};
+using _ = {std::Vec, std::Option,}
 func make() -> Option<Vec<i32>> { return Option { Vec::new() }; }
 func main() -> i32 {
     var text = String::new();
@@ -197,7 +197,7 @@ fn lazy_pipe_consumption() {
 import std;
 import std::pipe;
 import std::builtin;
-using _ = {std::pipe::map,std::pipe::skip,std::pipe::first,std::pipe::zip};
+using _ = {std::pipe::map,std::pipe::skip,std::pipe::first,std::pipe::zip}
 func main()->i32 {
     val guard = (x:u64)->u64 {
         if x>=3 {std::builtin::abort();}
@@ -215,7 +215,7 @@ func main()->i32 {
         r#"
 import std;
 import std::pipe;
-using _ = {std::pipe::map, std::pipe::filter, std::pipe::first};
+using _ = {std::pipe::map, std::pipe::filter, std::pipe::first}
 func main()->i32 {
     val f=std::lambda((n:u64,x:u64)->u64{return x*n;},std::tuple!(cast<u64>(2)));
     val result=std::range(1,20) | map(f) | filter((x:$u64)->bool{return $x>6;}) | first(3) | std::Vec::from_iter;
@@ -328,7 +328,7 @@ fn integer_literal_bases_share_evaluation_and_type_inference() {
     let (_, result) = compile(
         r#"
 import std;
-enum Mode(i32) { Idle(0b0), Active(0X2A) };
+enum Mode(i32) { Idle(0b0), Active(0X2A) }
 global const mask = 0xFF_00;
 func main()->i32 {
     val data:[i32:0b11] = [0o7_55, 012, -0B1_010];
@@ -368,8 +368,8 @@ func main()->i32 {
         String::from("i32"), variants, Vec<Attribute>::new()
     };
     if (input.variants.at(0)->attributes.at(0)->args.len() != 2) { return 1; }
-    var output = std::reflection::Code<std::reflection::Module>{String::from("unit A {};")};
-    if (output.source.len() != 10) { return 2; }
+    var output = std::reflection::Code<std::reflection::Module>{String::from("unit A {}")};
+    if (output.source.len() != 9) { return 2; }
     return 0;
 }
 "#,
@@ -413,7 +413,7 @@ fn vec_accepts_resource_elements_and_compiles_growth() {
         r#"
 import std;
 import std::mem;
-unit Boxed { pub p:res $mut i32; };
+unit Boxed { pub p:res $mut i32; }
 #[unsafe]#
 func main() -> i32 {
     var items = std::Vec<Boxed>::new();
@@ -438,8 +438,8 @@ func main() -> i32 {
 fn macro_failure_reports_independent_unit_layout_error() {
     let (_, result) = compile(
         r#"import std;
-unit K { one:One; };
-unit One { k:K; };
+unit K { one:One; }
+unit One { k:K; }
 func main() { std::print!(); }"#,
         false,
     );
@@ -466,7 +466,7 @@ fn compiler_macro_module_requires_explicit_import() {
 fn iterator_loops_support_values_references_mutation_and_range_edges() {
     let source = r#"
 import std;
-unit Cursor { pub slot:$mut u64; pub more:bool; };
+unit Cursor { pub slot:$mut u64; pub more:bool; }
 impl Cursor {
     pub func has_next($self) -> bool { return self->more; }
     pub func to_next($mut self) { self->more = false; }
@@ -556,7 +556,7 @@ fn iterator_constraints_each_accept_the_minimal_protocol() {
         let source = format!(
             r#"
 import std::collection;
-unit Cursor {{ pub item:i32; }};
+unit Cursor {{ pub item:i32; }}
 impl Cursor {{
     pub func has_next($self) -> bool {{ return true; }}
     pub func to_next($mut self) {{ self->item = self->item + 1; }}
@@ -576,9 +576,9 @@ fn parameterized_requirements_instantiate_iterator_and_nested_bounds() {
 import std::collection;
 import std::meta;
 generic Integer(T) = std::meta::is_integer(T);
-generic Item(S, T) = Integer(T) && interface S { func get($self) -> T; };
-generic Wrapped(S, I, T) = Item(I, T) && interface S { func inner($self) -> I; };
-unit Counter { pub current:i32; };
+generic Item(S, T) = Integer(T) && interface S { func get($self) -> T; }
+generic Wrapped(S, I, T) = Item(I, T) && interface S { func inner($self) -> I; }
+unit Counter { pub current:i32; }
 impl Counter {
     pub func has_next($self) -> bool { return true; }
     pub func to_next($mut self) { self->current = self->current + 1; }
@@ -586,7 +586,7 @@ impl Counter {
     pub func get_value('$mut self) -> 'i32 { return self->current; }
     pub func get($self) -> i32 { return self->current; }
 }
-unit Outer { pub counter: Counter; };
+unit Outer { pub counter: Counter; }
 impl Outer {
     pub func inner($self) -> Counter { return self->counter; }
 }
@@ -663,7 +663,7 @@ fn standard_library_hides_writer_and_validates_macros() {
             "compile-time string",
         ),
         (
-            "import std;unit Missing{};func main(){var x=std::format!(\"{}\",Missing{});}",
+            "import std;unit Missing{}func main(){var x=std::format!(\"{}\",Missing{});}",
             "does not satisfy",
         ),
         (
@@ -748,7 +748,7 @@ import std;
 import std::base;
 import std::fmt;
 using format=std::format;
-export unit Point{pub x:i32;};
+export unit Point{pub x:i32;}
 impl Point {
     api func format($self)->std::String{return format!("Point({})",self->x);}
 }
@@ -784,7 +784,7 @@ import std::fmt;
 import c_std::io;
 using format=std::format;
 func next(p:$mut i32)->i32{$p=$p+1;return $p;}
-export unit Point{pub x:i32;};
+export unit Point{pub x:i32;}
 impl Point {
     api func format($self)->std::String{return format!("Point({})",self->x);}
 }
@@ -1187,7 +1187,7 @@ fn runtime_safety_reports_reason_without_location() {
 #[test]
 fn owned_receivers_and_result_payloads() {
     for source in [
-        r#"unit Point { pub x:i32; };
+        r#"unit Point { pub x:i32; }
 impl Point {
     pub func read($self)->i32 {return self->x;}
     pub func inc($mut self){self->x+=1;}
@@ -1209,7 +1209,7 @@ fn result_alias_resolves_through_std() {
     let (_, result) = compile(
         r#"
 import std;
-unit Err { pub code:i32; };
+unit Err { pub code:i32; }
 func main()->i32 {
     val value = std::Result<i32,Err>{42};
     match (payload = @value) {
@@ -1229,9 +1229,9 @@ fn vectors_keep_forward_and_recursive_element_types() {
     let (_, result) = compile(
         r#"
 import std;
-unit A { pub items:std::Vec<B>; };
-unit B { pub n:i32; };
-unit Node { pub kids:std::Vec<Node>; };
+unit A { pub items:std::Vec<B>; }
+unit B { pub n:i32; }
+unit Node { pub kids:std::Vec<Node>; }
 union JsonValue = i32 | std::Vec<JsonValue>;
 func main()->i32 {
     var children = std::Vec<JsonValue>::new();
@@ -1441,7 +1441,7 @@ fn macro_args_accepts_an_unconstrained_pack() {
 
 #[test]
 fn macro_pre_binds_a_plan_and_checks_its_bool_member() {
-    let source = "export unit Plan {pub count:u64;pub valid:bool;}; export const func parse(n:u64)->Plan{return Plan{n,n==2};}// main.mml\nimport std::meta; import provider; macro func count!(args:std::meta::Args)->u64 pre plan = provider::parse(args.count) check plan.valid {return plan.count;} func main()->i32{return cast<i32>(count!(1,true))-2;}";
+    let source = "export unit Plan {pub count:u64;pub valid:bool;} export const func parse(n:u64)->Plan{return Plan{n,n==2};}// main.mml\nimport std::meta; import provider; macro func count!(args:std::meta::Args)->u64 pre plan = provider::parse(args.count) check plan.valid {return plan.count;} func main()->i32{return cast<i32>(count!(1,true))-2;}";
     success(&compile(source, true).1);
     for (source, reason) in [
         (source.replace("1,true", "1"), "precondition returned false"),
@@ -1529,7 +1529,7 @@ fn standard_pack_macros() {
     let (_, output) = compile(
         r#"
 import std;
-export unit Amount { pub n:i32; };
+export unit Amount { pub n:i32; }
 impl Amount {
     #[operator(Add)]#
     api func plus($self, other:$Amount)->Amount {return Amount{self->n+other->n};}
@@ -1593,8 +1593,8 @@ fn operator_constraint_dispatches_in_homogeneous_pack() {
     let (_, output) = compile(
         r#"
 import std::meta;
-generic Addable(T) = interface T { #[operator(Add)]# func add($self, other:$T)->T; };
-unit Amount { pub n:i32; };
+generic Addable(T) = interface T { #[operator(Add)]# func add($self, other:$T)->T; }
+unit Amount { pub n:i32; }
 impl Amount {
     #[operator(Add)]#
     pub func plus($self, other:$Amount)->Amount {return Amount{self->n+other->n};}
@@ -1641,8 +1641,8 @@ func main()->i32 {
 fn size_is_available_as_field_and_method() {
     let (_, result) = compile(
         r#"
-unit Packet {pub size:i32;};
-unit Container {pub count:i32;};
+unit Packet {pub size:i32;}
+unit Container {pub count:i32;}
 impl Container {
     pub func size($self)->i32{return self->count;}
 }
@@ -1731,7 +1731,7 @@ func main()->i32{
 fn hash_map_collision_and_growth() {
     let source = r#"
 import std;
-export unit Key { pub id:i32; };
+export unit Key { pub id:i32; }
 impl Key {
     api func hash($self)->u64 {return 7;}
 }
@@ -1788,7 +1788,7 @@ fn hash_map_rejects_keys_missing_equality_or_hash() {
         ),
     ] {
         let source = format!(
-            "import std; export unit Key {{pub n:i32;}}; {method}
+            "import std; export unit Key {{pub n:i32;}} {method}
              func main()->i32{{var m=std::HashMap<Key,i32>::new();return 0;}}"
         );
         let (_, output) = compile(&source, false);
@@ -1811,7 +1811,7 @@ fn hash_map_inference_rejects_incomplete_or_conflicting_types() {
         "Private{1}",
     ] {
         let source = format!(
-            "import std; unit<T> Private {{field:T;}};
+            "import std; unit<T> Private {{field:T;}}
              func main()->i32{{var value={expr};return 0;}}"
         );
         let (_, output) = compile(&source, false);
@@ -1853,7 +1853,7 @@ import std;
 import c_std::io;
 resource Token:i32 {null=-1; deconstruct=finish(self);}
 #[unsafe]# func finish(n:i32){ c_std::io::putchar(n); }
-unit Payload {pub token:res<Token>;};
+unit Payload {pub token:res<Token>;}
 #[unsafe]# func main()->i32 {
     anonymous {
         var k:res<Token> = 65;
@@ -1915,7 +1915,7 @@ fn shared_owners_reject_rc_thread_transfer() {
             r#"
 import std;
 import std::thread;
-unit Nested {{ pub inner: std::Rc<i32>; }};
+unit Nested {{ pub inner: std::Rc<i32>; }}
 func read(x:{ty})->i32 {{return 0;}}
 func main()->i32 {{
     var a=std::Rc<i32>::new(42);
@@ -1960,7 +1960,7 @@ fn meta_using_aliases() {
     );
     success(&out);
     let (_, out) = compile(
-        "import std::meta; using _ = {std::meta::Args,std::meta::Pack,std::meta::members_of}; macro func f!(args:Pack<i32>){} func main(){f!(1,2);}",
+        "import std::meta; using _ = {std::meta::Args,std::meta::Pack,std::meta::members_of} macro func f!(args:Pack<i32>){} func main(){f!(1,2);}",
         false,
     );
     success(&out);
@@ -1973,7 +1973,7 @@ fn infer_associated_owner_through_using() {
     let (_, output) = compile(
         r#"import std;
 export using Handle = std::Rc;
-export unit<T> Boxed { pub item:T; };
+export unit<T> Boxed { pub item:T; }
 impl Boxed<T> {
     export func make(x:T)->Boxed<T> { return Boxed{x}; }
 }

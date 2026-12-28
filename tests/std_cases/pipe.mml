@@ -2,7 +2,7 @@ import std;
 import std::pipe;
 import std::builtin;
 using _ = {std::pipe::enumerate, std::pipe::chain, std::pipe::flatten, std::pipe::fold,
-    std::pipe::reduce, std::pipe::find, std::pipe::any, std::pipe::all, std::pipe::map};
+    std::pipe::reduce, std::pipe::find, std::pipe::any, std::pipe::all, std::pipe::map}
 
 func main() -> i32 {
     std::range(0,0) | std::pipe::for_each((n:u64) { std::println!("unexpected {}", n); std::builtin::abort(); });

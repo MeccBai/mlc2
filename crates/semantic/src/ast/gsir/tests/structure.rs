@@ -121,37 +121,37 @@ fn structural_checks_preserve_reference_weakening_and_resource_bindings() {
 fn diagnostics_render_projections_inside_symbolic_types() {
     for (source, expected) in [
         (
-            "generic HasItem(T)=interface T {using Item;};
+            "generic HasItem(T)=interface T {using Item;}
              func<T:HasItem> probe(x:$mut [T::Item:2])->bool {return x;}",
             "$mut [T::Item,2]",
         ),
         (
             "generic Invoke(F)=interface F {
                  #[operator(Call)]# func invoke($self)->i32;
-             };
+             }
              func<F:Invoke> probe(x:std::meta::Tuple<std::meta::return_of<F>,F>)->bool {return x;}",
             "std::meta::Tuple<std::meta::return_of<F>,F>",
         ),
         (
             "generic Invoke(F)=interface F {
                  #[operator(Call)]# func invoke($self,x:i32)->i32;
-             };
+             }
              func<F:Invoke> probe(x:std::meta::Tuple<std::meta::args_of<F>>)->bool {return x;}",
             "std::meta::Tuple<std::meta::args_of<F>>",
         ),
         (
-            "generic Source(T)=interface T {using Item;};
+            "generic Source(T)=interface T {using Item;}
              func<T:Source> probe(x:func(T)->T::Item)->bool {return x;}",
             "func(T)->T::Item",
         ),
         (
-            "generic Source(I)=interface I {using Item;};
+            "generic Source(I)=interface I {using Item;}
              generic Sources(P:std::meta::Types)=all(P,Source);
              func<I:Sources> probe(x:std::meta::Tuple<I::Item>)->bool {return x;}",
             "std::meta::Tuple<I::Item>",
         ),
         (
-            "generic Source(T)=interface<R> T {func read($self)->R;};
+            "generic Source(T)=interface<R> T {func read($self)->R;}
              func<T:Source> probe(x:T) {x.read().missing();}",
             "Type parameter `R`",
         ),

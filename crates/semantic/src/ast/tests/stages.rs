@@ -30,7 +30,7 @@ fn construction_is_lazy_and_requires_retains_imports() {
     let ast = ast(
         7,
         "unit",
-        "import std::io; unit Bad { member:Missing; }; func main() {}",
+        "import std::io; unit Bad { member:Missing; } func main() {}",
     );
     assert!(ast.body.is_empty());
     assert!(!ast.config.is_poisoned());
@@ -43,7 +43,7 @@ fn export_keeps_private_generic_templates_but_does_not_build_bodies() {
     let mut ast = ast(
         7,
         "unit",
-        "export enum State { Ready, }; export unit Public {}; unit Private {}; func<T> helper(x:T) -> T { return x; } export func entry() { missing(); }",
+        "export enum State { Ready, } export unit Public {} unit Private {} func<T> helper(x:T) -> T { return x; } export func entry() { missing(); }",
     );
     let mut package = PackageSymbolTable::new();
     let exports = ast.export(&mut package);
@@ -117,7 +117,7 @@ fn bind_generic_functions_and_methods_once_before_instance_analysis() {
 
 #[test]
 fn export_then_analysis_and_direct_analysis_are_equivalent_and_idempotent() {
-    let source = "export unit Point { x:i32; }; func<T> identity(x:T) -> T { return x; } func main() { var x = identity<i32>(1); }";
+    let source = "export unit Point { x:i32; } func<T> identity(x:T) -> T { return x; } func main() { var x = identity<i32>(1); }";
     let mut first = ast(3, "unit", source);
     let mut second = ast(3, "unit", source);
     let mut a = PackageSymbolTable::new();
@@ -136,8 +136,8 @@ fn export_then_analysis_and_direct_analysis_are_equivalent_and_idempotent() {
 
 #[test]
 fn package_routes_equal_local_positions_to_distinct_files() {
-    let mut a = ast(1, "a", "export enum State { Ready, }; func main() {}");
-    let mut b = ast(2, "b", "export enum State { Busy, }; func main() {}");
+    let mut a = ast(1, "a", "export enum State { Ready, } func main() {}");
+    let mut b = ast(2, "b", "export enum State { Busy, } func main() {}");
     let mut package = PackageSymbolTable::new();
     let ea = a.export(&mut package);
     let eb = b.export(&mut package);
@@ -164,9 +164,9 @@ fn package_routes_equal_local_positions_to_distinct_files() {
 #[test]
 fn duplicate_file_identity_cannot_replace_an_existing_unit() {
     let mut package = PackageSymbolTable::new();
-    let mut first = ast(4, "a", "unit A {};");
+    let mut first = ast(4, "a", "unit A {}");
     first.analysis(&mut package);
-    let mut second = ast(4, "b", "unit B {};");
+    let mut second = ast(4, "b", "unit B {}");
     assert!(second.export(&mut package).searchable.is_empty());
     assert!(second.config.is_poisoned());
     assert!(
@@ -226,8 +226,8 @@ fn recursion_registry_does_not_reuse_another_files_same_named_instance() {
 #[test]
 fn package_rejects_duplicate_full_names_across_distinct_file_ids() {
     let mut package = PackageSymbolTable::new();
-    let mut first = ast(1, "same", "unit A {};");
-    let mut second = ast(2, "same", "unit A {};");
+    let mut first = ast(1, "same", "unit A {}");
+    let mut second = ast(2, "same", "unit A {}");
     first.export(&mut package);
     assert!(!first.config.is_poisoned());
     second.export(&mut package);

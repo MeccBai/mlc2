@@ -10,7 +10,7 @@
 import std;
 import std::reflect;
 
-export enum Mode(i32) { Start(1), Done(9) };
+export enum Mode(i32) { Start(1), Done(9) }
 impl Mode {
     api func format($self) -> std::String = std::reflect::format_enum!<Mode>();
     api func dump($self) = std::reflect::dump_enum!<Mode>();

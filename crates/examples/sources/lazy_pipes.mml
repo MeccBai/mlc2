@@ -10,7 +10,7 @@ using _ = {
     std::pipe::skip,
     std::pipe::first,
     std::pipe::zip
-};
+}
 
 func main() -> i32 {
     val twice = (n:u64) -> u64 { return n * 2; };

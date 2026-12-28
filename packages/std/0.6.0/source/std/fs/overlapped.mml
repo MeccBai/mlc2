@@ -1,0 +1,75 @@
+import std::base;
+import std::utils;
+import std::fs::path;
+import std::mem;
+import system::windows;
+import system::win_fs;
+
+using _ = {std::base::String, std::utils::Result, std::utils::Failure, std::fs::path::Error}
+
+doc {
+    summary: "One Windows file read. Call join exactly once to collect the bytes or an error.",
+}
+#[async]#
+export unit AsyncRead {
+    handle: u64;
+    request: res $mut u64;
+    buffer: res $mut i8;
+    size: u32;
+    error: Error;
+}
+
+impl AsyncRead {
+    #[unsafe]#
+    func failed(error: Error) -> AsyncRead {
+        return AsyncRead{0, std::mem::null_alloc<u64>(1), std::mem::null_alloc<i8>(1), 0, error};
+    }
+
+    #[unsafe]#
+    pub func start(path: str) -> AsyncRead {
+        if !std::fs::path::valid(path) { return AsyncRead::failed(Error::InvalidPath); }
+        val native = String::from(path);
+        // GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, FILE_FLAG_OVERLAPPED.
+        val file = system::win_fs::CreateFileA(native.as_ptr(), 2147483648, 1, 0, 3, 1073741824, 0);
+        if file == u64::max() { return AsyncRead::failed(Error::Open); }
+        var length: i64 = 0;
+        if system::win_fs::GetFileSizeEx(file, @mut length) == 0 || length < 0 || length > 4294967295 {
+            system::windows::CloseHandle(file);
+            return AsyncRead::failed(Error::Read);
+        }
+        val size = cast<u32>(length);
+        // Win64 OVERLAPPED is four aligned words. No event is needed on a private handle.
+        val request: res = std::mem::null_alloc<u64>(4);
+        val buffer: res = std::mem::alloc<i8>(cast<u64>(size) + 1);
+        if system::win_fs::ReadFile(file, @mut buffer[0], size, 0, @mut request[0]) == 0 {
+            // ERROR_IO_PENDING is a successful submission.
+            if system::win_fs::GetLastError() != 997 {
+                system::windows::CloseHandle(file);
+                return AsyncRead::failed(Error::Read);
+            }
+        }
+        return AsyncRead{file, request, buffer, size, Error::Read};
+    }
+
+    doc {
+        summary: "Wait for completion, close the handle and copy the exact bytes into a String.",
+    }
+    #[unsafe, unlock]#
+    api func join($mut self) -> Result<String, Error> {
+        if self->handle == 0 { return Failure{self->error}; }
+        var count: u32 = 0;
+        val ok = system::win_fs::GetOverlappedResult(self->handle, @mut self->request[0], @mut count, 1);
+        val closed = system::windows::CloseHandle(self->handle);
+        if ok == 0 || closed == 0 || count != self->size { return Failure{Error::Read}; }
+        return String::from(str::from_parts(@self->buffer[0], cast<u64>(count)));
+    }
+}
+
+doc {
+    summary: "Submit a Windows overlapped read without spawning a worker. Opening and sizing are synchronous.",
+    param @1: "Path to a regular file of at most 4294967295 bytes.",
+    returns: "A pending read. All errors, including open failures, are reported by join.",
+}
+export func read_async(path: str) -> AsyncRead {
+    return AsyncRead::start(path);
+}

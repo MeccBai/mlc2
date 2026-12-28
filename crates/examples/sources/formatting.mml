@@ -7,7 +7,7 @@ using _ = {
     std::format,
     std::print,
     std::println,
-};
+}
 
 
 func main() -> i32 {

@@ -76,6 +76,12 @@ fn evaluate<H: Host>(
     expr: &Expr,
 ) -> Checked<Evidence<H>> {
     match expr {
+        Expr::MacroUnit { unit, .. } => {
+            return Err(format!(
+                "Unresolved macro unit requirement {}",
+                unit.0.segments.join("::")
+            ));
+        }
         Expr::And(lhs, rhs) => {
             let mut methods = evaluate(host, env, &lhs.0)?;
             methods.extend(evaluate(host, env, &rhs.0)?);

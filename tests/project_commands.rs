@@ -103,7 +103,7 @@ Requires = [{ Name="std", Version="Latest", Type="Source" }]
         r#"
 import logos;
 import std::meta;
-enum Token(i32) { #[logos::regex("abc")]# Word(0) };
+enum Token(i32) { #[logos::regex("abc")]# Word(0) }
 inject logos::generate#(std::meta::code_of(Token));
 func main()->i32 { return generated(); }
 "#,
@@ -385,13 +385,13 @@ Requires = [{ Name="std", Version="Latest", Type="Source" }]
 import std::reflection;
 import std::base;
 import std::ctfe;
-export unit Options { pub number: i32; };
-export enum Choice(i32) { First(8), Second(20) };
+export unit Options { pub number: i32; }
+export enum Choice(i32) { First(8), Second(20) }
 export driver func generate(token:std::reflection::Unit, var data: Options, nums:[i32:2], mode:Choice, msg:str)->std::reflection::Code<std::reflection::Module>{
     std::ctfe::println!(msg);
     data.number -= nums[0];
     if(data.number != nums[1]) { return std::reflection::Code<std::reflection::Module>{std::base::String::from("invalid")}; }
-    if(mode == Choice::First){return std::reflection::Code<std::reflection::Module>{std::base::String::from("unit Created {}; func left()->i32 {return 10;}")};}
+    if(mode == Choice::First){return std::reflection::Code<std::reflection::Module>{std::base::String::from("unit Created {} func left()->i32 {return 10;}")};}
     return std::reflection::Code<std::reflection::Module>{std::base::String::from("func right()->i32 {return 10;}")};
 }
 "#).unwrap();
@@ -401,7 +401,7 @@ export driver func generate(token:std::reflection::Unit, var data: Options, nums
             r#"
 import make;
 import std::meta;
-unit Input {};
+unit Input {}
 inject make::generate#(std::meta::code_of(Input), Options{2+3}, [2,3], Choice::First, "first");
 inject make::generate#(std::meta::code_of(TOKEN), Options{5}, [2,3], Choice::Second, "second");
 func main()->i32{return left()-right();}

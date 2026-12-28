@@ -93,7 +93,7 @@ fn storage_and_init_are_internal_deduplicated_and_in_source_order() {
 #[test]
 fn function_initializer_calls_refs_and_aggregate_writes() {
     let (ir, _) = generate(
-        "unit Point { pub x:i32; }; global const count = 1; global val next = read(); global val point = Point{2}; global val array = [1,2]; func read() -> i32 { return count+3; } func main() { val reference = @next; var local = point; local.x = $reference; var data = array; data[0] = local.x; }",
+        "unit Point { pub x:i32; } global const count = 1; global val next = read(); global val point = Point{2}; global val array = [1,2]; func read() -> i32 { return count+3; } func main() { val reference = @next; var local = point; local.x = $reference; var data = array; data[0] = local.x; }",
     );
     assert!(ir.contains("call i32"), "{ir}");
     verify(ir, "aggregate");

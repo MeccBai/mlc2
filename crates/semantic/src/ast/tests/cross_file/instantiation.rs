@@ -9,9 +9,9 @@ fn imported_capability_resolves_nested_result_in_its_definition_scope() {
     let mut owner = ast(
         1,
         "owner",
-        "export unit None {};
+        "export unit None {}
          export union Option<T> = T ? None;
-         export generic Lazy(I,T) = interface I {func next($mut self)->Option<T>;};
+         export generic Lazy(I,T) = interface I {func next($mut self)->Option<T>;}
          export func<I:Lazy<T>,T> consume(input:I) {}",
     );
     publish(&mut package, &mut owner);
@@ -44,7 +44,7 @@ fn imported_associated_calls_infer_and_share_explicit_instances() {
     let mut owner = ast(
         1,
         "owner",
-        "export unit Base {}; impl Base { api func<T> id(x:T)->T { return x; } }",
+        "export unit Base {} impl Base { api func<T> id(x:T)->T { return x; } }",
     );
     publish(&mut package, &mut owner);
     package.set_imports(FileId::new(2), [FileId::new(1)]);
@@ -101,7 +101,7 @@ fn definition_site_checks_type_visibility_before_resolving_method_calls() {
     let mut caller = ast(
         2,
         "caller",
-        "unit Local{}; func main(){const x=provider::read<Local>(Local{});}",
+        "unit Local{} func main(){const x=provider::read<Local>(Local{});}",
     );
     caller.analysis(&mut package);
     let diagnostics = format!("{:?}", caller.config.error_handle());
@@ -114,12 +114,12 @@ fn definition_site_checks_type_visibility_before_resolving_method_calls() {
 #[test]
 fn definition_site_hides_caller_methods_and_restores_normal_resolution() {
     let mut package = PackageSymbolTable::new();
-    let mut provider = ast(1, "provider", "export unit Value{};");
+    let mut provider = ast(1, "provider", "export unit Value{}");
     publish(&mut package, &mut provider);
     let mut caller = ast(
         2,
         "caller",
-        "export unit P {}; impl P { api func get($self)->i32{return 42;} }",
+        "export unit P {} impl P { api func get($self)->i32{return 42;} }",
     );
     publish(&mut package, &mut caller);
     let mut symbols = package.resolve_context(FileId::new(1));
@@ -142,7 +142,7 @@ fn generic_body_checks_cross_file_method_visibility() {
             2,
             "c",
             &format!(
-                "export unit P {{ pub x:i32; }}; impl P {{ {visibility} func get($self) -> i32 {{ return self->x; }} }}"
+                "export unit P {{ pub x:i32; }} impl P {{ {visibility} func get($self) -> i32 {{ return self->x; }} }}"
             ),
         );
         publish(&mut package, &mut c);
@@ -176,7 +176,7 @@ fn exported_generic_instantiation_uses_definition_inner_and_arenas_once() {
     let mut b = ast(
         1,
         "b",
-        "unit Private<T> { pub value:T; }; export unit Box<T> { pub value:T; }; func<T> helper(x:T) -> T { return x; } export func<T> id(x:T) -> T { var p = Private<T>{x}; return helper<T>(p.value); }",
+        "unit Private<T> { pub value:T; } export unit Box<T> { pub value:T; } func<T> helper(x:T) -> T { return x; } export func<T> id(x:T) -> T { var p = Private<T>{x}; return helper<T>(p.value); }",
     );
     publish(&mut package, &mut b);
     for id in [2, 3] {
@@ -292,7 +292,7 @@ fn imported_generic_interfaces_instantiate_their_body_in_owner_arena() {
     let mut b = ast(
         1,
         "b",
-        "export unit P {}; impl P { api func<T> id(x:T) -> T { var y:T = x; return y; } }",
+        "export unit P {} impl P { api func<T> id(x:T) -> T { var y:T = x; return y; } }",
     );
     publish(&mut package, &mut b);
     package.set_imports(FileId::new(2), [FileId::new(1)]);
@@ -312,7 +312,7 @@ fn imported_associated_types_are_checked_across_arenas() {
         let mut b = ast(
             1,
             "b",
-            "export unit Box<T> { pub using Item = T; pub value:T; };
+            "export unit Box<T> { pub using Item = T; pub value:T; }
              impl Box<T> { api func get(self)->T {return self.value;} }",
         );
         publish(&mut package, &mut b);
@@ -321,7 +321,7 @@ fn imported_associated_types_are_checked_across_arenas() {
             2,
             "a",
             &format!(
-                "generic Readable(S)=interface S {{using Item; func get(self)->Item;}};
+                "generic Readable(S)=interface S {{using Item; func get(self)->Item;}}
                  func<T:Readable> read(x:T) -> T::Item {{ return x.get(); }}
                  func main() {{ val x:{expected} = read(b::Box<i32>{{1}}); }}"
             ),
@@ -441,7 +441,7 @@ fn foreign_recursive_unit_and_symbolic_arguments_keep_template_identity() {
     let mut b = ast(
         1,
         "b",
-        "export unit Node<T> { pub value:T; pub next:$Node<T>; }; export unit Box<T> { pub value:T; };",
+        "export unit Node<T> { pub value:T; pub next:$Node<T>; } export unit Box<T> { pub value:T; }",
     );
     publish(&mut package, &mut b);
     package.set_imports(FileId::new(2), [FileId::new(1)]);

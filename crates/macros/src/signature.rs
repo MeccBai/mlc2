@@ -10,7 +10,7 @@ pub(super) struct Signature<'a, 'p> {
 }
 
 impl Signature<'_, '_> {
-    fn name(&self, path: &TempPath) -> Result<String, String> {
+    pub(super) fn name(&self, path: &TempPath) -> Result<String, String> {
         let [short] = path.segments.as_slice() else {
             return self.expander.binding_name(path, self.owner);
         };

@@ -57,7 +57,8 @@ where
 pub fn generic_parser<'tokens, I>()
 -> impl Parser<'tokens, I, TempGeneric, ParseExtra<'tokens>> + Clone
 where
-    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>
+        + chumsky::input::SliceInput<'tokens, Slice = &'tokens [crate::lexer::SpannedToken]>,
 {
     let terms = recursive(|terms| {
         let terms = super::stack_check().ignore_then(terms);
@@ -85,8 +86,7 @@ where
     let body = requirement_parser()
         .repeated()
         .collect::<Vec<_>>()
-        .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace))
-        .then_ignore(keyword(Token::Semicolon).or_not());
+        .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace));
     let legacy = generic_params()
         .then(choice((
             composition,

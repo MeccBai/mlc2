@@ -2,6 +2,8 @@
 use super::reflection::Reflection;
 use super::signature::Signature;
 use super::*;
+mod requirements;
+use requirements::Groups;
 
 impl Expander<'_> {
     pub(super) fn imports_meta(&self, owner: usize) -> bool {
@@ -34,7 +36,7 @@ impl Expander<'_> {
                     })
             })
             .collect();
-        let mut groups = HashMap::new();
+        let mut groups = Groups::new();
         for target in &self.plan.targets {
             for (item, span) in &modules[&target.id] {
                 if let TempGlobalStmt::MacroUnit(group) = item {
@@ -64,6 +66,13 @@ impl Expander<'_> {
                     match item {
                         TempGlobalStmt::MacroBinding(binding) => vec![(binding, span, *id)],
                         TempGlobalStmt::MacroUnit(_) => continue,
+                        TempGlobalStmt::Generic(mut generic) => {
+                            if let Some(expr) = &mut generic.expression {
+                                self.lower_requirements(&groups, *id, expr)?;
+                            }
+                            lowered.push((TempGlobalStmt::Generic(generic), span));
+                            continue;
+                        }
                         TempGlobalStmt::Unit(unit) if !unit.macro_units.is_empty() => {
                             let mut unsafe_marker = false;
                             let mut methods = HashSet::new();
@@ -98,29 +107,19 @@ impl Expander<'_> {
                                 ))?;
                                     continue;
                                 }
-                                let name = match self.binding_name(path, *id) {
-                                    Ok(name) => name,
+                                let (owner, group) = match self.lookup_group(&groups, path, *id) {
+                                    Ok(group) => group,
                                     Err(message) => {
-                                        self.issue(*id, *location, message)?;
+                                        self.issue(
+                                            *id,
+                                            *location,
+                                            format!(
+                                                "{message}\n  at {}",
+                                                self.location(*id, *location)
+                                            ),
+                                        )?;
                                         continue;
                                     }
-                                };
-                                let Some((owner, group)) =
-                                    groups.get(&name).filter(|(owner, group)| {
-                                        *owner == *id
-                                            || (group.visibility == TempVisibility::Export
-                                                && self.visible[id].contains(owner))
-                                    })
-                                else {
-                                    self.issue(
-                                        *id,
-                                        *location,
-                                        format!(
-                                            "Unknown or inaccessible macro unit {name}\n  at {}",
-                                            self.location(*id, *location)
-                                        ),
-                                    )?;
-                                    continue;
                                 };
                                 for (binding, _) in &group.bindings {
                                     if !methods.insert(binding.symbol.name.clone()) {
@@ -237,7 +236,9 @@ impl Expander<'_> {
             let found = describe(symbol.receiver);
             let help = match (receiver.kind, symbol.receiver) {
                 (ReceiverKind::None, _) => format!("remove {found} from the interface parameters"),
-                (_, ReceiverKind::None) => format!("add {required} as the first interface parameter"),
+                (_, ReceiverKind::None) => {
+                    format!("add {required} as the first interface parameter")
+                }
                 _ => format!("replace {found} with {required} in the interface declaration"),
             };
             return Err(format!(

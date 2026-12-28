@@ -58,9 +58,33 @@ enum ParsedItem {
     Impl(Vec<DocumentedItem>),
 }
 
+// Some declarations end in an expression, so only its final token decides
+// whether the outer declaration needs a semicolon.
+pub(super) fn terminated<'tokens, I, O>(
+    parser: impl Parser<'tokens, I, O, ParseExtra<'tokens>> + Clone,
+) -> impl Parser<'tokens, I, O, ParseExtra<'tokens>> + Clone
+where
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>
+        + chumsky::input::SliceInput<'tokens, Slice = &'tokens [crate::lexer::SpannedToken]>,
+{
+    custom(move |input| {
+        let start = input.cursor();
+        let value = input.parse(&parser)?;
+        let end = input.cursor();
+        if !matches!(
+            input.slice(&start..&end).last(),
+            Some((TokenPack::KeyWord(Token::RBrace), _))
+        ) {
+            input.parse(keyword(Token::Semicolon))?;
+        }
+        Ok(value)
+    })
+}
+
 fn item_parser<'tokens, I>() -> impl Parser<'tokens, I, ParsedItem, ParseExtra<'tokens>> + Clone
 where
-    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>
+        + chumsky::input::SliceInput<'tokens, Slice = &'tokens [crate::lexer::SpannedToken]>,
 {
     let import = keyword(Token::Import)
         .ignore_then(path())
@@ -132,7 +156,6 @@ where
                 .repeated()
                 .collect::<Vec<_>>()
                 .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace))
-                .then_ignore(keyword(Token::Semicolon).or_not())
                 .map(Some)
                 .or(keyword(Token::Semicolon).to(None)),
         )
@@ -230,8 +253,7 @@ where
         .then(type_parser())
         .map(|alias| vec![alias]);
     let using = keyword(Token::Using)
-        .ignore_then(inferred.or(named))
-        .then_ignore(keyword(Token::Semicolon))
+        .ignore_then(terminated(inferred.or(named)))
         .map(RawItem::Using)
         .boxed();
 
@@ -263,7 +285,6 @@ where
                 .allow_trailing()
                 .collect::<Vec<_>>()
                 .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace))
-                .then_ignore(keyword(Token::Semicolon).or_not())
                 .map(|v| (v, false))
                 .or(operator(Token::Assign)
                     .ignore_then(variant.clone())
@@ -528,8 +549,7 @@ where
         })
         .labelled("module declaration");
 
-    choice((global_variable, declaration))
-        .boxed()
+    choice((global_variable, declaration)).boxed()
 }
 
 pub(super) fn target_attribute(name: &str) -> bool {
@@ -539,7 +559,8 @@ pub(super) fn target_attribute(name: &str) -> bool {
 pub fn module_parser<'tokens, I>()
 -> impl Parser<'tokens, I, TempModule, extra::Err<ParseError<'tokens>>> + Clone
 where
-    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>
+        + chumsky::input::SliceInput<'tokens, Slice = &'tokens [crate::lexer::SpannedToken]>,
 {
     documented_module_parser().map(|items| items.into_iter().map(|(_, (_, item))| item).collect())
 }
@@ -547,7 +568,8 @@ where
 pub(super) fn documented_module_parser<'tokens, I>()
 -> impl Parser<'tokens, I, Vec<DocumentedItem>, extra::Err<ParseError<'tokens>>> + Clone
 where
-    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>
+        + chumsky::input::SliceInput<'tokens, Slice = &'tokens [crate::lexer::SpannedToken]>,
 {
     let declarations = super::documentation::parser()
         .or_not()

@@ -135,7 +135,7 @@ fn documentation_stays_with_the_following_declaration() {
 #[test]
 fn formats_type_bound_macros_and_macro_units() {
     let output = stable(
-        "macro<T> func dump!($self){}macro unit DumpAble{pub func dump($self)=dump!();};unit Point:DumpAble&&Other{};",
+        "macro<T> func dump!($self){}macro unit DumpAble{pub func dump($self)=dump!();}unit Point:DumpAble&&Other{}",
     );
     assert!(output.contains("macro<T> func dump!($self)"), "{output}");
     assert!(
@@ -180,7 +180,7 @@ fn preserves_macro_generic_and_expression_tokens() {
     stable(
         "func<T> identity(x:T)->T{return x;} func main(){var x=identity<i32>(1);print!(\"{}\",x);if(x<2){x=-x;}else if(x>4){x=x-1;}}",
     );
-    stable("unit P{pub value:i32;};func main(){var p=P{1};var a:[i32:2]=[1,2];a[0]=p.value;}");
+    stable("unit P{pub value:i32;}func main(){var p=P{1};var a:[i32:2]=[1,2];a[0]=p.value;}");
 }
 
 #[test]
@@ -229,4 +229,10 @@ fn write_suffixes_are_tight_without_changing_multiplication() {
     for term in ["$mut self*1", "$i32'1", "1 * 2"] {
         assert!(out.contains(term), "{out}");
     }
+}
+
+#[test]
+fn macro_unit_capability_keeps_qualified_paths() {
+    let output = stable("generic Both(T)=T:provider::Ops&&T:Other;");
+    assert!(output.contains("provider::Ops &&"), "{output}");
 }

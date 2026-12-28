@@ -5,7 +5,7 @@ import std;
 
 unit Price {
     pub cents: i32;
-};
+}
 
 impl Price {
     #[operator(Add)]#

@@ -90,6 +90,10 @@ impl Visit for CapabilityExpr {
                 left.visit(v);
                 right.visit(v);
             }
+            Self::MacroUnit { target, unit } => {
+                target.visit(v);
+                unit.visit(v);
+            }
             Self::Equal(left, right) => {
                 left.visit(v);
                 right.visit(v);

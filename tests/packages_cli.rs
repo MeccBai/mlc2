@@ -42,13 +42,13 @@ Public=['vdpkg::values']
     fs::write(
         library.path().join("vdpkg/values.mml"),
         r#"import std::meta;
-export generic Able(T) = interface T {func get($self)->i32; func set($mut self,n:i32);};
-export unit A {pub x:i32;};
+export generic Able(T) = interface T {func get($self)->i32; func set($mut self,n:i32);}
+export unit A {pub x:i32;}
 impl A {
     pub func get($self)->i32{return self->x;}
     pub func set($mut self,n:i32){self->x=n;}
 }
-export unit B {pub x:i32;};
+export unit B {pub x:i32;}
 func offset()->i32{return 1;}
 global val delta=offset();
 impl B {
@@ -403,7 +403,7 @@ export func<Mode::Fast> offset()->i32{return 2;}
         r#"
 import sorting::base;
 import sorting::fast;
-using _ = {sorting::base::Mode,sorting::base::Boxed,sorting::base::offset};
+using _ = {sorting::base::Mode,sorting::base::Boxed,sorting::base::offset}
 func main()->i32{
     val b=Boxed<i32,Mode::Fast>{40};
     return b.read()+offset<Mode::Fast>();

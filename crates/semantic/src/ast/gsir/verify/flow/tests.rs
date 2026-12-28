@@ -40,7 +40,7 @@ fn bare_return_preserves_void_and_dependent_callable_returns() {
     check("func done() {} func<T> probe(x:T) {return done();}", None);
     check(
         "import std::meta;
-         generic Invoke(F,R) = interface F {#[operator(Call)]# func invoke($self)->R;};
+         generic Invoke(F,R) = interface F {#[operator(Call)]# func invoke($self)->R;}
          func<F:Invoke<std::meta::return_of<F>>> probe(f:F)->std::meta::return_of<F> {return;}",
         None,
     );
@@ -95,7 +95,7 @@ fn overwrite_initializes_a_fresh_value_on_every_back_edge() {
 
 #[test]
 fn generic_field_moves_wait_for_instantiation() {
-    let pair = "unit Pair<T> {pub a:T;pub b:T;};";
+    let pair = "unit Pair<T> {pub a:T;pub b:T;}";
     for (last, expected) in [("p.b", None), ("p.a", None), ("p", None)] {
         check(
             &format!("{pair}func<T> split(p:Pair<T>){{val first=p.a;val second={last};}}"),
@@ -110,7 +110,7 @@ fn for_requires_the_accessor_for_its_binding_mode() {
         func has_next($self)->bool;
         func to_next($mut self);
         func get_value($mut self)->T;
-    };";
+    }";
     check(
         &format!("{decl}func<I:Cursor<T>,T> walk(it:I){{for x in it {{val a=x;}}}}"),
         None,
@@ -131,9 +131,9 @@ fn known_generic_union_checks_match_exhaustiveness() {
 
 #[test]
 fn propagation_preserves_the_declared_success_payload_in_unused_templates() {
-    let declarations = "unit End {}; union Step<E, V> = V ? E;
-        generic Stream(S, A) = interface S { func next($mut self) -> Step<End,A>; };
-        generic Inspect(X) = interface X { func inspect($self); };";
+    let declarations = "unit End {} union Step<E, V> = V ? E;
+        generic Stream(S, A) = interface S { func next($mut self) -> Step<End,A>; }
+        generic Inspect(X) = interface X { func inspect($self); }";
     for source in ["source.next()?", "input?"] {
         for (method, expected) in [
             ("inspect", None),
@@ -157,7 +157,7 @@ fn propagation_preserves_the_declared_success_payload_in_unused_templates() {
 #[test]
 fn propagation_reuses_the_success_type_for_move_checking() {
     check(
-        "unit End {}; union Step<V> = V ? End;
+        "unit End {} union Step<V> = V ? End;
         func<T> probe(input:Step<T>) -> Step<T> {
             val item = input?;
             val moved = item;
@@ -170,7 +170,7 @@ fn propagation_reuses_the_success_type_for_move_checking() {
 #[test]
 fn propagation_substitutes_nested_success_types() {
     check(
-        "unit End {}; unit Box<V> { pub value:V; }; union Step<V> = Box<V> ? End;
+        "unit End {} unit Box<V> { pub value:V; } union Step<V> = Box<V> ? End;
         func<T> probe(input:Step<T>) -> Step<T> {
             val item = input?;
             item.value.not_present();
@@ -182,7 +182,7 @@ fn propagation_substitutes_nested_success_types() {
 
 #[test]
 fn propagation_checks_the_failure_type_before_instantiation() {
-    let decl = "unit End{}; union Step<V,E> = V ? E;";
+    let decl = "unit End{} union Step<V,E> = V ? E;";
     for (out, expected) in [
         ("Step<bool,End>", None),
         ("Step<bool,i32>", Some("must exactly match")),

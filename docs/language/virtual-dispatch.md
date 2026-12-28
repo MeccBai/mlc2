@@ -8,8 +8,8 @@ import std::meta;
 generic Able(U, T) = interface U {
     func get($self) -> T;
     func set($mut self, n: T);
-};
-unit A { pub x: i32; };
+}
+unit A { pub x: i32; }
 impl A {
     pub func get($self) -> i32 { return self->x; }
     pub func set($mut self, n: i32) { self->x = n; }

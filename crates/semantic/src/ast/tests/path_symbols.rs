@@ -19,7 +19,7 @@ fn callable_paths_as_values_are_recognized_but_not_supported() {
         "UnsupportedSymbolValue",
     );
     error_contains(
-        "unit A {}; impl A { func item() {} } func main() { var x = A::item; }",
+        "unit A {} impl A { func item() {} } func main() { var x = A::item; }",
         "NotAnEnum",
     );
 }
@@ -51,7 +51,7 @@ fn generic_parameter_takes_priority_over_callable() {
 #[test]
 fn enum_values_preserve_type_and_ordinal_and_precede_globals() {
     let mut ast = valid(
-        "enum State { Ready, Busy, }; global val fallback = 7; func main() { const state:State = State::Busy; }",
+        "enum State { Ready, Busy, } global val fallback = 7; func main() { const state:State = State::Busy; }",
     );
     let fallback = ast.symbols.globals["fallback"].clone();
     ast.symbols.globals.insert("State::Busy".into(), fallback);
@@ -78,11 +78,11 @@ fn enum_values_preserve_type_and_ordinal_and_precede_globals() {
 #[test]
 fn invalid_enum_variants_and_enum_calls_are_rejected() {
     error_contains(
-        "enum State { Ready, }; func main() { var x = State::Missing; }",
+        "enum State { Ready, } func main() { var x = State::Missing; }",
         "UnknownEnumVariant",
     );
     error_contains(
-        "enum State { Ready, }; func main() { State::Ready(); }",
+        "enum State { Ready, } func main() { State::Ready(); }",
         "SymbolNotCallable",
     );
 }
@@ -90,17 +90,17 @@ fn invalid_enum_variants_and_enum_calls_are_rejected() {
 #[test]
 fn enum_alias_values_require_an_explicit_prefix() {
     error_contains(
-        "enum Color { Red }; using red = Color::Red; func main() { var c = red; }",
+        "enum Color { Red } using red = Color::Red; func main() { var c = red; }",
         "EnumValueRequiresPrefix",
     );
-    valid("enum Color { Red }; func main() { var c = Color::Red; }");
+    valid("enum Color { Red } func main() { var c = Color::Red; }");
 }
 
 #[test]
 fn enum_lookup_errors_preserve_names_and_full_path_spans() {
     use crate::diagnostic::error::ResolveError;
     assert_error(
-        "enum Color { Red }; func main() { var c = Color::Nope; }",
+        "enum Color { Red } func main() { var c = Color::Nope; }",
         "Color::Nope",
         CompileError::Resolve(ResolveError::UnknownEnumVariant {
             owner: "Color".into(),
@@ -115,7 +115,7 @@ fn enum_lookup_errors_preserve_names_and_full_path_spans() {
         }),
     );
     assert_error(
-        "unit Point { pub x:i32; }; func main() { var c = Point::Red; }",
+        "unit Point { pub x:i32; } func main() { var c = Point::Red; }",
         "Point::Red",
         CompileError::Resolve(ResolveError::NotAnEnum {
             name: "Point".into(),
@@ -126,7 +126,7 @@ fn enum_lookup_errors_preserve_names_and_full_path_spans() {
 #[test]
 fn interface_has_priority_over_function_and_preserves_generic_kind() {
     let mut ast =
-        valid("unit A {}; impl A { func<T> item(a:T) -> T { return a; } } func item() {} func main() {}");
+        valid("unit A {} impl A { func<T> item(a:T) -> T { return a; } } func item() {} func main() {}");
     let function = ast.symbols.functions.get_by_name(&"item".into()).unwrap();
     let mut symbol = ast.symbols.functions.get(function).clone();
     symbol.name = ast.config.symbol_name("A::item");

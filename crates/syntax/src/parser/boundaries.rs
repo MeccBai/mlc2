@@ -84,8 +84,8 @@ mod tests {
     fn keeps_prefixes_handlers_and_initializers_with_their_declarations() {
         let parts = [
             "import std;",
-            "using _ = {std::Option, std::Result};",
-            "unit Point { pub x:i32; };",
+            "using _ = {std::Option, std::Result}",
+            "unit Point { pub x:i32; }",
             "global val zero = Point{0};",
             "global val sum = f(Point{0}, Point{1});",
             r#"doc { summary: "hello" } #[os(windows)]# export func f(){}"#,

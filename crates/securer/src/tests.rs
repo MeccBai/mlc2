@@ -70,7 +70,7 @@ fn moves_follow_branches_and_loop_back_edges() {
 
 #[test]
 fn moving_a_field_preserves_its_siblings_and_reassignment_restores_it() {
-    let source = "unit Pair { pub first:res $mut i32; pub second:res $mut i32; };
+    let source = "unit Pair { pub first:res $mut i32; pub second:res $mut i32; }
         func consume(p:res $mut i32) {}
         func main(p:Pair, replacement:res $mut i32) -> i32 {
             var q:res = p;
@@ -112,7 +112,7 @@ fn reference_returns_follow_the_returned_value() {
         "global val n:i32=1; func main()->$i32 { return @n; }",
         "import std::mem; #[unsafe]# func main()->$mut i32 { return std::mem::address<i32>(8); }",
         "func make(p:res $mut i32)->res $mut i32{return p;} func main(p:res $mut i32)->res $mut i32{var q:res=make(p);return q;}",
-        "unit Pair{pub p:res $mut i32;pub q:$i32;}; func main(p:res $mut i32,q:$i32)->$i32{return Pair{p,q}.q;}",
+        "unit Pair{pub p:res $mut i32;pub q:$i32;} func main(p:res $mut i32,q:$i32)->$i32{return Pair{p,q}.q;}",
     ] {
         assert!(analyze(source).is_ok(), "{source}");
     }
@@ -120,11 +120,11 @@ fn reference_returns_follow_the_returned_value() {
         "func identity(p:$i32)->$i32{return p;} func main()->$i32{var a=1;return identity(@a);}",
         "func main(p:$i32, flag:bool)->$i32{var a=1;var q=p;if(flag){q=@a;}return q;}",
         "func main(p:res $mut i32)->$i32{return @p[0];}",
-        "unit Plain{pub n:i32;}; func main()->$i32{return @Plain{1}.n;}",
-        "unit Plain{pub n:i32;}; func make()->Plain{return Plain{1};} func main()->$i32{return @make().n;}",
+        "unit Plain{pub n:i32;} func main()->$i32{return @Plain{1}.n;}",
+        "unit Plain{pub n:i32;} func make()->Plain{return Plain{1};} func main()->$i32{return @make().n;}",
         "func main()->$i32{return @[1,2][0];}",
         "func make(p:res $mut i32)->res $mut i32{return p;} func main(p:res $mut i32)->$i32{return @make(p)[0];}",
-        "unit Pair{pub p:res $mut i32;pub q:$i32;}; func main(p:res $mut i32,q:$i32)->$i32{return @Pair{p,q}.p[0];}",
+        "unit Pair{pub p:res $mut i32;pub q:$i32;} func main(p:res $mut i32,q:$i32)->$i32{return @Pair{p,q}.p[0];}",
     ] {
         assert_eq!(
             analyze(source).unwrap_err().kind,
@@ -222,7 +222,7 @@ fn resource_growth_can_move_through_a_reference_field() {
     let source = "unit Buffer {
         pub data:res $mut res $mut i32;
         pub length:u64;
-    };
+    }
     func main(buffer:$mut Buffer, replacement:res $mut res $mut i32) {
         var next:res = replacement;
         var i:u64 = 0;
@@ -279,7 +279,7 @@ fn branch_demand_tracks_the_holder_of_each_copy() {
     use SafetyErrorKind::BorrowConflict;
     let run = |body: &str| {
         analyze(&format!(
-            "unit Pair{{pub x:$i32;pub y:$i32;}};
+            "unit Pair{{pub x:$i32;pub y:$i32;}}
              func identity(v:$i32)->$i32{{return v;}}
              func main(flag:bool,i:i32)->i32{{var a=1;var b=2;var p=@a;var q=p;{body}}}"
         ))
@@ -347,7 +347,7 @@ fn loop_borrows_distinguish_current_and_earlier_iterations() {
 fn projected_loans_and_parameter_aliases() {
     use SafetyErrorKind::*;
     let run = |src: &str| analyze(src).map(drop).map_err(|e| e.kind);
-    let pair = "unit Pair {pub a:i32; pub b:i32;};
+    let pair = "unit Pair {pub a:i32; pub b:i32;}
  func main()->i32 {var t=Pair{1,2}; val p=@t.a; t.b=5; return $p;}";
     assert_eq!(run(pair), Ok(()));
     assert_eq!(run(&pair.replace("t.b=5", "t.a=5")), Err(BorrowConflict));
@@ -376,7 +376,7 @@ fn projected_loans_and_parameter_aliases() {
 
 #[test]
 fn moving_an_owner_keeps_the_sources_of_its_distinct_fields() {
-    let source = "unit Owner {pub data:res $mut i32;pub first:$i32;pub second:$i32;};
+    let source = "unit Owner {pub data:res $mut i32;pub first:$i32;pub second:$i32;}
         func main(data:res $mut i32)->i32 {
             var x=1;var y=2;
             var a:res=Owner{data,@x,@y};
@@ -396,8 +396,8 @@ fn moving_an_owner_keeps_the_sources_of_its_distinct_fields() {
 fn aggregate_provenance_tracks_nested_copies_updates_and_joins() {
     let run = |body: &str, write: &str| {
         let source = format!(
-            "unit Pair{{pub a:$i32;pub b:$i32;}};
-        unit Outer{{pub inner:Pair;}};
+            "unit Pair{{pub a:$i32;pub b:$i32;}}
+        unit Outer{{pub inner:Pair;}}
         func main(i:i32,c:bool)->i32{{var x=1;var y=2;var z=3;
         var pair=Pair{{@x,@y}}; {body} {write}=9;return $p;}}"
         );
@@ -440,7 +440,7 @@ fn references_across_calls() {
         Err(BorrowConflict)
     );
     assert_eq!(
-        run("unit Out {pub value:$i32;}; func main(out:$mut Out){var a=1;out->value=@a;}"),
+        run("unit Out {pub value:$i32;} func main(out:$mut Out){var a=1;out->value=@a;}"),
         Err(EscapingStore)
     );
 }
@@ -501,7 +501,7 @@ fn call_reservations_allow_reads_but_not_aliasing_or_nested_writes() {
 fn simultaneous_arguments_need_independent_permissions() {
     let run = |params: &str, body: &str| {
         analyze(&format!(
-            "unit Pair{{pub a:i32;pub b:i32;}};
+            "unit Pair{{pub a:i32;pub b:i32;}}
              func both(d:$mut i32,e:$mut i32){{$d=$e;}}
              func shared(d:$i32,e:$i32){{val x=$d+$e;}}
              func main({params}){{{body}}}"
@@ -555,7 +555,7 @@ fn conditional_reborrow_paths_are_alternatives() {
 fn if_variant_consumes_owned_union_even_on_the_fallback_path() {
     let run = |body: &str| {
         analyze(&format!(
-            "unit Owner {{pub p:res $mut i32;}};
+            "unit Owner {{pub p:res $mut i32;}}
              union U = Owner | i32;
              func consume(value:U) {{}}
              func main(value:U) {{ {body} }}"
@@ -655,7 +655,7 @@ fn resource_cleanup_preserves_distinct_loop_exits() {
 fn external_stores_cannot_change_borrow_sources() {
     let check = |body: &str| {
         analyze(&format!(
-            "unit Out{{pub value:$i32;pub n:i32;}};
+            "unit Out{{pub value:$i32;pub n:i32;}}
              func main(out:$mut Out,v:$i32,other:Out){{{body}}}"
         ))
         .map(drop)
@@ -674,7 +674,7 @@ fn external_stores_cannot_change_borrow_sources() {
         "func main(out:$mut str,v:str){$out=v;}",
         "func main(out:$mut [$i32:2],v:[$i32:2]){$out=v;}",
         "union U = $i32 | bool; func main(out:$mut U,v:U){$out=v;}",
-        "unit A{pub x:$i32;};unit B{pub a:A;};func main(out:$mut B,v:B){$out=v;}",
+        "unit A{pub x:$i32;}unit B{pub a:A;}func main(out:$mut B,v:B){$out=v;}",
     ] {
         assert_eq!(
             analyze(source).unwrap_err().kind,
@@ -717,7 +717,7 @@ fn only_common_reborrow_ancestors_authorize_writes() {
 fn parameter_write_contracts_check_sources_and_callers() {
     let run = |body: &str| {
         analyze(&format!(
-            "unit Out{{pub value:$i32;}};
+            "unit Out{{pub value:$i32;}}
         func put(out:$mut Out*,v:$i32'){{out->value=v;}}
         {body}"
         ))
@@ -753,7 +753,7 @@ fn parameter_write_contracts_check_sources_and_callers() {
 #[test]
 fn stored_receiver_contract_distinguishes_the_owner() {
     for receiver in ["$'self", "$mut 'self"] {
-        let source = format!("unit Holder{{pub data:$i32;}};
+        let source = format!("unit Holder{{pub data:$i32;}}
             impl Holder {{
                 pub func get({receiver})->'$i32{{return self->data;}}
             }}
@@ -770,7 +770,7 @@ fn stored_receiver_contract_distinguishes_the_owner() {
 
 #[test]
 fn indirect_writes_retain_sources() {
-    let source = "unit Out{pub value:$i32;};
+    let source = "unit Out{pub value:$i32;}
         func put(out:$mut Out*,v:$i32'){out->value=v;}
         func main()->i32{var a=1;var o=Out{@a};
             val f:func($mut Out*,$i32')=function_get(put);

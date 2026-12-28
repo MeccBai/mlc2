@@ -8,7 +8,7 @@ import std::base;
 import std::fs;
 import std::utils;
 
-using _ = {std::utils::Result, std::fs::Error};
+using _ = {std::utils::Result, std::fs::Error}
 
 func read_message(path:str) -> Result<std::base::String,Error> {
     var file = std::fs::File::open(path)?;
@@ -34,7 +34,7 @@ func read_message(path:str) -> Result<std::base::String,Error> {
 ```mml
 import std::fs;
 import std::utils;
-using _ = {std::utils::Result, std::fs::Error};
+using _ = {std::utils::Result, std::fs::Error}
 
 func save(path:str, text:str) -> Result<u64,Error> {
     var file = std::fs::File::create(path)?;

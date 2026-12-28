@@ -20,7 +20,7 @@ fn compile(source: &str, root: &Path) -> std::process::Output {
 fn owned_method_cannot_take_a_borrowed_receiver_or_reuse_a_moved_resource() {
     for (source, expected) in [
         (
-            "unit P{};impl P { pub func take(self){} }func main(){var p=P{};var q=@p;q->take();}",
+            "unit P{}impl P { pub func take(self){} }func main(){var p=P{};var q=@p;q->take();}",
             "by-value method",
         ),
         (
@@ -28,7 +28,7 @@ fn owned_method_cannot_take_a_borrowed_receiver_or_reuse_a_moved_resource() {
             "moved value",
         ),
         (
-            "import std::meta;generic G(T) = interface T {func take(self);};unit P{};impl P { pub func take(self){} }global const Tab=std::meta::VTable(G,P);func main(){}",
+            "import std::meta;generic G(T) = interface T {func take(self);}unit P{}impl P { pub func take(self){} }global const Tab=std::meta::VTable(G,P);func main(){}",
             "virtual method must borrow",
         ),
     ] {
@@ -47,7 +47,7 @@ fn borrowed_self_is_an_ordinary_borrow_in_interface_bodies_and_calls() {
     let root = tempfile::tempdir().unwrap();
     let output = compile(
         r#"
-unit Counter { value:i32; };
+unit Counter { value:i32; }
 impl Counter {
     func new(value:i32)->Counter { return Counter{value}; }
     pub func read($self)->i32 { return self->value; }
@@ -108,7 +108,7 @@ func main()->i32 {
 #[test]
 fn readonly_self_and_receivers_cannot_mutate_the_owner() {
     for source in [
-        "unit A { value:i32; }; impl A { func set($self) { self->value=1; } } func main(){}",
+        "unit A { value:i32; } impl A { func set($self) { self->value=1; } } func main(){}",
         "impl i32 { pub func set($mut self) { $self=1; } } func main(){val n=0; n.set();}",
         "impl i32 { pub func set($mut self) { $self=1; } } func main(){var n=0; val p=@n; p->set();}",
     ] {

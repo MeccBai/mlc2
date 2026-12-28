@@ -42,7 +42,7 @@ fn long_reexport_chains_are_flat_and_do_not_import_the_original_module() {
     let mut origin = ast(
         1,
         "m1",
-        "export unit Item { pub x:i32; }; export using Alias = Item; using Hidden = Item;",
+        "export unit Item { pub x:i32; } export using Alias = Item; using Hidden = Item;",
     );
     publish(&mut package, &mut origin);
     for i in 2..=70 {
@@ -84,7 +84,7 @@ fn imported_types_functions_references_arrays_and_enum_values_build_real_ast() {
     let mut b = ast(
         1,
         "b",
-        "export unit P { pub x:i32; }; export enum E { One, Two }; export func sum(x:i32) -> i32 { return x+1; }",
+        "export unit P { pub x:i32; } export enum E { One, Two } export func sum(x:i32) -> i32 { return x+1; }",
     );
     publish(&mut package, &mut b);
     analyze(&mut package, &mut b);
@@ -119,7 +119,7 @@ fn loaded_but_unimported_and_private_names_are_not_searchable() {
         let mut b = ast(
             1,
             "b",
-            "export unit P { pub x:i32; }; unit Private { x:i32; }; func private() -> i32 { return 1; }",
+            "export unit P { pub x:i32; } unit Private { x:i32; } func private() -> i32 { return 1; }",
         );
         publish(&mut package, &mut b);
         if !source.contains("b::P{") {
@@ -135,7 +135,7 @@ fn loaded_but_unimported_and_private_names_are_not_searchable() {
 #[test]
 fn foreign_reference_resolution_preserves_original_base_index() {
     let mut package = PackageSymbolTable::new();
-    let mut b = ast(1, "b", "export unit P { pub x:i32; };");
+    let mut b = ast(1, "b", "export unit P { pub x:i32; }");
     publish(&mut package, &mut b);
     let mut a = ast(2, "a", "func main() {}");
     analyze(&mut package, &mut a);
@@ -182,7 +182,7 @@ fn imported_public_interfaces_work_but_private_members_stay_inaccessible() {
         let mut b = ast(
             1,
             "b",
-            "export unit P { x:i32; }; impl P { export func new(x:i32)->P { return P{x}; } api func get($self) -> i32 { return self->x; } func private($self) -> i32 { return self->x; } }",
+            "export unit P { x:i32; } impl P { export func new(x:i32)->P { return P{x}; } api func get($self) -> i32 { return self->x; } func private($self) -> i32 { return self->x; } }",
         );
         publish(&mut package, &mut b);
         analyze(&mut package, &mut b);

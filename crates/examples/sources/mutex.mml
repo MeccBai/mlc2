@@ -7,7 +7,7 @@ import std::thread;
 unit Totals {
     pub items: i32;
     pub total: i32;
-};
+}
 
 func add_batch(totals: $std::Mutex<Totals>) -> i32 {
     var i = 0;

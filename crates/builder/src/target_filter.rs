@@ -66,7 +66,7 @@ mod tests {
         let source = "#[os(linux,macos),arch(aarch64)]# import unix;
             #[os(windows), abi(msvc)]# func f(){}
             #[os(linux,macos)]# func f(){}
-            #[os(windows)]# unit U {a:i32;};
+            #[os(windows)]# unit U {a:i32;}
             #[arch(aarch64)]# global const a=1;";
         let tokens = mlc_syntax::lexer::tokenize(source).unwrap();
         for (target, count) in [

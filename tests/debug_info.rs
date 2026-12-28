@@ -253,7 +253,7 @@ fn debug_forwarding_preserves_indirect_aggregate_void_and_variadic_calls() {
         r#"
 import std;
 import c_std::io;
-unit Pair {pub x:i32; pub y:i32; pub z:i32;};
+unit Pair {pub x:i32; pub y:i32; pub z:i32;}
 func identity(p:Pair)->Pair {return p;}
 func twice(x:i32)->i32 {return x*2;}
 func consume(x:i32) {}
@@ -408,7 +408,7 @@ fn all_four_modes_build_run_and_invalidate_object_cache() {
     }
 }
 
-const VARIABLE_SOURCE: &str = "unit Pair { pub x:i32; pub y:i32; };
+const VARIABLE_SOURCE: &str = "unit Pair { pub x:i32; pub y:i32; }
 func inspect(input:i32)->i32 {
     var local = input+1;
     anonymous {
@@ -541,7 +541,7 @@ fn debug_info_skips_macro_bound_methods() {
     let root = tempfile::tempdir().unwrap();
     fs::write(
         root.path().join("main.mml"),
-        "import std::meta;\nunit Item {pub x:i32;};\nmacro<T> func generated!($self)->i32{return 7;}\nimpl Item { pub func value($self)->i32=generated!<Item>(); }\nfunc main()->i32{var item=Item{5};return item.value()-7;}\n",
+        "import std::meta;\nunit Item {pub x:i32;}\nmacro<T> func generated!($self)->i32{return 7;}\nimpl Item { pub func value($self)->i32=generated!<Item>(); }\nfunc main()->i32{var item=Item{5};return item.value()-7;}\n",
     )
     .unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
@@ -581,7 +581,7 @@ fn union_fixture() -> tempfile::TempDir {
     fs::write(root.path().join("config.toml"), "").unwrap();
     fs::write(
         root.path().join("main.mml"),
-        "unit Pair { pub x:i64; pub y:i32; };\nunion Choice = i32 | Pair;\nfunc main()->i32 {\n    var choice = Choice{42};\n    choice = Choice{Pair{99,7}};\n    return 0;\n}\n",
+        "unit Pair { pub x:i64; pub y:i32; }\nunion Choice = i32 | Pair;\nfunc main()->i32 {\n    var choice = Choice{42};\n    choice = Choice{Pair{99,7}};\n    return 0;\n}\n",
     ).unwrap();
     root
 }

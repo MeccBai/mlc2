@@ -727,7 +727,7 @@
                 [
                     "macro unit · Reusable methods",
                     "Point supplies the receiver type. The macro generates a method that prints its type name.",
-                    'import std;\nimport std::meta;\n\nunit Point: Describe {\n    pub x: i32;\n    pub y: i32;\n};\n\nmacro<T> func describe!($self) {\n    const name = std::meta::type_name<T>();\n    std::println!("{}", name);\n}\n\nmacro unit Describe {\n    pub func describe($self) = describe!();\n};\n\nfunc main() -> i32 {\n    val point = Point{3, 4};\n    point.describe();\n    return 0;\n}',
+                    'import std;\nimport std::meta;\n\nunit Point: Describe {\n    pub x: i32;\n    pub y: i32;\n}\n\nmacro<T> func describe!($self) {\n    const name = std::meta::type_name<T>();\n    std::println!("{}", name);\n}\n\nmacro unit Describe {\n    pub func describe($self) = describe!();\n}\n\nfunc main() -> i32 {\n    val point = Point{3, 4};\n    point.describe();\n    return 0;\n}',
                     "Point",
                 ],
                 [

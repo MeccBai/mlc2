@@ -12,7 +12,7 @@ fn worker_reports_the_file_and_stage_before_exhausting_the_stack() {
         (
             "expand.mml",
             "generic instantiation",
-            "unit<T> Wrap { pub x:T; }; func<T> expand(x:T){expand(Wrap<T>{x});} func main(){expand(1);}".into(),
+            "unit<T> Wrap { pub x:T; } func<T> expand(x:T){expand(Wrap<T>{x});} func main(){expand(1);}".into(),
         ),
     ] {
         let dir = tempfile::tempdir().unwrap();

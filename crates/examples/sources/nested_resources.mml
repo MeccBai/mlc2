@@ -16,7 +16,7 @@ func close(handle: i32) {
 
 unit Slot {
     pub handle: res<Handle>;
-};
+}
 
 #[unsafe]#
 func exercise() {

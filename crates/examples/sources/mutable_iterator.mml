@@ -3,7 +3,7 @@
 // Expected output: value=42
 import std;
 
-unit Cursor { pub slot: i32; pub pending: bool; };
+unit Cursor { pub slot: i32; pub pending: bool; }
 impl Cursor {
     pub func has_next($self) -> bool { return self->pending; }
     pub func to_next($mut self) { self->pending = false; }

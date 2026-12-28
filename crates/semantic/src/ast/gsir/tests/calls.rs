@@ -31,7 +31,7 @@ fn return_and_argument_contexts_prove_the_inferred_callee_bound() {
                 "unit Sink {{pub n:i32;}} impl Sink {{ pub func accept($self,x:{ty}) {{}} }} func<T> probe(s:Sink) {{s.accept(make());}}"
             ),
             format!(
-                "generic Sink(S)=interface S {{func accept($self,x:{ty});}}; func<T:Sink> probe(s:T) {{s.accept(make());}}"
+                "generic Sink(S)=interface S {{func accept($self,x:{ty});}} func<T:Sink> probe(s:T) {{s.accept(make());}}"
             ),
         ] {
             check(
@@ -47,7 +47,7 @@ fn forwarded_capability_supplies_the_missing_result_parameter() {
     for (given, valid) in [("bool", true), ("i32", false)] {
         check(
             &format!(
-                "generic Reader(I,R)=interface I {{ func read($self)->R; }};
+                "generic Reader(I,R)=interface I {{ func read($self)->R; }}
              func<I:Reader<R>,R> get(x:I)->R {{ return x.read(); }}
              func<U:Reader<{given}>> probe(x:U) {{ val result=get(x); if result {{}} }}"
             ),

@@ -105,7 +105,7 @@ fn position(text: &str, name: &str) -> Value {
 fn saved_source_provides_hover_hints_definition_and_tokens() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");
-    fs::write(root.path().join("types.mml"),"export unit Pair{pub value:i32;};export enum Color{Red,Blue};export union Number = i32 | f64;export func add(left:i32,right:i32)->i32{return left+right;}").unwrap();
+    fs::write(root.path().join("types.mml"),"export unit Pair{pub value:i32;}export enum Color{Red,Blue}export union Number = i32 | f64;export func add(left:i32,right:i32)->i32{return left+right;}").unwrap();
     let text = "import types;\nfunc main()->i32 {\n var pair:types::Pair=types::Pair{1};\n var color:types::Color=types::Color::Red;\n var n:types::Number=types::Number{1};\n var answer=types::add(20,22);\n return answer;\n}";
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
@@ -306,7 +306,7 @@ fn display_short_types_const_bindings_and_complete_function_signatures() {
     let path = root.path().join("main.mml");
     fs::write(
         root.path().join("types.mml"),
-        "export unit Point{pub x:i32;};",
+        "export unit Point{pub x:i32;}",
     )
     .unwrap();
     let text = "import types;func magnitude(point:types::Point)->i32{return point.x;}func main()->i32{const fixed=50;val immutable=50;var p:types::Point=types::Point{1};var array:[types::Point:1]=[p];return magnitude(p)+fixed+immutable;}";
@@ -507,7 +507,7 @@ fn semantic_errors_return_diagnostics_without_discarding_all_results() {
             .any(|d| d["severity"] == 1),
         "{clean}"
     );
-    fs::write(&path, "unit A{};unit A{};func main(){}").unwrap();
+    fs::write(&path, "unit A{}unit A{}func main(){}").unwrap();
     client.notify("textDocument/didSave", json!({"textDocument":{"uri":uri}}));
     let duplicate = client.request(
         "textDocument/diagnostic",
@@ -560,7 +560,7 @@ fn semantic_tokens_distinguish_declarations_parameters_and_using_aliases() {
         .map(|i| format!("using Link{i}=Link{};", i + 1))
         .collect();
     let text = &format!(
-        "{chain}using Link70=Point;unit Point{{pub x:i32;}};enum Color{{Red,Blue}};union Number = i32 | f64;using P=Point;using callback=distance;func distance(point:P)->i32{{return point.x;}}func<T> identity(item:T)->T{{return item;}}generic Getter(S)=interface<R> S{{func get($self,offset:i32)->R;}};func main()->i32{{var p=P{{1}};return callback(p);}}"
+        "{chain}using Link70=Point;unit Point{{pub x:i32;}}enum Color{{Red,Blue}}union Number = i32 | f64;using P=Point;using callback=distance;func distance(point:P)->i32{{return point.x;}}func<T> identity(item:T)->T{{return item;}}generic Getter(S)=interface<R> S{{func get($self,offset:i32)->R;}}func main()->i32{{var p=P{{1}};return callback(p);}}"
     );
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
@@ -648,7 +648,7 @@ fn semantic_tokens_distinguish_declarations_parameters_and_using_aliases() {
 fn implicit_self_receivers_are_parameters_at_declarations_and_references() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");
-    let text = "export unit Point{pub x:i32;};impl Point { api func sq($mut self)->i32{return self->x*self->x;} api func get($self)->i32{return self->x;} api func<T> templated($mut self,value:T)->i32{return self->x;} }func main(){}";
+    let text = "export unit Point{pub x:i32;}impl Point { api func sq($mut self)->i32{return self->x*self->x;} api func get($self)->i32{return self->x;} api func<T> templated($mut self,value:T)->i32{return self->x;} }func main(){}";
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
     let mut client = Client::new();
@@ -715,7 +715,7 @@ fn missing_import_diagnostics_hide_windows_extended_path_prefixes() {
 fn reflection_macro_binding_indexes_signature_without_expanding_body() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");
-    let text = "import std::fmt; import std::meta; unit Point{pub x:i32;}; macro<T> func impl_read!($self)->i32{static for member in std::meta::members_of<T>(){std::meta::assert(std::meta::require_check(member.type, std::fmt::Display));self->std::meta::replace(member.name);}return 0;} impl Point { pub func read($self)->i32=impl_read!<Point>(); } func main()->i32{var p=Point{1};return p.read();}";
+    let text = "import std::fmt; import std::meta; unit Point{pub x:i32;} macro<T> func impl_read!($self)->i32{static for member in std::meta::members_of<T>(){std::meta::assert(std::meta::require_check(member.type, std::fmt::Display));self->std::meta::replace(member.name);}return 0;} impl Point { pub func read($self)->i32=impl_read!<Point>(); } func main()->i32{var p=Point{1};return p.read();}";
     fs::write(&path, text).unwrap();
     let uri = uri(&path);
     let mut client = Client::new();
@@ -1153,7 +1153,7 @@ fn edits_track_saved_results_without_parsing_partial_code() {
 fn macro_failures_preserve_unrelated_semantics() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");
-    let text = "unit P {pub x:i32;};\nimpl P { pub func foo($self)=missing!<P>(); }\nfunc main()->i32 {\n    broken!();\n    val answer=42;\n    return answer;\n}";
+    let text = "unit P {pub x:i32;}\nimpl P { pub func foo($self)=missing!<P>(); }\nfunc main()->i32 {\n    broken!();\n    val answer=42;\n    return answer;\n}";
     fs::write(&path, text).unwrap();
     let doc = json!({"uri":uri(&path)});
     let mut client = Client::new();
@@ -1184,7 +1184,7 @@ fn macro_failures_preserve_unrelated_semantics() {
 fn reflected_return_alias_preserves_method_in_index() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");
-    let text = "import std; import std::reflect; using _ = std::String; unit P {pub x:i32;}; impl P { pub func format($self)->String=std::reflect::format!<P>(); } func main(){val p=P{1};val result=p.format();}";
+    let text = "import std; import std::reflect; using _ = std::String; unit P {pub x:i32;} impl P { pub func format($self)->String=std::reflect::format!<P>(); } func main(){val p=P{1};val result=p.format();}";
     fs::write(&path, text).unwrap();
     let mut client = Client::new();
     let hover = client.request(

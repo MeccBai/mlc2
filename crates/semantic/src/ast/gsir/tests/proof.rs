@@ -30,7 +30,7 @@ fn unused_index_expressions_require_integral_indices_on_every_path() {
 
 #[test]
 fn unused_fields_and_methods_respect_receiver_and_owner() {
-    let source = "unit<T> Cell { value:T; };
+    let source = "unit<T> Cell { value:T; }
         impl Cell<T> { pub func peek('$self)->'$T{return @self->value;} }";
     check(source, true);
     for body in ["x.value;", "x.missing;", "x[0];", "x();", "x + x;"] {

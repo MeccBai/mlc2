@@ -34,7 +34,7 @@ fn function_parameters_and_call_arguments_expand_one_per_line() {
 
 #[test]
 fn generics_use_ast_roles_without_changing_comparisons() {
-    let source = "func<FirstLongGenericParameter,SecondLongGenericParameter> f(x:i32){if(x<3){x=std::bit::shr(x,1);}} unit<FirstLongGenericParameter,SecondLongGenericParameter> P{a:FirstLongGenericParameter;b:SecondLongGenericParameter;};";
+    let source = "func<FirstLongGenericParameter,SecondLongGenericParameter> f(x:i32){if(x<3){x=std::bit::shr(x,1);}} unit<FirstLongGenericParameter,SecondLongGenericParameter> P{a:FirstLongGenericParameter;b:SecondLongGenericParameter;}";
     let output = stable(source);
     assert!(
         output.contains(
@@ -83,7 +83,7 @@ fn initializers_pack_complete_elements_and_keep_nested_call_attached() {
 #[test]
 fn union_members_attributes_and_trailing_punctuation() {
     let output = stable(
-        "#[first]# #[second]# union<T,E> Result = Success<T> | Failed<E>; unit P{a:i32;b:i32;}; func main(){f(1,2,);var p=One{1,2,};}",
+        "#[first]# #[second]# union<T,E> Result = Success<T> | Failed<E>; unit P{a:i32;b:i32;} func main(){f(1,2,);var p=One{1,2,};}",
     );
     assert!(
         output.starts_with("#[first]#\n#[second]#\nunion<T, E> Result = Success<T> | Failed<E>;"),
@@ -128,7 +128,7 @@ fn associated_calls_and_owner_type_arguments_use_list_layout() {
 #[test]
 fn generic_constraints_and_const_argument_expressions_keep_their_own_delimiters() {
     let output = stable(
-        "generic Requirement<FirstLongGenericParameter,SecondLongGenericParameter>{};func<T:Requirement<FirstLongConcreteTypeName,SecondLongConcreteTypeName>> f(){} func main(){g<(compute(first_argument_extended_x,second_argument_extended_x))>();}",
+        "generic Requirement<FirstLongGenericParameter,SecondLongGenericParameter>{}func<T:Requirement<FirstLongConcreteTypeName,SecondLongConcreteTypeName>> f(){} func main(){g<(compute(first_argument_extended_x,second_argument_extended_x))>();}",
     );
     assert!(output.starts_with("generic Requirement<\n"), "{output}");
     assert!(output.contains("T: Requirement<\n"), "{output}");
@@ -138,7 +138,7 @@ fn generic_constraints_and_const_argument_expressions_keep_their_own_delimiters(
 #[test]
 fn macro_precheck_and_enum_payload_calls_use_list_layout() {
     let output = stable(
-        "enum E(i32){One(compute(first_argument_extended_x,second_argument_extended_x))};macro func print!(args:std::meta::Args) pre plan=compute(first_argument_extended_x,second_argument_extended_x) check valid(first_argument_extended_x,second_argument_extended_x) {}",
+        "enum E(i32){One(compute(first_argument_extended_x,second_argument_extended_x))}macro func print!(args:std::meta::Args) pre plan=compute(first_argument_extended_x,second_argument_extended_x) check valid(first_argument_extended_x,second_argument_extended_x) {}",
     );
     assert_eq!(output.matches("compute(\n").count(), 2, "{output}");
     assert!(output.contains("check valid(\n"), "{output}");

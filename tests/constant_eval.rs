@@ -170,7 +170,7 @@ fn ctfe_size_uses_host_layout_across_targets() {
 fn ctfe_rejects_pointer_results_before_execution() {
     for source in [
         "global const n=1; export const func p()->$i32{return @n;} // main.mml\nimport provider;\nfunc main(){const x=provider::p();}",
-        "global const n=1; export unit Box{pub p:$i32;}; export const func f()->Box{return Box{@n};} // main.mml\nimport provider;\nfunc main(){const x=provider::f();}",
+        "global const n=1; export unit Box{pub p:$i32;} export const func f()->Box{return Box{@n};} // main.mml\nimport provider;\nfunc main(){const x=provider::f();}",
     ] {
         let (_, output) = compile(source, HOST);
         assert!(!output.status.success());
@@ -246,7 +246,7 @@ fn native_constants_execute_loops_recursion_generics_and_nested_calls() {
 #[test]
 fn native_constants_copy_strings_floats_arrays_and_large_aggregate_returns() {
     let (root, output) = compile(
-        r#"export unit Pair{pub a:i64;pub b:i64;};export const func pair()->Pair{return Pair{cast<i64>(1234567890123),cast<i64>(7)};}export const func array()->[i32:3]{return [3,4,5];}export const func number(x:f64)->f64{return x+0.5;}export const func text(x:str)->str{return x;}// main.mml
+        r#"export unit Pair{pub a:i64;pub b:i64;}export const func pair()->Pair{return Pair{cast<i64>(1234567890123),cast<i64>(7)};}export const func array()->[i32:3]{return [3,4,5];}export const func number(x:f64)->f64{return x+0.5;}export const func text(x:str)->str{return x;}// main.mml
 import provider;
 func main()->i32{const p=provider::pair();const a=provider::array();const n=provider::number(2.0);const s=provider::text("中\0x");return a[0];}"#,
         HOST,
@@ -259,7 +259,7 @@ func main()->i32{const p=provider::pair();const a=provider::array();const n=prov
 #[test]
 fn binary_result_streams_nested_strings_without_host_pointers_or_padding() {
     let (root, output) = compile(
-        r#"export unit Packet {pub flag:u8;pub names:[str:2];};
+        r#"export unit Packet {pub flag:u8;pub names:[str:2];}
 export const func packets(x:str)->[Packet:2] {
     return [Packet{cast<u8>(7), [x, ""]}, Packet{cast<u8>(9), ["中", x]}];
 }// main.mml
@@ -535,8 +535,8 @@ fn run_static_ctfe(provider: &str, call: &str, templates: bool) {
 fn pointer_const_calls_are_rejected_outside_const_functions() {
     for source in [
         "export const func bad(p:$i32)->i32{return $p;}// main.mml\nimport provider;\nfunc main(){var n=1;var result=provider::bad(@n);}",
-        "export unit Box{pub p:$i32;};export const func bad(x:Box)->i32{return 0;}// main.mml\nimport provider;\nfunc main(){var n=1;var result=provider::bad(provider::Box{@n});}",
-        "export unit Box<T>{pub value:T;};export const func bad(x:[Box<$i32>:2])->i32{return 0;}// main.mml\nimport provider;\nfunc main(){var n=1;var result=provider::bad([provider::Box<$i32>{@n},provider::Box<$i32>{@n}]);}",
+        "export unit Box{pub p:$i32;}export const func bad(x:Box)->i32{return 0;}// main.mml\nimport provider;\nfunc main(){var n=1;var result=provider::bad(provider::Box{@n});}",
+        "export unit Box<T>{pub value:T;}export const func bad(x:[Box<$i32>:2])->i32{return 0;}// main.mml\nimport provider;\nfunc main(){var n=1;var result=provider::bad([provider::Box<$i32>{@n},provider::Box<$i32>{@n}]);}",
         "export union Input = i32 | $i32;export const func bad(x:Input)->i32{return 0;}// main.mml\nimport provider;\nfunc main(){var result=provider::bad(provider::Input{1});}",
         "export const func<T> bad(x:T)->i32{return 0;}// main.mml\nimport provider;\nfunc main(){var n=1;var result=provider::bad<$i32>(@n);}",
     ] {
@@ -616,7 +616,7 @@ fn typed_bindings_check_the_materialized_const_function_result() {
 #[test]
 fn constant_arguments_support_boolean_values_and_aggregate_members() {
     let (root, output) = compile(
-        "export unit Pair{pub a:i32;pub b:i32;};export const func pair()->Pair{return Pair{3,4};}export const func pick(value:bool)->i32{if(value){return 30;}return 0;}export const func add(x:i32)->i32{return x+1;}// main.mml\nimport provider;\nfunc main()->i32{const p=provider::pair();const a:[i32:2]=[provider::add(4),provider::add(5)];const wide:[i64:1]=[provider::add(7)];const value=provider::pick(true)+provider::add(p.a)+provider::add(a[0]);return value;}",
+        "export unit Pair{pub a:i32;pub b:i32;}export const func pair()->Pair{return Pair{3,4};}export const func pick(value:bool)->i32{if(value){return 30;}return 0;}export const func add(x:i32)->i32{return x+1;}// main.mml\nimport provider;\nfunc main()->i32{const p=provider::pair();const a:[i32:2]=[provider::add(4),provider::add(5)];const wide:[i64:1]=[provider::add(7)];const value=provider::pick(true)+provider::add(p.a)+provider::add(a[0]);return value;}",
         HOST,
     );
     success(&output);
@@ -667,14 +667,14 @@ fn definition_site_applies_to_inferred_bounds_without_changing_ordinary_generics
         let root = tempfile::tempdir().unwrap();
         let root = root.path();
         fs::write(root.join("config.toml"), "").unwrap();
-        let mut types = "export unit Body{pub x:i32;};".to_owned();
+        let mut types = "export unit Body{pub x:i32;}".to_owned();
         if !in_caller {
             types.push_str("impl Body { api func get($self)->i32{return self->x;} }");
         }
         fs::write(root.join("types.mml"), types).unwrap();
         let modifier = if constant { "const " } else { "" };
         fs::write(root.join("provider.mml"), format!(
-            "import types; generic HasGet(T) = interface T {{func get($self)->i32;}}; export {modifier}func<T:HasGet> read(v:T)->i32{{return v.get();}}"
+            "import types; generic HasGet(T) = interface T {{func get($self)->i32;}} export {modifier}func<T:HasGet> read(v:T)->i32{{return v.get();}}"
         )).unwrap();
         let extension = if in_caller { method } else { "" };
         let binding = if constant { "const" } else { "val" };
@@ -701,7 +701,7 @@ fn ctfe_generic_type_must_be_visible_to_provider() {
     let root = tempfile::tempdir().unwrap();
     for (file, source) in [
         ("config.toml", ""),
-        ("types.mml", "export unit Body{pub x:i32;};"),
+        ("types.mml", "export unit Body{pub x:i32;}"),
         (
             "provider.mml",
             "import types; export const func<T> width()->u64{return size<T>();}",
@@ -733,7 +733,7 @@ fn ctfe_generic_type_must_be_visible_to_provider() {
     for ty in ["Body", "[Body:2]"] {
         let (_, output) = compile(
             &format!(
-                "export const func<T> width()->u64{{return size<T>();}}// main.mml\nimport provider;\nunit Body{{pub x:i32;}}; func main(){{const n=provider::width<{ty}>();}}"
+                "export const func<T> width()->u64{{return size<T>();}}// main.mml\nimport provider;\nunit Body{{pub x:i32;}} func main(){{const n=provider::width<{ty}>();}}"
             ),
             HOST,
         );
@@ -819,9 +819,9 @@ fn ctfe_checks_nested_unit_field_names_order_and_types() {
         ("pub a:i32;pub b:i32;pub c:i32;", "1,2,3"),
     ] {
         let source = format!(
-            r#"#[os(windows)]# export unit Pair{{pub a:i32;pub b:i32;}};
-#[os(linux)]# export unit Pair{{{fields}}};
-export unit Wrapper{{pub nested:[Pair:1];}};
+            r#"#[os(windows)]# export unit Pair{{pub a:i32;pub b:i32;}}
+#[os(linux)]# export unit Pair{{{fields}}}
+export unit Wrapper{{pub nested:[Pair:1];}}
 #[os(windows)]# export const func get()->Wrapper{{return Wrapper{{[Pair{{1,2}}]}};}}
 #[os(linux)]# export const func get()->Wrapper{{return Wrapper{{[Pair{{{values}}}]}};}}
 // main.mml
@@ -841,8 +841,8 @@ fn ctfe_checks_all_enum_variants_even_when_only_the_first_is_used() {
         "State(i32){A(1)}",
     ] {
         let source = format!(
-            r#"#[os(windows)]# export enum State(i32){{A(1),B(2)}};
-#[os(linux)]# export enum {declaration};
+            r#"#[os(windows)]# export enum State(i32){{A(1),B(2)}}
+#[os(linux)]# export enum {declaration}
 export const func get()->State{{return State::A;}}
 // main.mml
 import provider;
@@ -856,7 +856,7 @@ func main(){{const result=provider::get();}}"#
 #[test]
 fn enum_discriminants_must_agree_across_pointer_widths() {
     assert_contract_error(
-        "export enum Width(u64){Native(size<$i32>())}; export const func get()->Width{return Width::Native;}// main.mml\nimport provider;\nfunc main(){const result=provider::get();}",
+        "export enum Width(u64){Native(size<$i32>())} export const func get()->Width{return Width::Native;}// main.mml\nimport provider;\nfunc main(){const result=provider::get();}",
         "i686-pc-windows-msvc",
     );
 }
@@ -1031,7 +1031,7 @@ fn global_constants_can_use_an_upstream_entry() {
 #[test]
 fn ordinary_ctfe_helpers_allow_reference_parameters_and_internal_aliasing() {
     let (root, output) = compile(
-        "export unit Box{pub p:$mut i32;};func<T> write(a:$mut T,b:$T,value:T)->T{$a=value;return $b;}func nested(box:Box)->i32{return write<i32>(box.p,@box.p[0],17);}export const func calculate()->i32{var a=9;return nested(Box{@mut a});}// main.mml\nimport provider;\nfunc main()->i32{const result=provider::calculate();return result;}",
+        "export unit Box{pub p:$mut i32;}func<T> write(a:$mut T,b:$T,value:T)->T{$a=value;return $b;}func nested(box:Box)->i32{return write<i32>(box.p,@box.p[0],17);}export const func calculate()->i32{var a=9;return nested(Box{@mut a});}// main.mml\nimport provider;\nfunc main()->i32{const result=provider::calculate();return result;}",
         HOST,
     );
     success(&output);
@@ -1231,7 +1231,7 @@ func main()->i32{return positive!(0);}"#;
 
 #[test]
 fn override_pre_binding_and_empty_handler() {
-    let source = r#"export unit Plan {pub valid:bool;};
+    let source = r#"export unit Plan {pub valid:bool;}
 export const func parse(n:i32)->Plan{return Plan{n>0};}
 // main.mml
 import provider;
@@ -1280,7 +1280,7 @@ fn non_value_ctfe_argument_is_reported_at_the_argument() {
 #[test]
 fn ctfe_enum_argument_uses_discriminant_payload_instead_of_ordinal() {
     let (root, output) = compile(
-        "export enum Status(i32){On(42),Off(17)}; export const func read(status:Status)->i32{return status.value();} // main.mml\nimport provider;\nfunc main()->i32{const result=provider::read(provider::Status::On);return result;}",
+        "export enum Status(i32){On(42),Off(17)} export const func read(status:Status)->i32{return status.value();} // main.mml\nimport provider;\nfunc main()->i32{const result=provider::read(provider::Status::On);return result;}",
         HOST,
     );
     success(&output);
@@ -1304,7 +1304,7 @@ func main()->i32{const result=provider::read<i32>();return result;}"#,
 #[test]
 fn specialization_preserves_nested_type_and_constant_arguments() {
     let (root, output) = compile(
-        r#"export unit Box<T>{pub value:T;};
+        r#"export unit Box<T>{pub value:T;}
 export const func<T, const N:u64> bytes()->u64{return size<T>()+N;}
 // main.mml
 import provider;
@@ -1328,7 +1328,7 @@ func main()->i32{
 fn const_function_accepts_generic_constants_in_worker() {
     let (root, output) = compile(
         r#"
-        export unit<const N:u64> Buffer{pub data:[i32:N];};
+        export unit<const N:u64> Buffer{pub data:[i32:N];}
         export const func<const N:u64> get()->u64{return N;}
         export const func<const N:u64> buffer()->Buffer<N>{var values:[i32:N]=[8];return Buffer<N>{values};}
         // main.mml

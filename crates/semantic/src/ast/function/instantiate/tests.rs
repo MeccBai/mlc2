@@ -36,7 +36,7 @@ fn compile(source: &str) -> AnalyzedAst {
 fn sibling_bodies_reuse_function_method_and_unit_instances() {
     use crate::ast::linear::Callee;
     let mut source = String::from(
-        "unit<T> Slot { pub value:T; }; \
+        "unit<T> Slot { pub value:T; } \
          impl Slot<T> {
              pub func read($self)->T{return self->value;}
          } \
@@ -174,7 +174,7 @@ fn concrete_local_declaration_and_use_share_rc() {
 #[test]
 fn interface_body_uses_new_symbol_and_concrete_parameter_variables() {
     let mut ast = compile(
-        "unit Owner {}; impl Owner { func<T> method(value:T) -> T { var local:T = value; return local; } } func main() {}",
+        "unit Owner {} impl Owner { func<T> method(value:T) -> T { var local:T = value; return local; } } func main() {}",
     );
     let template = ast
         .symbols
@@ -257,7 +257,7 @@ fn receiver_uses_parameter_and_binding_slot_zero() {
         ("mut self", ReceiverKind::MutableValue, ParamBinding::Var),
     ] {
         let ast = compile(&format!(
-            "unit Owner {{ value:i32; }}; impl Owner {{ func run({source}, var n:i32) {{}} }} func main() {{}}"
+            "unit Owner {{ value:i32; }} impl Owner {{ func run({source}, var n:i32) {{}} }} func main() {{}}"
         ));
         let arena = &ast.symbols.interfaces;
         let id = arena
@@ -277,7 +277,7 @@ fn receiver_uses_parameter_and_binding_slot_zero() {
 #[test]
 fn generic_interface_instantiates_self_as_a_nonowning_mutable_reference() {
     let mut ast = compile(
-        "unit Owner { value:i32; }; impl Owner { func<T> set($mut self, value:T) { \
+        "unit Owner { value:i32; } impl Owner { func<T> set($mut self, value:T) { \
          self->value=cast<i32>(value); } } func main() {}",
     );
     let template = ast

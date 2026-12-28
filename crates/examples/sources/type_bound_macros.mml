@@ -9,11 +9,11 @@ import std::meta;
 unit Point: DumpMethods {
     x:i32;
     y:i32;
-};
+}
 
 unit Box<T> {
     value:T;
-};
+}
 
 impl Point {
     func new(x:i32, y:i32) -> Point {
@@ -46,12 +46,19 @@ impl Box<i32> {
 // Point applies this reusable group and supplies the receiver type.
 macro unit DumpMethods {
     pub func dump($self) = dump!();
-};
+}
+
+generic DumpAble(T) = T:DumpMethods;
+
+func<T:DumpAble> show(value:$T) {
+    value->dump();
+}
+
 
 func main() -> i32 {
     val point = Point::new(3, 4);
     val box = Box::new(42);
-    point.dump();
-    box.dump();
+    show(@point);
+    show(@box);
     return 0;
 }

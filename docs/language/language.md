@@ -28,8 +28,8 @@ func main() -> i32 {
 
 标识符匹配 `[a-zA-Z_][a-zA-Z0-9_]*`，区分大小写。
 空格、Tab、LF、CRLF 均可分隔 token。实现注释使用独占一行的 `//`，放在声明、语句或列表元素的边界。
-声明与普通语句通常以分号结束。`unit`、`enum` 和块形式的 `generic` 右花括号后可省略分号。`generic A(T) = ...;` 必须带分号。
-union、import、using、变量声明必须带分号。控制流及函数体不需要末尾分号。
+全局定义块的右花括号后禁止加分号。分组 `using` 和以接口块结束的 `generic` 也遵循这条规则。
+全局变量声明始终以分号结尾，即使初始化表达式以右花括号结束，例如 `global val p = Point{1};`。import、普通 using 和 union 仍需要分号。块内的方法宏绑定、字段和局部变量声明仍需要分号。
 
 ```mml standalone
 // 注释必须独占一行。
@@ -336,7 +336,7 @@ func main() -> i32 {
 `#[operator(Deref)]#` 绑定接收 `$self`、返回 `$T` 的方法。`#[operator(DerefMut)]#` 绑定接收 `$mut self`、返回 `$mut T` 的方法。两者都允许尾部 `env` 参数，不接受其他参数。`DerefMut` 要求同一个 Unit 同时定义目标类型一致的 `Deref`，声明顺序不限。
 
 ```mml
-unit Holder<T> { pub item:T; };
+unit Holder<T> { pub item:T; }
 
 impl Holder<T> {
     #[operator(Deref)]#
@@ -354,7 +354,7 @@ impl Holder<T> {
 `Index` 接收 `$self`，`IndexMut` 接收 `$mut self`。两者都要求一个整数下标，之后可声明任意个 `env` 参数。可写接收者优先使用 `IndexMut`，缺少该重载时使用 `Index`。只读接收者只使用 `Index`。选中的标签有多个候选时必须显式调用方法。方法必须返回值，类型自定。下面的 `t[2]` 等价于 `t.at(2)`，结果遵循普通方法调用的赋值规则。`Vec<T>` 和 `String` 的下标返回引用，读写元素需要显式解引用，例如 `$v[0] = 42;`。两者支持 `==` 和 `+`，向量比较要求元素支持 `==`，拼接要求元素提供 `clone($self)`。
 
 ```mml standalone
-unit Table { pub x:i32; };
+unit Table { pub x:i32; }
 
 impl Table {
     #[operator(Index)]#
@@ -566,7 +566,7 @@ func main() -> i32 {
 ```mml standalone
 import std;
 import std::pipe;
-using _ = {std::pipe::map, std::pipe::filter, std::pipe::first};
+using _ = {std::pipe::map, std::pipe::filter, std::pipe::first}
 
 func main() -> i32 {
     val twice = (n:u64) -> u64 { return n * 2; };
@@ -623,7 +623,7 @@ func main() -> i32 {
 generic Readable(T) = interface T {
     using Item;
     func read($self) -> T::Item;
-};
+}
 
 export unit<T> Cell {
     pub using Item = T;
@@ -646,7 +646,7 @@ func<I:Readable> read(cell: I) -> I::Item {
 对类型包做 `I::Item` 投影时，需要用 `all` 要求每一项都公开提供 `Item`。只声明 `I:std::meta::Types` 无法保证这一点。
 
 ```mml
-generic HasItem(T) = interface T { using Item; };
+generic HasItem(T) = interface T { using Item; }
 generic Sources(I:std::meta::Types) = all(I, HasItem);
 
 unit Row<I:Sources> {
@@ -673,7 +673,7 @@ func make() -> std::Option<std::Vec<i32>> {
 即使没有调用点，编译器也会检查泛型函数体中的名称、可确定的调用签名和操作所需的能力。方法同时拥有所属 Unit 和方法自己声明的约束。使用 `A(T) || B(T)` 时，只能直接调用两个分支都保证且签名一致的方法。
 
 ```mml
-generic Readable(T) = interface T { func read($self) -> i32; };
+generic Readable(T) = interface T { func read($self) -> i32; }
 func<T:Readable> read_one(x:T) -> i32 { return x.read(); }
 
 // 没有 Readable 要求，即使不调用 broken 也会报错。
@@ -692,8 +692,8 @@ func<T> select(x:T, flag:bool) -> T {
 方法可以声明常量泛型参数。调用时把编译期常量放在方法名后的尖括号中，普通参数仍放在圆括号中。`.` 和 `->` 都支持这种写法。
 
 ```mml standalone
-enum Mode { First, Second };
-unit Example {};
+enum Mode { First, Second }
+unit Example {}
 
 impl Example {
     pub func<const mode: Mode> pick($self) -> i32 {
@@ -731,7 +731,7 @@ import std::meta;
 
 generic Source(I, T) = interface I {
     func next($mut self) -> std::Option<T>;
-};
+}
 
 generic Number(T) {
     return std::meta::is_integer(T) || std::meta::is_float(T);
@@ -740,11 +740,11 @@ generic Number(T) {
 generic NumberCell(T) = interface<R:Number> T {
     func get($self) -> R;
     func set($mut self, value:R);
-};
+}
 
 generic Addable(T) = interface T {
     #[operator(Add)]# func add($self, other:$T) -> T;
-};
+}
 ```
 
 `interface` 按结构匹配，类型无需登记实现。`NumberCell` 的 `R` 由方法签名推断，读写两处必须是同一种数值类型。普通方法按名称匹配，运算符按标签匹配。签名检查包含接收者、参数、返回类型和引用来源。用 `||` 组合时，只有各分支都保证的方法才能用于反推类型。
@@ -871,7 +871,7 @@ func main() -> i32 {
 ## 14. Enum
 
 ```mml standalone
-enum State(i32) { Waiting(0),Running(1),Stopped(2) };
+enum State(i32) { Waiting(0),Running(1),Stopped(2) }
 func main() -> i32 {
     val state:State = State::Running;
     // i32: 1
@@ -896,8 +896,8 @@ func main() -> i32 {
 ## 15. Union / Variant
 
 ```mml standalone
-unit<T> Success { pub value:T; };
-unit<E> Failed { pub error:E; };
+unit<T> Success { pub value:T; }
+unit<E> Failed { pub error:E; }
 union<T,E> Result = Success<T> | Failed<E>;
 
 func main() -> i32 {
@@ -1187,7 +1187,7 @@ import std::mem;
 
 unit<T> Buffer : std::meta::Unsafe {
     data: res $mut T;
-};
+}
 
 impl Buffer<T> {
     pub func new(count: u64) -> Buffer<T> {
@@ -1332,7 +1332,7 @@ func main() -> i32 {
 前置 `'` 描述返回值的来源。后置 `'` 标记可能被保存的来源参数，后置 `*` 标记接收借用的可变引用参数。前后两套编号独立，省略编号等于 0。同一写回组可以有多个来源，必须恰好有一个目标。
 
 ```mml
-unit Out { pub value:$i32; };
+unit Out { pub value:$i32; }
 
 func put(out:$mut Out*, v:$i32') {
     out->value = v;
@@ -1463,7 +1463,7 @@ func consume(file:res<File>) {}
 ```mml standalone
 import std::mem;
 
-unit Body { pub value:i32; };
+unit Body { pub value:i32; }
 
 #[unsafe]#
 func main() -> i32 {
@@ -1555,7 +1555,7 @@ func main() -> i32 {
 ```mml
 import std;
 using _ = std::String;
-using _ = {std::Vec, std::Option,};
+using _ = {std::Vec, std::Option,}
 
 func make() -> Option<Vec<i32>> {
     return Option { Vec::new() };
@@ -1772,7 +1772,7 @@ C ABI 函数不允许泛型，参数中不能出现非 C ABI Unit（包含经 Re
 
 `macro func name!(..., args: std::meta::Args<Constraint>)` 声明异构参数包宏。`macro func<T> name!(args: std::meta::Pack<T>)` 接收同构参数包，可写 `name!<i32>()`。两者都用 `static for` 展开。参数包宏的定义模块需显式导入 `std::meta`。示例、可见性和展开规则见 [宏函数](macros.md)。
 
-`macro<T> func dump!($self)` 声明类型绑定宏。使用 `impl Point { pub func dump($self) = dump!<Point>(); }` 生成普通接口方法。也可以用 `macro unit` 定义可复用的方法集合，在 `unit A: B && C {}` 中应用，集合里的 `dump!()` 自动使用 `A` 作为类型实参。类型绑定宏可在展开时查询 Unit 字段并检查字段类型的约束。见 [类型绑定宏](macros.md#类型绑定宏)。
+`macro<T> func dump!($self)` 声明类型绑定宏。使用 `impl Point { pub func dump($self) = dump!<Point>(); }` 生成普通接口方法。也可以用 `macro unit` 定义可复用的方法集合，在 `unit A: B && C {}` 中应用，集合里的 `dump!()` 自动使用 `A` 作为类型实参。写作 `generic DumpAble(T) = T:DumpUnit;` 时，只要求类型具备集合的全部公开接口，不生成实现。类型绑定宏可在展开时查询 Unit 字段并检查字段类型的约束。见 [类型绑定宏](macros.md#类型绑定宏)。
 
 ### 编译期入口
 
@@ -1831,7 +1831,7 @@ func main() -> i32 {
 
 跨平台求值时，宿主和目标上的入口参数与返回类型必须严格一致，包括 `val`、`mut str` 等限定。数组长度与元素类型、同名 Unit 的字段名、顺序和类型、同名 Enum 的底层类型与所有变体名和值都要一致。签名不一致会在调用处报错。平台间的对齐和字段偏移可以不同。
 
-例如，在 64 位宿主上为 32 位目标编译时，返回 `u64` 的入口可以直接返回 `size<$i32>()`，结果为 `8`。如果返回的是 `enum Width(u64) { Native(size<$i32>()) };`，两端的 `Native` 分别为 `8` 和 `4`，这次调用会被拒绝。
+例如，在 64 位宿主上为 32 位目标编译时，返回 `u64` 的入口可以直接返回 `size<$i32>()`，结果为 `8`。如果返回的是 `enum Width(u64) { Native(size<$i32>()) }`，两端的 `Native` 分别为 `8` 和 `4`，这次调用会被拒绝。
 
 编译期执行禁止 C FFI、间接调用、访问 `global val`、原子存储访问和构造任意地址。局部引用可以在求值内部使用。输入和结果不能包含指针、引用、函数指针及资源，聚合值也受此限制。`str` 按内容传递。导入 `std::ctfe` 后可以用 `std::ctfe::print!` 和 `std::ctfe::println!` 输出文字。
 

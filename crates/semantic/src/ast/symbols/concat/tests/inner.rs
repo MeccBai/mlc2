@@ -8,9 +8,9 @@ fn inner_types_functions_and_interfaces_remain_in_their_defining_file() {
         &global,
         &mut package,
         "a",
-        "unit Private {}; enum State { Ready, }; func<T> helper(x:T) -> T { return x; } impl Private { func<T> method(x:T) -> T { return x; } } export unit Public {};",
+        "unit Private {} enum State { Ready, } func<T> helper(x:T) -> T { return x; } impl Private { func<T> method(x:T) -> T { return x; } } export unit Public {}",
     );
-    let (b, _) = unit(&global, &mut package, "b", "unit Other {};");
+    let (b, _) = unit(&global, &mut package, "b", "unit Other {}");
     for name in ["a::Private", "a::State", "a::helper", "a::Private::method"] {
         let symbol = exports.inner[name];
         assert_eq!(package.lookup(name, a.config.file_id()), Some(symbol));
@@ -79,9 +79,9 @@ fn invalid_or_foreign_inner_indices_leave_all_published_tables_unchanged() {
         &global,
         &mut package,
         "a",
-        "unit Private {}; export unit Public {};",
+        "unit Private {} export unit Public {}",
     );
-    let (_, foreign) = unit(&global, &mut package, "b", "export unit Other {};");
+    let (_, foreign) = unit(&global, &mut package, "b", "export unit Other {}");
     let before_public = package.searchable.clone();
     let before_tables = package.exports.clone();
     let before_configs = package.configs.clone();
@@ -106,8 +106,8 @@ fn invalid_or_foreign_inner_indices_leave_all_published_tables_unchanged() {
 fn inner_cannot_replace_another_files_searchable_symbol() {
     let global = GlobalConfig::new();
     let mut package = PackageSymbolTable::new();
-    let (a, ea) = unit(&global, &mut package, "a", "export unit Public {};");
-    let (b, mut eb) = unit(&global, &mut package, "b", "unit Private {};");
+    let (a, ea) = unit(&global, &mut package, "a", "export unit Public {}");
+    let (b, mut eb) = unit(&global, &mut package, "b", "unit Private {}");
     let expected = ea.searchable["a::Public"];
     eb.inner.insert("a::Public".into(), eb.inner["b::Private"]);
     let before = package.exports.clone();
@@ -134,13 +134,13 @@ fn replacing_a_files_export_snapshot_does_not_remove_arenas_or_other_files() {
         &global,
         &mut package,
         "a",
-        "unit Private {}; export unit Public {};",
+        "unit Private {} export unit Public {}",
     );
     let (b, eb) = unit(
         &global,
         &mut package,
         "b",
-        "unit Private {}; export unit Public {};",
+        "unit Private {} export unit Public {}",
     );
     let ExportSymbol::Type(index) = ea.inner["a::Private"] else {
         panic!("type expected")

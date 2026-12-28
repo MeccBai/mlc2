@@ -7,7 +7,7 @@ using _ = {
     std::println,
     weather::Reading,
     weather::warmer,
-};
+}
 
 func main() -> i32 {
     val hill = Reading{"Hill", 19};

@@ -55,7 +55,7 @@ fn unused_unit_construction_proves_forwarded_bounds() {
     for (parameter, valid) in [("T", false), ("T:Readable", true)] {
         for expr in ["Box<T>{x}", "Box{x}"] {
             let source = format!(
-                "generic Readable(T)=interface T {{func read($self)->i32;}};
+                "generic Readable(T)=interface T {{func read($self)->i32;}}
                 unit Box<U:Readable>{{pub item:U;}}
                 func<{parameter}> probe(x:T){{val b={expr};}}"
             );

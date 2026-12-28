@@ -182,6 +182,7 @@ impl<'a> Hints<'a> {
                 self.capability(left);
                 self.capability(right);
             }
+            CapabilityExpr::MacroUnit { target, .. } => self.ty(target),
             CapabilityExpr::Equal(left, right) => {
                 self.ty(left);
                 self.ty(right);

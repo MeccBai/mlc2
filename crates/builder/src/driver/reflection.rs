@@ -527,7 +527,7 @@ mod tests {
         let source = r#"generic Both(T) = Read(T) || interface<R:Numeric> T {
             #[other::private("hidden"),my::flag("visible")]#
             func get($self) -> R;
-        };"#;
+        }"#;
         let bytes = reflect(
             &parse(source),
             source,
@@ -550,7 +550,7 @@ mod tests {
         let source = r#"using Id = i32; export enum Token(Id) {
             #[other::hidden("secret"),logos::regex("[0-9]+", 10)]# Number(1 + 2),
             End(4)
-        };"#;
+        }"#;
         let items = parse(source);
         let aliases = UsingTable::from([("demo::Id".to_owned(), "i32".to_owned())]);
         let bytes = reflect(&items, source, "demo", "Token", "logos", "Enum", &aliases).unwrap();

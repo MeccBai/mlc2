@@ -3,7 +3,7 @@ use crate::ast::linear::{Callee, ExprInst};
 use crate::diagnostic::error::IllegalUseError;
 
 const ADD: &str = r#"
-unit Point { pub x:i32; };
+unit Point { pub x:i32; }
 impl Point {
     #[operator(Add)]#
     pub func add($self, other:$Point) -> Point {
@@ -61,7 +61,7 @@ func main() -> i32 {{
 #[test]
 fn missing_overload_environment_still_allows_explicit_method_call() {
     let declaration = r#"
-unit Point { pub x:i32; };
+unit Point { pub x:i32; }
 impl Point {
     #[operator(Add)]#
     pub func add($self, other:$Point, env scale:i32) -> Point {
@@ -122,7 +122,7 @@ fn overload_declarations_and_operands_are_checked() {
 fn a_generic_unit_overload_instantiates_for_matching_operands() {
     valid(
         r#"
-unit Box<T> { pub value:T; };
+unit Box<T> { pub value:T; }
 impl Box<T> {
     #[operator(Add)]#
     pub func add($self, other:$Box<T>) -> Box<T> {return Box<T>{other->value};}
@@ -139,7 +139,7 @@ fn call_operator_uses_method_receivers_and_arguments() {
         "unit A{}impl A { #[operator(CallOnce)]# pub func run(self){} } func main(){val a=A{};a();}",
         "unit A{}impl A { #[operator(CallMut)]# pub func run($mut self,env key:i32)->i32{return key;} }func main(){var a=A{};anonymous env(key=2){a();}}",
         "unit A{}impl A { #[operator(Call)]# pub func<T> run($self,x:T)->T{return x;} }func main(){val a=A{};a(2);}",
-        "generic Invoke(F)=interface F {#[operator(Call)]# func run($self,n:i32)->i32;};func<F:Invoke> apply(f:F)->i32{return f(2);}func id(n:i32)->i32{return n;}func main()->i32{return apply(function_get(id));}",
+        "generic Invoke(F)=interface F {#[operator(Call)]# func run($self,n:i32)->i32;}func<F:Invoke> apply(f:F)->i32{return f(2);}func id(n:i32)->i32{return n;}func main()->i32{return apply(function_get(id));}",
     ] {
         valid(source);
     }
@@ -162,7 +162,7 @@ fn call_operator_uses_method_receivers_and_arguments() {
 #[test]
 fn index_prefers_mutable_receivers_and_preserves_explicit_dereference() {
     let methods = r#"
-unit Cell { pub x:i32; };
+unit Cell { pub x:i32; }
 impl Cell {
     #[operator(Index)]#
     pub func at($self, i:i32)->$i32 { return @self->x; }
@@ -193,7 +193,7 @@ impl Cell {
 #[test]
 fn index_overload_accepts_one_integer_and_optional_environment() {
     let declaration = r#"
-unit Table { pub x:i32; };
+unit Table { pub x:i32; }
 impl Table {
     #[operator(Index)]#
     pub func at($self, i:i32, env offset:i32) -> i32 {
@@ -218,15 +218,15 @@ impl Table {
     ));
     for params in ["", ", i:bool", ", i:i32, j:i32"] {
         invalid_semantics(&format!(
-            "unit A {{}}; impl A {{ #[operator(Index)]# pub func at($self{params})->i32 {{return 0;}} }}"
+            "unit A {{}} impl A {{ #[operator(Index)]# pub func at($self{params})->i32 {{return 0;}} }}"
         ));
     }
-    invalid_semantics("unit A {}; impl A { #[operator(Index)]# pub func at($self, i:i32) {} }");
+    invalid_semantics("unit A {} impl A { #[operator(Index)]# pub func at($self, i:i32) {} }");
     invalid_semantics(
-        "unit A {}; impl A { #[operator(IndexMut)]# pub func at($self, i:i32)->i32 {return i;} }",
+        "unit A {} impl A { #[operator(IndexMut)]# pub func at($self, i:i32)->i32 {return i;} }",
     );
     invalid_semantics(
-        "unit A {}; impl A { #[operator(Index)]# pub func at($mut self, i:i32)->i32 {return i;} }",
+        "unit A {} impl A { #[operator(Index)]# pub func at($mut self, i:i32)->i32 {return i;} }",
     );
 }
 
@@ -234,7 +234,7 @@ impl Table {
 fn generic_operators_resolve_on_concrete_instances() {
     valid(&format!(
         r#"{ADD}
-        generic Addable(S)=interface S {{#[operator(Add)]# func add($self,other:$S)->S;}};
+        generic Addable(S)=interface S {{#[operator(Add)]# func add($self,other:$S)->S;}}
         func<T:Addable> sum(a:T,b:T)->T{{return a+b;}}
         func<T:Addable> twice(a:T)->T{{return a+a;}}
         func main(){{val p=sum(Point{{1}},Point{{2}});val f=sum(1.0,2.0);val n=twice(3);}}"#
@@ -245,13 +245,13 @@ fn generic_operators_resolve_on_concrete_instances() {
     );
     for expr in ["x+x", "x==x", "x[0]"] {
         invalid_semantics(&format!(
-            "unit Empty {{}}; func<T> test(x:T){{val y={expr};}} func main(){{test(Empty{{}});}}"
+            "unit Empty {{}} func<T> test(x:T){{val y={expr};}} func main(){{test(Empty{{}});}}"
         ));
     }
 }
 
 const DEREF: &str = r#"
-unit Holder<T> { pub item:T; };
+unit Holder<T> { pub item:T; }
 impl Holder<U> {
     #[operator(DerefMut)]#
     pub func write($mut self)->$mut U { return @mut self->item; }
@@ -260,7 +260,7 @@ impl Holder<T> {
     #[operator(Deref)]#
     pub func read($self)->$T { return @self->item; }
 }
-unit Point { pub x:i32; };
+unit Point { pub x:i32; }
 impl Point {
     pub func inc($mut self) { self->x+=1; }
     pub func value($self)->i32 { return self->x; }
@@ -299,7 +299,7 @@ fn deref_checks_signature_and_pairing() {
         "impl A { #[operator(Deref)]# pub func r($self,x:i32)->$i32; }",
         "impl A { #[operator(Deref)]# pub func r($self)->$i32; #[operator(DerefMut)]# pub func m($mut self)->$mut u32; }",
     ] {
-        invalid_semantics(&format!("unit A {{}}; {methods}"));
+        invalid_semantics(&format!("unit A {{}} {methods}"));
     }
 }
 
@@ -307,12 +307,12 @@ fn deref_checks_signature_and_pairing() {
 fn generic_deref_accepts_environment() {
     valid(
         r#"
-unit Cell { pub x:i32; };
+unit Cell { pub x:i32; }
 impl Cell {
     #[operator(Deref)]#
     pub func read($self, env scale:i32)->$i32 { return @self->x; }
 }
-generic Readable(T)=interface T {#[operator(Deref)]# func read($self,env scale:i32)->$i32;};
+generic Readable(T)=interface T {#[operator(Deref)]# func read($self,env scale:i32)->$i32;}
 func<T:Readable> value(c:T)->i32 { anonymous env(scale=2) {return $c;} }
 func main()->i32 {return value(Cell{1});}
 "#,
@@ -321,7 +321,7 @@ func main()->i32 {return value(Cell{1});}
 
 #[test]
 fn generic_call_respects_concrete_receiver_mutability() {
-    let method = "generic Invoke(F)=interface F {#[operator(CallMut)]# func run($mut self);};
+    let method = "generic Invoke(F)=interface F {#[operator(CallMut)]# func run($mut self);}
         unit A{} impl A { #[operator(CallMut)]# pub func run($mut self){} }";
     valid(&format!(
         "{method} func<F:Invoke> apply(var f:F){{f();}}func main(){{apply(A{{}});}}"

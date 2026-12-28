@@ -25,7 +25,7 @@ fn analyze(source: &str) -> AnalyzedAst {
 
 #[test]
 fn one_branch_template_specializes_for_both_scalars_and_resources() {
-    let source = "unit Owner {pub ptr:res $mut i32;};
+    let source = "unit Owner {pub ptr:res $mut i32;}
         func<T> choose(x:T,y:T,b:bool)->T {if b {return x;} else {return y;}}
         func scalar()->i32 {return choose<i32>(1,2,true);}
         func owned(x:Owner,y:Owner,b:bool)->Owner {return choose<Owner>(x,y,b);}";
@@ -213,8 +213,8 @@ fn unused_templates_validate_opaque_types_without_instantiation() {
 #[test]
 fn owner_requirements_and_method_requirements_are_both_in_scope() {
     let ast = analyze(
-        "generic Read(T)=interface T {func read($self)->i32;};
-        generic Clear(T)=interface T {func clear($mut self);};
+        "generic Read(T)=interface T {func read($self)->i32;}
+        generic Clear(T)=interface T {func clear($mut self);}
         unit Box<T:Read>{ pub value:T; }
         impl Box<X> { func<X:Clear> reset($mut self, var x:X)->i32 {
             val old=x.read();
@@ -250,7 +250,7 @@ fn structured_loop_carries_environment_and_outer_bindings_into_match_arms() {
              func has_next($self)->bool;
              func to_next($mut self);
              func get_value($mut self)->i32;
-         };
+         }
          func read(env key:i32)->i32 { return key; }
          func<I:Cursor> sum(it:I, seed:i32)->i32 {
              var total = seed;
@@ -294,7 +294,7 @@ fn structured_loop_carries_environment_and_outer_bindings_into_match_arms() {
 #[test]
 fn structured_variant_arms_bind_distinct_payloads_and_capture_the_fallback() {
     let ast = analyze(
-        "unit End {};
+        "unit End {}
          union Step<T> = T | End;
          func<T> take(input:Step<T>, fallback:T)->T {
              match item = input {
@@ -345,9 +345,9 @@ fn unused_structured_bodies_check_nested_bindings_before_specialization() {
              func has_next($self)->bool;
              func to_next($mut self);
              func get_value($mut self)->T;
-         };
+         }
          func<I:Cursor<T>,T> walk(it:I) { for x in it { x.missing(); } }",
-        "unit End {}; union Step<T> = T | End;
+        "unit End {} union Step<T> = T | End;
          func<T> read(input:Step<T>) { match x = input { T=>{ x.missing(); }, End=>{} } }",
         "func<T> capture(value:T) { anonymous env(key=value.missing()) {} }",
         "func<T> nested(value:T) {
@@ -587,7 +587,7 @@ mod union;
 #[test]
 fn if_variant_lowering_preserves_generic_payload_and_default() {
     let ast = analyze(
-        "unit End {};
+        "unit End {}
          union Step<T> = T | End;
          func<T> take(input:Step<T>, fallback:T)->T {
              if val item:T = input { return item; } else { return fallback; }

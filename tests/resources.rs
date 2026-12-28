@@ -38,10 +38,10 @@ fn resources_move_return_and_cleanup_run_with_gnu_ucrt() {
     let root = tempfile::tempdir().unwrap();
     let source = r#"
 import std::mem;
-unit Outer { pub inner:Inner; pub extra:i64; };
-unit Inner { pub p:res $mut i32; };
-unit Box<T> { pub value:T; };
-unit ArrayOwner { pub items:[Inner:2]; };
+unit Outer { pub inner:Inner; pub extra:i64; }
+unit Inner { pub p:res $mut i32; }
+unit Box<T> { pub value:T; }
+unit ArrayOwner { pub items:[Inner:2]; }
 func consume_outer(value:Outer) {}
 func wrap(p:res $mut i32) -> Outer { return Outer{Inner{p},7}; }
 func consume_box(value:Box<res $mut i32>) {}
@@ -175,7 +175,7 @@ fn owned_match_drops_only_the_active_payload_once() {
         r#"import c_std::io;
 resource File:i32 {null=-1;deconstruct=close(self);}
 #[unsafe]# func close(fd:i32)->i32{c_std::io::putchar(48+fd);return 0;}
-unit Holder{pub file:res<File>;};
+unit Holder{pub file:res<File>;}
 union Choice = Holder | bool;
 func make(n:i32)->Choice{var h:res<File> = n;return Choice{Holder{h}};}
 impl Choice {
@@ -203,7 +203,7 @@ resource File: i32 {
     deconstruct = close(self);
 }
 #[unsafe]# func close(fd:i32) -> i32 { c_std::io::putchar(48 + fd); return 0; }
-unit Holder { pub file:res<File>; };
+unit Holder { pub file:res<File>; }
 #[unsafe]#
 func exercise() {
     var files:res = std::mem::null_alloc<Holder>(3);
@@ -275,7 +275,7 @@ fn resource_policy_rejects_invalid_contracts_and_reuse() {
             "Use of a moved value",
         ),
         (
-            "unit File {}; func test(){var a:res<File> = 1;}",
+            "unit File {} func test(){var a:res<File> = 1;}",
             "expected a resource policy",
         ),
     ] {
@@ -378,7 +378,7 @@ import std::mem;
 import c_std::io;
 resource Token:i32 {null=-1;deconstruct=release(self);}
 #[unsafe]# func release(id:i32){c_std::io::putchar(id);}
-unit Object {pub token:res<Token>;};
+unit Object {pub token:res<Token>;}
 #[unsafe]# func main()->i32{
     var t:res<Token> = 65;
     var obj=Object{t};

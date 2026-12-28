@@ -34,7 +34,7 @@ fn associated_items() {
         r#"
 import std::meta;
 using _ = std::meta::Tuple;
-generic Readable(T) = interface T { using Item; func read($self)->T::Item; };
+generic Readable(T) = interface T { using Item; func read($self)->T::Item; }
 export unit<T> Cell { pub using Item=T; pub value:Item; }
 impl Cell<T> {
     api func read($self)->T {return self->value;}
@@ -61,7 +61,7 @@ fn associated_item_cross_module() {
         r#"
 export unit Source {pub using Item=i32; using Local=bool;}
 export unit<T> Holder {pub using Item=T;}
-export generic Reader(T) = interface T {using Item;func read($self)->T::Item;};
+export generic Reader(T) = interface T {using Item;func read($self)->T::Item;}
 impl Source {
     api func read($self)->i32{return 42;}
 }
@@ -91,7 +91,7 @@ func main()->i32{val x:provider::Source::Local=true;return 0;}
 fn associated_item_signature_mismatch() {
     check(
         r#"
-generic Reader(T) = interface T {using Item;func read($self)->T::Item;};
+generic Reader(T) = interface T {using Item;func read($self)->T::Item;}
 export unit Source {pub using Item=i32;}
 impl Source {
     api func read($self)->bool{return true;}
@@ -241,7 +241,7 @@ func main()->i32{{verify<{ty}>();return 0;}}"#
 fn associated_item_visibility() {
     check(
         r#"
-generic HasItem(T) = interface T { using Item; };
+generic HasItem(T) = interface T { using Item; }
 unit Hidden {using Item=i32;}
 func<I:HasItem> use_item(i:I){}
 func main()->i32{use_item(Hidden{});return 0;}
@@ -372,7 +372,7 @@ fn propagation_requires_explicit_declarations_and_exact_failure_types() {
             "must exactly match",
         ),
         (
-            "enum A {Ok,Err}; func f(x:A)->A {return x?;}",
+            "enum A {Ok,Err} func f(x:A)->A {return x?;}",
             "requires a union or enum",
         ),
         (
@@ -381,7 +381,7 @@ fn propagation_requires_explicit_declarations_and_exact_failure_types() {
         ),
         ("enum A(i32)=Ok(1)?Err(1);", "must be distinct"),
         (
-            "#[propagate]# enum A {Ok,Err};",
+            "#[propagate]# enum A {Ok,Err}",
             "propagation marker is internal",
         ),
     ] {
@@ -429,7 +429,7 @@ func main()->i32{
     check(
         r#"
 import std::meta;
-using _ = {std::meta::Types,std::meta::Tuple};
+using _ = {std::meta::Types,std::meta::Tuple}
 export unit<T:Types> Saved { pub values:Tuple<T>; }
 export func<T:Types> save(values:Tuple<T>)->Saved<T>{return Saved<T>{values};}
 // main.mml
@@ -556,7 +556,7 @@ fn callable_signatures() {
     check(
         r#"
 import std::meta;
-generic Callable(F, R, A:std::meta::Types) = interface F { #[operator(Call)]# func invoke($self,args:A)->R; };
+generic Callable(F, R, A:std::meta::Types) = interface F { #[operator(Call)]# func invoke($self,args:A)->R; }
 unit Offset {pub n:i32;}
 impl Offset {
     #[operator(Call)]#

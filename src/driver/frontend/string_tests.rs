@@ -168,7 +168,7 @@ fn unsafe_memory_requires_local_authority() {
             result.err()
         );
     }
-    let (_, result) = generate_source("unit A: std::meta::Unsafe {}; func main()->i32{return 0;}");
+    let (_, result) = generate_source("unit A: std::meta::Unsafe {} func main()->i32{return 0;}");
     assert!(
         matches!(result, Err(ref e) if e.contains("import std::meta")),
         "{:?}",
@@ -185,7 +185,7 @@ fn unsafe_memory_marker_is_local_to_the_defining_module() {
         r#"
 import std::meta;
 import std::mem;
-export unit Buffer : std::meta::Unsafe {};
+export unit Buffer : std::meta::Unsafe {}
 impl Buffer {
     api func create()->Buffer { var p:res=std::mem::alloc<i32>(1); return Buffer{}; }
     api func test($self) { var p:res=std::mem::null_alloc<i32>(1); }

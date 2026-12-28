@@ -8,15 +8,15 @@ import std::mem;
 generic Counter(T) = interface T {
     func step($mut self);
     func read($self) -> i32;
-};
+}
 
-unit Single { pub value: i32; };
+unit Single { pub value: i32; }
 impl Single {
     pub func step($mut self) { self->value += 1; }
     pub func read($self) -> i32 { return self->value; }
 }
 
-unit Double { pub value: i32; };
+unit Double { pub value: i32; }
 impl Double {
     pub func step($mut self) { self->value += 2; }
     pub func read($self) -> i32 { return self->value; }

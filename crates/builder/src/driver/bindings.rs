@@ -153,7 +153,7 @@ fn unbound_driver_syntax_cannot_disappear_from_a_binary() {
             "Cannot execute inject logos::generate#",
         ),
         (
-            r#"enum Token(i32) { #[logos::token("a")]# Word(0) };"#,
+            r#"enum Token(i32) { #[logos::token("a")]# Word(0) }"#,
             "Unknown Driver attribute logos::token",
         ),
         (

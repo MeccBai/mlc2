@@ -94,7 +94,7 @@ mod tests {
     #[test]
     fn cached_output_tracks_nested_locations_and_target() {
         let root = tempfile::tempdir().unwrap();
-        let source = "#[os(windows)]# unit Name { pub member:i32; };";
+        let source = "#[os(windows)]# unit Name { pub member:i32; }";
         for start in [300, 300, 5] {
             let at = Span::from(start..start + 8);
             let m = parse(source, "Module", HOST, root.path(), at).unwrap();
@@ -132,12 +132,12 @@ mod tests {
         ] {
             assert!(parse(src, "Module").is_err(), "{src}");
         }
-        assert!(parse("unit A {}; unit B {};", "Unit").is_err());
-        assert!(parse("unit A {};", "Function").is_err());
+        assert!(parse("unit A {} unit B {}", "Unit").is_err());
+        assert!(parse("unit A {}", "Function").is_err());
         assert!(parse("", "Function").is_err());
         assert!(std::fs::read_dir(root.path()).unwrap().next().is_none());
         assert!(parse("", "Module").unwrap().is_empty());
-        assert_eq!(parse("unit A {}; unit B {};", "Module").unwrap().len(), 2);
+        assert_eq!(parse("unit A {} unit B {}", "Module").unwrap().len(), 2);
         assert_eq!(parse("func f() {}", "Function").unwrap().len(), 1);
     }
 }

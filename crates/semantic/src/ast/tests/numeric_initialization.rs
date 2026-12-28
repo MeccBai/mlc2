@@ -3,15 +3,15 @@ use super::*;
 #[test]
 fn enums_keep_identity_and_expose_constant_underlying_values() {
     let ast = valid(
-        "enum Bool(i32){True(1),False(0)};func main(){const a=Bool::True;const b=a.value();const n=size<Bool>();}",
+        "enum Bool(i32){True(1),False(0)}func main(){const a=Bool::True;const b=a.value();const n=size<Bool>();}",
     );
     assert_eq!(scalar_initializer(&main_body(&ast)[1]).value, "1");
     valid(
-        "enum Text(str){Hello(\"hello\")};enum Pair([i32:2]){Both([1,2])};func main(){var t=Text::Hello;var text=t.value();var p=Pair::Both;var pair=p.value();}",
+        "enum Text(str){Hello(\"hello\")}enum Pair([i32:2]){Both([1,2])}func main(){var t=Text::Hello;var text=t.value();var p=Pair::Both;var pair=p.value();}",
     );
-    invalid_semantics("enum A(i32){One(1)};enum B(i32){One(1)};func main(){var a:A=B::One;}");
-    invalid_semantics("func runtime()->i32{return 1;}enum A(i32){One(runtime())};func main(){}");
-    invalid_semantics("enum A(i32){One(1.5)};func main(){}");
+    invalid_semantics("enum A(i32){One(1)}enum B(i32){One(1)}func main(){var a:A=B::One;}");
+    invalid_semantics("func runtime()->i32{return 1;}enum A(i32){One(runtime())}func main(){}");
+    invalid_semantics("enum A(i32){One(1.5)}func main(){}");
 }
 
 #[test]
@@ -55,7 +55,7 @@ fn bit_builtins_require_equal_width_base_operands_and_exact_arity() {
 #[test]
 fn bit_builtins_keep_nested_generic_calls_unambiguous() {
     valid(
-        "import std::bit; unit Box<T>{pub value:T;};func<T> identity(value:T)->T{return value;}func main(){var value=identity<Box<Box<i32>>>(Box<Box<i32>>{Box<i32>{1}});var n=std::bit::shl(1,2);}",
+        "import std::bit; unit Box<T>{pub value:T;}func<T> identity(value:T)->T{return value;}func main(){var value=identity<Box<Box<i32>>>(Box<Box<i32>>{Box<i32>{1}});var n=std::bit::shl(1,2);}",
     );
     invalid_syntax("func main(){var n=1 << 2;}");
     invalid_syntax("func main(){var n=4 >> 1;}");
@@ -64,7 +64,7 @@ fn bit_builtins_keep_nested_generic_calls_unambiguous() {
 #[test]
 fn size_builtin_replaces_type_queries_with_target_layout_literals() {
     let ast = valid(
-        "unit P{pub a:u8;pub b:i64;};func main(){const scalar=size<i32>();const array=size<[i32:3]>();const aggregate=size<P>();const pointer=size<$i8>();var runtime=size<u16>();}",
+        "unit P{pub a:u8;pub b:i64;}func main(){const scalar=size<i32>();const array=size<[i32:3]>();const aggregate=size<P>();const pointer=size<$i8>();var runtime=size<u16>();}",
     );
     for (statement, expected) in
         main_body(&ast)
@@ -134,13 +134,13 @@ fn numeric_constants_use_destination_range_and_exact_precision() {
         "var x:f32 = 16777216;",
         "var x:f64 = 9007199254740992;",
         "var x:[u64:2] = [4294967296,1];",
-        "unit P { pub value:u64; }; var x:P = {4294967296};",
+        "unit P { pub value:u64; } var x:P = {4294967296};",
         "const a = 42; var x:u64 = a;",
     ] {
         // Unit definitions belong outside the function.
         let source = if declaration.starts_with("unit ") {
-            let (unit, declaration) = declaration.split_once("; var").unwrap();
-            format!("{unit}; func main() {{ var{declaration} }}")
+            let (unit, declaration) = declaration.split_once(" var").unwrap();
+            format!("{unit} func main() {{ var{declaration} }}")
         } else {
             format!("func main() {{ {declaration} }}")
         };
@@ -151,7 +151,7 @@ fn numeric_constants_use_destination_range_and_exact_precision() {
 #[test]
 fn nested_binding_initializers_use_declared_field_types() {
     let ast = valid(
-        "unit Inner{pub value:u64;};unit Outer{pub inner:Inner;pub values:[u64:2];};func main(){var value:Outer={{1},[2,3]};}",
+        "unit Inner{pub value:u64;}unit Outer{pub inner:Inner;pub values:[u64:2];}func main(){var value:Outer={{1},[2,3]};}",
     );
     use crate::ast::linear::OperandSource;
     let OperandSource::Aggregate { values, .. } = initializer(&main_body(&ast)[0]) else {
@@ -222,7 +222,7 @@ fn floating_narrowing_requires_explicit_cast_even_for_exact_constants() {
         "func main(){ const n=10.0; var a:f32=n; }",
         "global val a:f32=10.0; func main(){}",
         "func main(){ var a:[f32:1]=[10.0]; }",
-        "unit P { pub a:f32; }; func main(){var p=P{10.0};}",
+        "unit P { pub a:f32; } func main(){var p=P{10.0};}",
         "func main(){var a:f32=cast<f32>(0.0); a=10.0;}",
     ] {
         invalid_semantics(source);

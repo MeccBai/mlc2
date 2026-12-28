@@ -5,8 +5,8 @@ fn probe(body: &str) -> AnalyzedAst {
     let ast = analyze(&format!(
         "import std::atomic::intrinsics;
          using _ = {{std::atomic::intrinsics::Order, std::atomic::intrinsics::load,
-             std::atomic::intrinsics::store, std::atomic::intrinsics::compare_exchange}};
-         #[atomic]# export unit<T> Cell {{ value:T; }};
+             std::atomic::intrinsics::store, std::atomic::intrinsics::compare_exchange}}
+         #[atomic]# export unit<T> Cell {{ value:T; }}
          impl Cell<T> {{ api func<const order:Order> probe($self, value:T) {{ {body} }} }}"
     ));
     assert!(ast.symbols.instances.interfaces.is_empty());
@@ -76,7 +76,7 @@ fn known_atomic_storage_is_checked_even_in_an_unused_template() {
     ] {
         let ast = analyze(&format!(
             "import std::atomic::intrinsics;
-             #[atomic]# unit Cell {{ word:{ty}; }};
+             #[atomic]# unit Cell {{ word:{ty}; }}
              func<T> probe(cell:$Cell) {{
                  std::atomic::intrinsics::load(cell, std::atomic::intrinsics::Order::Acquire);
              }}"

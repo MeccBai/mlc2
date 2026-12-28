@@ -13,9 +13,9 @@ fn projected_receivers_require_the_element_capability_before_instantiation() {
         for (bound, pass) in [(":Readable", true), ("", false)] {
             verify(
                 &format!(
-                    "generic Readable(R) = interface R {{ func read($self) -> i32; }};
-                     unit<T> Buffer {{ pub data:$T; }};
-                     unit<T> Envelope {{ pub buffer:Buffer<T>; }};
+                    "generic Readable(R) = interface R {{ func read($self) -> i32; }}
+                     unit<T> Buffer {{ pub data:$T; }}
+                     unit<T> Envelope {{ pub buffer:Buffer<T>; }}
                      impl Buffer<T> {{
                          #[operator(Index)]#
                          api func at($self, i:i32) -> $T {{ return @self->data[i]; }}

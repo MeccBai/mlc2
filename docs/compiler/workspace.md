@@ -97,7 +97,7 @@ semantic 在原 AST 路径重新导出，Temp 与真 AST 仍共享同一类型�
 跨 crate 不能为外部类型添加固有方法，因此后端方法通过扩展 trait 提供：
 
 ```rust
-use mlc_codegen::{IrGenerator, SymbolIr};
+use mlc_codegen::{IrGenerator, SymbolIr}
 use mlc_builder::plan::BuildPlan;
 ```
 

@@ -59,7 +59,7 @@ fn instantiated_call_requires_a_visible_method_with_a_compatible_signature() {
         "impl P { pub func get($self,x:i32) -> i32 { return x; } }",
     ] {
         let source = format!(
-            "unit P {{}}; {method} func<T> read(x:T)->i32 {{ return x.get(); }} func main() {{ read<P>(P{{}}); }}"
+            "unit P {{}} {method} func<T> read(x:T)->i32 {{ return x.get(); }} func main() {{ read<P>(P{{}}); }}"
         );
         let ast = invalid_semantics(&source);
         assert!(ast.symbols.instances.functions.is_empty(), "{method}");

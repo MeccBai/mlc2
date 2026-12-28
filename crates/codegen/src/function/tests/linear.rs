@@ -118,7 +118,7 @@ fn expression_statements_preserve_resolved_leaf_operands() {
 #[test]
 fn calls_aggregates_and_enum_payloads_have_distinct_instructions() {
     let (ast, _) = parse(
-        "unit Pair { pub x:i32; }; enum Flag(i8){On(1)}; func sink(x:i32) {} func main(flag:Flag)->i8 { sink(1); Pair{2}; [3,4]; return flag.value(); }",
+        "unit Pair { pub x:i32; } enum Flag(i8){On(1)} func sink(x:i32) {} func main(flag:Flag)->i8 { sink(1); Pair{2}; [3,4]; return flag.value(); }",
     );
     let body = ast.body.last().unwrap().elir().unwrap();
     let [
@@ -150,7 +150,7 @@ fn calls_aggregates_and_enum_payloads_have_distinct_instructions() {
 #[test]
 fn nested_aggregate_fields_emit_typed_instructions_before_initialization() {
     let (ast, package) = parse(
-        "unit Pair { pub x:i64; }; func main(x:i64)->bool { if (Pair{x+(1+2)}.x > 0) { return true; } return false; }",
+        "unit Pair { pub x:i64; } func main(x:i64)->bool { if (Pair{x+(1+2)}.x > 0) { return true; } return false; }",
     );
     let ir = super::FunctionGenerator::generate(&ast.body[0], &package).ir;
     assert!(
@@ -253,7 +253,7 @@ fn root_borrows_and_subrefs_keep_distinct_sources() {
 
 #[test]
 fn grouped_index_and_member_form_one_mutable_place() {
-    let source = "unit Point{pub x:i32;};func main(){var a=[Point{1}]; @mut (a[0].x);}";
+    let source = "unit Point{pub x:i32;}func main(){var a=[Point{1}]; @mut (a[0].x);}";
     let (ast, _) = parse(source);
     let body = ast.body[0].elir().unwrap();
     let [Stmt::Declare { .. }, Stmt::Evaluate(expr)] = body.statements() else {

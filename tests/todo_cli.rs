@@ -3,7 +3,7 @@ use std::{fs, process::Command};
 fn todo_accepts_expected_types_and_exits_with_a_source_location() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("main.mml");
-    fs::write(&path,"unit Pair{pub value:i32;};func missing()->Pair{return todo();}func accept(value:bool){}func main()->i32{\nvar value:f64=todo();\naccept(todo());\nreturn 0;}\n").unwrap();
+    fs::write(&path,"unit Pair{pub value:i32;}func missing()->Pair{return todo();}func accept(value:bool){}func main()->i32{\nvar value:f64=todo();\naccept(todo());\nreturn 0;}\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
         .args(["run", "main.mml"])
@@ -26,7 +26,7 @@ fn todo_supports_conditions_and_expected_aggregate_string_pointer_types() {
         "func main()->i32{if(todo()){return 1;}return 0;}",
         "func identity(x:i32)->i32{return x;}func main()->i32{val result=identity(todo());return result;}",
         "func<T> missing()->T{return todo();}func main()->i32{var a=missing<f64>();var b=missing<i32>();return b;}",
-        "unit Pair{pub value:i32;};func a()->Pair{return todo();}func b()->str{return todo();}func c()->$i32{return todo();}func d()->[i32:3]{return todo();}func main()->i32{return 0;}",
+        "unit Pair{pub value:i32;}func a()->Pair{return todo();}func b()->str{return todo();}func c()->$i32{return todo();}func d()->[i32:3]{return todo();}func main()->i32{return 0;}",
     ] {
         fs::write(root.path().join("main.mml"), source).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_mlc"))

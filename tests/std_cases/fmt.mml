@@ -1,6 +1,6 @@
 import std;
 
-export unit Label { pub value:str; };
+export unit Label { pub value:str; }
 
 impl Label {
     api func format($self) -> std::String {

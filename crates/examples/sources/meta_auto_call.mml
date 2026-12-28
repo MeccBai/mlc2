@@ -7,7 +7,7 @@ import std::fmt;
 
 unit Reading {
     pub value: $i32;
-};
+}
 
 macro<T> func text!($self) -> std::String {
     static for field in std::meta::members_of<T>() {

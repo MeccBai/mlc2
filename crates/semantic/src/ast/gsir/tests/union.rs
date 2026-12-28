@@ -4,7 +4,7 @@ use super::analyze;
 use crate::diagnostic::error::{CompileError, IllegalUseError};
 
 fn check(declaration: &str, valid: bool) {
-    let source = format!("unit End {{}}; union Step<T> = T ? End; {declaration}");
+    let source = format!("unit End {{}} union Step<T> = T ? End; {declaration}");
     let ast = analyze(&source);
     assert!(ast.symbols.instances.functions.is_empty(), "{source}");
     assert!(ast.symbols.instances.interfaces.is_empty(), "{source}");
@@ -44,7 +44,7 @@ fn symbolic_union_checks_returns_field_assignments_and_interface_results() {
             "generic Front(I,T) = interface I {
                  func pop_front($mut self)->Step<T>;
                  func is_empty($self)->bool;
-             };
+             }
              func<I:Front<T>,T> drain(var source:I)->Step<T> {return source.VALUE();}",
             "pop_front",
             "is_empty",

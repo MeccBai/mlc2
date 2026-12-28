@@ -16,7 +16,7 @@ func release(id: i32) {
 unit Job {
     pub ticket: res<Ticket>;
     pub value: i32;
-};
+}
 
 #[unsafe]#
 func main() -> i32 {

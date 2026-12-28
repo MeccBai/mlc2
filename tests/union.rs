@@ -11,7 +11,7 @@ fn union_match_move_and_active_payload_cleanup_run() {
         root.path().join("main.mml"),
         r#"
 import std::mem;
-unit Inner { pub p:res $mut i32; };
+unit Inner { pub p:res $mut i32; }
 union Value = i32 | Inner;
 union<T> Result = T | i32;
 union Pointer = res $mut i32 | i32;

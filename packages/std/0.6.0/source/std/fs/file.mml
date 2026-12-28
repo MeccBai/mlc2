@@ -1,0 +1,90 @@
+import c_std::io;
+import std::base;
+import std::meta;
+import std::mem;
+import std::utils;
+import std::fs::path;
+
+using _ = {std::base::String, std::utils::Failure, std::utils::Result, std::fs::path::Error}
+
+#[unsafe]#
+func close_stream(stream:u64) {
+    c_std::io::fclose(std::mem::address<i8>(stream));
+}
+
+export resource FileOwner: u64 {
+    null = 0;
+    deconstruct = close_stream(self);
+}
+
+export unit File : std::meta::Unsafe {
+    raw: u64;
+    stream: res<FileOwner,u64>;
+}
+
+impl File {
+    #[unsafe]#
+    func open_stream(path:str, mode:str) -> Result<File,Error> {
+        if !std::fs::path::valid(path) { return Failure{Error::InvalidPath}; }
+        val c_path = String::from(path);
+        val c_mode = String::from(mode);
+        val raw = std::mem::get_addr(c_std::io::fopen(c_path.as_ptr(), c_mode.as_ptr()));
+        if raw == 0 { return Failure{Error::Open}; }
+        val stream:res<FileOwner,u64> = raw;
+        return File{raw,stream};
+    }
+
+    api func open(path:str) -> Result<File,Error> {
+        return File::open_stream(path,"rb");
+    }
+
+    api func create(path:str) -> Result<File,Error> {
+        return File::open_stream(path,"wb");
+    }
+
+    api func append(path:str) -> Result<File,Error> {
+        return File::open_stream(path,"ab");
+    }
+
+    // These methods change the native stream cursor or buffer through raw.
+    #[no_warning]#
+    api func read($mut self) -> Result<String,Error> {
+        var result = String::new();
+        val buffer:res = std::mem::alloc<i8>(4096);
+        while true {
+            val count = c_std::io::fread(@mut buffer[0],1,4096,std::mem::address<i8>(self->raw));
+            if count != 0 { result.append(str::from_parts(@buffer[0],count)); }
+            if count < 4096 {
+                if c_std::io::ferror(std::mem::address<i8>(self->raw)) != 0 { return Failure{Error::Read}; }
+                return result;
+            }
+        }
+    }
+
+    #[no_warning]#
+    api func write($mut self, bytes:str) -> Result<u64,Error> {
+        val size = str::len(bytes);
+        if c_std::io::fwrite(str::as_ptr(bytes),1,size,std::mem::address<i8>(self->raw)) != size {
+            return Failure{Error::Write};
+        }
+        return size;
+    }
+
+    #[no_warning]#
+    api func flush($mut self) -> Result<bool,Error> {
+        if c_std::io::fflush(std::mem::address<i8>(self->raw)) != 0 { return Failure{Error::Flush}; }
+        return true;
+    }
+}
+
+export func read(path:str) -> Result<String,Error> {
+    var file = File::open(path)?;
+    return file.read();
+}
+
+export func write(path:str, bytes:str) -> Result<u64,Error> {
+    var file = File::create(path)?;
+    val count = file.write(bytes)?;
+    file.flush()?;
+    return count;
+}

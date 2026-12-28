@@ -4,7 +4,7 @@ use super::*;
 fn capability_result_pattern_infers_a_nested_unit_argument() {
     valid(
         "unit Wrapper<V> {pub value:V;}
-         generic Source(I, Element) = interface I {func take($mut self)->Wrapper<Element>;};
+         generic Source(I, Element) = interface I {func take($mut self)->Wrapper<Element>;}
          generic Wrapped(S, Data)=Source(S, Data);
          unit MySource {}
          impl MySource {
@@ -21,7 +21,7 @@ fn call_operator_and_function_pointer_infer_arguments_and_result() {
         "import std::meta;
          generic Invoke(F, Out, Args:std::meta::Types)=interface F {
              #[operator(Call)]# func invoke($self,args:Args)->Out;
-         };
+         }
          unit Predicate {}
          impl Predicate {
              #[operator(Call)]# pub func test($self,x:i32)->bool {return true;}
@@ -40,7 +40,7 @@ fn optional_method_and_conflicting_results_cannot_supply_inferred_arguments() {
         "interface I {func first($self)->V;func second($self)->V;}",
     ] {
         invalid_semantics(&format!(
-            "generic Source(I,V) = {bound};
+            "generic Source(I,V) = {bound}
              unit S {{}}
              impl S {{
                  pub func first($self)->i32 {{return 1;}}
@@ -55,7 +55,7 @@ fn optional_method_and_conflicting_results_cannot_supply_inferred_arguments() {
 #[test]
 fn expected_types_flow_through_named_fields_and_calls() {
     valid(
-        "unit Box<T> { pub value:T; };
+        "unit Box<T> { pub value:T; }
          generic Int(T)=T==i32; func<T:Int> make() -> T { return 42; }
          func<T> identity(value:T) -> T { return value; }
          func build() -> Box<Box<i32>> { return Box { Box { make() } }; }
@@ -76,14 +76,14 @@ fn inferred_results_are_local_and_do_not_override_explicit_types() {
         "var x:Box<i32> = Box { true };",
     ] {
         invalid_semantics(&format!(
-            "unit Box<T> {{ pub value:T; }}; generic Int(T)=T==i32; func<T:Int> make() -> T {{ return 42; }} func main() {{ {body} }}"
+            "unit Box<T> {{ pub value:T; }} generic Int(T)=T==i32; func<T:Int> make() -> T {{ return 42; }} func main() {{ {body} }}"
         ));
     }
 }
 
 #[test]
 fn union_context_requires_a_named_constructor_and_unique_template() {
-    let declarations = "unit Box<T> {};
+    let declarations = "unit Box<T> {}
         impl Box<T> {
             pub func new() -> Box<T> { return Box<T>{}; }
         }
@@ -105,7 +105,7 @@ fn union_context_requires_a_named_constructor_and_unique_template() {
 #[test]
 fn infers_associated_swap_and_reuses_explicit_instances() {
     let ast = valid(
-        "unit Base {}; impl Base { pub func<T> swap(a:$mut T,b:$mut T) { val temp=$a; $a=$b; $b=temp; } } func main() { var a=10; var b=100; var fa=20.0; var fb=80.0; Base::swap(@mut a,@mut b); Base::swap(@mut fa,@mut fb); Base::swap<i32>(@mut a,@mut b); Base::swap<f64>(@mut fa,@mut fb); }",
+        "unit Base {} impl Base { pub func<T> swap(a:$mut T,b:$mut T) { val temp=$a; $a=$b; $b=temp; } } func main() { var a=10; var b=100; var fa=20.0; var fb=80.0; Base::swap(@mut a,@mut b); Base::swap(@mut fa,@mut fb); Base::swap<i32>(@mut a,@mut b); Base::swap<f64>(@mut fa,@mut fb); }",
     );
     assert_eq!(ast.symbols.instances.interfaces.len(), 2);
 }
@@ -134,12 +134,12 @@ fn associated_inference_preserves_diagnostics() {
             "Type mismatch",
         ),
         (
-            "generic Integer { generic_is_int; }; impl Base { pub func<T:Integer> f(a:T) {} }",
+            "generic Integer { generic_is_int; } impl Base { pub func<T:Integer> f(a:T) {} }",
             "Base::f(1.0);",
             "Legacy generic constraints",
         ),
     ] {
-        let source = format!("unit Base {{}}; {declaration} func main() {{ {call} }}");
+        let source = format!("unit Base {{}} {declaration} func main() {{ {call} }}");
         let ast = invalid_semantics(&source);
         let diagnostic = ast.config.error_handle().render(&source);
         assert!(diagnostic.contains(message), "{diagnostic}");
@@ -159,7 +159,7 @@ fn infers_multiple_parameters_arrays_units_and_nested_generic_calls() {
     for source in [
         "func<T,U> second(a:T,b:U) -> U { return b; } func main() { var x = second(1,true); }",
         "func<T> first(a:[T:2]) -> T { return a[0]; } func main() { var x = first([1,2]); }",
-        "unit Box<T> { pub value:T; }; func<T> read(a:Box<T>) -> T { return a.value; } func main() { var x = read(Box<i32>{1}); }",
+        "unit Box<T> { pub value:T; } func<T> read(a:Box<T>) -> T { return a.value; } func main() { var x = read(Box<i32>{1}); }",
         "func<T> inner(a:T) -> T { return a; } func<T> outer(a:T) -> T { return inner(a); } func main() { var x = outer(1); }",
         "func<T> recursive(a:T) -> T { return recursive(a); } func main() { var x = recursive(1); }",
         "func<T> get(a:$T) -> T { return $a; } func main() { var x = 1; var y = get(@mut x); }",
@@ -180,7 +180,7 @@ fn inference_rejects_conflicts_missing_parameters_and_constraints() {
             "Cannot infer generic parameter `T`",
         ),
         (
-            "generic Integer { generic_is_int; }; func<T:Integer> f(x:T) {} func main() { f(1.0); }",
+            "generic Integer { generic_is_int; } func<T:Integer> f(x:T) {} func main() { f(1.0); }",
             "Legacy generic constraints",
         ),
         (

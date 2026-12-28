@@ -117,7 +117,7 @@ fn symbolic_call_results_keep_nested_owners_and_parameter_identity() {
 fn nested_results_forward_the_callers_capabilities() {
     for (bound, valid) in [(":Read", true), ("", false)] {
         let source = format!(
-            "generic Read(T)=interface T {{func read($self)->i32;}};
+            "generic Read(T)=interface T {{func read($self)->i32;}}
              unit<A> Box {{pub value:A;}}
              func<U> wrap(x:U)->Box<U>{{return Box<U>{{x}};}}
              func<T{bound}> probe(x:T){{val b=wrap(x);b.value.read();}}"
@@ -166,9 +166,9 @@ fn calls_require_guarantees_and_preserve_parameter_identity() {
         (":Sometimes", false),
     ] {
         for call in ["needs(x)", "needs<U>(x)", "needs(identity(x))"] {
-            let source=format!("generic Read(T)=interface T {{func read($self)->i32;}};
-                    generic Equivalent(V)=interface V {{func read($self)->i32;func write($mut self);}};
-                    generic Sometimes(S)=Read(S)||interface S {{func other($self);}};
+            let source=format!("generic Read(T)=interface T {{func read($self)->i32;}}
+                    generic Equivalent(V)=interface V {{func read($self)->i32;func write($mut self);}}
+                    generic Sometimes(S)=Read(S)||interface S {{func other($self);}}
                     func<U{bound}> forward(x:U) {{{call};}}
                     func<V> identity(x:V)->V {{return x;}}
                     func<T:Read> needs(x:T) {{}}");
@@ -186,7 +186,7 @@ fn calls_require_guarantees_and_preserve_parameter_identity() {
 #[test]
 fn fully_known_bound_is_checked_even_without_an_instance() {
     let ast = analyze(
-        "generic Read(T)=interface T {func read($self)->i32;};
+        "generic Read(T)=interface T {func read($self)->i32;}
             func<T:Read> needs(x:T) {}
             func<U> forward(x:U) {needs(1);}",
     );
@@ -199,7 +199,7 @@ fn send_proof_follows_references_into_cross_thread_calls() {
         let source = format!(
             "import std::meta;
                 generic Send(T)=std::meta::send_able(T);
-                #[async]# unit Job {{pub id:i32;}};
+                #[async]# unit Job {{pub id:i32;}}
                 func<V> submit(payload:V)->Job {{return Job{{1}};}}
                 func<U{bound}> start(x:$U) {{val job=submit(x);}}"
         );
@@ -217,7 +217,7 @@ fn send_proof_follows_references_into_cross_thread_calls() {
 fn forwarding_a_parameterized_requirement_checks_its_arguments() {
     for (ty, valid) in [("i32", true), ("bool", false)] {
         let source = format!(
-            "generic Read(T,R)=interface T {{func read($self)->R;}};
+            "generic Read(T,R)=interface T {{func read($self)->R;}}
                func<U:Read<{ty}>> forward(x:U) {{needs(x);}}
                func<T:Read<i32>> needs(x:T) {{}}"
         );
@@ -238,8 +238,8 @@ fn call_degradation_compares_normalized_signatures() {
         ("i32", "i32", false),
         ("bool", "bool", false),
     ] {
-        let source=format!("generic Shared(F, In, Out)=interface F {{#[operator(Call)]# func invoke($self,x:In)->Out;}};
-            generic Exclusive(F, Out, In)=interface F {{#[operator(CallMut)]# func invoke($mut self,x:In)->Out;}};
+        let source=format!("generic Shared(F, In, Out)=interface F {{#[operator(Call)]# func invoke($self,x:In)->Out;}}
+            generic Exclusive(F, Out, In)=interface F {{#[operator(CallMut)]# func invoke($mut self,x:In)->Out;}}
             func<T:Exclusive<i32,bool>> needs(x:T) {{}}
             func<T:Shared<{inputs},{result}>> pass(x:T) {{needs(x);}}");
         let ast = analyze(&source);
@@ -300,7 +300,7 @@ fn spread_arguments_are_checked_from_both_ends() {
     ] {
         let source = format!(
             "import std::meta; import std::bit;
-            generic Caller(C) = interface C {{ func call($self,a:i32,b:i32,c:bool); }};
+            generic Caller(C) = interface C {{ func call($self,a:i32,b:i32,c:bool); }}
             func sink(a:i32,b:i32,c:bool) {{}}
             func with_env(a:i32,env flag:bool) {{}}
             func<T,C:Caller> probe(caller:C,fp:func(i32,i32,bool)) {{ {body} }}"
@@ -326,10 +326,10 @@ fn symbolic_signatures_reject_fixed_conflicts_during_forwarding() {
             "import std::meta;
             generic Shared(F, P:std::meta::Types)=interface F {{
                 #[operator(Call)]# func invoke($self,head:{head},args:P)->{ret};
-            }};
+            }}
             generic Exclusive(F,P:std::meta::Types)=interface F {{
                 #[operator(CallMut)]# func invoke($mut self,head:bool,args:P)->i32;
-            }};
+            }}
             func<T:Exclusive<P>,P:std::meta::Types> needs(x:T){{}}
             func<T:Shared<P>,P:std::meta::Types> pass(x:T){{needs<T,P>(x);}}"
         );

@@ -41,13 +41,13 @@ fn entry_package_collects_multiple_units_without_moving_arenas() {
         &global,
         &mut package,
         "a",
-        "export unit Public {}; func main() {}",
+        "export unit Public {} func main() {}",
     );
     let (mut b, exports) = unit(
         &global.clone(),
         &mut package,
         "b",
-        "export unit Data {}; func<T> helper(x:T) -> T { return x; } func main() { var x = helper<i32>(1); }",
+        "export unit Data {} func<T> helper(x:T) -> T { return x; } func main() { var x = helper<i32>(1); }",
     );
     let exported = exports.searchable["b::Data"];
     package.concat(exports).unwrap();
@@ -95,8 +95,8 @@ fn concat_requires_an_arena_registered_in_the_entry_package() {
 fn duplicate_names_abort_the_whole_export_batch() {
     let global = GlobalConfig::new();
     let mut package = PackageSymbolTable::new();
-    let (a, _) = unit(&global, &mut package, "a", "export unit Data {};");
-    let (b, mut exports) = unit(&global, &mut package, "b", "export unit Data {};");
+    let (a, _) = unit(&global, &mut package, "a", "export unit Data {}");
+    let (b, mut exports) = unit(&global, &mut package, "b", "export unit Data {}");
     let symbol = exports.searchable["b::Data"];
     exports.searchable.insert("a::Data".into(), symbol);
     exports.searchable.insert("b::Extra".into(), symbol);
@@ -113,7 +113,7 @@ fn duplicate_names_abort_the_whole_export_batch() {
 fn export_publication_is_repeatable_but_rejects_invalid_indices_atomically() {
     let global = GlobalConfig::new();
     let mut package = PackageSymbolTable::new();
-    let (ast, exports) = unit(&global, &mut package, "a", "export unit Data {};");
+    let (ast, exports) = unit(&global, &mut package, "a", "export unit Data {}");
     package.concat(exports.clone()).unwrap();
     let expected = package.lookup("a::Data", ast.config.file_id());
     let mut invalid = exports;
@@ -134,8 +134,8 @@ fn lexical_queries_follow_the_macro_while_storage_stays_in_the_caller() {
 
     let global = GlobalConfig::new();
     let mut package = PackageSymbolTable::new();
-    let (owner, _) = unit(&global, &mut package, "owner", "unit Body {};");
-    let (caller, _) = unit(&global, &mut package, "caller", "unit Body {};");
+    let (owner, _) = unit(&global, &mut package, "owner", "unit Body {}");
+    let (caller, _) = unit(&global, &mut package, "caller", "unit Body {}");
     let caller_id = caller.config.file_id();
     let owner_id = owner.config.file_id();
     let mut view = package.resolve_context(caller_id);

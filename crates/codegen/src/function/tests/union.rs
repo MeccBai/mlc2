@@ -13,7 +13,7 @@ fn union_payload_and_borrowed_match_lower_to_valid_llvm() {
 #[test]
 fn generic_union_and_interface_lower_to_valid_llvm() {
     emit(
-        "unit Success<T>{pub value:T;};unit Failed<E>{pub error:E;};union<T,E> Result = Success<T> | Failed<E>;func f()->i32{var x=Result<i32,i32>{Success<i32>{42}};match(y=@x){Success<i32> =>{return y->value;},Failed<i32> =>{return y->error;}}}",
+        "unit Success<T>{pub value:T;}unit Failed<E>{pub error:E;}union<T,E> Result = Success<T> | Failed<E>;func f()->i32{var x=Result<i32,i32>{Success<i32>{42}};match(y=@x){Success<i32> =>{return y->value;},Failed<i32> =>{return y->error;}}}",
         "generic-union",
     );
     emit(

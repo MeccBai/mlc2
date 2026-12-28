@@ -45,7 +45,7 @@ fn nested_unused_rhs_still_requires_public_item() {
     ] {
         check(
             &format!(
-                "generic Has(T)=interface T {{using Pair=Tuple<T::Item,bool>;}};
+                "generic Has(T)=interface T {{using Pair=Tuple<T::Item,bool>;}}
             unit Cell {{ {member} }}
             func<T:Has> probe(t:T){{}}
             func test(){{probe(Cell{{}});}}"
@@ -78,7 +78,7 @@ fn names_follow_order_and_branch_intersection() {
             false,
         ),
     ] {
-        check(&format!("generic Test(T)={expr};"), valid);
+        check(&format!("generic Test(T)=({expr});"), valid);
     }
 }
 

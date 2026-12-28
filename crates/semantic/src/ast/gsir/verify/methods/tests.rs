@@ -39,15 +39,15 @@ fn only_methods_guaranteed_with_a_common_signature_are_available() {
     ] {
         verify(
             &format!(
-                "generic Reader(S,T)=interface S {{func read($self,n:T)->bool;}};
-            generic A(S)=Reader(S,i32)&&interface S {{func write($self);}};
+                "generic Reader(S,T)=interface S {{func read($self,n:T)->bool;}}
+            generic A(S)=Reader(S,i32)&&interface S {{func write($self);}}
             generic Access(U)=A(U)||Reader(U,i32);
             func<T:Access> run(x:T){{{body}}}"
             ),
             pass,
         );
     }
-    verify("generic Access(T)=interface T {func read($self)->bool;} || interface T {func read($self)->i32;};
+    verify("generic Access(T)=interface T {func read($self)->bool;} || interface T {func read($self)->i32;}
         func<T:Access> run(x:T){x.read();}",false);
 }
 
@@ -55,7 +55,7 @@ fn only_methods_guaranteed_with_a_common_signature_are_available() {
 fn callable_method_checks_a_fixed_pack_before_instantiation() {
     for (call, pass) in [("f(1,true)", true), ("f(1)", false), ("f(true,1)", false)] {
         verify(&format!("import std::meta;
-            generic Invoke(F,R,A:std::meta::Types)=interface F {{#[operator(Call)]# func invoke($self,args:A)->R;}};
+            generic Invoke(F,R,A:std::meta::Types)=interface F {{#[operator(Call)]# func invoke($self,args:A)->R;}}
             func<F:Invoke<bool,i32,bool>> run(f:F)->bool{{return {call};}}"),pass);
     }
 }
@@ -71,7 +71,7 @@ fn operators_need_a_guaranteed_interface_or_a_numeric_proof() {
         verify(
             &format!(
                 "import std::meta;
-            generic Add(S)=interface S {{#[operator(Add)]# func add($self,n:$S)->S;}};
+            generic Add(S)=interface S {{#[operator(Add)]# func add($self,n:$S)->S;}}
             generic Number(S)=std::meta::is_integer(S)||std::meta::is_float(S);
             generic Maybe(S)=Add(S)||std::meta::copy_able(S);
             func<T{bound}> combine(x:T,y:T)->T{{return x+y;}}"
@@ -86,8 +86,8 @@ fn interface_local_result_keeps_the_declared_capability() {
     for (operation, pass) in [("read", true), ("missing", false)] {
         verify(
             &format!(
-                "generic Read(T)=interface T {{func read($self)->i32;}};
-            generic Container(S)=interface<R:Read> S {{func get($self)->R;}};
+                "generic Read(T)=interface T {{func read($self)->i32;}}
+            generic Container(S)=interface<R:Read> S {{func get($self)->R;}}
             func<T:Container> run(x:T)->i32{{return x.get().{operation}();}}"
             ),
             pass,
@@ -99,7 +99,7 @@ fn projected_methods_come_from_the_associated_type_only() {
     for (subject, pass) in [("S::Item", true), ("S", false)] {
         verify(
             &format!(
-                "generic Read(T)=interface T {{func read($self)->i32;}};
+                "generic Read(T)=interface T {{func read($self)->i32;}}
             generic Container(S)=interface S {{using Item;}} && Read({subject});
             func<T:Container> run(x:T::Item)->i32{{return x.read();}}"
             ),
@@ -128,7 +128,7 @@ fn array_index_contract_uses_the_actual_element_and_an_integer_index() {
         ("u8", "u64", "u64", false),
         ("u8", "bool", "u8", false),
     ] {
-        analyze(&format!("generic Indexable(S,V) = interface S {{#[operator(Index)]# func at($self,i:{index})->V;}};
+        analyze(&format!("generic Indexable(S,V) = interface S {{#[operator(Index)]# func at($self,i:{index})->V;}}
             func<S:Indexable<{result}>> run(x:S,i:{index})->{result}{{return x[i];}}
             func main(){{probe<[{element}:4]>();}}
             func<S:Indexable<{result}>> probe(){{}}"),ok);
@@ -140,9 +140,9 @@ fn stronger_call_receivers_and_numeric_values_can_be_forwarded() {
     let declarations="import std::meta;
         generic Number(T)=std::meta::is_integer(T)||std::meta::is_float(T);
         generic Transfer(T)=std::meta::copy_able(T)&&std::meta::send_able(T);
-        generic Shared(F)=interface F {#[operator(Call)]# func invoke($self,n:i32)->bool;};
-        generic Exclusive(F)=interface F {#[operator(CallMut)]# func invoke($mut self,n:i32)->bool;};
-        generic Once(F)=interface F {#[operator(CallOnce)]# func invoke(self,n:i32)->bool;};";
+        generic Shared(F)=interface F {#[operator(Call)]# func invoke($self,n:i32)->bool;}
+        generic Exclusive(F)=interface F {#[operator(CallMut)]# func invoke($mut self,n:i32)->bool;}
+        generic Once(F)=interface F {#[operator(CallOnce)]# func invoke(self,n:i32)->bool;}";
     for (given, required, pass) in [
         ("Number", "Transfer", true),
         ("Shared", "Exclusive", true),
@@ -166,8 +166,8 @@ fn a_result_spelled_as_a_requirement_creates_a_local_type() {
     for (operation, pass) in [("read", true), ("missing", false)] {
         verify(
             &format!(
-                "generic Read(T,R)=interface T {{func read($self)->R;}};
-            generic Container(S)=interface S {{func get($self)->Read<i32>;}};
+                "generic Read(T,R)=interface T {{func read($self)->R;}}
+            generic Container(S)=interface S {{func get($self)->Read<i32>;}}
             func<T:Container> run(x:T)->i32{{return x.get().{operation}();}}"
             ),
             pass,
@@ -180,7 +180,7 @@ fn checking_a_self_projected_call_bound_does_not_invent_a_fixed_args_list() {
     let source="import std::meta;
         generic Invoke(F,R,A:std::meta::Types)=interface F {
             #[operator(Call)]# func invoke($self,args:A)->R;
-        };
+        }
         unit Forward {}
         impl Forward {
             #[operator(Call)]# pub func invoke($self,args:std::meta::Args)->i32{return 42;}

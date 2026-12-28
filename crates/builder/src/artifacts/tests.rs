@@ -59,12 +59,12 @@ fn alias_hash_tracks_terminal_public_dependencies_only() {
         hash("func helper(x:i64) {} export using Call = helper;")
     );
     assert_ne!(
-        hash("using T = i32; export unit Item { pub n:T; };"),
-        hash("using T = i64; export unit Item { pub n:T; };")
+        hash("using T = i32; export unit Item { pub n:T; }"),
+        hash("using T = i64; export unit Item { pub n:T; }")
     );
     assert_eq!(
-        hash("using T = i32; unit Hidden { pub n:T; };"),
-        hash("using T = i64; unit Hidden { pub n:T; };")
+        hash("using T = i32; unit Hidden { pub n:T; }"),
+        hash("using T = i64; unit Hidden { pub n:T; }")
     );
     let template = |ty| {
         let module = parse(&format!(
@@ -78,12 +78,12 @@ fn alias_hash_tracks_terminal_public_dependencies_only() {
         hash("using T = i64; export func<T> id(x:T)->T{return x;}")
     );
     assert_ne!(
-        hash("using Width=i32; export generic Arg(T)=interface T {func read($self)->Width;};"),
-        hash("using Width=i64; export generic Arg(T)=interface T {func read($self)->Width;};")
+        hash("using Width=i32; export generic Arg(T)=interface T {func read($self)->Width;}"),
+        hash("using Width=i64; export generic Arg(T)=interface T {func read($self)->Width;}")
     );
     assert_eq!(
-        hash("using R=i32; export generic Arg(T)=interface<R:Numeric> T {func read($self)->R;};"),
-        hash("using R=i64; export generic Arg(T)=interface<R:Numeric> T {func read($self)->R;};")
+        hash("using R=i32; export generic Arg(T)=interface<R:Numeric> T {func read($self)->R;}"),
+        hash("using R=i64; export generic Arg(T)=interface<R:Numeric> T {func read($self)->R;}")
     );
     assert_ne!(
         hash("export generic Arg(T)=Read(T) || Write(T);"),
@@ -177,7 +177,7 @@ fn generic_hash_ignores_positions_and_ordinary_bodies_but_tracks_private_signatu
 fn compact_templates_restore_only_generic_and_macro_implementations() {
     use mlc_syntax::parser::out::TempGlobalStmt::*;
     let module = parse(
-        "export unit Box<T>{pub x:T;}; impl Box<T> { api func get($self)->T{return self->x;} }
+        "export unit Box<T>{pub x:T;} impl Box<T> { api func get($self)->T{return self->x;} }
         export const func answer()->i32{return 42;} func helper(){}
         export const func<T> id(x:T)->T{return x;}
         export macro func<T> echo!(x:T)->T{return x;}",
@@ -226,10 +226,10 @@ fn compact_templates_restore_only_generic_and_macro_implementations() {
 #[test]
 fn declaration_order_does_not_change_signature_hash() {
     let a = Symbols::from_module(&parse(
-        "export func a() {} export func b() {} unit P { a:i32; }; unit Q { b:i64; };",
+        "export func a() {} export func b() {} unit P { a:i32; } unit Q { b:i64; }",
     ));
     let b = Symbols::from_module(&parse(
-        "unit Q { b:i64; }; export func b() {} unit P { a:i32; }; export func a() {}",
+        "unit Q { b:i64; } export func b() {} unit P { a:i32; } export func a() {}",
     ));
     assert_eq!(a.public_hash().unwrap(), b.public_hash().unwrap());
 }

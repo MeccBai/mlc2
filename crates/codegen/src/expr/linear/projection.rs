@@ -12,7 +12,11 @@ impl Expander<'_> {
         code: &mut Vec<Instruction>,
     ) {
         let base = match inst {
-            ExprInst::MemberAddress { base, .. } => base,
+            ExprInst::MemberAddress {
+                base,
+                consumes_base: false,
+                ..
+            } => base,
             ExprInst::IndexBase { source, .. }
             | ExprInst::DerefAddress { source, .. }
             | ExprInst::RefCopy { source, .. } => source,

@@ -6,7 +6,7 @@ fn union_with_a_private_variant_can_be_exported_but_only_matched_locally() {
     let mut owner = ast(
         1,
         "b",
-        "unit One {}; export union Two = i32 | One; export func make()->Two { return Two{One{}}; } func read(value:$Two) { match(x=value){i32=>{},One=>{}} }",
+        "unit One {} export union Two = i32 | One; export func make()->Two { return Two{One{}}; } func read(value:$Two) { match(x=value){i32=>{},One=>{}} }",
     );
     publish(&mut package, &mut owner);
     analyze(&mut package, &mut owner);

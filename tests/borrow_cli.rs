@@ -189,7 +189,7 @@ fn signature_contract_controls_incremental_and_binary_callers() {
     fs::write(&leaf, source.replace("->'$i32", "->$i32")).unwrap();
     build(Some("return source contract"));
     let provider_source = format!(
-        "{source} export unit Out{{pub value:$i32;}}; export func put(o:$mut Out*,v:$i32'){{o->value=v;}}"
+        "{source} export unit Out{{pub value:$i32;}} export func put(o:$mut Out*,v:$i32'){{o->value=v;}}"
     );
     fs::write(&leaf, provider_source).unwrap();
     build(None);
@@ -251,7 +251,7 @@ fn compile_with_aggregate(changed: &str) {
         root.join("main.mml"),
         format!(
             r#"
-unit Duo {{ pub left:$i32; pub right:$i32; }};
+unit Duo {{ pub left:$i32; pub right:$i32; }}
 func swap(p:Duo)->Duo {{return Duo{{p.right,p.left}};}}
 func main()->i32 {{
     var a=0; var b=1;
@@ -283,7 +283,7 @@ fn callee_cannot_install_a_short_lived_borrow_in_caller_storage() {
     fs::write(
         project.path().join("main.mml"),
         r#"
-unit Out { pub value:$i32; };
+unit Out { pub value:$i32; }
 func put(out:$mut Out, v:$i32) {
     out->value = v;
 }

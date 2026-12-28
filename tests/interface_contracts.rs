@@ -26,7 +26,7 @@ fn check(source: &str, error: Option<&str>) {
 #[test]
 fn string_return_obeys_the_interface_signature() {
     let source = r#"
-generic Named(T) = interface T { func name($self) -> str; };
+generic Named(T) = interface T { func name($self) -> str; }
 unit Item {}
 impl Item {
     pub func name($self) -> str { return "item"; }

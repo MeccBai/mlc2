@@ -7,7 +7,7 @@ using _ = std::println;
 
 unit<T> Box {
     pub value: T;
-};
+}
 
 func<T> read(boxed: Box<T>) -> T {
     return boxed.value;

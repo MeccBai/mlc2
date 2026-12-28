@@ -62,7 +62,7 @@ fn fragments<'a>(operand: &OperandSource, source: &'a str, result: &mut Vec<&'a 
 
 #[test]
 fn source_expressions_keep_nested_and_per_reference_spans() {
-    let source = "unit Point{pub x:i32;}; func identity(x:i32)->i32{return x;} func main(){var a=1;var first=a;var second=a;var arithmetic=identity(a)+a*(a-1);var items:[i32:2]=[a,3];var indexed=items[0];var negated=-a;var point=Point{a};var field=point.x;}";
+    let source = "unit Point{pub x:i32;} func identity(x:i32)->i32{return x;} func main(){var a=1;var first=a;var second=a;var arithmetic=identity(a)+a*(a-1);var items:[i32:2]=[a,3];var indexed=items[0];var negated=-a;var point=Point{a};var field=point.x;}";
     let ast = valid(source);
     let first = operand_span(&declaration(&ast, "first").1.source);
     let second = operand_span(&declaration(&ast, "second").1.source);
@@ -140,7 +140,7 @@ fn functions_and_generic_instances_use_definition_ranges() {
     let generic = "func<T> identity(x:T)->T{return x;}";
     let method = "pub func get($mut self, offset:i32)->i32{return self->x+offset;}";
     let source = format!(
-        "unit Point{{pub x:i32;}}; {generic} impl Point {{ {method} }} func main(){{var a=identity(1);var b=identity(1.5);var p=Point{{1}};var x=p.get(2);}}"
+        "unit Point{{pub x:i32;}} {generic} impl Point {{ {method} }} func main(){{var a=identity(1);var b=identity(1.5);var p=Point{{1}};var x=p.get(2);}}"
     );
     let ast = valid(&source);
     let instances: Vec<_> = ast
@@ -239,7 +239,7 @@ fn unicode_literals_and_following_expressions_use_byte_ranges() {
 fn generic_interfaces_share_the_template_range() {
     let definition = "api func<T> id(x:T)->T{return x;}";
     let source = format!(
-        "export unit Base{{}};impl Base {{ {definition} }} func main(){{var a=Base::id(1);var b=Base::id(1.5);}}"
+        "export unit Base{{}}impl Base {{ {definition} }} func main(){{var a=Base::id(1);var b=Base::id(1.5);}}"
     );
     let ast = valid(&source);
     let instances: Vec<_> = ast

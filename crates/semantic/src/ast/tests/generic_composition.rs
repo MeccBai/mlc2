@@ -27,7 +27,7 @@ fn associated_types_project_through_constrained_parameters_and_packs() {
          impl Cell<T> {
              pub func get(self)->T {return self.value;}
          }
-         generic Readable(T)=interface T {using Item; func get(self)->Item;};
+         generic Readable(T)=interface T {using Item; func get(self)->Item;}
          func<I:Readable> read(c:I)->I::Item { return c.get(); }
          generic Readers(P:std::meta::Types)=all(P,Readable);
          func<I:Readers> project(row:Tuple<I::Item>)->Tuple<I::Item>{return row;}
@@ -42,7 +42,7 @@ fn associated_types_project_through_constrained_parameters_and_packs() {
 #[test]
 fn pack_capabilities_check_each_concrete_element_and_allow_empty_sequences() {
     let declarations = "import std::meta;
-        generic Source(I) = interface I { using R = I::Item; };
+        generic Source(I) = interface I { using R = I::Item; }
         generic Sources(I:std::meta::Types) = all(I, Source);
         unit A { pub using Item=i32; }
         unit B { using Item=i32; }
@@ -71,7 +71,7 @@ fn callable_projections_resolve_actual_operator_and_function_signatures() {
          }
          generic Callable(F,R,A:std::meta::Types)=interface F {
              #[operator(Call)]# func invoke($self,args:A)->R;
-         };
+         }
          func<F:Callable<i32,i32>> invoke(f:F,x:i32)->std::meta::return_of<F,i32>{return f(x);}
          func identity(x:i32)->i32{return x;}
          func main()->i32{

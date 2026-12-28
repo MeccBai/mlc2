@@ -20,7 +20,7 @@ import std::meta;
 enum Token(i32) {
     #[logos::regex("[0-9]+")]#
     Number(0)
-};
+}
 
 inject logos::generate#(std::meta::code_of(Token));
 ```

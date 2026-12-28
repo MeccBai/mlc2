@@ -2,7 +2,7 @@
 export unit<T> Reading {
     pub station: str;
     pub value: T;
-};
+}
 
 export func warmer(left: Reading<i32>, right: Reading<i32>) -> Reading<i32> {
     return if left.value > right.value { left } else { right };

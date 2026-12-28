@@ -417,7 +417,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "ffi_parser"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_manifest",
  "mlc_syntax",
@@ -679,7 +679,7 @@ dependencies = [
 
 [[package]]
 name = "mlc"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "clap",
  "colored",
@@ -706,7 +706,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_builder"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "blake3",
  "ffi_parser",
@@ -731,7 +731,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_builtin"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_core",
  "mlc_syntax",
@@ -739,7 +739,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_codegen"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_builder",
  "mlc_diagnostic",
@@ -753,7 +753,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_context"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "blake3",
  "mlc_builtin",
@@ -771,7 +771,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_core"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_diagnostic",
  "mlc_syntax",
@@ -781,7 +781,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_ctfe"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_builder",
  "mlc_codegen",
@@ -799,7 +799,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_diagnostic"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "colored",
  "mlc_syntax",
@@ -807,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_elir"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_core",
  "mlc_syntax",
@@ -815,7 +815,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_eval"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_builtin",
  "mlc_diagnostic",
@@ -826,7 +826,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_examples"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_manifest",
  "mlc_syntax",
@@ -834,7 +834,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_expression"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_builtin",
  "mlc_context",
@@ -851,7 +851,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_formatter"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_manifest",
  "mlc_syntax",
@@ -859,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_gsir"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_core",
  "mlc_syntax",
@@ -867,11 +867,11 @@ dependencies = [
 
 [[package]]
 name = "mlc_host"
-version = "0.5.6"
+version = "0.6.0"
 
 [[package]]
 name = "mlc_instance"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_core",
  "rayon",
@@ -879,7 +879,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_interpreter"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_diagnostic",
  "mlc_elir",
@@ -890,7 +890,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_linker"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_manifest",
  "tempfile",
@@ -898,7 +898,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_macros"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_semantic",
  "mlc_syntax",
@@ -907,11 +907,11 @@ dependencies = [
 
 [[package]]
 name = "mlc_manifest"
-version = "0.5.6"
+version = "0.6.0"
 
 [[package]]
 name = "mlc_optimizer"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_semantic",
  "mlc_syntax",
@@ -919,7 +919,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_securer"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_diagnostic",
  "mlc_elir",
@@ -930,7 +930,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_semantic"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_builtin",
  "mlc_context",
@@ -949,7 +949,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_statement"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_diagnostic",
  "mlc_expression",
@@ -958,7 +958,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_symbols"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "blake3",
  "mlc_core",
@@ -970,7 +970,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_syntax"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "chumsky",
  "logos",
@@ -983,7 +983,7 @@ dependencies = [
 
 [[package]]
 name = "mlc_type"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "mlc_core",
  "mlc_syntax",

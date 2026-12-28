@@ -10,27 +10,27 @@ fn mutable_variable_assignment_does_not_panic() {
 
 #[test]
 fn enum_variant_value_builds_ast() {
-    valid("enum State { Ready, Busy, }; func main() { var state:State = State::Ready; }");
+    valid("enum State { Ready, Busy, } func main() { var state:State = State::Ready; }");
 }
 
 #[test]
 fn owner_qualified_interface_call_resolves() {
     valid(
-        "unit Point {}; impl Point { pub func create() -> i32 { return 1; } } func main() { var result = Point::create(); }",
+        "unit Point {} impl Point { pub func create() -> i32 { return 1; } } func main() { var result = Point::create(); }",
     );
 }
 
 #[test]
 fn owner_qualified_generic_interface_call_resolves() {
     valid(
-        "unit Point {}; impl Point { pub func<T> choose(value:$T) -> $T { return value; } } func main() { var a = 1; var p = Point::choose<i32>(@a); }",
+        "unit Point {} impl Point { pub func<T> choose(value:$T) -> $T { return value; } } func main() { var a = 1; var p = Point::choose<i32>(@a); }",
     );
 }
 
 #[test]
 fn same_named_interfaces_keep_distinct_owners_and_generic_bindings() {
     let ast = valid(
-        "unit A {}; unit B {}; impl A { pub func<T> choose(value:T) -> T { return value; } } impl B { pub func<T> choose(value:T) -> T { return value; } } impl A { pub func create() -> i32 { return 1; } } impl B { pub func create() -> bool { return true; } } func main() { var a = A::choose<i32>(1); var b = B::choose<bool>(true); var c = A::create(); var d = B::create(); }",
+        "unit A {} unit B {} impl A { pub func<T> choose(value:T) -> T { return value; } } impl B { pub func<T> choose(value:T) -> T { return value; } } impl A { pub func create() -> i32 { return 1; } } impl B { pub func create() -> bool { return true; } } func main() { var a = A::choose<i32>(1); var b = B::choose<bool>(true); var c = A::create(); var d = B::create(); }",
     );
     let a = ast
         .symbols
@@ -84,7 +84,7 @@ fn break_outside_loop_is_rejected() {
 #[test]
 fn nested_generic_unit_argument_is_specialized_in_function_signature() {
     let ast = valid(
-        "unit Box<T> { pub value:T; }; func<T> value(a:Box<T>) -> Box<T> { return a; } func main() { var result = value<i32>(Box<i32>{1}); }",
+        "unit Box<T> { pub value:T; } func<T> value(a:Box<T>) -> Box<T> { return a; } func main() { var result = value<i32>(Box<i32>{1}); }",
     );
     let instance = ast.symbols.instances.functions.values().next().unwrap();
     let symbol = ast.symbols.functions.get(instance.symbol);

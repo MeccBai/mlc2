@@ -6,7 +6,7 @@ import std::meta;
 
 unit Count {
     pub n: i32;
-};
+}
 
 impl Count {
     #[operator(Add)]#
@@ -18,7 +18,7 @@ impl Count {
 
 generic Addable(T) = interface T {
     #[operator(Add)]# func add($self, other:$T) -> T;
-};
+}
 
 macro func<T:Addable> total!(first: T, rest: std::meta::Pack<T>) -> T {
     var result = first;

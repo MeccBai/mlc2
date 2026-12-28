@@ -6,7 +6,7 @@ import pricing;
 import fixed;
 import percent;
 
-using _ = {pricing::Discount, pricing::Offer, pricing::label};
+using _ = {pricing::Discount, pricing::Offer, pricing::label}
 
 func main() -> i32 {
     val price = 200;

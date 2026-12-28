@@ -35,8 +35,8 @@ fn generate_outputs(source: &str, safe: SafeConfig, optimized: bool) -> Result<G
 #[test]
 fn borrow_attributes_are_independent_of_runtime_guards() {
     let source = r#"
-        unit Boxed { pub n:i32; };
-        #[atomic]# unit Counter { n:i32; };
+        unit Boxed { pub n:i32; }
+        #[atomic]# unit Counter { n:i32; }
         impl Boxed {
             pub func update($mut self, x:$mut i32) { self->n = $x; }
         }
@@ -45,7 +45,7 @@ fn borrow_attributes_are_independent_of_runtime_guards() {
         }
         #[unsafe]# func write(x:$mut i32, y:$i32) { $x = $y; }
         func ignore(x:$mut Counter) {}
-        unit Wrapped { pub counters:[Counter:2]; };
+        unit Wrapped { pub counters:[Counter:2]; }
         func nested(x:$Wrapped, y:$mut Wrapped) {}
         impl Boxed {
             pub func read($self, x:$i32) { }
@@ -146,7 +146,7 @@ fn reachability_crosses_instance_boundaries() {
 fn global_resources_have_program_lifetime_and_cannot_be_moved() {
     let declarations = r#"
         import std::mem;
-        unit State { pub owner:res $mut i32; };
+        unit State { pub owner:res $mut i32; }
         #[unsafe]# func make()->res $mut i32 {return std::mem::alloc<i32>(1);}
         global val state=State{make()};
         global val direct:res=make();
@@ -325,7 +325,7 @@ fn lifetime_check_is_mandatory() {
 fn constant_generics_specialize_functions_and_array_types() {
     let ir = generate_elir(
         r#"
-unit<T,const N:u64> Buffer {pub data:[T:N];};
+unit<T,const N:u64> Buffer {pub data:[T:N];}
 func<T,const N:u64> buffer(value:T)->Buffer<T,N> {
     var data:[T:N]=[value];
     return Buffer<T,N>{data};
@@ -334,7 +334,7 @@ func<const B:bool> flag()->bool {return B;}
 func<const S:str> label()->str {return S;}
 func<const F:f64> float()->f64 {return F;}
 func<const A:[i32:2]> first_item()->i32 {return A[0];}
-enum Color { Red, Blue };
+enum Color { Red, Blue }
 func<const C:Color> color()->Color {return C;}
 func main()->i32 {
     const n:u64=3;

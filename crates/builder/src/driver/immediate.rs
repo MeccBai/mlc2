@@ -411,9 +411,9 @@ mod tests {
             &path,
             r#"
             using Byte = u8;
-            enum Tag(i32) { A(20), B(10) };
-            unit<T> Row { id: T; tag: Tag; };
-            unit Bad { ptr: $i32; };
+            enum Tag(i32) { A(20), B(10) }
+            unit<T> Row { id: T; tag: Tag; }
+            unit Bad { ptr: $i32; }
             export driver func generate(a: [Row<Byte>:2], b: Bad) -> Code<Module> {return x;}
         "#,
         )

@@ -115,7 +115,7 @@ fn package_backed_cross_file_ast_and_generic_instances_emit_valid_llvm_object() 
         (
             0,
             "b",
-            "export unit P { pub x:i32; }; export func use(p:P) -> i32 { return p.x; } export func<T> id(x:T) -> T { return x; }",
+            "export unit P { pub x:i32; } export func use(p:P) -> i32 { return p.x; } export func<T> id(x:T) -> T { return x; }",
         ),
         (
             1,

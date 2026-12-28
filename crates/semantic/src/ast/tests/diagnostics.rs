@@ -79,7 +79,7 @@ fn malformed_text_is_rejected_before_ast_construction() {
     for source in [
         "func main() { var a = ; }",
         "func main( {",
-        "unit Point { x:; };",
+        "unit Point { x:; }",
         "func<T wrong() {}",
         "func main() { match (1) { 1 {} } }",
         "func main() { var p = @mut; }",
@@ -100,7 +100,7 @@ fn truncating_valid_source_never_panics_in_the_pipeline() {
     // inside names, expressions, generic arguments and unfinished scopes.
     for source in [
         "// 中文\nfunc main() { var a:i32 = 1 + (2 * 3); }",
-        "unit Box<T> { value:$T; }; func main() { var a = 1; var b = Box<i32>{@a}; }",
+        "unit Box<T> { value:$T; } func main() { var a = 1; var b = Box<i32>{@a}; }",
         "func<T> value(a:T) -> T { return a; } func main() { value<i32>(1); }",
         "func main() { if (true) { for i in test_range(0, 2) { match (i) { 1 => {}, _ => {} } } } }",
         "func main() { var a = [1,2]; var p = @mut a; var value = a[0]; }",

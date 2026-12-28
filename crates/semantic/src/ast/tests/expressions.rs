@@ -60,7 +60,7 @@ valid_case!(
 );
 valid_case!(
     direct_and_indirect_member_access,
-    "unit Point { pub x:i32; }; func main() { var p = Point{1}; var r = @p; var direct = p.x; var indirect = r->x; }"
+    "unit Point { pub x:i32; } func main() { var p = Point{1}; var r = @p; var direct = p.x; var indirect = r->x; }"
 );
 valid_case!(
     plain_function_and_nested_calls,
@@ -79,11 +79,11 @@ semantic_case!(unknown_variable, "func main() { var a = missing; }");
 semantic_case!(unknown_function, "func main() { missing(); }");
 semantic_case!(
     unknown_member,
-    "unit Point { x:i32; }; func main() { var p = Point{1}; var x = p.missing; }"
+    "unit Point { x:i32; } func main() { var p = Point{1}; var x = p.missing; }"
 );
 semantic_case!(
     indirect_access_requires_reference,
-    "unit Point { x:i32; }; func main() { var p = Point{1}; var x = p->x; }"
+    "unit Point { x:i32; } func main() { var p = Point{1}; var x = p->x; }"
 );
 semantic_case!(
     index_requires_array,
@@ -145,7 +145,7 @@ fn variable_value_qualifiers_survive_source_to_ast() {
 
 #[test]
 fn typed_initializer_preserves_resolved_target() {
-    let ast = valid("unit Point { pub x:i32; }; func main() { var point = Point{1}; }");
+    let ast = valid("unit Point { pub x:i32; } func main() { var point = Point{1}; }");
     let Statement::VariableDecl(variable, _) = &main_body(&ast)[0] else {
         panic!("variable expected");
     };
@@ -183,10 +183,10 @@ fn native_str_bindings_distinguish_immutability_and_constantness() {
         r#"func main(){var bytes:[i8:1]="a";var text:mut str=str::mut_from_parts(@mut bytes[0],1);text=str::mut_view(text,0,1);}"#,
     );
     valid(
-        r#"unit Text {pub value:mut str;};func main(){var bytes:[i8:1]="a";var text=Text{str::mut_from_parts(@mut bytes[0],1)};text.value=str::mut_view(text.value,0,1);}"#,
+        r#"unit Text {pub value:mut str;}func main(){var bytes:[i8:1]="a";var text=Text{str::mut_from_parts(@mut bytes[0],1)};text.value=str::mut_view(text.value,0,1);}"#,
     );
     invalid_semantics(
-        r#"unit Text {pub value:str;};func main(){var text=Text{"a"};text.value="b";}"#,
+        r#"unit Text {pub value:str;}func main(){var text=Text{"a"};text.value="b";}"#,
     );
 }
 
@@ -233,13 +233,13 @@ fn mixed_precedence_comparison_infers_boolean_result() {
 
 valid_case!(
     own_interfaces_can_initialize_private_fields,
-    "unit P{pub x:i32;y:i32;}; impl P { pub func new()->P{return P{1,2};} pub func copy($self)->P{return {self->x,self->y};} } func main(){var p=P::new();p.copy();}"
+    "unit P{pub x:i32;y:i32;} impl P { pub func new()->P{return P{1,2};} pub func copy($self)->P{return {self->x,self->y};} } func main(){var p=P::new();p.copy();}"
 );
 semantic_case!(
     plain_function_cannot_initialize_private_fields,
-    "unit P{pub x:i32;y:i32;}; func main(){var p=P{1,2};}"
+    "unit P{pub x:i32;y:i32;} func main(){var p=P{1,2};}"
 );
 semantic_case!(
     foreign_interface_cannot_initialize_private_fields,
-    "unit P{x:i32;}; unit Q{}; impl Q { func make()->P{return {1};} }"
+    "unit P{x:i32;} unit Q{} impl Q { func make()->P{return {1};} }"
 );

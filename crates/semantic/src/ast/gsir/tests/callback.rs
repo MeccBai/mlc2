@@ -4,8 +4,8 @@ const INVOKE: &str = "
     import std::meta;
     generic Invoke(F,R)=interface F {
         #[operator(CallMut)]# func invoke($mut self,x:i32)->R;
-    };
-    generic Read(T)=interface T { func read($self)->i32; };
+    }
+    generic Read(T)=interface T { func read($self)->i32; }
     func<T:Read> needs(x:T) {}";
 
 fn check(body: &str, valid: bool) {

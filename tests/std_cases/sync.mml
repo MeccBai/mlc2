@@ -3,7 +3,7 @@ import std::thread;
 import std::mutex;
 import std::utils;
 
-using _ = {std::sync::RwLock, std::sync::Barrier, std::sync::Once, std::sync::Channel, std::mutex::Mutex};
+using _ = {std::sync::RwLock, std::sync::Barrier, std::sync::Once, std::sync::Channel, std::mutex::Mutex}
 
 unit WorkerInput {
     pub lock:$RwLock<i32>;
@@ -11,7 +11,7 @@ unit WorkerInput {
     pub once:$Once;
     pub calls:$Mutex<i32>;
     pub channel:$Channel<i32>;
-};
+}
 
 func record(calls:$Mutex<i32>) {
     var guard = calls->get();

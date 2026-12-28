@@ -335,11 +335,11 @@ fn imported_layout_changes_reach_transitive_users() {
     project.write("main.mml", "import middle; func main() {}");
     project.write(
         "middle.mml",
-        "import leaf; export unit Wrapper { pub item:leaf::Item; };",
+        "import leaf; export unit Wrapper { pub item:leaf::Item; }",
     );
-    project.write("leaf.mml", "export unit Item { pub x:i32; };");
+    project.write("leaf.mml", "export unit Item { pub x:i32; }");
     assert!(project.build(count()).succeeded());
-    project.write("leaf.mml", "export unit Item { pub x:i64; };");
+    project.write("leaf.mml", "export unit Item { pub x:i64; }");
     let report = project.build(count());
     assert!(report.succeeded());
     assert_eq!(built(&report), 3);

@@ -2,7 +2,7 @@
 
 ```mml standalone
 import std;
-using _ = {std::format, std::print, std::println};
+using _ = {std::format, std::print, std::println}
 
 func main() {
     val message = format!("id={:x} ready={}", 255, true);

@@ -96,7 +96,7 @@ fn associated_calls_check_arguments_and_report_the_call_span() {
         ("impl Box { pub func<T> new(value:T) {} }", "Box::new<i32>()"),
     ] {
         assert_error(
-            &format!("unit Box {{}}; {declaration} func main() {{ {call}; }}"),
+            &format!("unit Box {{}} {declaration} func main() {{ {call}; }}"),
             call,
             CompileError::IllegalUse(IllegalUseError::ArgumentCountMismatch),
         );

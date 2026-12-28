@@ -104,7 +104,6 @@ where
         .then_ignore(operator(Token::Colon))
         .then(type_parser())
         .then(body.delimited_by(keyword(Token::LBrace), keyword(Token::RBrace)))
-        .then_ignore(keyword(Token::Semicolon).or_not())
         .try_map(|(((generics, name), ty), (null, (release, arguments), no_send, ffi)), span| {
             if generics.len() > 1 || generics.iter().any(|p| p.const_type.is_some()) {
                 return Err(Rich::custom(span, "A resource accepts at most one type parameter"));

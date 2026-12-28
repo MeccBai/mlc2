@@ -91,7 +91,7 @@ These compiler-owned, zero-argument functions return typed compile-time constant
 内建 todo() 接受零个参数，可填入有预期类型的表达式位置：
 
 ~~~m2
-unit Item { pub value: i32; };
+unit Item { pub value: i32; }
 
 func load() -> Item {
     return todo();

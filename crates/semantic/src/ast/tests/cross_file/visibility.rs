@@ -12,7 +12,7 @@ fn external_instance_calls_require_export_and_public_independently() {
         let mut owner = ast(
             1,
             "b",
-            &format!("export unit One {{}}; impl One {{ {visibility} func f($self) {{}} }}"),
+            &format!("export unit One {{}} impl One {{ {visibility} func f($self) {{}} }}"),
         );
         publish(&mut package, &mut owner);
         for (id, source, allowed) in [
@@ -40,11 +40,11 @@ fn exported_declarations_reject_private_types_before_body_analysis() {
         "impl One { export func new() {} }",
         "export func take(x:[$One:2]) {}",
         "export func take(callback:func() -> One) {}",
-        "export unit Box<T> { value:T; }; export func take(x:Box<One>) {}",
-        "export unit Wrapper { value:One; };",
+        "export unit Box<T> { value:T; } export func take(x:Box<One>) {}",
+        "export unit Wrapper { value:One; }",
     ] {
         let mut package = PackageSymbolTable::new();
-        let mut owner = ast(1, "b", &format!("unit One {{}}; {declaration}"));
+        let mut owner = ast(1, "b", &format!("unit One {{}} {declaration}"));
         owner.export(&mut package);
         assert_eq!(
             owner.config.error_handle().first_error(),
@@ -76,7 +76,7 @@ fn interface_visibility_keeps_public_and_export_independent() {
             let mut owner = ast(
                 1,
                 "owner",
-                &format!("export unit P {{}}; impl P {{ {visibility} func{signature} }}"),
+                &format!("export unit P {{}} impl P {{ {visibility} func{signature} }}"),
             );
             let exports = owner.export(&mut package);
             assert!(
@@ -124,7 +124,7 @@ fn interface_visibility_keeps_public_and_export_independent() {
 #[test]
 fn importing_an_exported_type_does_not_make_it_a_generic_constraint() {
     let mut package = PackageSymbolTable::new();
-    let mut owner = ast(1, "owner", "export unit Reader {};");
+    let mut owner = ast(1, "owner", "export unit Reader {}");
     publish(&mut package, &mut owner);
     package.set_imports(FileId::new(2), [FileId::new(1)]);
     let mut caller = ast(2, "caller", "func<T:owner::Reader> verify(value:T) {}");

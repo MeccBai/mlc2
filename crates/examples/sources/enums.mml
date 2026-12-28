@@ -9,7 +9,7 @@ enum State(i32) {
     Waiting(0),
     Running(1),
     Stopped(2)
-};
+}
 func main() -> i32 {
     val state = State::Running;
     // i32: 1. No runtime call.

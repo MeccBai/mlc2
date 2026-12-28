@@ -9,7 +9,7 @@ const GROUP: &str = r#"
 doc { summary: "容器 {", generics @1: "type", member @1: "value" }
 unit BoxNUM<T> { pub value:T; }
 global val initialNUM = BoxNUM<i32>{1};
-export using _ = {std::Option, std::collection::HashMap,};
+export using _ = {std::Option, std::collection::HashMap,}
 doc { param @1: "input", returns: "result" }
 export const func checkedNUM(n:i32)->i32 check n>0 override {} {return n;}
 #[os(windows)]# func disabledNUM() {

@@ -12,7 +12,7 @@ fn reexports_use_flattened_tables_from_prebuilt_dependencies() {
     fs::write(root.join("config.toml"), "").unwrap();
     fs::write(
         root.join("leaf.mml"),
-        "export unit Point { pub x:i32; }; export using Base = Point;",
+        "export unit Point { pub x:i32; } export using Base = Point;",
     )
     .unwrap();
     fs::write(

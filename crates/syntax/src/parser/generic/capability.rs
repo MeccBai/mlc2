@@ -85,7 +85,8 @@ where
 pub(super) fn body<'tokens, I>()
 -> impl Parser<'tokens, I, Spanned<Expr>, ParseExtra<'tokens>> + Clone
 where
-    I: ValueInput<'tokens, Token = TokenPack, Span = Span>,
+    I: ValueInput<'tokens, Token = TokenPack, Span = Span>
+        + chumsky::input::SliceInput<'tokens, Slice = &'tokens [crate::lexer::SpannedToken]>,
 {
     let equal = type_parser()
         .then_ignore(operator(Token::Equal))
@@ -112,7 +113,11 @@ where
                 .delimited_by(keyword(Token::LParen), keyword(Token::RParen)),
         )
         .map(|(path, args)| Expr::Call(path, args));
-    let term = choice((interface(), all(), call, equal)).boxed();
+    let from_unit = type_parser()
+        .then_ignore(operator(Token::Colon))
+        .then(path().map_with(|p, extra| (p, extra.span())))
+        .map(|(target, unit)| Expr::MacroUnit { target, unit });
+    let term = choice((interface(), all(), call, equal, from_unit)).boxed();
     let expression = recursive(|nested| {
         let group = super::super::stack_check()
             .ignore_then(nested)
@@ -134,12 +139,10 @@ where
             |left, right, extra| (Expr::Or(Box::new(left), Box::new(right)), extra.span()),
         )
     });
-    let value = expression.then_ignore(keyword(Token::Semicolon));
     operator(Token::Assign)
-        .ignore_then(value.clone())
+        .ignore_then(super::super::glob::terminated(expression.clone()))
         .or(keyword(Token::Return)
-            .ignore_then(value)
-            .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace))
-            .then_ignore(keyword(Token::Semicolon).or_not()))
+            .ignore_then(expression.then_ignore(keyword(Token::Semicolon)))
+            .delimited_by(keyword(Token::LBrace), keyword(Token::RBrace)))
         .boxed()
 }

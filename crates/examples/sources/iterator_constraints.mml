@@ -13,7 +13,7 @@ unit Cursor {
     pub using Item = u64;
     value: $u64;
     pending: bool;
-};
+}
 
 impl Cursor {
     func new(value: '$u64) -> 'Cursor {

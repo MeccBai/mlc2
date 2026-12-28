@@ -47,6 +47,15 @@ struct Scope<'a> {
 impl Scope<'_> {
     fn expression(&mut self, expr: &mut Expr) -> Result {
         match expr {
+            Expr::MacroUnit { unit, .. } => {
+                return Err((
+                    unit.1,
+                    format!(
+                        "Unresolved macro unit requirement {}",
+                        unit.0.segments.join("::")
+                    ),
+                ));
+            }
             Expr::And(a, b) => {
                 self.expression(&mut a.0)?;
                 self.expression(&mut b.0)?;
@@ -195,15 +204,18 @@ fn same_binding(a: &Type, b: &Type) -> bool {
             Function {
                 params: x,
                 returns: lhs,
-                variadic: v, writes: left_writes,
+                variadic: v,
+                writes: left_writes,
             },
             Function {
                 params: y,
                 returns: rhs,
-                variadic: w, writes: right_writes,
+                variadic: w,
+                writes: right_writes,
             },
         ) => {
-            left_writes == right_writes && v == w
+            left_writes == right_writes
+                && v == w
                 && sequence(x, y)
                 && match (lhs, rhs) {
                     (Some(l), Some(r)) => same_binding(&l.0, &r.0),

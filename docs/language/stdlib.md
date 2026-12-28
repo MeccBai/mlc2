@@ -23,7 +23,7 @@
 import std;
 import std::pipe;
 import std::reflect;
-using _ = {std::pipe::chain, std::pipe::map, std::pipe::first};
+using _ = {std::pipe::chain, std::pipe::map, std::pipe::first}
 
 func main() -> i32 {
     val square = (x:u64) -> u64 { return x * x; };

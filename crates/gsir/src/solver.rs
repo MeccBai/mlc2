@@ -193,6 +193,12 @@ fn collect<Id: Identity>(
     declaration: Id,
 ) -> Checked<Proof<Id>> {
     Ok(match expr {
+        Expr::MacroUnit { unit, .. } => {
+            return Err(format!(
+                "Unresolved macro unit requirement {}",
+                unit.0.segments.join("::")
+            ));
+        }
         Expr::And(a, b) => {
             let lhs = collect(&a.0, s, names, available, active, declaration)?;
             let mut extended = available.to_vec();

@@ -56,7 +56,7 @@ fn verify_and_run(root: &std::path::Path, generated: Generated) {
 fn enum_and_union_match_require_only_exhaustive_coverage() {
     let (root, result) = generate_source(
         r#"
-        enum Status(i32) { Ready(10), Busy(20) };
+        enum Status(i32) { Ready(10), Busy(20) }
         union Payload = i32 | bool;
         func status(value: Status) -> i32 {
             match (value) {

@@ -303,7 +303,7 @@ mod tests {
         let source = r#"// {
 #[driver::attr({{{)]#
 func f(){ if(true){ print("}"); } }
-unit U { pub n:i32; };"#;
+unit U { pub n:i32; }"#;
         let lexed = tokenize(source).unwrap();
         let bodies: Vec<_> = lexed
             .blocks

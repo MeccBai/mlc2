@@ -1,0 +1,259 @@
+import std::builtin;
+import std::mem;
+// Keep Option usable without importing the formatter and its platform dependencies.
+#[os(windows), arch(x86_64)]#
+import c_std::runtime;
+import std::meta;
+
+doc {
+    summary: "Values that do not own resources, including ordinary shared and mutable references.",
+}
+export generic Copy(T) = std::meta::copy_able(T);
+
+doc {
+    summary: "Values that do not contain or reference a thread-local resource.",
+}
+export generic Send(T) = std::meta::send_able(T);
+
+export generic Callable(F, R, Args:std::meta::Types) = interface F {
+    #[operator(Call)]#
+    func invoke($self, args:Args) -> R;
+}
+
+export unit<F, C> Lambda {
+    f: F;
+    cap: C;
+}
+
+export func<F, T: std::meta::Types> lambda(
+    f: 'F,
+    cap: 'std::meta::Tuple<T>
+) -> 'Lambda<F, std::meta::Tuple<T>> {
+    return Lambda::new(f, cap);
+}
+
+impl Lambda<F, C> {
+    func new(f: 'F, cap: 'C) -> 'Lambda<F, C> {
+        return Lambda { f, cap };
+    }
+
+    #[operator(Call)]#
+    api func<F: Callable<std::meta::return_of<F, C::Types, args.types>, C::Types, args.types>> call(
+        $self,
+        args: std::meta::Args
+    ) -> std::meta::return_of<F, C::Types, args.types> {
+        return self->f(std::meta::Args(self->cap), args);
+    }
+}
+
+export generic CallableMut(F, R, Args:std::meta::Types) = interface F {
+    #[operator(CallMut)]#
+    func invoke($mut self, args:Args) -> R;
+}
+
+export unit<F, C> LambdaMut {
+    f: F;
+    cap: C;
+}
+
+export func<F, T: std::meta::Types> lambda_mut(
+    f: 'F,
+    cap: 'std::meta::Tuple<T>
+) -> 'LambdaMut<F, std::meta::Tuple<T>> {
+    return LambdaMut::new(f, cap);
+}
+
+impl LambdaMut<F, C> {
+    func new(f: 'F, cap: 'C) -> 'LambdaMut<F, C> {
+        return LambdaMut { f, cap };
+    }
+
+    #[operator(CallMut)]#
+    api func<F: CallableMut<std::meta::return_of<F, C::Types, args.types>, C::Types, args.types>> call(
+        $mut self,
+        args: std::meta::Args
+    ) -> std::meta::return_of<F, C::Types, args.types> {
+        return self->f(std::meta::Args(self->cap), args);
+    }
+}
+
+export generic CallableOnce(F, R, Args:std::meta::Types) = interface F {
+    #[operator(CallOnce)]#
+    func invoke(self, args:Args) -> R;
+}
+
+export unit<F, C> LambdaOnce {
+    f: F;
+    cap: C;
+}
+
+export func<F, T: std::meta::Types> lambda_once(
+    f: 'F,
+    cap: 'std::meta::Tuple<T>
+) -> 'LambdaOnce<F, std::meta::Tuple<T>> {
+    return LambdaOnce::new(f, cap);
+}
+
+impl LambdaOnce<F, C> {
+    func new(f: 'F, cap: 'C) -> 'LambdaOnce<F, C> {
+        return LambdaOnce { f, cap };
+    }
+
+    #[operator(CallOnce)]#
+    api func<F: CallableOnce<std::meta::return_of<F, C::Types, args.types>, C::Types, args.types>> call(
+        mut self,
+        args: std::meta::Args
+    ) -> std::meta::return_of<F, C::Types, args.types> {
+        return self.f(std::meta::Args(self.cap), args);
+    }
+}
+
+export macro func tuple!(args: std::meta::Args) -> std::meta::Tuple<args.types> {
+    return std::meta::Tuple(args);
+}
+
+
+doc {
+    summary: "An integer of any width or signedness.",
+}
+export generic Integer(T) = std::meta::is_integer(T);
+
+doc {
+    summary: "A floating-point number.",
+}
+export generic Float(T) = std::meta::is_float(T);
+
+doc {
+    summary: "A type supporting addition with another value of the same type.",
+}
+export generic Addable(T) = interface T {
+    #[operator(Add)]# func add($self, other:$T) -> T;
+}
+
+doc {
+    summary: "A type supporting addition, subtraction, multiplication and division.",
+}
+export generic Arithmetic(T) = Addable(T) && interface T {
+    #[operator(Sub)]# func sub($self, other:$T) -> T;
+    #[operator(Mul)]# func mul($self, other:$T) -> T;
+    #[operator(Div)]# func div($self, other:$T) -> T;
+}
+
+doc {
+    summary: "A type supporting equality comparison.",
+}
+export generic Equatable(T) = interface T {
+    #[operator(Eq)]# func eq($self, other:$T) -> bool;
+}
+
+doc {
+    summary: "A type supporting equality and ordering comparisons.",
+}
+export generic Comparable(T) = Equatable(T) && interface T {
+    #[operator(Less)]# func less($self, other:$T) -> bool;
+    #[operator(LessEq)]# func lesseq($self, other:$T) -> bool;
+    #[operator(Great)]# func great($self, other:$T) -> bool;
+    #[operator(GreatEq)]# func greateq($self, other:$T) -> bool;
+}
+
+doc {
+    summary: "Add one or more values from left to right.",
+    generics @1: "The common type of all operands.",
+    param @1: "Starting value.",
+    param @2: "Remaining values in evaluation order.",
+    returns: "The sum, or the starting value when no other values are supplied.",
+}
+export macro func<T:Addable> sum!(
+    initial: T,
+    values: std::meta::Pack<T>
+) -> T {
+    var total = initial;
+    static for value in values {
+        total = total + value;
+    }
+    return total;
+}
+
+
+doc {
+    summary: "Failed result payload.",
+    generics @1: "Error type.",
+    member @1: "Error value.",
+}
+export unit Failure<T> {
+    pub error: T;
+}
+
+doc {
+    summary: "Either a successful value or an error.",
+    generics @1: "Success type.",
+    generics @2: "Error type.",
+    variant @1: "Successful result.",
+    variant @2: "Failed result.",
+}
+export union Result<T, E> = T ? Failure<E>;
+
+doc {
+    summary: "Empty value used by Option.",
+}
+export unit None {}
+
+doc {
+    summary: "An optional value.",
+    generics @1: "Type of the present value.",
+    variant @1: "Present value.",
+    variant @2: "Absent value.",
+}
+export union Option<T> = T ? None;
+
+#[os(windows), arch(x86_64)]#
+#[unsafe]#
+func report_unwrap_failure(location:str) {
+    val stream = c_std::runtime::__acrt_iob_func(2);
+    val prefix = "Unwrap failed in ";
+    c_std::runtime::fwrite(str::as_ptr(prefix), 1, str::len(prefix), stream);
+    c_std::runtime::fwrite(str::as_ptr(location), 1, str::len(location), stream);
+    c_std::runtime::fwrite(str::as_ptr("\n"), 1, 1, stream);
+}
+
+#[os(linux,macos,none)]#
+func report_unwrap_failure(location:str) {}
+
+#[os(windows), arch(i686,aarch64,arm,armv7,armv7r,armv8)]#
+func report_unwrap_failure(location:str) {}
+
+impl Result<T,U> {
+    doc {
+        summary: "Read the successful value. Terminates execution on failure.",
+        returns: "Successful payload.",
+    }
+    api func unwrap('self) -> 'T {
+        match value = self {
+            T => {
+                return value;
+            },
+            _ => {
+                report_unwrap_failure(std::builtin::source_location());
+                std::builtin::abort();
+            }
+        }
+    }
+}
+
+impl Option<T> {
+    doc {
+        summary: "Read the present value. Terminates execution when absent.",
+        returns: "Present payload.",
+    }
+    api func unwrap('self) -> 'T {
+        match value = self {
+            T => {
+                return value;
+            },
+            _ => {
+                report_unwrap_failure(std::builtin::source_location());
+                std::builtin::abort();
+            }
+        }
+    }
+}

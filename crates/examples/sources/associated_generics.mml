@@ -6,7 +6,7 @@ import std;
 using _ = std::println;
 
 unit Base {
-};
+}
 
 impl Base {
     pub func<T> swap(a: $mut T, b: $mut T) {

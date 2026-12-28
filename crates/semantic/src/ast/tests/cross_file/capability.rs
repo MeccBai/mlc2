@@ -7,7 +7,7 @@ fn a_foreign_constraint_keeps_its_definition_scope_and_authorizes_only_public_me
         let mut lib = ast(
             1,
             "lib",
-            "generic Inner(T) = interface T {func read($self)->i32;};
+            "generic Inner(T) = interface T {func read($self)->i32;}
              export generic Reader(T) = Inner(T);
              export func<T:Reader> fetch(x:T)->i32 {return x.read();}",
         );
@@ -65,7 +65,7 @@ fn imported_capability_accepts_public_methods_local_to_the_template() {
     let mut lib = ast(
         1,
         "lib",
-        "generic Inner(T) = interface T {func read($self)->i32;};
+        "generic Inner(T) = interface T {func read($self)->i32;}
         export generic Reader(T) = Inner(T);",
     );
     publish(&mut package, &mut lib);

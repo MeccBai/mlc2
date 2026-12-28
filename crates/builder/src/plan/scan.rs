@@ -679,7 +679,7 @@ fn parallel_packages_share_one_syntax_entry_and_preserve_docs() {
         .collect::<Vec<_>>()
         .join(",");
     let text: String = (0..20)
-        .map(|i| format!("doc {{ summary: \"group {i}\" }} enum E{i} {{ {variants} }};\n"))
+        .map(|i| format!("doc {{ summary: \"group {i}\" }} enum E{i} {{ {variants} }}\n"))
         .collect();
     let parse = || {
         let (module, docs) = parse_source(
@@ -707,7 +707,7 @@ fn parallel_packages_share_one_syntax_entry_and_preserve_docs() {
 fn pipelined_syntax_cache_replaces_corrupt_entries_and_preserves_docs() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let text = r#"doc { summary: "example" } enum E { A, B };"#;
+    let text = r#"doc { summary: "example" } enum E { A, B }"#;
     let triplet = crate::paths::HOST_TRIPLET;
     let path = root.join(crate::artifacts::content_hash(
         format!("{triplet}\0{text}").as_bytes(),
@@ -747,7 +747,7 @@ fn pipelined_syntax_cache_reports_publication_failure() {
     parse_stream(
         &metrics::Metrics::default(),
         Path::new("groups.mml"),
-        "enum E { A, B };",
+        "enum E { A, B }",
         Some(SyntaxCache {
             root: &root,
             batch: Some(&batch),

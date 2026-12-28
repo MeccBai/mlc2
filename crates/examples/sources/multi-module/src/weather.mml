@@ -4,4 +4,4 @@ import weather::reading;
 export using _ = {
     weather::reading::Reading,
     weather::reading::warmer,
-};
+}

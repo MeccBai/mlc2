@@ -75,7 +75,7 @@ func main() -> i32 {
 | `Tuple(args)` | 保存三个值，分别通过 `_0`、`_1`、`_2` 访问 |
 | `std::meta::Args(saved)` | 在调用位置依次传入三个字段 |
 
-[多路分组](collections-extra.md#多路分组)还要区分**迭代器的类型**和**每次产出的类型**。下面节选自 [std::pipe](../../packages/std/0.5.6/source/std/pipe.mml)。
+[多路分组](collections-extra.md#多路分组)还要区分**迭代器的类型**和**每次产出的类型**。下面节选自 [std::pipe](../../packages/std/0.6.0/source/std/pipe.mml)。
 
 ```mml
 generic Source(I) = interface I { using R = I::Item; } && Lazy(I, R);
@@ -197,7 +197,7 @@ func main() -> i32 {
 ```mml standalone
 import std::meta;
 
-unit Counter { pub n:i32; };
+unit Counter { pub n:i32; }
 
 macro<T> func<U> first!($self, args:std::meta::Pack<U>) -> U {
     static for arg in args {
@@ -400,7 +400,7 @@ macro<T> func dump!($self) {
 unit Point {
     x: i32;
     y: i32;
-};
+}
 
 impl Point {
     pub func dump($self) = dump!<Point>();
@@ -416,15 +416,27 @@ impl Point {
 ```text
 macro unit DumpAble {
     pub func dump($self) = dump!();
-};
+}
 
 unit Point: DumpAble {
     x: i32;
     y: i32;
-};
+}
 ```
 
 `Point: DumpAble` 为 `Point` 生成 `dump()`。同一个集合可以应用到多个 Unit。用 `unit A: B && C && D {}` 按顺序应用多个集合。各集合生成的方法名必须互不冲突，且不能与 Unit 已声明的方法冲突。通过 `export macro unit` 可以让导入方应用集合。
+
+也可以只借用方法签名。下例要求 `T` 具备上面 `DumpAble` 的全部公开方法。
+
+```text
+generic CanDump(T) = T:DumpAble;
+
+func<T:CanDump> show(value:$T) {
+    value->dump();
+}
+```
+
+这里的 `T:DumpAble` 等价于 `interface T { pub func dump($self); }`。编译器只检查签名，不展开宏，也不会为类型补齐缺失的方法。手写了相同公开方法的类型同样满足约束。私有辅助方法不参与检查，集合至少要有一个公开方法。可以用 `&&` 和 `||` 与其他约束组合，跨模块使用时要导入定义模块并引用其导出的集合。
 
 当前集合应用支持非泛型 Unit。具体的泛型实例继续使用直接绑定，例如 `impl Box<i32> { pub func dump($self) = dump!<Box<i32>>(); }`。
 
@@ -541,7 +553,7 @@ export driver func generate(input: std::reflection::Enum)
 ```mml
 import logos;
 import std::meta;
-enum Token(i32) { #[logos::regex("abc")]# Word(0) };
+enum Token(i32) { #[logos::regex("abc")]# Word(0) }
 inject logos::generate#(std::meta::code_of(Token));
 func main()->i32 { return generated(); }
 ```
@@ -558,6 +570,6 @@ func main()->i32 { return generated(); }
 
 ```mml
 import std::meta;
-using _ = {std::meta::Args, std::meta::Pack, std::meta::members_of};
+using _ = {std::meta::Args, std::meta::Pack, std::meta::members_of}
 export using Arguments = std::meta::Args;
 ```

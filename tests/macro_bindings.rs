@@ -1,6 +1,8 @@
 #![cfg(windows)]
 
 mod support;
+#[path = "macro_bindings/requirements.rs"]
+mod requirements;
 
 #[test]
 fn auto_call_formats_values_and_references_with_at_most_one_dereference() {
@@ -9,7 +11,7 @@ import std;
 import std::fmt;
 import std::meta;
 import std::reflect;
-unit Sample { value:$i32; };
+unit Sample { value:$i32; }
 impl Sample {
     func new(value:$i32)->Sample { return Sample{value}; }
 }
@@ -105,8 +107,8 @@ fn meta_type_predicates_select_static_branches() {
         r#"
 import std;
 import std::meta;
-unit Sample { r:$i32; };
-enum Color { Red, Blue };
+unit Sample { r:$i32; }
+enum Color { Red, Blue }
 union Choice = i32 | bool;
 using Number = i32;
 macro<T> func verify!($self) {
@@ -160,7 +162,7 @@ fn binds_an_imported_macro_to_the_callers_type() {
     let exported = DUMP.replace("macro<T>", "export macro<T>");
     let (_, output) = compile_files(
         "import support_macros; import std; import std::fmt;
-         unit Point { x:i32; };
+         unit Point { x:i32; }
          impl Point {
              func new(x:i32)->Point { return Point{x}; }
              pub func dump($self) = support_macros::dump!<Point>();
@@ -183,7 +185,7 @@ fn type_bound_macros_cannot_derive_for_imported_types() {
     ] {
         let (_, output) = compile_files(
             &format!("import foreign;\n{DUMP}\n{binding}\nfunc main() {{}}"),
-            &[("foreign.mml", "export unit Point { x:i32; };")],
+            &[("foreign.mml", "export unit Point { x:i32; }")],
         );
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success());
@@ -197,10 +199,10 @@ fn type_bound_macros_cannot_derive_for_imported_types() {
 
 #[test]
 fn exported_macro_unit_can_reuse_a_private_macro() {
-    let module = format!("{DUMP}\nexport macro unit Able {{ pub func dump($self) = dump!(); }};");
+    let module = format!("{DUMP}\nexport macro unit Able {{ pub func dump($self) = dump!(); }}");
     let (_, output) = compile_files(
         "import support_macros; import std; import std::fmt;
-         unit Point: support_macros::Able { x:i32; };
+         unit Point: support_macros::Able { x:i32; }
          impl Point {
              func new(x:i32)->Point { return Point{x}; }
          }
@@ -218,9 +220,9 @@ fn exported_macro_unit_can_reuse_a_private_macro() {
 fn composed_macro_units_reject_duplicate_methods() {
     let (_, output) = compile(&format!(
         "{DUMP}
-macro unit First {{ pub func dump($self) = dump!(); }};
-macro unit Second {{ pub func dump($self) = dump!(); }};
-unit Point: First && Second {{ x:i32; }};
+macro unit First {{ pub func dump($self) = dump!(); }}
+macro unit Second {{ pub func dump($self) = dump!(); }}
+unit Point: First && Second {{ x:i32; }}
 func main() {{}}"
     ));
     let error = String::from_utf8_lossy(&output.stderr);
@@ -232,12 +234,12 @@ func main() {{}}"
 fn binds_dump_to_private_fields_and_expands_macro_unit() {
     let (root, output) = compile(&format!(
         r#"{DUMP}
-unit Point {{ x:i32; y:i32; }};
+unit Point {{ x:i32; y:i32; }}
 impl Point {{
     func new(x:i32,y:i32)->Point {{ return Point{{x,y}}; }}
 }}
-unit Empty: DumpAble && OtherAble {{}};
-unit Box<T> {{ value:T; }};
+unit Empty: DumpAble && OtherAble {{}}
+unit Box<T> {{ value:T; }}
 impl Box<i32> {{
     func new(value:i32)->Box<i32> {{ return Box<i32>{{value}}; }}
 }}
@@ -249,10 +251,10 @@ impl Box<i32> {{
 }}
 macro unit DumpAble {{
     func dump($self) = dump!();
-}};
+}}
 macro unit OtherAble {{
     pub func other($self) = dump!();
-}};
+}}
 impl Empty {{
     pub func show($self) {{ self->dump(); }}
 }}
@@ -288,8 +290,8 @@ func main() {{
 fn rejects_fields_that_do_not_satisfy_the_constraint() {
     let (_, output) = compile(&format!(
         r#"{DUMP}
-unit Hidden {{}};
-unit Point {{ field: Hidden; }};
+unit Hidden {{}}
+unit Point {{ field: Hidden; }}
 impl Point {{
     func dump($self) = dump!<Point>();
 }}
@@ -310,7 +312,7 @@ fn interface_binding_distinguishes_receivers_from_function_generics() {
         ("<U> dump($self)", "expected 0 generic parameter(s), found 1"),
     ] {
         let (_, output) = compile(&format!(
-            "{DUMP}\nunit Point {{}}; impl Point {{ pub func {signature} = dump!<Point>(); }} func main() {{}}"
+            "{DUMP}\nunit Point {{}} impl Point {{ pub func {signature} = dump!<Point>(); }} func main() {{}}"
         ));
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success());
@@ -322,11 +324,11 @@ fn interface_binding_distinguishes_receivers_from_function_generics() {
 fn type_bound_macro_requires_a_matching_interface_binding() {
     for (source, message) in [
         (
-            "unit Point {}; unit Other {}; impl Point { func dump($self) = dump!<Other>(); } func main() {}",
+            "unit Point {} unit Other {} impl Point { func dump($self) = dump!<Other>(); } func main() {}",
             "owner must match",
         ),
         (
-            "unit Point {}; func main() { dump!(); }",
+            "unit Point {} func main() { dump!(); }",
             "requires an interface binding",
         ),
     ] {
@@ -341,7 +343,7 @@ fn type_bound_macro_requires_a_matching_interface_binding() {
 fn misspelled_reflection_path_reports_the_missing_function() {
     let dump = DUMP.replace("std::meta::members_of", "std::relfect::members_of");
     let (_, output) = compile(&format!(
-        "{dump} unit Point {{ x:i32; }}; impl Point {{ pub func dump($self) = dump!<Point>(); }} func main() {{}}"
+        "{dump} unit Point {{ x:i32; }} impl Point {{ pub func dump($self) = dump!<Point>(); }} func main() {{}}"
     ));
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -355,7 +357,7 @@ fn misspelled_reflection_path_reports_the_missing_function() {
 fn assert_reports_the_argument_type_instead_of_requiring_a_spelling() {
     let dump = DUMP.replace("require_check(field_type,", "require_check(member,");
     let (_, output) = compile(&format!(
-        "{dump} unit Point {{ x:i32; }}; impl Point {{ pub func dump($self) = dump!<Point>(); }} func main() {{}}"
+        "{dump} unit Point {{ x:i32; }} impl Point {{ pub func dump($self) = dump!<Point>(); }} func main() {{}}"
     ));
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -371,7 +373,7 @@ fn static_constraint_branches_only_report_the_selected_panic() {
 import std;
 import std::meta;
 generic Number(T) = std::meta::is_integer(T);
-unit Point { x:i32; };
+unit Point { x:i32; }
 impl Point {
     func new(x:i32)->Point { return Point{x}; }
 }
@@ -411,7 +413,7 @@ fn reflected_argument_carries_its_declared_constraint() {
 import std;
 import std::meta;
 generic Number(T) = std::meta::is_integer(T);
-unit Point<T:Number> { x:T; };
+unit Point<T:Number> { x:T; }
 impl Point<i32> {
     func new(x:i32)->Point<i32> { return Point<i32>{x}; }
 }
@@ -457,8 +459,8 @@ func main() { test!(); }
 fn options_queries_and_checked_literal_insertion() {
     let source = r#"
 import std::meta;
-enum Color { Red, Blue };
-unit Item { color: Color; };
+enum Color { Red, Blue }
+unit Item { color: Color; }
 union Choice<T> = T | Color;
 macro<T> func test!($self) -> Color {
     const variants = std::meta::variants_of<Choice<i32>>();
@@ -503,7 +505,7 @@ fn macro_sequences_reject_indexing_even_at_zero() {
         let (_, output) = compile(&format!(
             r#"
 import std::meta;
-enum Color {{ Red, Blue }};
+enum Color {{ Red, Blue }}
 union Choice = i32 | bool;
 macro func verify!(args:std::meta::Args) {{ const element = {sequence}[0]; }}
 func main() {{ verify!(1); }}
@@ -558,7 +560,7 @@ func main()->i32{return extra!<i32>(same!(sum!(1,2,3)),true,3)+sum!<i32>();}
 fn derived_generic_method_binds_its_own_pack() {
     let source = r#"
 import std::meta;
-unit Counter { pub n:i32; };
+unit Counter { pub n:i32; }
 macro<T> func<U> first!($self,args:std::meta::Pack<U>)->U {
     static for arg in args {return arg;}
 }
@@ -585,7 +587,7 @@ fn pack_declarations_and_bindings_reject_invalid_shapes() {
         "macro<T> func<U> bad!($self,args:std::meta::Pack<U>){} impl A { pub func<U> bad($self,x:U,y:bool)=bad!<A>(); }",
     ] {
         let (_, out) = compile(&format!(
-            "import std::meta; unit A {{}}; {decl} func main(){{}}"
+            "import std::meta; unit A {{}} {decl} func main(){{}}"
         ));
         assert!(!out.status.success(), "{decl}");
         assert!(
@@ -603,7 +605,7 @@ func private_value()->i32 {return helper::number();}
 export macro<T> func read!($self)->i32 {return private_value();}
 "#;
     let source = r#"import provider;
-unit Point {pub x:i32;};
+unit Point {pub x:i32;}
 impl Point {
     pub func read($self)->i32 = provider::read!<Point>();
 }
@@ -622,7 +624,7 @@ func main()->i32 {val p=Point{0}; return p.read();}
 #[test]
 fn reflected_dump_without_caller_fmt_reports_missing_display_at_invocation() {
     let source = r#"import std::reflect;
-unit Point {pub x:i32;};
+unit Point {pub x:i32;}
 impl Point {
     pub func dump($self) = std::reflect::dump!<Point>();
 }
@@ -630,7 +632,7 @@ func main(){val p=Point{1};p.dump();}
 "#;
     let (_, good) = compile(source);
     assert!(good.status.success(), "{good:?}");
-    let bad=source.replace("func main()", "unit Line {pub p:Point;};\nimpl Line { pub func dump($self) = std::reflect::dump!<Line>(); }\nfunc main()");
+    let bad=source.replace("func main()", "unit Line {pub p:Point;}\nimpl Line { pub func dump($self) = std::reflect::dump!<Line>(); }\nfunc main()");
     let (_, out) = compile(&bad);
     let errors = String::from_utf8_lossy(&out.stderr);
     assert!(
@@ -659,7 +661,7 @@ fn nested_macro_diagnostic_points_to_outer_call() {
 fn caller_imports_do_not_authorize_macro_body_names() {
     let provider =
         "import std::meta; export macro<T> func read!($self)->i32{return secret::read();}";
-    let source = "import provider; import secret; unit P {pub x:i32;};\nimpl P { pub func read($self)->i32 = provider::read!<P>(); }\nfunc main(){}";
+    let source = "import provider; import secret; unit P {pub x:i32;}\nimpl P { pub func read($self)->i32 = provider::read!<P>(); }\nfunc main(){}";
     let (_, out) = compile_files(
         source,
         &[
@@ -678,8 +680,8 @@ fn caller_imports_do_not_authorize_macro_body_names() {
 fn nested_dump_accepts_display_from_binding_module() {
     let source = r#"import std;
 import std::reflect;
-unit Point {pub x:i32;pub y:i32;};
-unit Line {pub start:Point;pub end:Point;};
+unit Point {pub x:i32;pub y:i32;}
+unit Line {pub start:Point;pub end:Point;}
 impl Point {
     pub func format($self)->std::String = std::reflect::format!<Point>();
 }
@@ -715,7 +717,7 @@ export macro<T> func read!($self,values:$[Element:2])->Element {return values[0]
 import provider;
 using Number = i32;
 using Element = i64;
-unit Box<T> {pub item:T;};
+unit Box<T> {pub item:T;}
 impl Box<Number> {
     pub func read($self,values:$[Number:2])->Number = provider::read!<Box<i32>>();
 }

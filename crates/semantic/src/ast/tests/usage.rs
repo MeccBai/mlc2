@@ -61,7 +61,7 @@ fn constant_folding_preserves_source_usage() {
 #[test]
 fn only_unnecessary_source_var_is_reported() {
     let source = r#"
-unit Cell { pub x:i32; };
+unit Cell { pub x:i32; }
 impl Cell {
     pub func bump($mut self) { self->x += 1; }
 }
@@ -124,7 +124,7 @@ fn val_suggestion_in_expression_scope_and_through_reference() {
 fn exclusive_borrow_suggestions_are_local_and_staged() {
     let ast = super::valid(
         r#"
-unit Cell { pub x:i32; };
+unit Cell { pub x:i32; }
 impl Cell {
     pub func read($mut self)->i32 { return self->x; }
     pub func write($mut self) { self->x += 1; }
@@ -152,7 +152,7 @@ func main()->i32 { var n=1; val ptr=@mut n; return $ptr; }
 fn no_warning_is_local_to_the_callable_and_preserves_errors() {
     let ast = super::valid(
         r#"
-unit Cell { pub x:i32; };
+unit Cell { pub x:i32; }
 impl Cell {
     #[no_warning]# pub func read($mut self)->i32 { return self->x; }
 }

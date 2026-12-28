@@ -58,7 +58,7 @@ fn a_symbolic_tuple_pack_has_no_fixed_width() {
     );
     check(
         "unit End {} union Step<T> = T ? End;
-         generic HasItem(T) = interface T { using Item; };
+         generic HasItem(T) = interface T { using Item; }
          generic Items(P:std::meta::Types) = all(P, HasItem);
          func<I:Items> project(row:Tuple<I::Item>)->Step<Tuple<I::Item>> {
              return row;
@@ -82,8 +82,8 @@ fn projected_packs_require_each_element_to_supply_the_member() {
     ] {
         check(
             &format!(
-                "generic HasItem(I) = interface I {{using Item;}};
-                 generic Other(I) = interface I {{using Other;}};
+                "generic HasItem(I) = interface I {{using Item;}}
+                 generic Other(I) = interface I {{using Other;}}
                  generic Rows(P:std::meta::Types) = all(P, HasItem);
                  generic Partial(P:std::meta::Types) = all(P, HasItem) || all(P, Other);
                  generic Every(P:std::meta::Types) = Rows(P) || (Rows(P) && all(P, Other));
@@ -97,7 +97,7 @@ fn projected_packs_require_each_element_to_supply_the_member() {
         );
     }
     check(
-        "generic HasItem(I) = interface I {using Item;};
+        "generic HasItem(I) = interface I {using Item;}
          generic Rows(P:std::meta::Types) = all(P, HasItem);
          func<I:Rows> project() { val row = Tuple<I::Absent>{}; }",
         &["Missing associated type requirement"],
@@ -109,7 +109,7 @@ fn forwarding_a_pack_requires_the_declared_element_contract() {
     for (binding, valid) in [("Rows", true), ("std::meta::Types", false)] {
         check(
             &format!(
-                "generic HasItem(I) = interface I {{using Item;}};
+                "generic HasItem(I) = interface I {{using Item;}}
                  generic Rows(P:std::meta::Types) = all(P, HasItem);
                  func<P:Rows> consume() {{}}
                  func<I:{binding}> forward() {{ consume<I>(); }}"

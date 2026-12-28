@@ -35,7 +35,7 @@ fn explicit_environment_overrides_a_binding_with_an_incompatible_type() {
 #[test]
 fn environment_applies_to_both_associated_and_member_calls() {
     valid(
-        "unit Counter{}; impl Counter { pub func read($self, env key:i32)->i32{return key;} func static_read(env key:i32)->i32{return key;} } func main(){var p=Counter{};anonymous env(key=2){p.read(); Counter::read(@p); Counter::static_read();}}",
+        "unit Counter{} impl Counter { pub func read($self, env key:i32)->i32{return key;} func static_read(env key:i32)->i32{return key;} } func main(){var p=Counter{};anonymous env(key=2){p.read(); Counter::read(@p); Counter::static_read();}}",
     );
 }
 
@@ -65,7 +65,7 @@ fn environment_lookup_stops_at_function_boundary() {
 #[test]
 fn owned_resources_cannot_be_environment_parameters() {
     assert_error(
-        "unit Wrapper{pub value:res $mut i32;};func use_env(env value:Wrapper){}",
+        "unit Wrapper{pub value:res $mut i32;}func use_env(env value:Wrapper){}",
         "use_env",
         CompileError::IllegalUse(IllegalUseError::EnvironmentOwnsResource),
     );

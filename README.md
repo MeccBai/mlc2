@@ -55,7 +55,7 @@ func main() -> i32 {
 
 这里有两个值得打开源码看看的例子。
 
-- [`std::lambda`](packages/std/0.5.6/source/std/utils.mml) 用泛型和元组保存函数及绑定值。调用 `plus_two(40)` 时，绑定的 `2` 和传入的 `40` 一起交给原函数。
-- [`std::format!`](packages/std/0.5.6/source/std/fmt.mml) 用宏遍历异构参数包，在编译期检查格式串和参数。你也能用[同一套工具](docs/language/macros.md)实现自己的格式协议和诊断。
+- [`std::lambda`](packages/std/0.6.0/source/std/utils.mml) 用泛型和元组保存函数及绑定值。调用 `plus_two(40)` 时，绑定的 `2` 和传入的 `40` 一起交给原函数。
+- [`std::format!`](packages/std/0.6.0/source/std/fmt.mml) 用宏遍历异构参数包，在编译期检查格式串和参数。你也能用[同一套工具](docs/language/macros.md)实现自己的格式协议和诊断。
 
 [设计原则与取舍](docs/design.md) · [标准库指南](docs/language/stdlib.md) · [构建流程与缓存](docs/compiler/build_pipeline.md)

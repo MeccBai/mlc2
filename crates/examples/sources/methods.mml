@@ -11,7 +11,7 @@ doc {
 }
 unit Counter {
     value: i32;
-};
+}
 
 impl Counter {
     func new(value: i32) -> Counter {

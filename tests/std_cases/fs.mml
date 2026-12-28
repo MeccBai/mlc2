@@ -1,10 +1,10 @@
-// Run from an empty working directory with the std 0.5.6 packages prepared.
+// Run from an empty working directory with the std 0.6.0 packages prepared.
 import std::fs;
 import std::base;
 import std::collection::vec;
 import std::utils;
 
-using _ = {std::utils::Result, std::fs::Error};
+using _ = {std::utils::Result, std::fs::Error}
 
 #[os(windows,linux)]#
 func check_entries(path:str) -> Result<bool,Error> {

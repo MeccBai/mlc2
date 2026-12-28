@@ -28,11 +28,11 @@ valid_case!(
 );
 valid_case!(
     generic_unit_initializer,
-    "unit Box<T> { pub value:T; }; func main() { var boxed = Box<i32>{1}; var value = boxed.value; }"
+    "unit Box<T> { pub value:T; } func main() { var boxed = Box<i32>{1}; var value = boxed.value; }"
 );
 valid_case!(
     generic_unit_reference_member,
-    "unit Box<T> { pub value:$T; }; func main() { var x = 1; var boxed = Box<i32>{@x}; var value = $boxed.value; }"
+    "unit Box<T> { pub value:$T; } func main() { var x = 1; var boxed = Box<i32>{@x}; var value = $boxed.value; }"
 );
 valid_case!(
     generic_signature_and_body_have_distinct_owners,
@@ -77,7 +77,7 @@ semantic_case!(
 );
 semantic_case!(
     generic_unit_argument_count,
-    "unit Box<T> { value:T; }; func main() { var boxed = Box<i32,bool>{1}; }"
+    "unit Box<T> { value:T; } func main() { var boxed = Box<i32,bool>{1}; }"
 );
 semantic_case!(
     generic_type_is_not_a_value,

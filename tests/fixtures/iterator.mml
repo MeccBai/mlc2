@@ -1,5 +1,5 @@
 
-unit TestRange { pub current: i32; pub end: i32; };
+unit TestRange { pub current: i32; pub end: i32; }
 func test_range(start: i32, end: i32) -> TestRange {
     return TestRange{start, end};
 }

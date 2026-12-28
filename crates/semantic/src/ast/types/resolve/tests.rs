@@ -246,7 +246,7 @@ fn qualified_generic_reference_can_be_named_and_instantiated() {
 
 #[test]
 fn function_and_unit_contexts_resolve_reference_members_without_empty_keys() {
-    let source = "unit Box<T,U> { first:$T; second:$mut U; nested:$$T; }; func<T> identity(value:$T) -> $T { return value; } func main() { var x = 1; var p = identity<i32>(@x); }";
+    let source = "unit Box<T,U> { first:$T; second:$mut U; nested:$$T; } func<T> identity(value:$T) -> $T { return value; } func main() { var x = 1; var p = identity<i32>(@x); }";
     let tokens = crate::lexer::tokenize(source).unwrap();
     let (module, errors) = crate::parser::parse(&tokens.tokens, source.len());
     assert!(errors.is_empty(), "{errors:?}");

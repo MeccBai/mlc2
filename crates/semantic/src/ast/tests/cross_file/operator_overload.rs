@@ -7,7 +7,7 @@ fn an_overload_is_exported_with_its_unit() {
         4,
         "points",
         r#"
-export unit Point { pub x:i32; };
+export unit Point { pub x:i32; }
 impl Point {
     #[operator(Add)]#
     pub func add($self, other:$Point)->Point { return Point{self->x + other->x}; }
@@ -32,7 +32,7 @@ impl Point {
 #[test]
 fn extension_modules_cannot_add_an_overload_to_a_foreign_unit() {
     let mut package = PackageSymbolTable::new();
-    let mut points = ast(4, "points", "export unit Point { pub x:i32; };");
+    let mut points = ast(4, "points", "export unit Point { pub x:i32; }");
     publish(&mut package, &mut points);
     analyze(&mut package, &mut points);
 

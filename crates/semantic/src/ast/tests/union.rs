@@ -36,11 +36,11 @@ fn injects_only_direct_exact_union_candidates() {
 #[test]
 fn generic_union_patterns_use_the_unique_declared_candidate() {
     valid(
-        "unit Box<T>{pub value:T;}; using Item = Box; union V = Box<i32> | bool;
+        "unit Box<T>{pub value:T;} using Item = Box; union V = Box<i32> | bool;
         func main(){var x=V{Box{1}};match(y=@mut x){Item=>{y->value=2;},bool=>{}}}",
     );
     valid(
-        "unit Box<T>{pub value:T;}; union V = Box<i32> | Box<bool>;
+        "unit Box<T>{pub value:T;} union V = Box<i32> | Box<bool>;
         func main(){var x=V{Box<i32>{1}};match(y=@x){Box<i32> =>{},Box<bool> =>{}}}",
     );
 }
@@ -62,7 +62,7 @@ fn short_patterns_preserve_exhaustiveness_and_duplicate_checks() {
         ("bool", "Box<bool> =>{},bool=>{}", "is not a candidate"),
     ] {
         let source = format!(
-            "unit Box<T>{{pub value:T;}};union V = Box<i32> | {other};func main(){{var x=V{{Box<i32>{{1}}}};match(y=@x){{{arms}}}}}"
+            "unit Box<T>{{pub value:T;}}union V = Box<i32> | {other};func main(){{var x=V{{Box<i32>{{1}}}};match(y=@x){{{arms}}}}}"
         );
         let ast = invalid_semantics(&source);
         let errors = ast.config.error_handle().render(&source);
@@ -73,14 +73,14 @@ fn short_patterns_preserve_exhaustiveness_and_duplicate_checks() {
 #[test]
 fn owned_and_borrowed_receivers_have_distinct_contracts() {
     valid(
-        "unit P{pub x:i32;};impl P { pub func read(self)->i32{return self.x;} }func main(){val p=P{3};var n=p.read();}",
+        "unit P{pub x:i32;}impl P { pub func read(self)->i32{return self.x;} }func main(){val p=P{3};var n=p.read();}",
     );
-    invalid_semantics("unit P{pub x:i32;};impl P { pub func bad(self){self.x=1;} }");
+    invalid_semantics("unit P{pub x:i32;}impl P { pub func bad(self){self.x=1;} }");
     invalid_semantics(
-        "unit P{};impl P { pub func take(self){} }func main(){var p=P{};var r=@p;r->take();}",
+        "unit P{}impl P { pub func take(self){} }func main(){var p=P{};var r=@p;r->take();}",
     );
     invalid_semantics(
-        "unit P{};impl P { pub func read(self)->i32{return 1;} }func<T> use_it(x:$T)->i32{return x->read();}func main(){val p=P{};use_it(@p);}",
+        "unit P{}impl P { pub func read(self)->i32{return 1;} }func<T> use_it(x:$T)->i32{return x->read();}func main(){val p=P{};use_it(@p);}",
     );
     valid("union V = i32 | f64;func main(){var x=V{1};match(y=x){i32=>{var z=y+1;},f64=>{}}}");
 }
@@ -89,11 +89,11 @@ fn owned_and_borrowed_receivers_have_distinct_contracts() {
 fn unions_construct_match_and_specialize() {
     for source in [
         "union Number = i32 | f64; func main()->i32{var x=Number{1};match(y=@mut x){i32=>{$y=2;},f64=>{}}return 0;}",
-        "unit Success<T>{pub value:T;};unit Failed<E>{pub error:E;};union<T,E> Result = Success<T> | Failed<E>;func main(){var x=Result<i32,i32>{Success<i32>{1}};match(y=@x){Success<i32> =>{var n=y->value;},Failed<i32> =>{var n=y->error;}}}",
+        "unit Success<T>{pub value:T;}unit Failed<E>{pub error:E;}union<T,E> Result = Success<T> | Failed<E>;func main(){var x=Result<i32,i32>{Success<i32>{1}};match(y=@x){Success<i32> =>{var n=y->value;},Failed<i32> =>{var n=y->error;}}}",
         "union Value = i32 | f64;impl Value { pub func inspect($self)->i32{match(y=self){i32=>{return $y;},f64=>{return 0;}}} }func main()->i32{var x=Value{1};return x.inspect();}",
         "union V = i32 | f64;func main(){var x=V{1};val r=@mut x;match(y=r){i32=>{$y=2;},f64=>{}}}",
         "union V = i32 | f64;func main(){var x=V{1};val r=@x;match(y=(r)){i32=>{var n=$y;},f64=>{}}}",
-        "union V = i32 | f64;unit Holder{pub reference:$mut V;};func identity(r:$mut V)->$mut V{return r;}func main(){var x=V{1};var holder=Holder{@mut x};match(y=holder.reference){i32=>{$y=2;},f64=>{}}match(y=identity(@mut x)){i32=>{$y=3;},f64=>{}}}",
+        "union V = i32 | f64;unit Holder{pub reference:$mut V;}func identity(r:$mut V)->$mut V{return r;}func main(){var x=V{1};var holder=Holder{@mut x};match(y=holder.reference){i32=>{$y=2;},f64=>{}}match(y=identity(@mut x)){i32=>{$y=3;},f64=>{}}}",
     ] {
         valid(source);
     }

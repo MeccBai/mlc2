@@ -34,8 +34,8 @@ fn atomic_method_names_do_not_override_user_implementations() {
     fs::write(
         dir.path().join("std/atomic.mml"),
         r#"
-        export enum Order { Relaxed };
-        #[atomic]# export unit<T> AtomicNumeric { value:T; };
+        export enum Order { Relaxed }
+        #[atomic]# export unit<T> AtomicNumeric { value:T; }
         impl AtomicNumeric<T> {
             api func new(v:T)->AtomicNumeric<T>{return AtomicNumeric<T>{v};}
             api func load($self,order:Order)->T{return cast<T>(42);}
@@ -68,8 +68,8 @@ fn atomic_method_names_do_not_override_user_implementations() {
 fn user_methods_specialize_on_constant_arguments() {
     check(
         r#"
-        enum Mode { First, Second };
-        unit Example {};
+        enum Mode { First, Second }
+        unit Example {}
         impl Example {
             pub func<const mode:Mode> pick($self)->i32 {
                 if (mode.value()==Mode::First.value()) {return 7;}
@@ -92,7 +92,7 @@ fn atomic_intrinsics_work_without_the_wrapper() {
         r#"
         import std::atomic::intrinsics;
         using Order = std::atomic::intrinsics::Order;
-        #[atomic]# unit Counter { value: i32; };
+        #[atomic]# unit Counter { value: i32; }
         impl Counter {
             pub func new() -> Counter { return Counter{1}; }
         }
@@ -208,7 +208,7 @@ func main()->i32{
 fn contract_is_independent_of_thread_names() {
     let src = r#"
 #[async]#
-unit Job{pub id:i32;};
+unit Job{pub id:i32;}
 impl Job {
     #[unlock]#
     pub func finish($mut self){}
@@ -242,15 +242,15 @@ func main()->i32{var a=0;var j=begin(@mut a);j.finish();a=2;return a-2;}
 #[test]
 fn atomic_members_follow_ordinary_visibility_and_access_rules() {
     check(
-        "#[atomic]# unit Secret{n:i32;};func read(x:$Secret)->i32{return x->n;}func main(){}",
+        "#[atomic]# unit Secret{n:i32;}func read(x:$Secret)->i32{return x->n;}func main(){}",
         Some("Invalid member access"),
     );
     check(
         r#"
-        #[atomic]# unit Empty {};
+        #[atomic]# unit Empty {}
         #[atomic]# union Choice = i32 | str;
-        #[atomic]# unit<const N:u64> Buffer { pub data:[i32:N]; };
-        #[atomic]# unit<T> Pair { pub label:T; value:i32; };
+        #[atomic]# unit<const N:u64> Buffer { pub data:[i32:N]; }
+        #[atomic]# unit<T> Pair { pub label:T; value:i32; }
         impl Pair<T> {
             pub func set($mut self, n:i32) { self->value=n; }
             pub func read($self)->i32 { return self->value; }
@@ -274,7 +274,7 @@ fn atomic_storage_is_checked_only_by_integer_intrinsics() {
     check(
         r#"
         import std::atomic;
-        #[atomic]# unit Counter { pub n:i32; pub other:i32; };
+        #[atomic]# unit Counter { pub n:i32; pub other:i32; }
         func main()->i32 {
             var x=Counter{4,7};
             x.n=5;
@@ -285,7 +285,7 @@ fn atomic_storage_is_checked_only_by_integer_intrinsics() {
     "#,
         None,
     );
-    for declaration in ["unit X {};", "unit X {pub n:f32;};", "union X = i32 | str;"] {
+    for declaration in ["unit X {}", "unit X {pub n:f32;}", "union X = i32 | str;"] {
         check(
             &format!(
                 "import std::atomic; #[atomic]# {declaration} func read(x:$X){{std::atomic::load(x,std::atomic::Order::Acquire);}} func main(){{}}"
@@ -473,7 +473,7 @@ fn async_transfer_checks_arguments_and_result_without_thread_builtins() {
 resource Local:i32 { null=-1; no_send=true; deconstruct=close(self); }
 func close(id:i32) {}
 #[async]#
-unit Job { pub id:i32; };
+unit Job { pub id:i32; }
 impl Job {
     #[unlock]#
     pub func finish($mut self){}
@@ -486,7 +486,7 @@ impl Job {
          func main(){var x:res<Local> =1;var j=function_call(function_get(begin),x);j.finish();}",
         "impl Job { pub func begin(x:res<Local>)->Job{return Job{1};} }
          func main(){var x:res<Local> =1;var j=Job::begin(x);j.finish();}",
-        "#[async]# unit Task { pub x:res<Local>; };
+        "#[async]# unit Task { pub x:res<Local>; }
          impl Task {
              #[unlock]# pub func finish($mut self){}
          }
@@ -513,7 +513,7 @@ resource Handle:i32 {{
     deconstruct=close(self);
 }}
 func close(id:i32) {{}}
-unit Packet {{ pub handle:res<Handle>; }};
+unit Packet {{ pub handle:res<Handle>; }}
 func work(input:Packet)->i32 {{return 0;}}
 func main()->i32 {{
     var handle:res<Handle> = 1;
@@ -631,7 +631,7 @@ fn deref_and_arrow_follow_guard_access() {
     check(
         r#"
 import std;
-unit Point { pub x:i32; };
+unit Point { pub x:i32; }
 impl Point {
     pub func bump($mut self) { self->x += 1; }
     pub func read($self)->i32 { return self->x; }

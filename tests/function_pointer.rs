@@ -38,10 +38,10 @@ func other(a:i32,b:i32)->i32 { return a+b; }
 func apply(f:func(i32,i32)->i32)->i32 { return function_call(f,4,7); }
 func make()->func(i32,i32)->i32 { return function_get(max); }
 func<T> apply_typed(f:func(T)->T,x:T)->T { return function_call(f,x); }
-unit TypedHolder<T> {pub callback:func(T)->T;};
+unit TypedHolder<T> {pub callback:func(T)->T;}
 global val global_ptr=function_get(max);
-unit Holder<F> { pub callback:F; };
-generic Callable(F) = interface F { #[operator(Call)]# func invoke($self,a:i32,b:i32)->i32; };
+unit Holder<F> { pub callback:F; }
+generic Callable(F) = interface F { #[operator(Call)]# func invoke($self,a:i32,b:i32)->i32; }
 func<F:Callable> invoke(f:F)->i32 { return f(4,7); }
 unit Counter {pub count:i32;}
 impl Counter {

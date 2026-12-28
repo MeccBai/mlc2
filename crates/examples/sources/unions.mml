@@ -7,11 +7,11 @@ using _ = std::println;
 
 unit<T> Success {
     pub value: T;
-};
+}
 
 unit Failed {
     pub code: i32;
-};
+}
 
 union<T> Result = Success<T> | Failed;
 
