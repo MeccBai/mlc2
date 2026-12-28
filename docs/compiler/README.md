@@ -10,6 +10,7 @@
 
 ## 实现文档
 
+- [编译并行化的工程演进](parallelism-history.md)
 - [CGU 提前生成与并发预算实验（已回退）](cgu-experiments.md)
 - [GSIR 标准库定义期检查审计](gsir-audit.md)
 

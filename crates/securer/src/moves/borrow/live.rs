@@ -161,8 +161,10 @@ impl Trace {
                     }
                 }
             }
-            for edge in &node.prev {
-                let mut reaching = live.clone();
+            let Some((last, rest)) = node.prev.split_last() else {
+                continue;
+            };
+            let mut propagate = |edge: &Edge, mut reaching: Demand| {
                 if let Some(mask) = &edge.possible {
                     if let Some(condition) = edge.back {
                         self.generations.previous(condition, &mut reaching, mask);
@@ -175,9 +177,19 @@ impl Trace {
                     reaching.unseen(seen);
                 }
                 if !reaching.direct.is_empty() || !reaching.held.0.is_empty() {
-                    pending.entry(edge.from).or_default().merge(reaching);
+                    use std::collections::btree_map::Entry;
+                    match pending.entry(edge.from) {
+                        Entry::Vacant(slot) => {
+                            slot.insert(reaching);
+                        }
+                        Entry::Occupied(mut slot) => slot.get_mut().merge(reaching),
+                    }
                 }
+            };
+            for edge in rest {
+                propagate(edge, live.clone());
             }
+            propagate(last, live);
         }
         Ok(())
     }

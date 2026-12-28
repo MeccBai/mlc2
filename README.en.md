@@ -2,27 +2,60 @@
 
 [中文](README.md) | **English**
 
-[Embedded guide (Chinese)](docs/language/embedded.md) · [Minimal Cortex-M project](docs/language/embedded/)
+**Our goal is to build a systems programming language with no obvious weak spots.**
 
-MLC is a statically typed language for native and embedded development. The compiler emits LLVM IR and generates object files for the target platform. The project tool resolves dependencies, builds incrementally, and links the result.
+When you write systems software, you care about who owns memory, when resources are released, how fast the program runs, and how long you wait after changing one line. MLC aims to address all four with the same language features, from desktop applications to bare-metal firmware.
 
-## Design principles
+[Getting started](docs/language/getting-started.md) · [Language guide](docs/language/README.md) · [Embedded development](docs/language/embedded.md) · [Compiler internals](docs/compiler/README.md) (guides in Chinese)
 
-1. **The standard library follows the same rules as user code.** A small set of compiler capabilities is exposed through explicit built-in symbols. The standard library implements formatting and reflection-based derivation with ordinary macros available to user code.
-2. **Compose more behavior from a small set of orthogonal primitives.** Each mechanism has a distinct purpose. Pipelines lower to function calls, generic constraints compose, and type-bound macros use the shared macro system to generate interface implementations.
-3. **Make semantics explicit and keep the mechanisms small.** Source code expresses visibility, mutable borrowing, and ownership transfer. The compiler handles type inference, generic instantiation, and automatic destruction.
-4. **Check what is known at compile time.** Format macros validate the pattern and argument count at the call site.
-5. **Keep runtime requirements explicit.** The language core supports targets without an operating system or a default heap. Libraries that allocate or use system services depend on the target providing those facilities.
+## Safety has more than one answer
 
-A formatting macro inspects an argument pack, a stateful callback stores explicit captures in a tuple, and a lazy adapter implements `next()` over another source. Users can combine these same primitives in their own modules.
+MLC uses a [Polonius-like borrow checker](docs/compiler/borrowing.md). It tracks possible reference origins forward through control flow, then works backward from each use to determine which borrows are still live. Once a borrow is no longer needed, you can access the original value again in the same scope.
 
-[Design decisions](docs/design.md) · [Standard library guide](docs/language/stdlib.md)
+You don’t have to name lifetimes. When a function accepts several references, the compiler assumes a returned reference could come from any of them. You can specify a more precise [origin contract](docs/language/language.md#返回引用的槽位契约) in the signature.
 
-## How the design shapes the language
+## Native performance and fast builds
 
-- **Types and resources** use postfix annotations and local inference. A `unit` is a named aggregate, and a `union` is a tagged choice among a finite set of types. A `res` owns its resource. Moves and scope exit determine when cleanup runs, so the source shows who owns a resource and when it is released.
-- **Visibility and construction** have separate rules. `pub` controls access from outside a type, `export` controls access across modules, and `api` combines both. A Unit with private fields can only be constructed directly inside its own interfaces. Constructor methods can establish its invariants.
-- **Compile-time mechanisms** use constraints, monomorphization, macro expansion, and constant evaluation to resolve work that can be determined statically. Explicit ABI declarations and `.sym` files define the boundary with C.
-- **Compiler stages** keep semantic checks in the frontend. Typed ELIR records evaluation order, storage locations, and resource operations for LLVM IR generation. The build tool, formatter, and editor tooling consume the stages they need.
+MLC compiles to native code through LLVM, with no VM or GC. Resources follow ownership and are released automatically at scope exit. One command, `mlc`, handles project creation, dependency management, building, running, and formatting.
 
-[Language and tooling](docs/language/README.md) · [Compiler implementation](docs/compiler/README.md)
+In a full build of **500 modules across 10 dependency layers**, both MLC modes finished ahead of rustc and Clang + Ninja.
+
+| Toolchain | Full build | Timestamp touch | Partial rebuild |
+| --- | ---: | ---: | ---: |
+| MLC instant | **658.6 ms** | — | — |
+| MLC normal | **1,056.6 ms** | **332.4 ms** | **523.2 ms** |
+| rustc Stable | 1,458.8 ms | — | — |
+| rustc Nightly | 1,297.5 ms | — | — |
+| Cargo + Stable | 2,338.1 ms | 1,722.0 ms | 1,463.9 ms |
+| Cargo + Nightly | 2,191.4 ms | 1,529.1 ms | 1,558.8 ms |
+| Clang + Ninja | 17,240.6 ms | 582.6 ms | 591.8 ms |
+
+`instant` skips the incremental cache for one-off builds. `normal` keeps the cache and uses interface and generic dependencies to decide what to rebuild. These timings cover one build workload. The toolchains perform different amounts of work, and the table makes no claim about runtime performance. A dash indicates an unmeasured case.
+
+## The standard library plays by the same rules
+
+MLC follows a simple design principle. **No identifier gets compiler privileges because of its name or the module it belongs to.** Compiler primitives have explicit built-in entry points. Your code can use the same primitives as the standard library.
+
+For example, the compiler can tell you which fields a type has. Library code decides how to traverse them, which ones to display, and what to print. You can follow a standard library call all the way to its implementation.
+
+## Metaprogramming and generics powerful enough to build the library
+
+```mml
+import std;
+
+func main() -> i32 {
+    val plus_two = std::lambda(
+        (a: i32, b: i32) -> i32 { return a + b; },
+        std::tuple!(2)
+    );
+    std::println!("2 + 40 = {}", plus_two(40));
+    return 0;
+}
+```
+
+Two examples are worth reading in the standard library source.
+
+- [`std::lambda`](packages/std/0.5.6/source/std/utils.mml) uses generics and a tuple to store a function and its bound arguments. Calling `plus_two(40)` passes the stored `2` and the supplied `40` to the original function.
+- [`std::format!`](packages/std/0.5.6/source/std/fmt.mml) uses macros to traverse a heterogeneous argument pack and check the format string against its arguments at compile time. The [same tools](docs/language/macros.md) let you build your own formatting protocols and diagnostics.
+
+[Design decisions](docs/design.md) · [Standard library guide](docs/language/stdlib.md) · [Build pipeline and caching](docs/compiler/build_pipeline.md)
