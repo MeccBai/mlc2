@@ -1,24 +1,32 @@
-import std::meta;
 import std::fmt;
+import std::meta;
 import std::base;
 export import std::reflect::items;
-export using _ = {std::reflect::items::ItemIter, std::reflect::items::format_items, std::reflect::items::dump_items}
+
+
+export using _ = {
+    std::reflect::items::ItemIter,
+    std::reflect::items::format_items,
+    std::reflect::items::dump_items
+}
 
 doc {
     summary: "Print an enum as its type and underlying value.",
 }
 export macro<T> func dump_enum!($self) {
     const name = std::meta::type_name<T>();
-    std::fmt::print!("{}({})", name, ($self).value());
+    std::fmt::print!("{}({})", name,($self).value());
 }
+
 
 doc {
     summary: "Format an enum as its type and underlying value.",
 }
 export macro<T> func format_enum!($self) -> std::base::String {
     const name = std::meta::type_name<T>();
-    return std::fmt::format!("{}({})", name, ($self).value());
+    return std::fmt::format!("{}({})", name,($self).value());
 }
+
 
 doc {
     summary: "Generate an interface that prints the type name and each member using Display.",
@@ -27,22 +35,20 @@ doc {
 }
 export macro<T> func dump!($self) {
     const name = std::meta::type_name<T>();
-
-    std::fmt::print!("{}:{{ ",name);
-
+    std::fmt::print!("{}:{{ ", name);
     static for member in std::meta::members_of<T>() {
-        {
-            member.type,std::fmt::Display
-        } | std::meta::require_ref_check | std::meta::assert;
-
-        std::fmt::print!("{}:{} ",
+        {member.type, std::fmt::Display}
+            | std::meta::require_ref_check
+            | std::meta::assert;
+        std::fmt::print!(
+            "{}:{} ",
             std::meta::str(member.name),
             std::meta::auto_call(member, format)
         );
     }
-
     std::fmt::print!("}}");
 }
+
 
 doc {
     summary: "Generate an interface that formats the type name and each member using Display.",
@@ -53,22 +59,18 @@ doc {
 export macro<T> func format!($self) -> std::base::String {
     var format_str = std::base::String::new();
     const name = std::meta::type_name<T>();
-
-    format_str.concat(std::fmt::format!("{}:{{ ",name));
-
+    format_str
+        .concat(std::fmt::format!("{}:{{ ", name));
     static for member in std::meta::members_of<T>() {
-
-        {
-            member.type,std::fmt::Display
-        } | std::meta::require_ref_check | std::meta::assert;
-
-        format_str.concat(std::fmt::format!("{}:{} ",
+        {member.type, std::fmt::Display}
+            | std::meta::require_ref_check
+            | std::meta::assert;
+        format_str.concat(std::fmt::format!(
+            "{}:{} ",
             std::meta::str(member.name),
             std::meta::auto_call(member, format)
         ));
     }
-
     format_str.concat(std::fmt::format!("}}"));
-
     return format_str;
 }

@@ -463,15 +463,7 @@ pub(super) fn finish(
     }
     let constant = pointer.is_none() && symbol.constant;
     let generated_diagnostic = context.is_some_and(|c| c.diagnostic_call() == Some(span))
-        // Captured types can contain qualified names inside the instance arguments.
-        && symbol
-            .name
-            .split('<')
-            .next()
-            .unwrap()
-            .rsplit("::")
-            .next()
-            .is_some_and(|n| n.starts_with("__mlc_macro_diagnostic_"));
+        && mlc_syntax::language::is_macro_diagnostic(&symbol.name);
     if constant && !generated_diagnostic && (parent_is_const || index.file_id() == config.file_id())
     {
         let reason = if parent_is_const {

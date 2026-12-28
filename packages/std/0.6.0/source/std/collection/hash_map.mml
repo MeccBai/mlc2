@@ -1,10 +1,11 @@
-import std::base;
-import std::fmt::display;
-import std::builtin;
 import std::mem;
+import std::base;
 import std::meta;
 import std::utils;
+import std::builtin;
+import std::fmt::display;
 import std::collection::iter;
+
 
 doc {
     summary: "Equal keys must return the same hash. Distinct keys may collide.",
@@ -19,11 +20,13 @@ impl i8 {
     }
 }
 
+
 impl i16 {
     api func hash($self) -> u64 {
         return cast<u64>($self);
     }
 }
+
 
 impl i32 {
     api func hash($self) -> u64 {
@@ -31,11 +34,13 @@ impl i32 {
     }
 }
 
+
 impl i64 {
     api func hash($self) -> u64 {
         return cast<u64>($self);
     }
 }
+
 
 impl u8 {
     api func hash($self) -> u64 {
@@ -43,11 +48,13 @@ impl u8 {
     }
 }
 
+
 impl u16 {
     api func hash($self) -> u64 {
         return cast<u64>($self);
     }
 }
+
 
 impl u32 {
     api func hash($self) -> u64 {
@@ -55,19 +62,21 @@ impl u32 {
     }
 }
 
+
 impl u64 {
     api func hash($self) -> u64 {
         return $self;
     }
 }
 
+
 impl std::base::String {
     api func hash($self) -> u64 {
-        val text = self->view();
-        var result:u64 = 0;
-        var i:u64 = 0;
+        val text = self -> view();
+        var result: u64 = 0;
+        var i: u64 = 0;
         while i < str::len(text) {
-            val byte:u64 = str::at(text, i);
+            val byte: u64 = str::at(text, i);
             result = result * 131 + byte;
             i = i + 1;
         }
@@ -75,150 +84,176 @@ impl std::base::String {
     }
 }
 
+
 doc {
     summary: "One key and value for a map literal.",
 }
-export unit<K:Hashable,V> Pair {
+export unit<K: Hashable, V> Pair {
     pub key: K;
     pub value: V;
 }
 
-impl Pair<K,V> {
-    api func<K:std::fmt::display::Display,V:std::fmt::display::Display> format($self) -> std::base::String {
-        var result = self->key.format();
+impl Pair<K, V> {
+    api func<
+        K: std::fmt::display::Display,
+        V: std::fmt::display::Display
+    > format($self) -> std::base::String {
+        var result = self -> key.format();
         result.append(": ");
-        result.concat(self->value.format());
+        result.concat(self -> value.format());
         return result;
     }
 }
 
+
 doc {
     summary: "An owning map that keeps one value per distinct key.",
 }
-export unit<K:Hashable,V> HashMap : std::meta::Unsafe {
-    entries: res $mut Pair<K,V>;
+export unit<K: Hashable, V> HashMap: std::meta::Unsafe {
+    entries: res $mut Pair<K, V>;
     // Zero denotes an empty bucket. Other slots store the entry index plus one.
     slots: res $mut u64;
     length: u64;
     capacity: u64;
 }
 
-impl HashMap<K,V> {
-    export func new() -> HashMap<K,V> {
+impl HashMap<K, V> {
+    export func new() -> HashMap<K, V> {
         return HashMap::new_with_cap(4);
     }
 
-    export func<I:std::collection::iter::Lazy<std::meta::Tuple<K,V>>> from_iter(var source: 'I) -> 'HashMap<K,V> {
-        var result = HashMap<K,V>::new();
+
+    export func<
+        I: std::collection::iter::Lazy<std::meta::Tuple<K, V>>
+    > from_iter(var source: 'I) -> 'HashMap<K, V> {
+        var result = HashMap<K, V>::new();
         while true {
             match item = source.next() {
-                std::meta::Tuple<K,V> => { result.insert(item._0, item._1); },
+                std::meta::Tuple<K, V> => { result.insert(item._0, item._1); },
                 std::utils::None => { break; }
             }
         }
         return result;
     }
 
-    export func new_with_cap(capacity:u64) -> HashMap<K,V> {
-        var count:u64 = 8;
+
+    export func new_with_cap(capacity: u64) -> HashMap<K, V> {
+        var count: u64 = 8;
         while count / 2 < capacity {
-            if count > u64::max() / 2 { std::builtin::abort(); }
+            if count > u64::max() / 2 {
+                std::builtin::abort();
+            }
             count *= 2;
         }
-        var entries:res = std::mem::null_alloc<Pair<K,V>>(count / 2);
-        var slots:res = std::mem::null_alloc<u64>(count);
-        return HashMap{entries, slots, 0, count};
+        var entries: res = std::mem::null_alloc<Pair<K, V>>(count / 2);
+        var slots: res = std::mem::null_alloc<u64>(count);
+        return HashMap {entries, slots, 0, count};
     }
+
 
     api func len($self) -> u64 {
-        return self->length;
+        return self -> length;
     }
 }
 
-func<K:Hashable> bucket(key:$K, capacity:u64) -> u64 {
-    return key->hash() % capacity;
+
+func<K: Hashable> bucket(key: $K, capacity: u64) -> u64 {
+    return key -> hash() % capacity;
 }
 
-func<K:Hashable> same_key(left:$K, right:$K) -> bool {
+
+func<K: Hashable> same_key(left: $K, right: $K) -> bool {
     return $left == $right;
 }
 
-impl HashMap<K,V> {
-    func slot($self, key:$K) -> u64 {
-        var i = bucket(key, self->capacity);
-        while self->slots[i] != 0 {
-            if same_key(@self->entries[self->slots[i] - 1].key, key) { return i; }
-            i = (i + 1) % self->capacity;
+
+impl HashMap<K, V> {
+    func slot($self, key: $K) -> u64 {
+        var i = bucket(key, self -> capacity);
+        while self -> slots[i] != 0 {
+            if same_key(@self -> entries[self -> slots[i] - 1].key, key) {
+                return i;
+            }
+            i =(i + 1) % self -> capacity;
         }
         return i;
     }
 
+
     doc {
         summary: "Insert a new key or replace the value of an equal key.",
     }
-    api func insert($mut self*, key:K', value:V') {
-        var index = self->slot(@key);
-        if self->slots[index] != 0 {
-            self->entries[self->slots[index] - 1].value = value;
+    api func insert($mut self*, key: K', value: V') {
+        var index = self -> slot(@key);
+        if self -> slots[index] != 0 {
+            self -> entries[self -> slots[index] - 1].value = value;
             return;
         }
-        if self->length >= self->capacity / 2 {
-            if self->capacity > u64::max() / 2 { std::builtin::abort(); }
-            val count = self->capacity * 2;
-            var entries:res = std::mem::null_alloc<Pair<K,V>>(count / 2);
-            var slots:res = std::mem::null_alloc<u64>(count);
-            var i:u64 = 0;
-            while i < self->length {
-                entries[i] = self->entries[i];
+        if self -> length >= self -> capacity / 2 {
+            if self -> capacity > u64::max() / 2 {
+                std::builtin::abort();
+            }
+            val count = self -> capacity * 2;
+            var entries: res = std::mem::null_alloc<Pair<K, V>>(count / 2);
+            var slots: res = std::mem::null_alloc<u64>(count);
+            var i: u64 = 0;
+            while i < self -> length {
+                entries[i] = self -> entries[i];
                 i = i + 1;
             }
             i = 0;
-            while i < self->length {
+            while i < self -> length {
                 var dest = bucket(@entries[i].key, count);
                 while slots[dest] != 0 {
-                    dest = (dest + 1) % count;
+                    dest =(dest + 1) % count;
                 }
                 slots[dest] = i + 1;
                 i = i + 1;
             }
-            self->entries = entries;
-            self->slots = slots;
-            self->capacity = count;
-            index = self->slot(@key);
+            self -> entries = entries;
+            self -> slots = slots;
+            self -> capacity = count;
+            index = self -> slot(@key);
         }
-        self->entries[self->length] = Pair{key,value};
-        self->length += 1;
-        self->slots[index] = self->length;
+        self -> entries[self -> length] = Pair {key, value};
+        self -> length += 1;
+        self -> slots[index] = self -> length;
     }
 
-    api func contains_key($self, key:K) -> bool {
-        return self->slots[self->slot(@key)] != 0;
+
+    api func contains_key($self, key: K) -> bool {
+        return self -> slots[self -> slot(@key)] != 0;
     }
 
-    api func get('$self, key:K) -> 'std::utils::Option<$V> {
-        val i = self->slot(@key);
-        return if self->slots[i] != 0 {
-            @self->entries[self->slots[i] - 1].value
+
+    api func get('$self, key: K) -> 'std::utils::Option<$V> {
+        val i = self -> slot(@key);
+        return if self -> slots[i] != 0 {
+            @self -> entries[self -> slots[i] - 1].value
         } else {
-            std::utils::None{}
+            std::utils::None {}
         };
     }
 
-    api func get_mut('$mut self, key:K) -> 'std::utils::Option<$mut V> {
-        val i = self->slot(@key);
-        return if self->slots[i] != 0 {
-            @mut self->entries[self->slots[i] - 1].value
+
+    api func get_mut('$mut self, key: K)
+        -> 'std::utils::Option<$mut V> {
+        val i = self -> slot(@key);
+        return if self -> slots[i] != 0 {
+            @mut self -> entries[self -> slots[i] - 1].value
         } else {
-            std::utils::None{}
+            std::utils::None {}
         };
     }
 }
+
 
 doc {
     summary: "Build a map from pairs in order. The last value for each key wins.",
 }
-export macro func<K:Hashable,V> hash_map!(pairs:std::meta::Pack<Pair<K,V>>) -> HashMap<K,V> {
-    var result = HashMap<K,V>::new_with_cap(pairs.count);
+export macro func<K: Hashable, V> hash_map!(pairs: std::meta::Pack<Pair<K, V>>)
+    -> HashMap<K, V> {
+    var result = HashMap<K, V>::new_with_cap(pairs.count);
     static for item in pairs {
         var pair = item;
         result.insert(pair.key, pair.value);
@@ -226,167 +261,222 @@ export macro func<K:Hashable,V> hash_map!(pairs:std::meta::Pack<Pair<K,V>>) -> H
     return result;
 }
 
-impl HashMap<K,V> {
-    api func remove($mut self, key:K) -> std::utils::Option<V> {
-        var hole = self->slot(@key);
-        if self->slots[hole] == 0 {
-            return std::utils::None{};
+
+impl HashMap<K, V> {
+    api func remove($mut self, key: K)
+        -> std::utils::Option<V> {
+        var hole = self -> slot(@key);
+        if self -> slots[hole] == 0 {
+            return std::utils::None {};
         }
-        val index = self->slots[hole] - 1;
-
-        self->slots[hole] = 0;
-
+        val index = self -> slots[hole] - 1;
+        self -> slots[hole] = 0;
         // Reinsert the rest of the probe cluster so searches cannot stop at the hole.
-        var cursor = (hole + 1) % self->capacity;
-        while self->slots[cursor] != 0 {
-            val entry = self->slots[cursor];
-            self->slots[cursor] = 0;
-            hole = bucket(@self->entries[entry - 1].key, self->capacity);
-            while self->slots[hole] != 0 {
-                hole = (hole + 1) % self->capacity;
+        var cursor =(hole + 1) % self -> capacity;
+        while self -> slots[cursor] != 0 {
+            val entry = self -> slots[cursor];
+            self -> slots[cursor] = 0;
+            hole = bucket(@self -> entries[entry - 1].key, self -> capacity);
+            while self -> slots[hole] != 0 {
+                hole =(hole + 1) % self -> capacity;
             }
-            self->slots[hole] = entry;
-            cursor = (cursor + 1) % self->capacity;
+            self -> slots[hole] = entry;
+            cursor =(cursor + 1) % self -> capacity;
         }
-
-        var removed = take_entry(@mut self->entries[index]);
-        self->length -= 1;
-        if index != self->length {
-            var last = bucket(@self->entries[self->length].key, self->capacity);
-            while self->slots[last] != self->length + 1 {
-                last = (last + 1) % self->capacity;
+        var removed = take_entry(@mut self -> entries[index]);
+        self -> length -= 1;
+        if index != self -> length {
+            var last = bucket(@self -> entries[self -> length].key, self -> capacity);
+            while self -> slots[last] != self -> length + 1 {
+                last =(last + 1) % self -> capacity;
             }
-            self->entries[index] = take_entry(@mut self->entries[self->length]);
-            self->slots[last] = index + 1;
+            self -> entries[index] = take_entry(@mut self -> entries[self -> length]);
+            self -> slots[last] = index + 1;
         }
         return removed.value;
     }
 }
 
-export unit<K:Hashable,V> HashMapIter {
-    pub using Item = $Pair<K,V>;
-    entries: $Pair<K,V>;
+
+export unit<K: Hashable, V> HashMapIter {
+    pub using Item = $Pair<K, V>;
+    entries: $Pair<K, V>;
     index: u64;
     length: u64;
 }
 
-impl HashMap<K,V> {
-    api func iter('$self) -> 'HashMapIter<K,V> {
-        return HashMapIter<K,V>::new(@self->entries[0], self->length);
+impl HashMap<K, V> {
+    api func iter('$self) -> 'HashMapIter<K, V> {
+        return HashMapIter<K, V>::new(@self -> entries[0], self -> length);
     }
 }
 
-impl HashMapIter<K,V> {
-    api func has_next($self) -> bool { return self->index < self->length; }
+
+impl HashMapIter<K, V> {
+    api func has_next($self) -> bool {
+        return self -> index < self -> length;
+    }
+
 
     api func to_next($mut self) {
-        if self->has_next() { self->index += 1; }
+        if self -> has_next() {
+            self -> index += 1;
+        }
     }
 
-    api func next($mut 'self) -> 'std::utils::Option<$Pair<K,V>> {
-        if !self->has_next() { return std::utils::None{}; }
-        val index = self->index;
-        self->to_next();
-        return @self->entries[index];
+
+    api func next($mut 'self)
+        -> 'std::utils::Option<$Pair<K, V>> {
+        if !self -> has_next() {
+            return std::utils::None {};
+        }
+        val index = self -> index;
+        self -> to_next();
+        return @self -> entries[index];
     }
 
-    api func get_ref($self) -> $Pair<K,V> {
-        if !self->has_next() { std::builtin::abort(); }
-        return @self->entries[self->index];
+
+    api func get_ref($self) -> $Pair<K, V> {
+        if !self -> has_next() {
+            std::builtin::abort();
+        }
+        return @self -> entries[self -> index];
     }
 
-    func new(entries: '$Pair<K,V>, length:u64) -> 'HashMapIter<K,V> {
-        return HashMapIter{entries, 0, length};
+
+    func new(entries: '$Pair<K, V>, length: u64)
+        -> 'HashMapIter<K, V> {
+        return HashMapIter {entries, 0, length};
     }
 }
 
-func<T> take_entry(source:$mut T) -> T {
+
+func<T> take_entry(source: $mut T) -> T {
     return $source;
 }
 
-export unit<K:Hashable,V> HashMapIterVal : std::meta::Unsafe {
-    pub using Item = Pair<K,V>;
-    data: res $mut Pair<K,V>;
+
+export unit<K: Hashable, V> HashMapIterVal: std::meta::Unsafe {
+    pub using Item = Pair<K, V>;
+    data: res $mut Pair<K, V>;
     length: u64;
     index: u64;
     taken: bool;
 }
 
-impl HashMap<K,V> {
-    api func iter_val('self) -> 'HashMapIterVal<K,V> {
-        return HashMapIterVal<K,V>::new(self.entries, self.length);
+impl HashMap<K, V> {
+    api func iter_val('self) -> 'HashMapIterVal<K, V> {
+        return HashMapIterVal<K, V>::new(self.entries, self.length);
     }
 }
 
-impl HashMapIterVal<K,V> {
-    pub func new(data:'res $mut Pair<K,V>, length:u64) -> 'HashMapIterVal<K,V> {
-        return HashMapIterVal<K,V>{data, length, 0, false};
+
+impl HashMapIterVal<K, V> {
+    pub func new(data: 'res $mut Pair<K, V>, length: u64)
+        -> 'HashMapIterVal<K, V> {
+        return HashMapIterVal<K, V> {data, length, 0, false};
     }
+
 
     api func has_next($self) -> bool {
-        return !self->taken && self->index < self->length;
+        return !self -> taken && self -> index < self -> length;
     }
 
-    api func get_value($mut self) -> Pair<K,V> {
-        if !self->has_next() { std::builtin::abort(); }
-        self->taken = true;
-        return take_entry(@mut self->data[self->index]);
+
+    api func get_value($mut self) -> Pair<K, V> {
+        if !self -> has_next() {
+            std::builtin::abort();
+        }
+        self -> taken = true;
+        return take_entry(@mut self -> data[self -> index]);
     }
+
 
     api func to_next($mut self) {
-        if self->index < self->length { self->index += 1; }
-        self->taken = false;
+        if self -> index < self -> length {
+            self -> index += 1;
+        }
+        self -> taken = false;
     }
 
-    api func next($mut 'self) -> 'std::utils::Option<Pair<K,V>> {
-        if self->taken { std::builtin::abort(); }
-        if !self->has_next() { return std::utils::None{}; }
-        val item = self->get_value();
-        self->to_next();
+
+    api func next($mut 'self)
+        -> 'std::utils::Option<Pair<K, V>> {
+        if self -> taken {
+            std::builtin::abort();
+        }
+        if !self -> has_next() {
+            return std::utils::None {};
+        }
+        val item = self -> get_value();
+        self -> to_next();
         return item;
     }
 }
 
-export unit<K:Hashable,V> HashMapIterMut {
-    pub using Item = std::meta::Tuple<$K,$mut V>;
-    entries: $mut Pair<K,V>;
+
+export unit<K: Hashable, V> HashMapIterMut {
+    pub using Item = std::meta::Tuple<$K, $mut V>;
+    entries: $mut Pair<K, V>;
     index: u64;
     length: u64;
     taken: bool;
 }
 
-impl HashMap<K,V> {
-    api func iter_mut('$mut self) -> 'HashMapIterMut<K,V> {
-        return HashMapIterMut<K,V>::new(@mut self->entries[0], self->length);
+impl HashMap<K, V> {
+    api func iter_mut('$mut self) -> 'HashMapIterMut<K, V> {
+        return HashMapIterMut<K, V>::new(@mut self -> entries[0], self -> length);
     }
 }
 
-impl HashMapIterMut<K,V> {
-    pub func new(entries:'$mut Pair<K,V>, length:u64) -> 'HashMapIterMut<K,V> {
-        return HashMapIterMut<K,V>{entries, 0, length, false};
+
+impl HashMapIterMut<K, V> {
+    pub func new(entries: '$mut Pair<K, V>, length: u64)
+        -> 'HashMapIterMut<K, V> {
+        return HashMapIterMut<K, V> {entries, 0, length, false};
     }
+
 
     api func has_next($self) -> bool {
-        return !self->taken && self->index < self->length;
+        return !self -> taken && self -> index < self -> length;
     }
+
 
     api func to_next($mut self) {
-        if self->index < self->length { self->index += 1; }
-        self->taken = false;
+        if self -> index < self -> length {
+            self -> index += 1;
+        }
+        self -> taken = false;
     }
 
-    api func get_value($mut self) -> std::meta::Tuple<$K,$mut V> {
-        if !self->has_next() { std::builtin::abort(); }
-        self->taken = true;
-        val index = self->index;
-        return std::meta::Tuple<$K,$mut V>{@self->entries[index].key, @mut self->entries[index].value};
+
+    api func get_value($mut self)
+        -> std::meta::Tuple<$K, $mut V> {
+        if !self -> has_next() {
+            std::builtin::abort();
+        }
+        self -> taken = true;
+        val index = self -> index;
+        return std::meta::Tuple<$K, $mut V> {
+            @self -> entries[index].key,
+            @mut self -> entries[index].value
+        };
     }
 
-    api func next($mut 'self) -> 'std::utils::Option<std::meta::Tuple<$K,$mut V>> {
-        if self->taken { std::builtin::abort(); }
-        if !self->has_next() { return std::utils::None{}; }
-        val index = self->index;
-        self->to_next();
-        return std::meta::Tuple<$K,$mut V>{@self->entries[index].key, @mut self->entries[index].value};
+
+    api func next($mut 'self)
+        -> 'std::utils::Option<std::meta::Tuple<$K, $mut V>> {
+        if self -> taken {
+            std::builtin::abort();
+        }
+        if !self -> has_next() {
+            return std::utils::None {};
+        }
+        val index = self -> index;
+        self -> to_next();
+        return std::meta::Tuple<$K, $mut V> {
+            @self -> entries[index].key,
+            @mut self -> entries[index].value
+        };
     }
 }

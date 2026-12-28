@@ -6,7 +6,7 @@ import std::builtin;
 doc {
     summary: "An owning, growable string with a trailing NUL and automatic buffer cleanup.",
 }
-export unit String : std::meta::Unsafe {
+export unit String: std::meta::Unsafe {
     data: res $mut i8;
     length: u64;
     capacity: u64;
@@ -167,7 +167,7 @@ impl String {
         param @1: "Owned string to append.",
     }
     api func concat($mut self, value: String) {
-        self->append(value.view());
+        self -> append(value.view());
     }
 
 
@@ -217,46 +217,51 @@ impl String {
         return String::from(self -> view());
     }
 
+
     doc {
         summary: "Compare the bytes of two strings."
     }
     #[operator(Eq)]#
-    api func equals($self, other:$String) -> bool {
-        return str::eq(self->view(), other->view());
+    api func equals($self, other: $String) -> bool {
+        return str::eq(self -> view(), other -> view());
     }
+
 
     doc {
         summary: "Concatenate two strings into independent storage."
     }
     #[operator(Add)]#
-    api func add($self, other:$String) -> String {
-        var result = self->clone();
-        result.append(other->view());
+    api func add($self, other: $String) -> String {
+        var result = self -> clone();
+        result.append(other -> view());
         return result;
     }
+
 
     doc {
         summary: "Borrow a byte, excluding the trailing NUL."
     }
     #[operator(Index)]#
-    api func at('$self, index:u64) -> '$i8 {
-        if index >= self->length {
+    api func at('$self, index: u64) -> '$i8 {
+        if index >= self -> length {
             std::builtin::abort();
         }
-        return @self->data[index];
+        return @self -> data[index];
     }
+
 
     doc {
         summary: "Mutably borrow a byte, excluding the trailing NUL."
     }
     #[operator(IndexMut)]#
-    api func at_mut('$mut self, index:u64) -> '$mut i8 {
-        if index >= self->length {
+    api func at_mut('$mut self, index: u64) -> '$mut i8 {
+        if index >= self -> length {
             std::builtin::abort();
         }
-        return @mut self->data[index];
+        return @mut self -> data[index];
     }
 }
+
 
 impl i8 {
     doc {
@@ -267,6 +272,7 @@ impl i8 {
     }
 }
 
+
 impl i16 {
     doc {
         summary: "Copy the i16 value."
@@ -275,6 +281,7 @@ impl i16 {
         return $self;
     }
 }
+
 
 impl i32 {
     doc {
@@ -285,6 +292,7 @@ impl i32 {
     }
 }
 
+
 impl i64 {
     doc {
         summary: "Copy the i64 value."
@@ -293,6 +301,7 @@ impl i64 {
         return $self;
     }
 }
+
 
 impl u8 {
     doc {
@@ -303,6 +312,7 @@ impl u8 {
     }
 }
 
+
 impl u16 {
     doc {
         summary: "Copy the u16 value."
@@ -311,6 +321,7 @@ impl u16 {
         return $self;
     }
 }
+
 
 impl u32 {
     doc {
@@ -321,6 +332,7 @@ impl u32 {
     }
 }
 
+
 impl u64 {
     doc {
         summary: "Copy the u64 value."
@@ -329,6 +341,7 @@ impl u64 {
         return $self;
     }
 }
+
 
 impl f32 {
     doc {
@@ -339,6 +352,7 @@ impl f32 {
     }
 }
 
+
 impl f64 {
     doc {
         summary: "Copy the f64 value."
@@ -348,6 +362,7 @@ impl f64 {
     }
 }
 
+
 impl bool {
     doc {
         summary: "Copy the bool value."
@@ -356,6 +371,7 @@ impl bool {
         return $self;
     }
 }
+
 
 impl str {
     doc {

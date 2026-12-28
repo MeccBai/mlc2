@@ -259,16 +259,16 @@ impl<M: Host> ConstantValue<M> {
                 match executor.ctfe_call(request, symbols, config) {
                     Ok(value) => value,
                     Err(reason) => {
-                        config.submit_error(
-                            CompileError::IllegalUse(IllegalUseError::ConstantEvaluation {
-                                reason: if reason.is_empty() {
-                                    reason
-                                } else {
-                                    format!("`{}` failed: {reason}", symbol.name)
-                                },
-                            }),
-                            span,
-                        );
+                        let error = if reason.is_empty() {
+                            IllegalUseError::ConstantEvaluation { reason }
+                        } else if mlc_syntax::language::is_macro_diagnostic(symbol.name) {
+                            IllegalUseError::MacroDiagnostic { message: reason }
+                        } else {
+                            IllegalUseError::ConstantEvaluation {
+                                reason: format!("`{}` failed: {reason}", symbol.name),
+                            }
+                        };
+                        config.submit_error(CompileError::IllegalUse(error), span);
                         None
                     }
                 }

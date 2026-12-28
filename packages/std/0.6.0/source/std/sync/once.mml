@@ -9,11 +9,12 @@ export unit Once {
 
 impl Once {
     export func new() -> Once {
-        return Once{Mutex<bool>::new(false)};
+        return Once {Mutex<bool>::new(false)};
     }
 
-    api func<T> call_once($self, callback:func(T), input:T) {
-        var guard = self->done.get();
+
+    api func<T> call_once($self, callback: func(T), input: T) {
+        var guard = self -> done.get();
         var done = guard.get_mut();
         if !$done {
             function_call(callback, input);
@@ -21,8 +22,9 @@ impl Once {
         }
     }
 
+
     api func is_completed($self) -> bool {
-        val guard = self->done.get();
+        val guard = self -> done.get();
         return $guard.get_ref();
     }
 }

@@ -22,6 +22,7 @@ pub(super) fn run(cwd: &Path, project: &Path) -> Result<i32, String> {
         ctfe: Default::default(),
         safe: Default::default(),
         project: Project {
+            check_interval: None,
             embedded: false,
             startup: None,
             board: None,

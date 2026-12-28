@@ -1,4 +1,5 @@
 mod analysis;
+mod check;
 mod edits;
 mod positions;
 use edits::Buffer;
@@ -138,6 +139,7 @@ pub fn run() -> Result<(), String> {
     let mut writer = stdout.lock();
     let mut snapshots = HashMap::<String, Saved>::new();
     let mut buffers = HashMap::<String, Buffer>::new();
+    let mut checks = check::Checks::default();
     let mut shutdown = false;
     let mut initialized = false;
     let mut refresh_tokens = false;
@@ -148,7 +150,7 @@ pub fn run() -> Result<(), String> {
         let incoming = if watched.is_empty() || shutdown {
             input.recv().map_err(|_| RecvTimeoutError::Disconnected)
         } else {
-            input.recv_timeout(std::time::Duration::from_millis(400))
+            input.recv_timeout(std::time::Duration::from_millis(300))
         };
         if !shutdown && !watched.is_empty() {
             let mut changed = false;
@@ -160,17 +162,19 @@ pub fn run() -> Result<(), String> {
                     let current = stamp(path);
                     if current != *previous {
                         *previous = current;
+                        checks.changed(uri);
                         snapshots.remove(uri);
                         changed = true;
                     }
                 }
             }
-            if changed {
+            let checked = checks.poll();
+            if changed || checked {
                 refresh(
                     &mut writer,
                     &mut refresh_id,
-                    refresh_tokens,
-                    refresh_hints,
+                    changed && refresh_tokens,
+                    changed && refresh_hints,
                     refresh_diagnostics,
                 )?;
             }
@@ -236,6 +240,7 @@ pub fn run() -> Result<(), String> {
         }
         if matches!(method, "textDocument/didSave" | "textDocument/didClose") {
             if let Some(uri) = params["textDocument"]["uri"].as_str() {
+                checks.close(uri);
                 buffers.remove(uri);
                 watched.remove(uri);
                 snapshots.remove(uri);
@@ -251,6 +256,7 @@ pub fn run() -> Result<(), String> {
                         if path.is_file()
                             && let Some(saved) = analyze_saved(uri, &mut watched)
                         {
+                            checks.saved(uri, &path);
                             buffers.insert(uri.into(), Buffer::open(uri));
                             snapshots.insert(uri.into(), saved);
                         }
@@ -277,6 +283,7 @@ pub fn run() -> Result<(), String> {
                     if path.is_file()
                         && let Some(saved) = analyze_saved(uri, &mut watched)
                     {
+                        checks.saved(uri, &path);
                         snapshots.insert(uri.into(), saved);
                     }
                 }
@@ -336,9 +343,7 @@ pub fn run() -> Result<(), String> {
         }
         let buffer = buffers.get(uri);
         if !buffer.is_some_and(Buffer::dirty)
-            && !snapshots
-                .get(uri)
-                .is_some_and(|saved| saved.as_ref().map_or(true, |s| s.fresh()))
+            && !snapshots.contains_key(uri)
             && let Some(saved) = analyze_saved(uri, &mut watched)
         {
             snapshots.insert(uri.into(), saved);
@@ -359,6 +364,7 @@ pub fn run() -> Result<(), String> {
         if method == "textDocument/diagnostic"
             && let Some(items) = result["items"].as_array_mut()
         {
+            checks.merge(uri, items);
             items.retain_mut(|item| {
                 if let Some(buffer) = buffer.filter(|b| b.dirty()) {
                     let Some(range) = buffer.map_range(&item["range"]) else {

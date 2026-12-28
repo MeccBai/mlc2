@@ -118,3 +118,23 @@ fn checking_a_driver_skips_the_host_library_and_bridge_warnings() {
     let result = check(root, &["names"], true);
     assert_eq!(result["diagnostics"], serde_json::json!([]));
 }
+
+#[test]
+fn ctfe_diagnostic_includes_the_failed_calls_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("config.toml"), "").unwrap();
+    let source = r#"import std;
+func main() -> i32 {
+    std::println!("Hello, world!",1);
+    return 0;
+}"#;
+    fs::write(root.join("main.mml"), source).unwrap();
+    let report = check(root, &["main.mml"], false);
+    let error = &report["diagnostics"][0];
+    assert_eq!(error["line"], 3, "{report}");
+    assert_eq!(
+        error["message"], "Format argument count mismatch: expected 0, got 1",
+        "{report}"
+    );
+}

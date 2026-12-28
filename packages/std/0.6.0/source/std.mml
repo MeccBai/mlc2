@@ -1,9 +1,11 @@
-export import std::builtin;
+export import std::fmt;
 import std::meta;
 export import std::base;
-export import std::fmt;
-export import std::collection;
 export import std::utils;
+export import std::builtin;
+export import std::collection;
+
+
 export using _ = {
     std::collection::iter::RangeIter,
     std::collection::iter::range,
@@ -46,7 +48,6 @@ export using _ = {
     std::utils::Equatable,
     std::utils::Comparable,
 }
-
 export using _ = {
     std::utils::Failure,
     std::utils::None,
@@ -59,7 +60,10 @@ export using _ = {
     std::collection::Hashable,
     std::collection::hash_map::hash_map,
 }
+
+
 export import std::rc;
+
 export using _ = {
     std::rc::Rc,
     std::rc::RcRef,
@@ -68,7 +72,9 @@ export using _ = {
     std::rc::ArcRefMut,
     std::rc::Arc,
 }
+
 export import std::mutex;
+
 export using _ = {
     std::mutex::Mutex,
     std::mutex::MutexRef,

@@ -1344,3 +1344,63 @@ impl View { pub func get('7 $self,n:'9 $i32)->'7 $i32{return @self->n;} }"#;
         "func read(a: $i32) -> i32"
     );
 }
+
+#[test]
+fn saved_project_check_refreshes_ctfe_diagnostics() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("Project.toml"),
+        r#"[Project]
+Name = "demo"
+Version = "1.0.0"
+CheckInterval = 1
+OutputDir = "build"
+[[Project.Targets]]
+Name = "demo"
+Type = "bin"
+Requires=[{Name="std",Version="Latest",Type="Source"}]
+Entry = "src/main.mml"
+"#,
+    )
+    .unwrap();
+    fs::create_dir(dir.path().join("src")).unwrap();
+    let path = dir.path().join("src/main.mml");
+    let text = r#"import std;
+func main() -> i32 {
+    std::println!("Hello, world!",1);
+    return 0;
+}"#;
+    fs::write(&path, text).unwrap();
+    let uri = uri(&path);
+    let mut client = Client::with_refresh(true);
+    client.notify(
+        "textDocument/didOpen",
+        json!({"textDocument":{"uri":uri,"text":text,"version":1}}),
+    );
+    let diagnostics = |c: &mut Client| {
+        c.request(
+            "textDocument/diagnostic",
+            json!({"textDocument":{"uri":uri}}),
+        )
+    };
+    let start = std::time::Instant::now();
+    loop {
+        let report = diagnostics(&mut client);
+        let items = report["items"].as_array().unwrap();
+        if !items.is_empty() {
+            assert_eq!(items.len(), 1, "{report}");
+            assert_eq!(
+                items[0]["message"], "Format argument count mismatch: expected 0, got 1",
+                "{report}"
+            );
+            assert_eq!(items[0]["range"]["start"], position(text, "std::println!"));
+            assert!(client.refreshes > 0);
+            break;
+        }
+        assert!(start.elapsed().as_secs() < 60, "{report}");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    fs::write(&path, text.replace(",1)", ")")).unwrap();
+    client.notify("textDocument/didSave", json!({"textDocument":{"uri":uri}}));
+    assert_eq!(diagnostics(&mut client)["items"], json!([]));
+}

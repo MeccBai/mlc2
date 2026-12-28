@@ -1,4 +1,5 @@
 export import std::atomic::intrinsics;
+
 export using _ = {
     std::atomic::intrinsics::Order,
     std::atomic::intrinsics::load,
@@ -22,8 +23,9 @@ impl AtomicNumeric<T> {
         summary: "Initialize an atomic integer.",
     }
     api func new(value: T) -> AtomicNumeric<T> {
-        return AtomicNumeric{value};
+        return AtomicNumeric {value};
     }
+
 
     doc {
         summary: "Read the current value.",
@@ -32,12 +34,14 @@ impl AtomicNumeric<T> {
         return load(self, order);
     }
 
+
     doc {
         summary: "Replace the current value.",
     }
     api func<const order: Order> store($self, value: T) {
         store(self, value, order);
     }
+
 
     doc {
         summary: "Replace the value and return the previous value.",
@@ -46,12 +50,14 @@ impl AtomicNumeric<T> {
         return swap(self, value, order);
     }
 
+
     doc {
         summary: "Add and return the previous value.",
     }
     api func<const order: Order> fetch_add($self, value: T) -> T {
         return fetch_add(self, value, order);
     }
+
 
     doc {
         summary: "Subtract and return the previous value.",
@@ -60,10 +66,12 @@ impl AtomicNumeric<T> {
         return fetch_sub(self, value, order);
     }
 
+
     doc {
         summary: "Store desired if the value equals expected. Return the previous value in either case.",
     }
-    api func<const success: Order, const failure: Order> compare_exchange($self, expected: T, desired: T) -> T {
+    api func<const success: Order, const failure: Order> compare_exchange($self, expected: T, desired: T)
+        -> T {
         return compare_exchange(self, expected, desired, success, failure);
     }
 }

@@ -1,13 +1,14 @@
 import std::mem;
-import std::builtin;
-import std::atomic;
 import std::utils;
+import std::atomic;
+import std::builtin;
+
 
 using _ = std::utils::Option;
 using _ = std::utils::None;
-
 using _ = std::atomic::Order;
 using Atomic = std::atomic::AtomicNumeric;
+
 
 // Each handle owns one release operation. Moving it clears the old token.
 export resource<B> RcOwner: $mut B {
@@ -21,11 +22,14 @@ export resource<B> ArcOwner: $mut B {
     deconstruct = release<B>(self);
 }
 
-generic ReleaseOwner(B) = interface B { func release_owner($mut self); }
-
-func<B:ReleaseOwner> release(block:$mut B) {
-    block->release_owner();
+generic ReleaseOwner(B) = interface B {
+    func release_owner($mut self);
 }
+
+func<B: ReleaseOwner> release(block: $mut B) {
+    block -> release_owner();
+}
+
 
 export unit<T> RcBlock {
     pub count: u64;
@@ -34,21 +38,26 @@ export unit<T> RcBlock {
     pub data: T;
 }
 
-func<T> retain_rc(block:$mut RcBlock<T>) -> $mut RcBlock<T> {
-    if block->count == u64::max() { std::builtin::abort(); }
-    block->count += 1;
+func<T> retain_rc(block: $mut RcBlock<T>)
+    -> $mut RcBlock<T> {
+    if block -> count == u64::max() {
+        std::builtin::abort();
+    }
+    block -> count += 1;
     return block;
 }
+
 
 impl RcBlock<T> {
     #[unsafe]#
     pub func release_owner($mut self) {
-        self->count -= 1;
-        if self->count == 0 {
+        self -> count -= 1;
+        if self -> count == 0 {
             std::mem::unsafe_delete(self);
         }
     }
 }
+
 
 doc {
     summary: "Single-threaded shared ownership.",
@@ -56,7 +65,7 @@ doc {
 }
 export unit<T> Rc {
     block: $mut RcBlock<T>;
-    owner: res<RcOwner,$mut RcBlock<T>>;
+    owner: res<RcOwner, $mut RcBlock<T>>;
 }
 
 impl Rc<T> {
@@ -64,21 +73,23 @@ impl Rc<T> {
         summary: "Move a value into a new allocation with one strong owner.",
     }
     #[unsafe]#
-    export func new(value:T) -> Rc<T> {
-        var block = std::mem::unsafe_create(RcBlock{0,0,value});
-        var owner:res<RcOwner,$mut RcBlock<T>> = retain_rc(block);
-        return Rc{block,owner};
+    export func new(value: T) -> Rc<T> {
+        var block = std::mem::unsafe_create(RcBlock {0, 0, value});
+        var owner: res<RcOwner, $mut RcBlock<T>> = retain_rc(block);
+        return Rc {block, owner};
     }
+
 
     doc {
         summary: "Create another owner of the same value without copying it.",
     }
     api func clone($self) -> Rc<T> {
-        var block = self->block;
-        var owner:res<RcOwner,$mut RcBlock<T>> = retain_rc(block);
-        return Rc{block,owner};
+        var block = self -> block;
+        var owner: res<RcOwner, $mut RcBlock<T>> = retain_rc(block);
+        return Rc {block, owner};
     }
 }
+
 
 export resource<B> RcBorrow: $mut B {
     null = null;
@@ -86,110 +97,139 @@ export resource<B> RcBorrow: $mut B {
     deconstruct = release_borrow<B>(self);
 }
 
-generic ReleaseBorrow(B) = interface B { func finish_borrow($mut self); }
-
-func<B:ReleaseBorrow> release_borrow(block:$mut B) {
-    block->finish_borrow();
+generic ReleaseBorrow(B) = interface B {
+    func finish_borrow($mut self);
 }
+
+func<B: ReleaseBorrow> release_borrow(block: $mut B) {
+    block -> finish_borrow();
+}
+
 
 impl RcBlock<T> {
     pub func finish_borrow($mut self) {
-        if self->borrows == u64::max() {
-            self->borrows = 0;
+        if self -> borrows == u64::max() {
+            self -> borrows = 0;
         } else {
-            self->borrows -= 1;
+            self -> borrows -= 1;
         }
-        self->release_owner();
+        self -> release_owner();
     }
 }
+
 
 export unit<T> RcRef {
     block: $mut RcBlock<T>;
-    guard: res<RcBorrow,$mut RcBlock<T>>;
+    guard: res<RcBorrow, $mut RcBlock<T>>;
 }
 
 impl RcRef<T> {
     #[operator(Deref)]#
     api func get_ref($self) -> $T {
-        return @self->block->data;
+        return @self -> block -> data;
     }
 }
 
-func<T> reserve_rc_read(block:$mut RcBlock<T>) -> bool {
-    val state = block->borrows;
-    if state >= u64::max() - 1 { return false; }
-    block->borrows = state + 1;
+
+func<T> reserve_rc_read(block: $mut RcBlock<T>) -> bool {
+    val state = block -> borrows;
+    if state >= u64::max() - 1 {
+        return false;
+    }
+    block -> borrows = state + 1;
     return true;
 }
 
+
 impl RcRef<T> {
-    pub func acquired(block:'$mut RcBlock<T>) -> 'RcRef<T> {
-        val guard:res<RcBorrow,$mut RcBlock<T>> = retain_rc(block);
-        return RcRef<T>{block,guard};
+    pub func acquired(block: '$mut RcBlock<T>) -> 'RcRef<T> {
+        val guard: res<RcBorrow, $mut RcBlock<T>> = retain_rc(block);
+        return RcRef<T> {block, guard};
     }
 }
+
 
 impl Rc<T> {
     api func try_get($self) -> Option<RcRef<T>> {
-        if !reserve_rc_read(self->block) { return None{}; }
-        return RcRef<T>::acquired(self->block);
+        if !reserve_rc_read(self -> block) {
+            return None {};
+        }
+        return RcRef<T>::acquired(self -> block);
     }
 
+
     api func get($self) -> RcRef<T> {
-        if !reserve_rc_read(self->block) { std::builtin::abort(); }
-        return RcRef<T>::acquired(self->block);
+        if !reserve_rc_read(self -> block) {
+            std::builtin::abort();
+        }
+        return RcRef<T>::acquired(self -> block);
     }
 }
 
+
 export unit<T> RcRefMut {
     block: $mut RcBlock<T>;
-    guard: res<RcBorrow,$mut RcBlock<T>>;
+    guard: res<RcBorrow, $mut RcBlock<T>>;
 }
 
 impl RcRefMut<T> {
     #[operator(Deref)]#
     api func get_ref($self) -> $T {
-        return @self->block->data;
+        return @self -> block -> data;
     }
+
 
     #[operator(DerefMut)]#
     api func get_mut($mut self) -> $mut T {
-        return @mut self->block->data;
+        return @mut self -> block -> data;
     }
 }
 
-func<T> reserve_rc_write(block:$mut RcBlock<T>) -> bool {
-    val state = block->borrows;
-    if state != 0 { return false; }
-    block->borrows = u64::max();
+
+func<T> reserve_rc_write(block: $mut RcBlock<T>) -> bool {
+    val state = block -> borrows;
+    if state != 0 {
+        return false;
+    }
+    block -> borrows = u64::max();
     return true;
 }
 
+
 impl RcRefMut<T> {
-    pub func acquired(block:'$mut RcBlock<T>) -> 'RcRefMut<T> {
-        val guard:res<RcBorrow,$mut RcBlock<T>> = retain_rc(block);
-        return RcRefMut<T>{block,guard};
+    pub func acquired(block: '$mut RcBlock<T>)
+        -> 'RcRefMut<T> {
+        val guard: res<RcBorrow, $mut RcBlock<T>> = retain_rc(block);
+        return RcRefMut<T> {block, guard};
     }
 }
 
+
 impl Rc<T> {
     api func try_get_mut($self) -> Option<RcRefMut<T>> {
-        if !reserve_rc_write(self->block) { return None{}; }
-        return RcRefMut<T>::acquired(self->block);
+        if !reserve_rc_write(self -> block) {
+            return None {};
+        }
+        return RcRefMut<T>::acquired(self -> block);
     }
 
+
     api func get_mut($self) -> RcRefMut<T> {
-        if !reserve_rc_write(self->block) { std::builtin::abort(); }
-        return RcRefMut<T>::acquired(self->block);
+        if !reserve_rc_write(self -> block) {
+            std::builtin::abort();
+        }
+        return RcRefMut<T>::acquired(self -> block);
     }
+
 
     doc {
         summary: "Read the current number of strong owners.",
     }
     api func strong_count($self) -> u64 {
-        return self->block->count;
+        return self -> block -> count;
     }
 }
+
 
 export unit<T> ArcBlock {
     pub count: Atomic<u64>;
@@ -198,19 +238,26 @@ export unit<T> ArcBlock {
     pub data: T;
 }
 
-func<T> retain_arc(block:$mut ArcBlock<T>) -> $mut ArcBlock<T> {
-    if block->count.fetch_add<Order::Relaxed>(1) >= i64::max() { std::builtin::abort(); }
+func<T> retain_arc(block: $mut ArcBlock<T>)
+    -> $mut ArcBlock<T> {
+    if block -> count.fetch_add<Order::Relaxed>(1)
+        >= i64::max()
+    {
+        std::builtin::abort();
+    }
     return block;
 }
+
 
 impl ArcBlock<T> {
     #[unsafe]#
     pub func release_owner($mut self) {
-        if self->count.fetch_sub<Order::AcqRel>(1) == 1 {
+        if self -> count.fetch_sub<Order::AcqRel>(1) == 1 {
             std::mem::unsafe_delete(self);
         }
     }
 }
+
 
 doc {
     summary: "Shared ownership with atomic reference counting.",
@@ -218,7 +265,7 @@ doc {
 }
 export unit<T> Arc {
     block: $mut ArcBlock<T>;
-    owner: res<ArcOwner,$mut ArcBlock<T>>;
+    owner: res<ArcOwner, $mut ArcBlock<T>>;
 }
 
 impl Arc<T> {
@@ -226,21 +273,25 @@ impl Arc<T> {
         summary: "Move a value into a new allocation with one strong owner.",
     }
     #[unsafe]#
-    export func new(value:T) -> Arc<T> {
-        var block = std::mem::unsafe_create(ArcBlock{Atomic<u64>::new(0),Atomic<u64>::new(0),value});
-        var owner:res<ArcOwner,$mut ArcBlock<T>> = retain_arc(block);
-        return Arc{block,owner};
+    export func new(value: T) -> Arc<T> {
+        var block = std::mem::unsafe_create(
+            ArcBlock {Atomic<u64>::new(0), Atomic<u64>::new(0), value}
+        );
+        var owner: res<ArcOwner, $mut ArcBlock<T>> = retain_arc(block);
+        return Arc {block, owner};
     }
+
 
     doc {
         summary: "Create another owner of the same value without copying it.",
     }
     api func clone($self) -> Arc<T> {
-        var block = self->block;
-        var owner:res<ArcOwner,$mut ArcBlock<T>> = retain_arc(block);
-        return Arc{block,owner};
+        var block = self -> block;
+        var owner: res<ArcOwner, $mut ArcBlock<T>> = retain_arc(block);
+        return Arc {block, owner};
     }
 }
+
 
 export resource<B> ArcBorrow: $mut B {
     null = null;
@@ -249,101 +300,132 @@ export resource<B> ArcBorrow: $mut B {
 
 impl ArcBlock<T> {
     pub func finish_borrow($mut self) {
-        if self->borrows.load<Order::Relaxed>() == u64::max() {
-            self->borrows.store<Order::Release>(0);
+        if self -> borrows.load<Order::Relaxed>()
+            == u64::max()
+        {
+            self -> borrows.store<Order::Release>(0);
         } else {
-            self->borrows.fetch_sub<Order::Release>(1);
+            self -> borrows.fetch_sub<Order::Release>(1);
         }
-        self->release_owner();
+        self -> release_owner();
     }
 }
 
+
 export unit<T> ArcRef {
     block: $mut ArcBlock<T>;
-    guard: res<ArcBorrow,$mut ArcBlock<T>>;
+    guard: res<ArcBorrow, $mut ArcBlock<T>>;
 }
 
 impl ArcRef<T> {
     #[operator(Deref)]#
     api func get_ref($self) -> $T {
-        return @self->block->data;
+        return @self -> block -> data;
     }
 }
 
-func<T> reserve_arc_read(block:$mut ArcBlock<T>) -> bool {
-    var state = block->borrows.load<Order::Relaxed>();
+
+func<T> reserve_arc_read(block: $mut ArcBlock<T>)
+    -> bool {
+    var state = block -> borrows.load<Order::Relaxed>();
     while true {
-        if state >= u64::max() - 1 { return false; }
-        val old = block->borrows.compare_exchange<Order::Acquire,Order::Relaxed>(state, state + 1);
-        if old == state { break; }
+        if state >= u64::max() - 1 {
+            return false;
+        }
+        val old = block -> borrows
+            .compare_exchange<Order::Acquire, Order::Relaxed>(state, state + 1);
+        if old == state {
+            break;
+        }
         state = old;
     }
     return true;
 }
 
+
 impl ArcRef<T> {
-    pub func acquired(block:'$mut ArcBlock<T>) -> 'ArcRef<T> {
-        val guard:res<ArcBorrow,$mut ArcBlock<T>> = retain_arc(block);
-        return ArcRef<T>{block,guard};
+    pub func acquired(block: '$mut ArcBlock<T>) -> 'ArcRef<T> {
+        val guard: res<ArcBorrow, $mut ArcBlock<T>> = retain_arc(block);
+        return ArcRef<T> {block, guard};
     }
 }
+
 
 impl Arc<T> {
     api func try_get($self) -> Option<ArcRef<T>> {
-        if !reserve_arc_read(self->block) { return None{}; }
-        return ArcRef<T>::acquired(self->block);
+        if !reserve_arc_read(self -> block) {
+            return None {};
+        }
+        return ArcRef<T>::acquired(self -> block);
     }
 
+
     api func get($self) -> ArcRef<T> {
-        if !reserve_arc_read(self->block) { std::builtin::abort(); }
-        return ArcRef<T>::acquired(self->block);
+        if !reserve_arc_read(self -> block) {
+            std::builtin::abort();
+        }
+        return ArcRef<T>::acquired(self -> block);
     }
 }
 
+
 export unit<T> ArcRefMut {
     block: $mut ArcBlock<T>;
-    guard: res<ArcBorrow,$mut ArcBlock<T>>;
+    guard: res<ArcBorrow, $mut ArcBlock<T>>;
 }
 
 impl ArcRefMut<T> {
     #[operator(Deref)]#
     api func get_ref($self) -> $T {
-        return @self->block->data;
+        return @self -> block -> data;
     }
+
 
     #[operator(DerefMut)]#
     api func get_mut($mut self) -> $mut T {
-        return @mut self->block->data;
+        return @mut self -> block -> data;
     }
 }
 
-func<T> reserve_arc_write(block:$mut ArcBlock<T>) -> bool {
-    return block->borrows.compare_exchange<Order::Acquire,Order::Relaxed>(0, u64::max()) == 0;
+
+func<T> reserve_arc_write(block: $mut ArcBlock<T>)
+    -> bool {
+    return block -> borrows
+        .compare_exchange<Order::Acquire, Order::Relaxed>(0, u64::max())
+        == 0;
 }
+
 
 impl ArcRefMut<T> {
-    pub func acquired(block:'$mut ArcBlock<T>) -> 'ArcRefMut<T> {
-        val guard:res<ArcBorrow,$mut ArcBlock<T>> = retain_arc(block);
-        return ArcRefMut<T>{block,guard};
+    pub func acquired(block: '$mut ArcBlock<T>)
+        -> 'ArcRefMut<T> {
+        val guard: res<ArcBorrow, $mut ArcBlock<T>> = retain_arc(block);
+        return ArcRefMut<T> {block, guard};
     }
 }
+
 
 impl Arc<T> {
     api func try_get_mut($self) -> Option<ArcRefMut<T>> {
-        if !reserve_arc_write(self->block) { return None{}; }
-        return ArcRefMut<T>::acquired(self->block);
+        if !reserve_arc_write(self -> block) {
+            return None {};
+        }
+        return ArcRefMut<T>::acquired(self -> block);
     }
 
+
     api func get_mut($self) -> ArcRefMut<T> {
-        if !reserve_arc_write(self->block) { std::builtin::abort(); }
-        return ArcRefMut<T>::acquired(self->block);
+        if !reserve_arc_write(self -> block) {
+            std::builtin::abort();
+        }
+        return ArcRefMut<T>::acquired(self -> block);
     }
+
 
     doc {
         summary: "Read the current number of strong owners.",
     }
     api func strong_count($self) -> u64 {
-        return self->block->count.load<Order::Acquire>();
+        return self -> block -> count.load<Order::Acquire>();
     }
 }
-

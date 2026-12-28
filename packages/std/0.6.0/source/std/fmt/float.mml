@@ -1,19 +1,24 @@
-import std::base;
 import std::bit;
-import std::builtin;
 import std::mem;
+import std::base;
 import c_std::lib;
+import std::builtin;
 import c_std::runtime;
+
+
 using _ = std::base::String;
 
 // Check a decimal coefficient without locale-dependent decimal punctuation.
-#[unsafe]# func roundtrips(coefficient: u64, power: i32, value: f64, single: bool) -> bool {
+#[unsafe]#
+func roundtrips(coefficient: u64, power: i32, value: f64, single: bool)
+    -> bool {
     var bytes: [i8: 32] = "";
     var first: u64 = 20;
     var remaining = coefficient;
     while remaining != 0 {
         first = first - 1;
-        bytes[first] = cast<i8>(remaining % 10) + cast<i8>("0".first_byte());
+        bytes[first] = cast<i8>(remaining % 10)
+            + cast<i8>("0".first_byte());
         remaining = remaining / 10;
     }
     bytes[20] = cast<i8>("e".first_byte());
@@ -24,16 +29,22 @@ using _ = std::base::String;
     } else {
         bytes[21] = cast<i8>("+".first_byte());
     }
-    bytes[22] = cast<i8>(exponent / 100) + cast<i8>("0".first_byte());
-    bytes[23] = cast<i8>((exponent / 10) % 10) + cast<i8>("0".first_byte());
-    bytes[24] = cast<i8>(exponent % 10) + cast<i8>("0".first_byte());
+    bytes[22] = cast<i8>(exponent / 100)
+        + cast<i8>("0".first_byte());
+    bytes[23] = cast<i8>((exponent / 10) % 10)
+        + cast<i8>("0".first_byte());
+    bytes[24] = cast<i8>(exponent % 10)
+        + cast<i8>("0".first_byte());
     var marker: i8 = 0;
     var end = @mut marker;
     if single {
-        return cast<f64>(c_std::lib::strtof(@bytes[first], @mut end)) == value;
+        return cast<f64>(c_std::lib::strtof(@bytes[first], @mut end))
+            == value;
     }
-    return c_std::lib::strtod(@bytes[first], @mut end) == value;
+    return c_std::lib::strtod(@bytes[first], @mut end)
+        == value;
 }
+
 
 #[unsafe]#
 export func floating(value: f64, single: bool) -> String {
@@ -44,17 +55,30 @@ export func floating(value: f64, single: bool) -> String {
     const magnitude_mask: u64 = i64::max();
     const fraction_mask = std::bit::shl(cast<u64>(1), fraction_bits) - 1;
     const exponent_mask = std::bit::shl(cast<u64>(1), exponent_bits) - 1;
-    val negative = std::bit::shr(bits, fraction_bits + exponent_bits) != 0;
+    val negative = std::bit::shr(bits, fraction_bits + exponent_bits)
+        != 0;
     val fraction = std::bit::and(bits, fraction_mask);
     val exponent = std::bit::and(std::bit::shr(bits, fraction_bits), exponent_mask);
     if exponent == exponent_mask {
         if fraction != 0 {
-            return String::from(if negative { "-nan" } else { "nan" });
+            return String::from(if negative {
+                "-nan"
+            } else {
+                "nan"
+            });
         }
-        return String::from(if negative { "-inf" } else { "inf" });
+        return String::from(if negative {
+            "-inf"
+        } else {
+            "inf"
+        });
     }
     if std::bit::and(bits, magnitude_mask) == 0 {
-        return String::from(if negative { "-0" } else { "0" });
+        return String::from(if negative {
+            "-0"
+        } else {
+            "0"
+        });
     }
     var digits: [i8: 32] = "";
     var decimal_point: i32 = 0;
@@ -66,11 +90,14 @@ export func floating(value: f64, single: bool) -> String {
         17,
         @mut decimal_point,
         @mut sign
-    ) != 0 {
+    ) != 0
+    {
         std::builtin::abort();
     }
     var count: u64 = 0;
-    while count < 17 && digits[count] != cast<i8>("\0".first_byte()) {
+    while count < 17 && digits[count]
+        != cast<i8>("\0".first_byte())
+    {
         count = count + 1;
     }
     if count == 0 {
@@ -81,7 +108,8 @@ export func floating(value: f64, single: bool) -> String {
     var seed: u64 = 0;
     var digit_index: u64 = 0;
     while digit_index < count {
-        seed = seed * 10 + cast<u64>(digits[digit_index] - cast<i8>("0".first_byte()));
+        seed = seed * 10
+            + cast<u64>(digits[digit_index] - cast<i8>("0".first_byte()));
         digit_index = digit_index + 1;
     }
     if seed == 0 {
@@ -100,7 +128,7 @@ export func floating(value: f64, single: bool) -> String {
     var shortest = seed;
     var shortest_power = decimal_point - width;
     while low <= high {
-        val precision = (low + high) / 2;
+        val precision =(low + high) / 2;
         var scale: u64 = 1;
         var omitted = width - precision;
         while omitted > 0 {
@@ -142,7 +170,8 @@ export func floating(value: f64, single: bool) -> String {
     var remaining_digits = count;
     while remaining_digits != 0 {
         remaining_digits = remaining_digits - 1;
-        digits[remaining_digits] = cast<i8>(shortest % 10) + cast<i8>("0".first_byte());
+        digits[remaining_digits] = cast<i8>(shortest % 10)
+            + cast<i8>("0".first_byte());
         shortest = shortest / 10;
     }
     decimal_point = shortest_power + cast<i32>(count);
@@ -175,14 +204,17 @@ export func floating(value: f64, single: bool) -> String {
             length = length + 1;
         }
         if magnitude >= 100 {
-            bytes[length] = cast<i8>(magnitude / 100) + cast<i8>("0".first_byte());
+            bytes[length] = cast<i8>(magnitude / 100)
+                + cast<i8>("0".first_byte());
             length = length + 1;
         }
         if magnitude >= 10 {
-            bytes[length] = cast<i8>((magnitude / 10) % 10) + cast<i8>("0".first_byte());
+            bytes[length] = cast<i8>((magnitude / 10) % 10)
+                + cast<i8>("0".first_byte());
             length = length + 1;
         }
-        bytes[length] = cast<i8>(magnitude % 10) + cast<i8>("0".first_byte());
+        bytes[length] = cast<i8>(magnitude % 10)
+            + cast<i8>("0".first_byte());
         length = length + 1;
     } else {
         if decimal_point <= 0 {
@@ -219,7 +251,5 @@ export func floating(value: f64, single: bool) -> String {
             }
         }
     }
-    return String::from(
-        str::from_parts(@bytes[0], length)
-    );
+    return String::from(str::from_parts(@bytes[0], length));
 }

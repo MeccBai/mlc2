@@ -50,7 +50,21 @@ pub(super) fn execute(
         entry: entry.into(),
         scratch,
     };
-    pool.execute_with_failure_output(&request(&header, args)?, timeout, report)
+    // A rejected check carries its explanation in this worker's transcript.
+    // Capture it before the pool releases the worker, even for parallel calls.
+    let mut explanation = String::new();
+    pool.execute_with_failure_output(&request(&header, args)?, timeout, |bytes| {
+        report(bytes);
+        explanation = String::from_utf8_lossy(bytes).trim_end().to_owned();
+    })
+    // An explicit override may intentionally reject without printing anything.
+    .map_err(|reason| {
+        if reason.is_empty() {
+            explanation
+        } else {
+            reason
+        }
+    })
 }
 
 // The generated bridge calls this synchronously with live storage. In particular

@@ -42,7 +42,6 @@ struct File {
     reflected: Vec<(Span, Spanned<String>)>,
 }
 pub struct Snapshot {
-    stamps: Vec<(PathBuf, std::time::SystemTime, u64)>,
     file: usize,
     files: HashMap<usize, File>,
     occurrences: HashMap<usize, Vec<Occurrence>>,
@@ -72,7 +71,7 @@ fn declaration(
         },
     );
 }
-pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Report> {
+pub fn analyze(entry: &Path, mut watch: impl FnMut(&Path)) -> Result<Snapshot, Report> {
     let _recovery = mlc_diagnostic::ice::recoverable();
     let entry = entry.canonicalize().map_err(|e| e.to_string())?;
     let root = entry
@@ -138,6 +137,13 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
         }
     }
     let mut plan = BuildPlan::discover_with_paths(&entry, &paths)?;
+    for target in &plan.targets {
+        if !matches!(target.input, TargetInput::Builtin(_)) {
+            watch(&target.file);
+        }
+    }
+    watch(&root.join("Project.toml"));
+    watch(&root.join("project.toml"));
     mlc_builder::driver::index::restore(&mut plan, &paths, watch)?;
     let layout = mlc_builder::llvm::IrCompiler::init(&paths.triplet)
         .map_err(|e| e.to_string())?
@@ -530,16 +536,6 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
             }
         }
     }
-    let stamps = plan
-        .targets
-        .iter()
-        .map(|t| t.file.clone())
-        .chain([root.join("Project.toml"), root.join("project.toml")])
-        .filter_map(|path| {
-            let metadata = std::fs::metadata(&path).ok()?;
-            Some((path, metadata.modified().ok()?, metadata.len()))
-        })
-        .collect();
     let entry = &plan.targets[plan.entry.0];
     let mut module_paths: HashMap<_, _> = plan
         .visible_imports(plan.entry)
@@ -565,7 +561,6 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
         _ => Vec::new(),
     };
     Ok(Snapshot {
-        stamps,
         file: plan.entry.0,
         files,
         occurrences,
@@ -582,14 +577,6 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
     })
 }
 impl Snapshot {
-    pub fn fresh(&self) -> bool {
-        self.stamps.iter().all(|(path, time, len)| {
-            std::fs::metadata(path)
-                .ok()
-                .is_some_and(|m| m.modified().ok() == Some(*time) && m.len() == *len)
-        })
-    }
-
     fn occurrence(&self, start: usize, end: usize) -> Option<&Occurrence> {
         self.occurrences
             .get(&self.file)?
@@ -1098,7 +1085,9 @@ fn compact_generics(text: &str) -> std::borrow::Cow<'_, str> {
 #[test]
 fn generic_hover_limit_counts_characters_per_list() {
     assert_eq!(
-        compact_generics("func f(x: Box<一二三四五六七八九十一二三四五六七八九十>) -> Box<123456789012345678901>"),
+        compact_generics(
+            "func f(x: Box<一二三四五六七八九十一二三四五六七八九十>) -> Box<123456789012345678901>"
+        ),
         "func f(x: Box<一二三四五六七八九十一二三四五六七八九十>) -> Box<...>"
     );
     assert_eq!(

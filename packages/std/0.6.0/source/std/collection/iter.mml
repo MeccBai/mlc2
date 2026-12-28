@@ -1,6 +1,7 @@
 import std::utils;
 import std::builtin;
 
+
 doc {
     summary: "Pull one element or return None when exhausted.",
 }
@@ -67,6 +68,7 @@ export func range(start: u64, end: u64) -> RangeIter {
     return range_step(start, end, cast<u64>(1));
 }
 
+
 doc {
     summary: "Create an ascending range with a custom step. A zero step produces an empty range.",
     param @1: "Inclusive lower bound.",
@@ -74,55 +76,70 @@ doc {
     param @3: "Amount added at each step.",
     returns: "A range positioned at start.",
 }
-export func range_step(start: u64, end: u64, step: u64) -> RangeIter {
+export func range_step(start: u64, end: u64, step: u64)
+    -> RangeIter {
     return RangeIter::new(start, end, step);
 }
 
+
 impl RangeIter {
-    func new(start: u64, end: u64, step: u64) -> RangeIter {
+    func new(start: u64, end: u64, step: u64)
+        -> RangeIter {
         return RangeIter {end, step, start, false};
     }
+
 
     doc {
         summary: "Check whether the range has a current value.",
         returns: "True when the step is nonzero and the current value is below the upper bound.",
     }
     api func has_next($self) -> bool {
-        return !self->taken && self->step != 0 && self->current < self->end;
+        return !self -> taken && self -> step != 0
+            && self -> current < self -> end;
     }
+
 
     doc {
         summary: "Advance by one step, stopping at the exclusive upper bound.",
     }
     api func to_next($mut self) {
-        self->taken = false;
-        if self->current >= self->end || self->step >= self->end - self->current {
-            self->current = self->end;
+        self -> taken = false;
+        if self -> current >= self -> end || self -> step
+            >= self -> end - self -> current
+        {
+            self -> current = self -> end;
         } else {
-            self->current = self->current + self->step;
+            self -> current = self -> current + self -> step;
         }
     }
+
 
     doc {
         summary: "Read the current value.",
         returns: "The current unsigned integer.",
     }
     api func get_value($mut self) -> u64 {
-        if !self->has_next() { std::builtin::abort(); }
-        self->taken = true;
-        return self->current;
+        if !self -> has_next() {
+            std::builtin::abort();
+        }
+        self -> taken = true;
+        return self -> current;
     }
 
+
     api func next($mut self) -> std::utils::Option<u64> {
-        if self->taken { std::builtin::abort(); }
-        if !self->has_next() {
-            return std::utils::None{};
+        if self -> taken {
+            std::builtin::abort();
         }
-        val item = self->current;
-        self->to_next();
+        if !self -> has_next() {
+            return std::utils::None {};
+        }
+        val item = self -> current;
+        self -> to_next();
         return item;
     }
 }
+
 
 // Both linked and ring-backed queues own their unconsumed tail.
 export generic Front(I, T) = interface I {
@@ -130,34 +147,44 @@ export generic Front(I, T) = interface I {
     func pop_front($mut self) -> std::utils::Option<T>;
 }
 
-export unit<I:Front<T>,T> Drain {
+export unit<I: Front<T>, T> Drain {
     pub using Item = T;
     source: I;
     taken: bool;
 }
 
-impl Drain<I,T> {
-    export func new(source:'I) -> 'Drain<I,T> {
-        return Drain<I,T>{source, false};
+impl Drain<I, T> {
+    export func new(source: 'I) -> 'Drain<I, T> {
+        return Drain<I, T> {source, false};
     }
 
-    api func<I:Front<T>> has_next($self) -> bool {
-        return !self->taken && !self->source.is_empty();
+
+    api func<I: Front<T>> has_next($self) -> bool {
+        return !self -> taken && !self -> source.is_empty();
     }
 
-    api func<I:Front<T>> get_value($mut self) -> T {
-        if !self->has_next() { std::builtin::abort(); }
-        self->taken = true;
-        return self->source.pop_front().unwrap();
+
+    api func<I: Front<T>> get_value($mut self) -> T {
+        if !self -> has_next() {
+            std::builtin::abort();
+        }
+        self -> taken = true;
+        return self -> source.pop_front().unwrap();
     }
 
-    api func<I:Front<T>> to_next($mut self) {
-        if !self->taken { self->source.pop_front(); }
-        self->taken = false;
+
+    api func<I: Front<T>> to_next($mut self) {
+        if !self -> taken {
+            self -> source.pop_front();
+        }
+        self -> taken = false;
     }
 
-    api func<I:Front<T>> next($mut self) -> std::utils::Option<T> {
-        if self->taken { std::builtin::abort(); }
-        return self->source.pop_front();
+
+    api func<I: Front<T>> next($mut self) -> std::utils::Option<T> {
+        if self -> taken {
+            std::builtin::abort();
+        }
+        return self -> source.pop_front();
     }
 }

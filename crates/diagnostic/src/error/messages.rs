@@ -86,6 +86,7 @@ impl fmt::Display for IllegalUseError {
             ReservedDeconstruct => "Unit deconstruct is generated automatically and cannot be defined by the user",
             RecursiveUnitLayout => "Recursive by-value Unit layout has no finite size; use a reference to break the cycle",
             ControlValue {reason}=>return f.write_str(reason),
+            MacroDiagnostic { message } => return f.write_str(message),
             ConstantEvaluation { reason } if reason.is_empty()=>return Ok(()),
             ConstantEvaluation { reason } if reason.starts_with("[Safe]") => return f.write_str(reason),
             ConstantEvaluation { reason } => return write!(f, "Compile-time evaluation: {reason}"),

@@ -48,6 +48,9 @@ pub enum IllegalUseError {
         reason: String,
     },
     DivisionByZero,
+    MacroDiagnostic {
+        message: String,
+    },
     ConstantEvaluation {
         reason: String,
     },
@@ -370,9 +373,10 @@ impl ErrorHandle {
             related,
         };
         match error_info.error {
-            CompileError::IllegalUse(IllegalUseError::ConstantEvaluation { .. }) => {
-                &mut self.ctfe_errors
-            }
+            CompileError::IllegalUse(
+                IllegalUseError::ConstantEvaluation { .. }
+                | IllegalUseError::MacroDiagnostic { .. },
+            ) => &mut self.ctfe_errors,
             _ => &mut self.errors,
         }
         .insert(error_info);

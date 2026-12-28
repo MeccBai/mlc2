@@ -1,22 +1,38 @@
 import std::fmt::plan;
 export import std::fmt::radix;
 export import std::fmt::display;
+
+
 export using _ = std::fmt::display::Display;
-using _ = {std::fmt::radix::decimal, std::fmt::radix::signed, std::fmt::radix::unsigned, std::fmt::radix::integer_string}
+using _ = {
+    std::fmt::radix::decimal,
+    std::fmt::radix::signed,
+    std::fmt::radix::unsigned,
+    std::fmt::radix::integer_string
+}
+
+
 import std::builtin;
 import std::fmt::float;
+
+
 using _ = std::fmt::float::floating;
+
 import std::meta;
-import std::utils;
 import std::ctfe;
-import c_std::runtime;
 import c_std::io;
 import std::base;
+import std::utils;
+import c_std::runtime;
+
+
 export using _ = std::base::String;
 
 func report_format_error(syntax_valid: bool, expected: u64, supplied: u64) {
     if !syntax_valid {
-        std::ctfe::println!("Invalid format string: use {}, {:x}, {:X}, {:b}, or {:o} for a placeholder and {{ or }} for a literal brace");
+        std::ctfe::println!(
+            "Invalid format string: use {}, {:x}, {:X}, {:b}, or {:o} for a placeholder and {{ or }} for a literal brace"
+        );
         return;
     }
     val required = decimal(expected, false);
@@ -26,6 +42,7 @@ func report_format_error(syntax_valid: bool, expected: u64, supplied: u64) {
     std::ctfe::print!(", got ");
     std::ctfe::println!(actual.view());
 }
+
 
 // Private implementation detail. It never enters the module export table.
 unit FormatWriter {
@@ -37,50 +54,67 @@ unit FormatWriter {
 }
 
 impl FormatWriter {
-    pub func new(pattern: 'str, output: '$mut String) -> 'FormatWriter {
+    pub func new(pattern: 'str, output: '$mut String)
+        -> 'FormatWriter {
         return FormatWriter {output, pattern, 0, 0, 0};
     }
 }
 
+
 generic Indexed(A, T) = interface A {
-    #[operator(Index)]# func index($self, i:u64) -> T;
+    #[operator(Index)]#
+    func index($self, i: u64) -> T;
 }
 
 impl FormatWriter {
-    pub func<E:Indexed<u64>> append_to($mut self, end: u64, escapes: $E, count: u64) {
+    pub func<E: Indexed<u64>> append_to($mut self, end: u64, escapes: $E, count: u64) {
         val data = str::as_ptr(self -> pattern);
         while self -> escape_index < count {
-            val escape = ($escapes)[self -> escape_index];
+            val escape =($escapes)[self -> escape_index];
             if escape >= end {
                 break;
             }
-            self -> output -> append(str::from_parts(
-                @data[self -> offset], escape - self -> offset + 1
-            ));
+            self -> output -> append(
+                str::from_parts(@data[self -> offset], escape - self -> offset + 1)
+            );
             self -> offset = escape + 2;
             self -> escape_index += 1;
         }
         if self -> offset < end {
-            self -> output -> append(str::from_parts(
-                @data[self -> offset], end - self -> offset
-            ));
+            self -> output -> append(
+                str::from_parts(@data[self -> offset], end - self -> offset)
+            );
         }
         self -> offset = end;
     }
 
-    pub func<K:Indexed<u8>> current_kind($self, kinds:$K) -> u8 {
-        return ($kinds)[self->argument_index];
+
+    pub func<K: Indexed<u8>> current_kind($self, kinds: $K) -> u8 {
+        return($kinds)[self -> argument_index];
     }
 
-    pub func<P:Indexed<u64>, E:Indexed<u64>> format($mut self, fragment: String, positions: $P, escapes: $E, count: u64, kind:u8) {
-        val end = ($positions)[self -> argument_index];
+
+    pub func<P: Indexed<u64>, E: Indexed<u64>> format(
+        $mut self,
+        fragment: String,
+        positions: $P,
+        escapes: $E,
+        count: u64,
+        kind: u8
+    ) {
+        val end =($positions)[self -> argument_index];
         self -> append_to(end, escapes, count);
         self -> output -> append(fragment.view());
-        val size:u64 = if kind == 0 { 2 } else { 4 };
+        val size: u64 = if kind == 0 {
+            2
+        } else {
+            4
+        };
         self -> offset = end + size;
         self -> argument_index += 1;
     }
 }
+
 
 doc {
     summary: "Format a pattern and its arguments into an owned string.",
@@ -92,11 +126,15 @@ export macro func format!(
     pattern: str,
     args: std::meta::Args<std::fmt::Display>
 ) -> String
-    pre plan = std::fmt::plan::scan_format<(args.count), (str::len(pattern))>(pattern)
-    check plan.valid
-    override {
-        report_format_error(plan.syntax_valid, plan.placeholder_count, args.count);
-    }
+pre plan = std::fmt::plan::scan_format<(args.count),(str::len(pattern))>(pattern)
+check plan.valid
+override {
+    report_format_error(
+        plan.syntax_valid,
+        plan.placeholder_count,
+        args.count
+    );
+}
 {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
@@ -105,16 +143,35 @@ export macro func format!(
             val kind = writer.current_kind(@plan.kinds);
             static if std::meta::require_ref_check(arg, std::utils::Integer) {
                 val value = std::meta::auto_call(arg, integer_parts);
-                writer.format(integer_string(value.magnitude, value.negative, kind), @plan.positions, @plan.escapes, plan.escape_count, kind);
+                writer.format(
+                    integer_string(value.magnitude, value.negative, kind),
+                    @plan.positions,
+                    @plan.escapes,
+                    plan.escape_count,
+                    kind
+                );
             } else {
-                if kind != 0 { report_radix_type_error(); }
-                writer.format(std::meta::auto_call(arg, format), @plan.positions, @plan.escapes, plan.escape_count, kind);
+                if kind != 0 {
+                    report_radix_type_error();
+                }
+                writer.format(
+                    std::meta::auto_call(arg, format),
+                    @plan.positions,
+                    @plan.escapes,
+                    plan.escape_count,
+                    kind
+                );
             }
         }
-        writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
+        writer.append_to(
+            str::len(pattern),
+            @plan.escapes,
+            plan.escape_count
+        );
     }
     return output;
 }
+
 
 impl i8 {
     doc {
@@ -126,6 +183,7 @@ impl i8 {
     }
 }
 
+
 impl i16 {
     doc {
         summary: "Format the signed decimal integer for display.",
@@ -135,6 +193,7 @@ impl i16 {
         return signed(cast<i64>($self));
     }
 }
+
 
 impl i32 {
     doc {
@@ -146,6 +205,7 @@ impl i32 {
     }
 }
 
+
 impl i64 {
     doc {
         summary: "Format the signed decimal integer for display.",
@@ -155,6 +215,7 @@ impl i64 {
         return signed($self);
     }
 }
+
 
 impl u8 {
     doc {
@@ -166,6 +227,7 @@ impl u8 {
     }
 }
 
+
 impl u16 {
     doc {
         summary: "Format the unsigned decimal integer for display.",
@@ -175,6 +237,7 @@ impl u16 {
         return unsigned(cast<u64>($self));
     }
 }
+
 
 impl u32 {
     doc {
@@ -186,6 +249,7 @@ impl u32 {
     }
 }
 
+
 impl u64 {
     doc {
         summary: "Format the unsigned decimal integer for display.",
@@ -195,6 +259,7 @@ impl u64 {
         return unsigned($self);
     }
 }
+
 
 impl f32 {
     doc {
@@ -206,6 +271,7 @@ impl f32 {
     }
 }
 
+
 impl f64 {
     doc {
         summary: "Format the floating-point number for display.",
@@ -216,15 +282,21 @@ impl f64 {
     }
 }
 
+
 impl bool {
     doc {
         summary: "Format the boolean value for display.",
         returns: "An owned display string.",
     }
     api func format($self) -> String {
-        return String::from(if $self { "true" } else { "false" });
+        return String::from(if $self {
+            "true"
+        } else {
+            "false"
+        });
     }
 }
+
 
 impl String {
     doc {
@@ -236,21 +308,17 @@ impl String {
     }
 }
 
+
 // Use the same buffered CRT stream as C stdio, locking once per complete output.
 // Explicit byte counts preserve embedded NULs and percent signs.
-
-#[unsafe]# func write(text: str, stream_index: u32) {
+#[unsafe]#
+func write(text: str, stream_index: u32) {
     val length = str::len(text);
     val data = str::as_ptr(text);
     val stream = c_std::runtime::__acrt_iob_func(stream_index);
     var offset: u64 = 0;
     while offset < length {
-        val written = c_std::io::fwrite(
-            @data[offset],
-            cast<u64>(1),
-            length - offset,
-            stream
-        );
+        val written = c_std::io::fwrite(@data[offset], cast<u64>(1), length - offset, stream);
         if written == 0 {
             return;
         }
@@ -258,10 +326,15 @@ impl String {
     }
 }
 
+
 func report_radix_type_error() {
-    write("Integer format placeholder requires an integer argument.\n", cast<u32>(2));
+    write(
+        "Integer format placeholder requires an integer argument.\n",
+        cast<u32>(2)
+    );
     std::builtin::abort();
 }
+
 
 using _ = std::fmt::plan::scan_format;
 
@@ -274,11 +347,15 @@ export macro func print!(
     pattern: str,
     args: std::meta::Args<std::fmt::Display>
 )
-    pre plan = scan_format<(args.count), (str::len(pattern))>(pattern)
-    check plan.valid
-    override {
-        report_format_error(plan.syntax_valid, plan.placeholder_count, args.count);
-    }
+pre plan = scan_format<(args.count),(str::len(pattern))>(pattern)
+check plan.valid
+override {
+    report_format_error(
+        plan.syntax_valid,
+        plan.placeholder_count,
+        args.count
+    );
+}
 {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
@@ -287,16 +364,35 @@ export macro func print!(
             val kind = writer.current_kind(@plan.kinds);
             static if std::meta::require_ref_check(arg, std::utils::Integer) {
                 val value = std::meta::auto_call(arg, integer_parts);
-                writer.format(integer_string(value.magnitude, value.negative, kind), @plan.positions, @plan.escapes, plan.escape_count, kind);
+                writer.format(
+                    integer_string(value.magnitude, value.negative, kind),
+                    @plan.positions,
+                    @plan.escapes,
+                    plan.escape_count,
+                    kind
+                );
             } else {
-                if kind != 0 { report_radix_type_error(); }
-                writer.format(std::meta::auto_call(arg, format), @plan.positions, @plan.escapes, plan.escape_count, kind);
+                if kind != 0 {
+                    report_radix_type_error();
+                }
+                writer.format(
+                    std::meta::auto_call(arg, format),
+                    @plan.positions,
+                    @plan.escapes,
+                    plan.escape_count,
+                    kind
+                );
             }
         }
-        writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
+        writer.append_to(
+            str::len(pattern),
+            @plan.escapes,
+            plan.escape_count
+        );
     }
     write(output.view(), cast<u32>(1));
 }
+
 
 doc {
     summary: "Write formatted output followed by a newline to stdout.",
@@ -307,11 +403,15 @@ export macro func println!(
     pattern: str,
     args: std::meta::Args<std::fmt::Display>
 )
-    pre plan = scan_format<(args.count), (str::len(pattern))>(pattern)
-    check plan.valid
-    override {
-        report_format_error(plan.syntax_valid, plan.placeholder_count, args.count);
-    }
+pre plan = scan_format<(args.count),(str::len(pattern))>(pattern)
+check plan.valid
+override {
+    report_format_error(
+        plan.syntax_valid,
+        plan.placeholder_count,
+        args.count
+    );
+}
 {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
@@ -320,17 +420,36 @@ export macro func println!(
             val kind = writer.current_kind(@plan.kinds);
             static if std::meta::require_ref_check(arg, std::utils::Integer) {
                 val value = std::meta::auto_call(arg, integer_parts);
-                writer.format(integer_string(value.magnitude, value.negative, kind), @plan.positions, @plan.escapes, plan.escape_count, kind);
+                writer.format(
+                    integer_string(value.magnitude, value.negative, kind),
+                    @plan.positions,
+                    @plan.escapes,
+                    plan.escape_count,
+                    kind
+                );
             } else {
-                if kind != 0 { report_radix_type_error(); }
-                writer.format(std::meta::auto_call(arg, format), @plan.positions, @plan.escapes, plan.escape_count, kind);
+                if kind != 0 {
+                    report_radix_type_error();
+                }
+                writer.format(
+                    std::meta::auto_call(arg, format),
+                    @plan.positions,
+                    @plan.escapes,
+                    plan.escape_count,
+                    kind
+                );
             }
         }
-        writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
+        writer.append_to(
+            str::len(pattern),
+            @plan.escapes,
+            plan.escape_count
+        );
     }
     output.push_byte(cast<i8>("\n".first_byte()));
     write(output.view(), cast<u32>(1));
 }
+
 
 impl str {
     doc {
@@ -342,6 +461,7 @@ impl str {
     }
 }
 
+
 doc {
     summary: "Write formatted output to stderr.",
     param @1: "Compile-time format pattern.",
@@ -351,11 +471,15 @@ export macro func eprint!(
     pattern: str,
     args: std::meta::Args<std::fmt::Display>
 )
-    pre plan = scan_format<(args.count), (str::len(pattern))>(pattern)
-    check plan.valid
-    override {
-        report_format_error(plan.syntax_valid, plan.placeholder_count, args.count);
-    }
+pre plan = scan_format<(args.count),(str::len(pattern))>(pattern)
+check plan.valid
+override {
+    report_format_error(
+        plan.syntax_valid,
+        plan.placeholder_count,
+        args.count
+    );
+}
 {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
@@ -364,16 +488,35 @@ export macro func eprint!(
             val kind = writer.current_kind(@plan.kinds);
             static if std::meta::require_ref_check(arg, std::utils::Integer) {
                 val value = std::meta::auto_call(arg, integer_parts);
-                writer.format(integer_string(value.magnitude, value.negative, kind), @plan.positions, @plan.escapes, plan.escape_count, kind);
+                writer.format(
+                    integer_string(value.magnitude, value.negative, kind),
+                    @plan.positions,
+                    @plan.escapes,
+                    plan.escape_count,
+                    kind
+                );
             } else {
-                if kind != 0 { report_radix_type_error(); }
-                writer.format(std::meta::auto_call(arg, format), @plan.positions, @plan.escapes, plan.escape_count, kind);
+                if kind != 0 {
+                    report_radix_type_error();
+                }
+                writer.format(
+                    std::meta::auto_call(arg, format),
+                    @plan.positions,
+                    @plan.escapes,
+                    plan.escape_count,
+                    kind
+                );
             }
         }
-        writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
+        writer.append_to(
+            str::len(pattern),
+            @plan.escapes,
+            plan.escape_count
+        );
     }
     write(output.view(), cast<u32>(2));
 }
+
 
 doc {
     summary: "Write formatted output followed by a newline to stderr.",
@@ -384,11 +527,15 @@ export macro func eprintln!(
     pattern: str,
     args: std::meta::Args<std::fmt::Display>
 )
-    pre plan = scan_format<(args.count), (str::len(pattern))>(pattern)
-    check plan.valid
-    override {
-        report_format_error(plan.syntax_valid, plan.placeholder_count, args.count);
-    }
+pre plan = scan_format<(args.count),(str::len(pattern))>(pattern)
+check plan.valid
+override {
+    report_format_error(
+        plan.syntax_valid,
+        plan.placeholder_count,
+        args.count
+    );
+}
 {
     var output = String::with_capacity(str::len(pattern) + 32);
     anonymous {
@@ -397,13 +544,31 @@ export macro func eprintln!(
             val kind = writer.current_kind(@plan.kinds);
             static if std::meta::require_ref_check(arg, std::utils::Integer) {
                 val value = std::meta::auto_call(arg, integer_parts);
-                writer.format(integer_string(value.magnitude, value.negative, kind), @plan.positions, @plan.escapes, plan.escape_count, kind);
+                writer.format(
+                    integer_string(value.magnitude, value.negative, kind),
+                    @plan.positions,
+                    @plan.escapes,
+                    plan.escape_count,
+                    kind
+                );
             } else {
-                if kind != 0 { report_radix_type_error(); }
-                writer.format(std::meta::auto_call(arg, format), @plan.positions, @plan.escapes, plan.escape_count, kind);
+                if kind != 0 {
+                    report_radix_type_error();
+                }
+                writer.format(
+                    std::meta::auto_call(arg, format),
+                    @plan.positions,
+                    @plan.escapes,
+                    plan.escape_count,
+                    kind
+                );
             }
         }
-        writer.append_to(str::len(pattern), @plan.escapes, plan.escape_count);
+        writer.append_to(
+            str::len(pattern),
+            @plan.escapes,
+            plan.escape_count
+        );
     }
     output.push_byte(cast<i8>("\n".first_byte()));
     write(output.view(), cast<u32>(2));

@@ -31,3 +31,14 @@ impl ImportModule {
         self.export
     }
 }
+
+pub const MACRO_DIAGNOSTIC_PREFIX: &str = "__mlc_macro_diagnostic_";
+
+pub fn is_macro_diagnostic(symbol: &str) -> bool {
+    // Generic arguments can themselves contain qualified names.
+    let base = symbol.split('<').next().unwrap();
+    base.rsplit("::")
+        .next()
+        .unwrap()
+        .starts_with(MACRO_DIAGNOSTIC_PREFIX)
+}

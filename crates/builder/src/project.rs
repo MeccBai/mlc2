@@ -94,6 +94,9 @@ impl SafeProfiles {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
 pub struct Project {
+    /// Seconds between background language-server checks. Zero disables the timer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_interval: Option<u32>,
     #[serde(default)]
     pub mode: Option<BuildMode>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

@@ -29,7 +29,11 @@ impl Expander<'_> {
             return;
         };
         self.serial += 1;
-        let name = format!("__mlc_macro_diagnostic_{}", self.serial);
+        let name = format!(
+            "{}{}",
+            mlc_syntax::language::MACRO_DIAGNOSTIC_PREFIX,
+            self.serial
+        );
         // A runtime argument unused by the diagnostic does not have to
         // cross the CTFE boundary. Forward already resolved type arguments.
         use mlc_syntax::parser::visit::{Visit, Visitor};

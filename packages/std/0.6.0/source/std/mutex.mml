@@ -1,71 +1,104 @@
+import std::rc;
 import std::mem;
 import std::builtin;
-import std::rc;
 #[os(windows)]#
 import system::windows;
-#[os(linux,macos)]#
+#[os(linux, macos)]#
 import system::pthread;
+
 
 using _ = std::rc::Arc;
 
 #[os(windows)]#
-#[unsafe]# func init(lock:$mut u64) {
+#[unsafe]#
+func init(lock: $mut u64) {
     system::windows::InitializeSRWLock(lock);
 }
 
+
 #[os(windows)]#
-#[unsafe]# func acquire(lock:$mut u64) {
+#[unsafe]#
+func acquire(lock: $mut u64) {
     system::windows::AcquireSRWLockExclusive(lock);
 }
 
+
 #[os(windows)]#
-#[unsafe]# func unlock(lock:$mut u64) {
+#[unsafe]#
+func unlock(lock: $mut u64) {
     system::windows::ReleaseSRWLockExclusive(lock);
 }
 
+
 #[os(windows)]#
 #[no_warning]#
-func destroy(lock:$mut u64) {}
-
-#[os(linux,macos)]#
-#[unsafe]# func init(lock:$mut u64) {
-    if system::pthread::pthread_mutex_init(lock, 0) != 0 { std::builtin::abort(); }
+func destroy(lock: $mut u64) {
 }
 
-#[os(linux,macos)]#
-#[unsafe]# func acquire(lock:$mut u64) {
-    if system::pthread::pthread_mutex_lock(lock) != 0 { std::builtin::abort(); }
+
+#[os(linux, macos)]#
+#[unsafe]#
+func init(lock: $mut u64) {
+    if system::pthread::pthread_mutex_init(lock, 0)
+        != 0
+    {
+        std::builtin::abort();
+    }
 }
 
-#[os(linux,macos)]#
-#[unsafe]# func unlock(lock:$mut u64) {
-    if system::pthread::pthread_mutex_unlock(lock) != 0 { std::builtin::abort(); }
+
+#[os(linux, macos)]#
+#[unsafe]#
+func acquire(lock: $mut u64) {
+    if system::pthread::pthread_mutex_lock(lock) != 0 {
+        std::builtin::abort();
+    }
 }
 
-#[os(linux,macos)]#
-#[unsafe]# func destroy(lock:$mut u64) {
-    if system::pthread::pthread_mutex_destroy(lock) != 0 { std::builtin::abort(); }
+
+#[os(linux, macos)]#
+#[unsafe]#
+func unlock(lock: $mut u64) {
+    if system::pthread::pthread_mutex_unlock(lock) != 0 {
+        std::builtin::abort();
+    }
 }
+
+
+#[os(linux, macos)]#
+#[unsafe]#
+func destroy(lock: $mut u64) {
+    if system::pthread::pthread_mutex_destroy(lock)
+        != 0
+    {
+        std::builtin::abort();
+    }
+}
+
 
 // Keep the lock and payload at a stable address until the last guard is dropped.
 export unit<T> NativeStorage {
-    pub words: [u64:8];
+    pub words: [u64: 8];
     pub data: T;
 }
 
 impl NativeStorage<T> {
     #[unsafe]#
     pub func dispose($mut self) {
-        destroy(@mut self->words[0]);
+        destroy(@mut self -> words[0]);
         std::mem::unsafe_delete(self);
     }
 }
 
-generic Disposable(B) = interface B { func dispose($mut self); }
 
-func<B:Disposable> dispose(block:$mut B) {
-    block->dispose();
+generic Disposable(B) = interface B {
+    func dispose($mut self);
 }
+
+func<B: Disposable> dispose(block: $mut B) {
+    block -> dispose();
+}
+
 
 export resource<B> NativeLock: $mut B {
     null = null;
@@ -80,7 +113,7 @@ export resource LockGuard: $mut u64 {
 
 export unit<T> Storage {
     pub block: $mut NativeStorage<T>;
-    pub lock: res<NativeLock,$mut NativeStorage<T>>;
+    pub lock: res<NativeLock, $mut NativeStorage<T>>;
 }
 
 doc {
@@ -99,49 +132,59 @@ export unit<T> MutexRef {
     guard: res<LockGuard>;
 }
 
-func<T> initialize(block:$mut NativeStorage<T>) -> $mut NativeStorage<T> {
-    init(@mut block->words[0]);
+func<T> initialize(block: $mut NativeStorage<T>)
+    -> $mut NativeStorage<T> {
+    init(@mut block -> words[0]);
     return block;
 }
 
+
 impl Mutex<T> {
     #[unsafe]#
-    export func new(value:T) -> Mutex<T> {
+    export func new(value: T) -> Mutex<T> {
         // Eight aligned words cover pthread_mutex_t on the supported 64-bit targets.
-        var words:[u64:8] = [0];
-        var block = std::mem::unsafe_create(NativeStorage{words,value});
-        var lock:res<NativeLock,$mut NativeStorage<T>> = initialize(block);
-        var storage = Storage{block, lock};
-        return Mutex{Arc::new(storage)};
+        var words: [u64: 8] = [0];
+        var block = std::mem::unsafe_create(NativeStorage {words, value});
+        var lock: res<NativeLock, $mut NativeStorage<T>> = initialize(block);
+        var storage = Storage {block, lock};
+        return Mutex {Arc::new(storage)};
     }
+
 
     doc {
         summary: "Wait for exclusive access and hold it until the returned guard is dropped.",
     }
     api func get($self) -> MutexRef<T> {
-        return MutexRef::locked(@self->shared);
+        return MutexRef::locked(@self -> shared);
     }
 }
 
+
 impl MutexRef<T> {
-    pub func locked(shared:$Arc<Storage<T>>) -> MutexRef<T> {
-        return MutexRef::from_block(shared->clone(), shared->get()->block);
+    pub func locked(shared: $Arc<Storage<T>>) -> MutexRef<T> {
+        return MutexRef::from_block(shared -> clone(), shared -> get() -> block);
     }
 
-    func from_block(owner:'Arc<Storage<T>>, block:'$mut NativeStorage<T>) -> 'MutexRef<T> {
-        acquire(@mut block->words[0]);
-        var guard:res<LockGuard> = @mut block->words[0];
-        var data = @mut block->data;
-        return MutexRef{owner, data, guard};
+
+    func from_block(
+        owner: 'Arc<Storage<T>>,
+        block: '$mut NativeStorage<T>
+    ) -> 'MutexRef<T> {
+        acquire(@mut block -> words[0]);
+        var guard: res<LockGuard> = @mut block -> words[0];
+        var data = @mut block -> data;
+        return MutexRef {owner, data, guard};
     }
+
 
     #[operator(DerefMut)]#
     api func get_mut($mut self) -> $mut T {
-        return @mut self->data[0];
+        return @mut self -> data[0];
     }
+
 
     #[operator(Deref)]#
     api func get_ref($self) -> $T {
-        return @self->data[0];
+        return @self -> data[0];
     }
 }
