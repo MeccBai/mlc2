@@ -2,6 +2,7 @@ use super::*;
 
 /// Keep each holder paired with exactly the loans that reach it.
 #[derive(Clone, Default)]
+#[cfg_attr(feature = "loop-study", derive(PartialEq))]
 pub(super) struct Relation(pub(super) Vec<(Place, Origins)>);
 
 impl Relation {
@@ -35,6 +36,7 @@ impl Relation {
 }
 
 #[derive(Clone, Default)]
+#[cfg_attr(feature = "loop-study", derive(PartialEq))]
 pub(super) struct Demand {
     pub(super) held: Relation,
     pub(super) direct: Origins,

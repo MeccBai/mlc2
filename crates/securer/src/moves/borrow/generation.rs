@@ -3,12 +3,14 @@
 use super::*;
 
 #[derive(Clone, Copy)]
+#[cfg_attr(feature = "loop-study", derive(PartialEq))]
 pub(super) enum Generation {
     Current,
     Earlier(usize),
 }
 
 #[derive(Default)]
+#[cfg_attr(feature = "loop-study", derive(PartialEq))]
 struct Loop {
     outer: Option<Expr>,
     created: Origins,
@@ -16,9 +18,13 @@ struct Loop {
 }
 
 #[derive(Default)]
+#[cfg_attr(feature = "loop-study", derive(PartialEq))]
 pub(super) struct Generations(BTreeMap<Expr, Loop>);
 
 impl Generations {
+    pub(super) fn aged(&self, condition: Expr, id: usize) -> usize {
+        self.0[&condition].aged.get(&id).copied().unwrap_or(id)
+    }
     pub(super) fn enter(&mut self, condition: Expr, outer: Option<Expr>) {
         self.0.entry(condition).or_default().outer = outer;
     }
@@ -67,11 +73,26 @@ impl Generations {
 }
 
 impl Trace {
-    pub(super) fn advance(&mut self, condition: Expr, state: &mut State) {
+    pub(super) fn advance(&mut self, condition: Expr, state: &mut State, solver: Solver) {
         state.restrict_edges();
         for edge in &mut state.tails {
             edge.back = Some(condition);
         }
+        if solver != Solver::Queue {
+            self.prepare_ages(condition);
+        }
+        let aged = &self.generations.0[&condition].aged;
+        if aged.is_empty() {
+            return;
+        }
+        let age = |id: &usize| aged.get(id).copied().unwrap_or(*id);
+        for (_, ids) in &mut state.slots {
+            *ids = ids.iter().map(age).collect();
+        }
+        state.expired = state.expired.iter().map(age).collect();
+    }
+
+    pub(super) fn prepare_ages(&mut self, condition: Expr) {
         let scope = self.generations.0.get_mut(&condition).unwrap();
         if scope.created.is_empty() {
             return;
@@ -115,10 +136,6 @@ impl Trace {
                 self.parent_revision += 1;
             }
         }
-        for (_, ids) in &mut state.slots {
-            *ids = ids.iter().map(age).collect();
-        }
-        state.expired = state.expired.iter().map(age).collect();
         if let Some(outer) = scope.outer {
             for id in nested {
                 self.generations.register(outer, id);

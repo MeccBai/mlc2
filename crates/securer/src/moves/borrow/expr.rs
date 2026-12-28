@@ -329,54 +329,8 @@ impl Eval<'_> {
             return v;
         }
         let mut ids = Origins::new();
-        for mut path in v.paths {
-            let loans = &mut self.trace.loans;
-            let mut may_parents = Origins::new();
-            let mut must_parents = Origins::new();
-            if let Some(i) = path.via {
-                may_parents.clone_from(&loans[i].may_parents);
-                must_parents.clone_from(&loans[i].must_parents);
-                may_parents.insert(i);
-                must_parents.insert(i);
-            }
-            // A loop can follow a recursive field forever. Widen a repeated
-            // projection at this site to its first borrowed prefix.
-            for &ancestor in &may_parents {
-                let prior = &loans[ancestor];
-                if prior.site == Some(site)
-                    && prior.place.same_root(&path.place)
-                    && path.place.projections.starts_with(&prior.place.projections)
-                {
-                    path.place = prior.place.clone();
-                    break;
-                }
-            }
-            let candidates = self.trace.sites.entry(site.0).or_default();
-            let id = if let Some(&i) = candidates.iter().find(|&&i| loans[i].place == path.place) {
-                may_parents.remove(&i);
-                if loans[i].must_parent_holder != path.holder {
-                    loans[i].must_parent_holder = None;
-                }
-                if loans[i].merge_parents(may_parents, &must_parents) {
-                    self.trace.parent_revision += 1;
-                }
-                i
-            } else {
-                candidates.push(loans.len());
-                loans.push(Loan {
-                    generation: Generation::Current,
-                    site: Some(site),
-                    place: path.place,
-                    mutable,
-                    may_parents,
-                    must_parents,
-                    must_parent_holder: path.holder,
-                });
-                loans.len() - 1
-            };
-            if let Some(condition) = self.enclosing {
-                self.trace.generations.register(condition, id);
-            }
+        for path in v.paths {
+            let id = self.trace.intern(site, path, mutable, self.enclosing);
             ids.insert(id);
         }
         self.node.effects.push(Effect::Borrow(ids.clone(), span));
@@ -385,6 +339,65 @@ impl Eval<'_> {
             reservation: mutable,
             ..Value::default()
         }
+    }
+}
+
+impl Trace {
+    pub(super) fn intern(
+        &mut self,
+        site: TempId,
+        mut path: Path,
+        mutable: bool,
+        enclosing: Option<Expr>,
+    ) -> usize {
+        let loans = &mut self.loans;
+        let mut may_parents = Origins::new();
+        let mut must_parents = Origins::new();
+        if let Some(i) = path.via {
+            may_parents.clone_from(&loans[i].may_parents);
+            must_parents.clone_from(&loans[i].must_parents);
+            may_parents.insert(i);
+            must_parents.insert(i);
+        }
+        // A loop can follow a recursive field forever. Widen a repeated
+        // projection at this site to its first borrowed prefix.
+        for &ancestor in &may_parents {
+            let prior = &loans[ancestor];
+            if prior.site == Some(site)
+                && prior.place.same_root(&path.place)
+                && path.place.projections.starts_with(&prior.place.projections)
+            {
+                path.place = prior.place.clone();
+                break;
+            }
+        }
+        let candidates = self.sites.entry(site.0).or_default();
+        let id = if let Some(&i) = candidates.iter().find(|&&i| loans[i].place == path.place) {
+            may_parents.remove(&i);
+            if loans[i].must_parent_holder != path.holder {
+                loans[i].must_parent_holder = None;
+            }
+            if loans[i].merge_parents(may_parents, &must_parents) {
+                self.parent_revision += 1;
+            }
+            i
+        } else {
+            candidates.push(loans.len());
+            loans.push(Loan {
+                generation: Generation::Current,
+                site: Some(site),
+                place: path.place,
+                mutable,
+                may_parents,
+                must_parents,
+                must_parent_holder: path.holder,
+            });
+            loans.len() - 1
+        };
+        if let Some(condition) = enclosing {
+            self.generations.register(condition, id);
+        }
+        id
     }
 }
 

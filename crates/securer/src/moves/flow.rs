@@ -70,14 +70,30 @@ pub(super) trait Forward: Copy {
         self.read(expr, state).map(drop)
     }
     fn variant(&self, expr: Expr, binding: &VariableId, state: &mut Self::State);
-    fn iteration(&self, _condition: Expr, _body: &[Stmt], _step: Option<&Stmt>) -> (Self, bool) {
+    fn iteration(
+        &self,
+        _condition: Expr,
+        _body: &[Stmt],
+        _step: Option<&Stmt>,
+        _entry: &mut Self::State,
+    ) -> (Self, bool) {
         (*self, false)
     }
+    fn converged(&self, _condition: Expr, _header: Self::State, _exit: Option<&mut Self::State>) {}
     // Shared loan metadata can change without adding slots to the loop header.
     fn revision(&self) -> usize {
         0
     }
-    fn back_edge(&self, _condition: Expr, _state: &mut Self::State) {}
+    // A pre-solved loop records its one final traversal here.
+    fn back_edge(
+        &self,
+        _condition: Expr,
+        _state: &mut Self::State,
+        _header: &Self::State,
+        _exit: Option<&mut Self::State>,
+    ) -> bool {
+        false
+    }
     fn run(&self, state: Self::State) -> Result<(), SafetyError> {
         let mut flow = Flow::next(Some(state));
         self.child().block(self.body().statements(), &mut flow)
@@ -289,8 +305,8 @@ pub(super) trait Forward: Copy {
         execution: Option<&Stmt>,
         outer: &mut Flow<Self::State>,
     ) -> Result<(), SafetyError> {
-        let (iteration, counter) = self.iteration(condition, statements, execution);
         let mut header = outer.take_next();
+        let (iteration, counter) = self.iteration(condition, statements, execution, &mut header);
         let mut exit = None;
         let known = boolean(self.body().result(condition));
         loop {
@@ -324,10 +340,13 @@ pub(super) trait Forward: Copy {
                     _ => element,
                 });
             }
-            iteration.back_edge(condition, &mut back);
+            if iteration.back_edge(condition, &mut back, &header, exit.as_mut()) {
+                break;
+            }
             let previous_len = header.size();
             header.merge(back);
             if previous_len == header.size() && revision == iteration.revision() {
+                self.converged(condition, header, exit.as_mut());
                 break;
             }
         }

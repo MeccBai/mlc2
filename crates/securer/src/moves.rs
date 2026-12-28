@@ -205,7 +205,13 @@ impl Forward for Checker<'_> {
     fn body(&self) -> &LinearBody {
         self.body
     }
-    fn iteration(&self, condition: Expr, body: &[Stmt], step: Option<&Stmt>) -> (Self, bool) {
+    fn iteration(
+        &self,
+        condition: Expr,
+        body: &[Stmt],
+        step: Option<&Stmt>,
+        _entry: &mut Self::State,
+    ) -> (Self, bool) {
         let counter = self
             .symbols
             .and_then(|s| induction::prove(self.body, s, condition, body, step));

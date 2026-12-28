@@ -780,3 +780,91 @@ fn indirect_writes_retain_sources() {
         SafetyErrorKind::ExpiredBorrow
     );
 }
+
+#[test]
+fn nested_loop_replay_preserves_outer_demand_and_strong_updates() {
+    let source = "func main(flag:bool, again:bool)->i32 {
+        var a=1;
+        var b=2;
+        var c=3;
+        var p=@a;
+        var q=@a;
+        while(flag) {
+            while(again) { q=p; }
+            p=@b;
+        }
+        b=4;
+        return $q;
+    }";
+    // Only a later outer iteration can carry @b through the inner loop.
+    assert_eq!(
+        analyze(source).unwrap_err().kind,
+        SafetyErrorKind::BorrowConflict
+    );
+    assert!(analyze(&source.replace("b=4;", "q=@c; b=4;")).is_ok());
+    assert!(analyze(&source.replace("b=4;", "c=4;")).is_ok());
+}
+
+#[test]
+fn nested_loop_local_escape_keeps_expiration_check() {
+    let source = "func main(flag:bool)->i32 {
+        var a=1;
+        var p=@a;
+        while(flag) {
+            var b=2;
+            while(flag) { p=@b; }
+        }
+        return $p;
+    }";
+    assert_eq!(
+        analyze(source).unwrap_err().kind,
+        SafetyErrorKind::ExpiredBorrow
+    );
+}
+
+#[test]
+fn nested_loop_copies_observe_the_value_at_the_copy_site() {
+    let source = "func main(flag:bool, again:bool)->i32 {
+        var a=0;
+        var b=1;
+        var c=2;
+        var p=@a;
+        var q=@a;
+        while(flag) {
+            while(again) {
+                q=@b;
+                p=q;
+                q=@c;
+            }
+        }
+        c=3;
+        return $p;
+    }";
+    assert!(analyze(source).is_ok());
+    let conflict = analyze(&source.replace("c=3;", "b=3;")).unwrap_err();
+    assert_eq!(conflict.kind, SafetyErrorKind::BorrowConflict);
+    assert_eq!(conflict.span.start, source.find("c=3;").unwrap());
+}
+
+#[test]
+fn sibling_loops_share_outer_history_but_retire_inner_slots() {
+    let source = "func main(flag:bool)->i32 {
+        var a=0;
+        var b=1;
+        var p=@a;
+        var q=@a;
+        while(flag) {
+            var local=1;
+            var r=@local;
+            while(flag) { r=p; q=@b; }
+            while(flag) { p=q; }
+        }
+        b=3;
+        return $p;
+    }";
+    assert_eq!(
+        analyze(source).unwrap_err().kind,
+        SafetyErrorKind::BorrowConflict
+    );
+    assert!(analyze(&source.replace("b=3;", "p=@a; b=3;")).is_ok());
+}

@@ -5,6 +5,17 @@ mod signature;
 mod writes;
 pub use expr::carries;
 mod generation;
+mod incremental;
+mod queue;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Solver {
+    Cold,
+    Warm,
+    Queue,
+}
+
+#[cfg(feature = "loop-study")]
+mod study;
 use generation::{Generation, Generations};
 mod live;
 use live::{Demand, Relation};
@@ -49,6 +60,7 @@ impl From<ReturnOrigin> for ReturnSource {
 
 type Origins = BTreeSet<usize>;
 #[derive(Clone)]
+#[cfg_attr(feature = "loop-study", derive(PartialEq))]
 struct Path {
     place: Place,
     via: Option<usize>,
@@ -64,6 +76,7 @@ impl Path {
     }
 }
 #[derive(Clone)]
+#[cfg_attr(feature = "loop-study", derive(PartialEq))]
 struct Loan {
     generation: Generation,
     site: Option<TempId>,
@@ -85,6 +98,7 @@ impl Loan {
         before != (self.may_parents.len(), self.must_parents.len())
     }
 }
+#[cfg_attr(feature = "loop-study", derive(PartialEq))]
 struct Argument {
     loans: Origins,
     stored: Origins,
@@ -92,6 +106,7 @@ struct Argument {
     span: Span,
 }
 
+#[cfg_attr(feature = "loop-study", derive(PartialEq))]
 enum Effect {
     Use(Demand),
     Store(Place),
@@ -103,6 +118,7 @@ enum Effect {
     Activate(Origins, Span),
 }
 #[derive(Default)]
+#[cfg_attr(feature = "loop-study", derive(PartialEq))]
 struct Node {
     prev: Vec<Edge>,
     effects: Vec<Effect>,
@@ -110,6 +126,10 @@ struct Node {
 }
 #[derive(Default)]
 struct Trace {
+    loops: incremental::Headers,
+    solved: queue::Headers,
+    #[cfg(feature = "loop-study")]
+    stats: study::Stats,
     parent_revision: usize,
     scopes: HashMap<VariableId, ScopeTag>,
     generations: Generations,
@@ -191,6 +211,7 @@ impl Trace {
 }
 
 #[derive(Clone)]
+#[cfg_attr(feature = "loop-study", derive(PartialEq))]
 struct Edge {
     back: Option<Expr>,
     from: Expr,
@@ -267,6 +288,7 @@ impl Domain for State {
 
 #[derive(Clone, Copy)]
 struct Analysis<'a> {
+    solver: Solver,
     scope: ScopeTag,
     enclosing: Option<Expr>,
     body: &'a LinearBody,
@@ -309,6 +331,21 @@ fn analyze(
     body: &LinearBody,
     symbols: &dyn mlc_semantic::ast::linear::CallLookup,
     checking_contract: bool,
+) -> Result<Trace, SafetyError> {
+    #[cfg(feature = "loop-study")]
+    if let Ok(mode) = std::env::var("MLC_LOOP_STUDY") {
+        return study::measure(&mode, |solver| {
+            solve(body, symbols, checking_contract, solver)
+        });
+    }
+    solve(body, symbols, checking_contract, Solver::Queue)
+}
+
+fn solve(
+    body: &LinearBody,
+    symbols: &dyn mlc_semantic::ast::linear::CallLookup,
+    checking_contract: bool,
+    solver: Solver,
 ) -> Result<Trace, SafetyError> {
     let mut trace = Trace {
         checking_contract,
@@ -366,6 +403,7 @@ fn analyze(
     }
     let trace = RefCell::new(trace);
     Analysis {
+        solver,
         scope: ScopeTag::OUTSIDE,
         enclosing: None,
         body,
@@ -399,24 +437,80 @@ impl Forward for Analysis<'_> {
             .scopes
             .insert(binding.clone(), self.scope);
     }
-    fn iteration(&self, condition: Expr, _: &[Stmt], _: Option<&Stmt>) -> (Self, bool) {
-        self.trace
-            .borrow_mut()
-            .generations
-            .enter(condition, self.enclosing);
+    fn iteration(
+        &self,
+        condition: Expr,
+        body: &[Stmt],
+        step: Option<&Stmt>,
+        entry: &mut State,
+    ) -> (Self, bool) {
+        let mut trace = self.trace.borrow_mut();
+        trace.generations.enter(condition, self.enclosing);
+        let solver = if self.enclosing.is_none() {
+            self.plan_nest(condition, body, step, entry, &mut trace)
+        } else {
+            self.solver
+        };
+        match solver {
+            Solver::Warm if self.enclosing.is_some() => trace.loops.resume(condition, entry),
+            Solver::Queue => trace.solved.apply(condition, entry),
+            _ => {}
+        }
         (
             Self {
+                solver,
                 enclosing: Some(condition),
                 ..*self
             },
             false,
         )
     }
+    fn converged(&self, condition: Expr, header: State, exit: Option<&mut State>) {
+        if self.enclosing.is_none() {
+            self.trace.borrow_mut().loops.finish_nest();
+        } else if self.solver == Solver::Warm {
+            // A cold header always gains its first backedge. Its second
+            // condition exit thus materializes the predecessor mask even
+            // when a warm start reaches the same fixed point in one pass.
+            exit.unwrap().restrict_edges();
+            self.trace.borrow_mut().loops.save(condition, header);
+        }
+    }
     fn revision(&self) -> usize {
         self.trace.borrow().parent_revision
     }
-    fn back_edge(&self, condition: Expr, state: &mut State) {
-        self.trace.borrow_mut().advance(condition, state);
+    fn back_edge(
+        &self,
+        condition: Expr,
+        state: &mut State,
+        _header: &State,
+        exit: Option<&mut State>,
+    ) -> bool {
+        let mut trace = self.trace.borrow_mut();
+        trace.advance(condition, state, self.solver);
+        #[cfg(feature = "loop-study")]
+        trace.stats.record(state);
+        if self.solver != Solver::Queue {
+            return false;
+        }
+        #[cfg(any(debug_assertions, feature = "loop-study"))]
+        assert!(
+            state.slots.iter().all(|(p, ids)| _header
+                .slots
+                .iter()
+                .find(|(slot, _)| slot == p)
+                .is_some_and(|(_, row)| ids.is_subset(row))),
+            "unstable loop solution"
+        );
+        // advance captured the actual pre-rename masks, including pass-through rows.
+        trace
+            .nodes
+            .get_mut(&condition)
+            .unwrap()
+            .prev
+            .append(&mut state.tails);
+        exit.unwrap().restrict_edges();
+        true
     }
     fn body(&self) -> &LinearBody {
         self.body
