@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      LLVM_VERSION: "23.1.6"
+      LLVM_SHA256: 16af05919cf36958dfb4ddaa4fc4d9d4ff577f5daeb76bc112ea49cd8ced82b2
+      LLVM_SYS_231_PREFIX: ${{ github.workspace }}\target\llvm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustc -Vv
+
+      - uses: actions/cache@v4
+        id: llvm
+        with:
+          path: target/llvm
+          key: llvm-msvc-x64-v2-${{ env.LLVM_SHA256 }}
+
+      - name: Install LLVM development files
+        if: steps.llvm.outputs.cache-hit != 'true'
+        run: |
+          $name = "clang+llvm-$env:LLVM_VERSION-x86_64-pc-windows-msvc"
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$env:LLVM_VERSION/$name.tar.xz"
+          $archive = Join-Path $env:RUNNER_TEMP llvm.tar.xz
+          curl.exe --fail --location --retry 3 --output $archive $url
+          if ($LASTEXITCODE) { throw "LLVM download failed" }
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:LLVM_SHA256) {
+            throw "LLVM archive checksum mismatch"
+          }
+          New-Item -ItemType Directory -Force $env:LLVM_SYS_231_PREFIX
+          tar.exe -xf $archive -C $env:LLVM_SYS_231_PREFIX --strip-components 1 "$name/bin" "$name/include" "$name/lib/LLVM-C.lib" "$name/lib/clang"
+          if ($LASTEXITCODE) { throw "LLVM extraction failed" }
+          Remove-Item -LiteralPath $archive
+
+      - name: Configure LLVM and the bundled linker
+        run: |
+          $bin = Join-Path $env:LLVM_SYS_231_PREFIX bin
+          Get-Item "$bin/LLVM-C.dll", "$env:LLVM_SYS_231_PREFIX/lib/LLVM-C.lib", "$bin/clang-cl.exe",
+            "$env:LLVM_SYS_231_PREFIX/include/llvm-c/Target.h", "$env:LLVM_SYS_231_PREFIX/include/llvm/Config/Targets.def"
+          $bin >> $env:GITHUB_PATH
+          New-Item -ItemType Directory -Force target/debug/tools
+          Copy-Item "$bin/lld-link.exe" target/debug/tools/
+
+      - name: Build workspace
+        run: cargo build --workspace --locked
+
+      - name: Test workspace
+        run: cargo test --workspace --locked --no-fail-fast
