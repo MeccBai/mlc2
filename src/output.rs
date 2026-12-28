@@ -249,6 +249,7 @@ pub fn command(cli: &crate::cli::Cli) -> &'static str {
         Symbols { .. } => "symbols",
         Example { .. } => "example",
         Build { .. } => "build",
+        Check { .. } => "check",
         Run { .. } => "run",
     }
 }

@@ -4,10 +4,12 @@
 import std;
 import std::builtin;
 
+
 generic UnsignedCursor(I) = interface I {
     using Value = I::Item;
     func get_value($mut self) -> Value;
-} && Value == u64;
+}
+&& Value == u64;
 
 unit Cursor {
     pub using Item = u64;
@@ -20,29 +22,45 @@ impl Cursor {
         return Cursor {value, true};
     }
 
-    pub func has_next($self) -> bool { return self->pending; }
-    pub func to_next($mut self) { self->pending = false; }
+
+    pub func has_next($self) -> bool {
+        return self -> pending;
+    }
+
+
+    pub func to_next($mut self) {
+        self -> pending = false;
+    }
+
+
     pub func get_value($mut self) -> u64 {
-        if !self->pending { std::builtin::abort(); }
-        self->pending = false;
-        return $(self->value);
+        if !self -> pending {
+            std::builtin::abort();
+        }
+        self -> pending = false;
+        return $(self -> value);
     }
 }
+
 
 func<T, I: std::collection::iter::IterValue<T>> first(var iter: 'I) -> 'T {
     return iter.get_value();
 }
+
 
 // The projected return type needs no second type parameter.
 func<I: UnsignedCursor> read(var iter: I) -> I::Item {
     return iter.get_value();
 }
 
+
 func main() -> i32 {
     val value: u64 = 7;
     val iter = Cursor::new(@value);
     val value_read: u64 = first(iter);
-    if read(Cursor::new(@value)) != value_read { return 1; }
+    if read(Cursor::new(@value)) != value_read {
+        return 1;
+    }
     std::println!("first={}", value_read);
     return 0;
 }

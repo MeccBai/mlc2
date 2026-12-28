@@ -18,6 +18,7 @@ impl Counter {
         return Counter {value};
     }
 
+
     doc {
         summary: "Read the current value.",
         param @0: "A read-only reference to the counter.",
@@ -39,10 +40,12 @@ impl Counter {
         return self;
     }
 
+
     pub func into_value(self) -> i32 {
         return self.value;
     }
 }
+
 
 func main() -> i32 {
     var counter = Counter::new(0);
@@ -52,7 +55,9 @@ func main() -> i32 {
     // Use an arrow for a reference.
     borrowed -> set(21);
     val doubled = counter.doubled();
-    if counter.read() != 21 { return 1; }
+    if counter.read() != 21 {
+        return 1;
+    }
     println!("value={}", doubled.into_value());
     return 0;
 }

@@ -13,10 +13,6 @@ unit Point {
 func main() -> i32 {
     var point = Point {10, 20};
     point.x = 30;
-    println!(
-        "point=({},{})",
-        point.x,
-        point.y
-    );
+    println!("point=({},{})", point.x, point.y);
     return 0;
 }

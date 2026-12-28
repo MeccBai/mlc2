@@ -10,7 +10,8 @@ use mlc_diagnostic::Report;
 use std::{collections::HashMap, fs, path::Path, process::Command};
 
 pub(super) fn run(cli: &Cli, root: &Path, project: &ProjectFile) -> Result<i32, Report> {
-    let Commands::Build { target } = &cli.command else {
+    let check_only = matches!(cli.command, Commands::Check { .. });
+    let (Commands::Build { target } | Commands::Check { target }) = &cli.command else {
         return Err("Use mlc build to compile firmware".into());
     };
     let safe = project.safe;
@@ -96,16 +97,18 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &ProjectFile) -> Result<i32, 
         if !startup.is_file() {
             return Err(format!("Embedded input not found: {}", startup.display()).into());
         }
-        invoke(
-            Command::new("clang")
-                .current_dir(root)
-                .arg(format!("--target={triplet}"))
-                .arg(format!("-mcpu={cpu}"))
-                .arg("-c")
-                .arg(&startup)
-                .arg("-o")
-                .arg(&startup_object),
-        )?;
+        if !check_only {
+            invoke(
+                Command::new("clang")
+                    .current_dir(root)
+                    .arg(format!("--target={triplet}"))
+                    .arg(format!("-mcpu={cpu}"))
+                    .arg("-c")
+                    .arg(&startup)
+                    .arg("-o")
+                    .arg(&startup_object),
+            )?;
+        }
     }
 
     for item in selected {
@@ -139,7 +142,11 @@ pub(super) fn run(cli: &Cli, root: &Path, project: &ProjectFile) -> Result<i32, 
             cli.ctfe_out,
             None,
             Some(&compiler),
+            check_only,
         )?;
+        let Some(generated) = generated else {
+            continue;
+        };
         if let Some(board) = &board {
             let main_return = generated
                 .entry_return

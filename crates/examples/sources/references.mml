@@ -15,6 +15,7 @@ func first(a: '0 $i32, b: '1 $i32) -> '0 $i32 {
     return a;
 }
 
+
 func main() -> i32 {
     var value = 40;
     val pointer = @mut value;

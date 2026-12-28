@@ -2,51 +2,78 @@
 // Run: mlc run virtual_dispatch.mml
 // Expected output: borrowed=11,12 owned=42
 import std;
-import std::meta;
 import std::mem;
+import std::meta;
+
 
 generic Counter(T) = interface T {
     func step($mut self);
     func read($self) -> i32;
 }
 
-unit Single { pub value: i32; }
-impl Single {
-    pub func step($mut self) { self->value += 1; }
-    pub func read($self) -> i32 { return self->value; }
+unit Single {
+    pub value: i32;
 }
 
-unit Double { pub value: i32; }
-impl Double {
-    pub func step($mut self) { self->value += 2; }
-    pub func read($self) -> i32 { return self->value; }
+impl Single {
+    pub func step($mut self) {
+        self -> value += 1;
+    }
+
+
+    pub func read($self) -> i32 {
+        return self -> value;
+    }
 }
+
+
+unit Double {
+    pub value: i32;
+}
+
+impl Double {
+    pub func step($mut self) {
+        self -> value += 2;
+    }
+
+
+    pub func read($self) -> i32 {
+        return self -> value;
+    }
+}
+
 
 global const Views = std::meta::VTable(Counter, Single, Double);
 global const Owners = std::meta::ResVTable(Mem, Counter, Double);
 
-func observe(counter: std::meta::VPtr<Counter>) -> i32 {
-    return counter->read();
+
+func observe(counter: std::meta::VPtr<Counter>)
+    -> i32 {
+    return counter -> read();
 }
 
-func advance(counter: std::meta::VMutPtr<Counter>) -> i32 {
-    counter->step();
+
+func advance(counter: std::meta::VMutPtr<Counter>)
+    -> i32 {
+    counter -> step();
     // Temporarily borrow the writable view as read-only.
     return observe(counter);
 }
 
+
 #[unsafe]#
 func owned_counter() -> i32 {
     val storage: res = std::mem::alloc<Double>(1);
-    $storage = Double{40};
+    $storage = Double {40};
     // Move storage into the owning pointer. Mem releases it on scope exit.
     val owner: res = std::meta::ResVPtr(Owners, storage);
     return advance(owner);
 }
 
+
 func main() -> i32 {
-    var a = Single{10};
-    var b = Double{10};
+    var a = Single {10};
+    var b = Double {10};
     // The same call dispatches to two different implementations.
     advance(std::meta::VMutPtr(Views, @mut a));
     advance(std::meta::VMutPtr(Views, @mut b));

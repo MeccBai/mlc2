@@ -11,8 +11,12 @@ doc {
     param @2: "Right operand.",
     returns: "The smaller argument.",
 }
-func<T:std::Integer> minimum(a: T, b: T) -> T {
-    return if a > b { b } else { a };
+func<T: std::Integer> minimum(a: T, b: T) -> T {
+    return if a > b {
+        b
+    } else {
+        a
+    };
 }
 
 

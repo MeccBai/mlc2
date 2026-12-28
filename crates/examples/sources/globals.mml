@@ -19,7 +19,6 @@ func initial() -> i32 {
 // This ordinary function runs once before main. Both global val bindings are private.
 global val start: i32 = initial();
 
-
 func main() -> i32 {
     // Global bindings cannot be reassigned. Update a local copy.
     var counter = start;

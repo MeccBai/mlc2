@@ -1,11 +1,11 @@
 use mlc_diagnostic::Report;
 mod build;
-mod inject;
 mod cache;
 mod clean;
 mod deps;
 mod embedded;
 mod frontend;
+mod inject;
 
 // Invalidate successful checks without changing the package symbol format.
 const SEMANTIC_REVISION: &str = "shared-moves-v1";
@@ -23,12 +23,18 @@ use progress::Progress;
 use std::path::{Path, PathBuf};
 
 pub fn run(cli: Cli) -> Result<i32, Report> {
-    if cli.instant && !matches!(cli.command, Commands::Build { .. } | Commands::Run { .. }) {
-        return Err("--instant requires build or run".into());
+    if cli.instant
+        && !matches!(
+            cli.command,
+            Commands::Build { .. } | Commands::Check { .. } | Commands::Run { .. }
+        )
+    {
+        return Err("--instant requires build, check or run".into());
     }
     let operation = match &cli.command {
         Commands::Install { .. } => Some("Install"),
         Commands::Build { .. } => Some("Build"),
+        Commands::Check { .. } => Some("Check"),
         Commands::Setup { .. } => Some("Setup"),
         Commands::Fmt { .. } => Some("Format"),
         _ => None,
@@ -37,6 +43,7 @@ pub fn run(cli: Cli) -> Result<i32, Report> {
     let result = if matches!(
         cli.command,
         Commands::Build { .. }
+            | Commands::Check { .. }
             | Commands::Run { .. }
             | Commands::Ll { .. }
             | Commands::Setup { .. }
@@ -149,7 +156,7 @@ fn run_inner(cli: Cli, progress: &Progress) -> Result<i32, Report> {
             )?;
             Ok(0)
         }
-        Commands::Build { target } => {
+        Commands::Build { target } | Commands::Check { target } => {
             let targets = if let Some(source) = targets::source(&root, target.as_deref()) {
                 vec![source]
             } else {

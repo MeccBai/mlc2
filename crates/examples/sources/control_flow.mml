@@ -14,10 +14,15 @@ func main() -> i32 {
         }
         total
     };
-    val status = if sum == 10 { 0 } else { 1 };
-    if status != 0 { return status; }
+    val status = if sum == 10 {
+        0
+    } else {
+        1
+    };
+    if status != 0 {
+        return status;
+    }
     println!("sum={}", sum);
-
     val message = match sum {
         10 => "matched ten",
         _ => { return 2; }

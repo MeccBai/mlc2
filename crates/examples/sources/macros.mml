@@ -5,16 +5,23 @@ import std;
 import std::fmt;
 import std::meta;
 
+
 // The type list describes the result. The argument pack supplies its values.
-macro func save!(args:std::meta::Args) -> std::meta::Tuple<args.types> {
+macro func save!(args: std::meta::Args)
+    -> std::meta::Tuple<args.types> {
     return std::meta::Tuple(args);
 }
 
-func emit(label:str, text:std::String) {
+
+func emit(label: str, text: std::String) {
     std::println!("{}={}", label, text.view());
 }
 
-macro func show_each!(label:str, values:std::meta::Args<std::fmt::Display>) {
+
+macro func show_each!(
+    label: str,
+    values: std::meta::Args<std::fmt::Display>
+) {
     // A fixed str argument must resolve to a literal during expansion.
     static for value in values {
         // Each argument selects its own Display.format method.
@@ -22,19 +29,21 @@ macro func show_each!(label:str, values:std::meta::Args<std::fmt::Display>) {
     }
 }
 
+
 generic Integer(T) = std::meta::is_integer(T);
 
-macro func<T:Integer> sum!(values:std::meta::Pack<T>) -> T {
+macro func<T: Integer> sum!(values: std::meta::Pack<T>) -> T {
     static if values.count == 0 {
         return 0;
     } else {
-        var total:T = 0;
+        var total: T = 0;
         static for value in values {
             total += value;
         }
         return total;
     }
 }
+
 
 func main() -> i32 {
     // Store heterogeneous values now and expand them when the callback runs.

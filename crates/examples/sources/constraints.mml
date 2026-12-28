@@ -4,11 +4,15 @@
 import std;
 import std::meta;
 
+
 using _ = std::println;
 
 generic Integer(T) = std::meta::is_integer(T);
+
 generic Signed(T) = std::meta::is_signed(T);
+
 generic Wide(T) = std::meta::min_bits(T, 32);
+
 generic SignedInteger(T) = Wide(T) && Integer(T) && Signed(T);
 
 func<T: SignedInteger> twice(value: T) -> T {

@@ -4,12 +4,11 @@ fn check(source: &str, error: Option<&str>) {
     let root = tempfile::tempdir().unwrap();
     support::write_modules(root.path(), source);
     fs::write(root.path().join("config.toml"), "").unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_mlc"))
-        .current_dir(root.path())
-        .env("MLC", support::library())
-        .args(["build", "main.mml", "--config", "config.toml"])
-        .output()
-        .unwrap();
+    let out = support::run_with_library(
+        Command::new(env!("CARGO_BIN_EXE_mlc"))
+            .current_dir(root.path())
+            .args(["build", "main.mml", "--config", "config.toml"]),
+    );
     let log = String::from_utf8_lossy(&out.stderr);
     if let Some(msg) = error {
         assert!(

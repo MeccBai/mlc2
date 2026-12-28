@@ -3,7 +3,8 @@
 // Expected output: ambient=23 explicit=41
 import std;
 
-func convert(x: i32, env scale: i32, env offset: i32) -> i32 {
+func convert(x: i32, env scale: i32, env offset: i32)
+    -> i32 {
     return x * scale + offset;
 }
 

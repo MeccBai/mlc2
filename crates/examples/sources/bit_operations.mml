@@ -4,10 +4,16 @@
 import std;
 import std::bit;
 
+
 func main() -> i32 {
     const bit: u8 = 1;
     const shift: u8 = 3;
     const flags = std::bit::or(bit, std::bit::shl(bit, shift));
-    std::println!("flags={} low={} max={}", flags, std::bit::and(flags, bit), u8::max());
+    std::println!(
+        "flags={} low={} max={}",
+        flags,
+        std::bit::and(flags, bit),
+        u8::max()
+    );
     return 0;
 }

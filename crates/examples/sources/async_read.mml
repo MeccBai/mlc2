@@ -4,6 +4,7 @@
 import std;
 import std::fs;
 
+
 func main() -> i32 {
     val dir = "mlc-async-read-demo";
     val path = "mlc-async-read-demo/input.txt";
@@ -11,7 +12,9 @@ func main() -> i32 {
     std::fs::write(path, "ready").unwrap();
     var pending = std::fs::read_async(path);
     var answer = 0;
-    while answer < 42 { answer += 1; }
+    while answer < 42 {
+        answer += 1;
+    }
     val text = pending.join().unwrap();
     std::fs::remove_file(path).unwrap();
     std::fs::remove_dir(dir).unwrap();

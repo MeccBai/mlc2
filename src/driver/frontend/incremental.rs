@@ -464,7 +464,9 @@ mod tests {
             false,
             Some((root, &publication)),
             None,
+            false,
         )
+        .unwrap()
         .unwrap();
         publication.finish().unwrap();
         for (counter, expected) in [(&ANALYZED, analyzed), (&LOWERED, lowered)] {
@@ -714,7 +716,9 @@ mod tests {
                 false,
                 Some((root, &publication)),
                 None,
+                false,
             )
+            .unwrap()
             .unwrap();
             publication.finish().unwrap();
             ANALYZED.take();

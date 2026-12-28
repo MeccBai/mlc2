@@ -4,23 +4,25 @@
 import std;
 
 unit Pair {
-    pub values: [i32:2];
+    pub values: [i32: 2];
 }
 
 impl Pair {
     #[operator(Index)]#
-    pub func at('$self, index:u64) -> '$i32 {
-        return @self->values[index];
+    pub func at('$self, index: u64) -> '$i32 {
+        return @self -> values[index];
     }
 
+
     #[operator(IndexMut)]#
-    pub func at_mut('$mut self, index:u64) -> '$mut i32 {
-        return @mut self->values[index];
+    pub func at_mut('$mut self, index: u64) -> '$mut i32 {
+        return @mut self -> values[index];
     }
 }
 
+
 func main() -> i32 {
-    var pair = Pair{[10, 20]};
+    var pair = Pair {[10, 20]};
     // A writable receiver selects IndexMut. Write through the returned reference.
     $pair[1] = 42;
     // Call at explicitly to borrow a writable receiver read-only.

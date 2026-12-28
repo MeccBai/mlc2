@@ -126,6 +126,8 @@ pub enum Commands {
     Example { name: Option<String> },
     /// Build a source entry file (ignoring Project.toml), a named target, or all targets.
     Build { target: Option<String> },
+    /// Check the same targets as build without generating target code or linking.
+    Check { target: Option<String> },
     /// Build and run a source file, a named bin, or the project's only bin.
     Run { target: Option<String> },
 }

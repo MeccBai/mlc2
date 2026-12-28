@@ -4,6 +4,7 @@
 import std;
 import std::meta;
 
+
 unit Count {
     pub n: i32;
 }
@@ -11,16 +12,17 @@ unit Count {
 impl Count {
     #[operator(Add)]#
     pub func plus($self, other: $Count) -> Count {
-        return Count{self->n + other->n};
+        return Count {self -> n + other -> n};
     }
 }
 
 
 generic Addable(T) = interface T {
-    #[operator(Add)]# func add($self, other:$T) -> T;
+    #[operator(Add)]#
+    func add($self, other: $T) -> T;
 }
 
-macro func<T:Addable> total!(first: T, rest: std::meta::Pack<T>) -> T {
+macro func<T: Addable> total!(first: T, rest: std::meta::Pack<T>) -> T {
     var result = first;
     static for item in rest {
         result += item;
@@ -30,7 +32,7 @@ macro func<T:Addable> total!(first: T, rest: std::meta::Pack<T>) -> T {
 
 
 func main() -> i32 {
-    val count = total!(Count{3}, Count{4}, Count{5});
+    val count = total!(Count {3}, Count {4}, Count {5});
     std::println!("count={}", count.n);
     return 0;
 }

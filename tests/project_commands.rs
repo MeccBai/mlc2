@@ -200,6 +200,8 @@ fn init_creates_a_valid_project_and_never_overwrites_existing_files() {
     );
     let source = project.join("src/main.mml");
     let original = fs::read(&source).unwrap();
+    let template = std::str::from_utf8(&original).unwrap();
+    assert_eq!(mlc_formatter::format(template).unwrap(), template);
     assert!(!invoke(root.path(), &["init", "demo"]).status.success());
     assert_eq!(fs::read(&source).unwrap(), original);
     fs::write(project.join("config.toml"), "").unwrap();

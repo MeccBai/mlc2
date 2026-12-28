@@ -1,4 +1,5 @@
 import pricing;
+
 using _ = pricing::Discount;
 
 export unit<T, Discount::Fixed> Offer {
@@ -7,9 +8,10 @@ export unit<T, Discount::Fixed> Offer {
 
 impl Offer<T, Discount::Fixed> {
     api func saving($self) -> T {
-        return self->amount;
+        return self -> amount;
     }
 }
+
 
 export func<Discount::Fixed> label() -> str {
     return "Fixed";

@@ -46,7 +46,7 @@ pub(super) fn compile(
     mut plan: BuildPlan,
     paths: &PathResolver,
     name: &str,
-    library: &Path,
+    library: Option<&Path>,
     show: bool,
 ) -> Result<(), Report> {
     let usings = plan.visible_usings(plan.entry);
@@ -140,6 +140,9 @@ pub(super) fn compile(
         super::frontend::host_services(),
     );
     executor.build_driver(&entry, library)?;
+    let Some(library) = library else {
+        return Ok(());
+    };
     let contract = Contract {
         target: name.into(),
         entry,

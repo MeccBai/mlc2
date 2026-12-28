@@ -3,15 +3,30 @@
 // Expected output: value=42
 import std;
 
-unit Cursor { pub slot: i32; pub pending: bool; }
-impl Cursor {
-    pub func has_next($self) -> bool { return self->pending; }
-    pub func to_next($mut self) { self->pending = false; }
-    pub func get_mut($mut self) -> $mut i32 { return @mut self->slot; }
+unit Cursor {
+    pub slot: i32;
+    pub pending: bool;
 }
 
+impl Cursor {
+    pub func has_next($self) -> bool {
+        return self -> pending;
+    }
+
+
+    pub func to_next($mut self) {
+        self -> pending = false;
+    }
+
+
+    pub func get_mut($mut self) -> $mut i32 {
+        return @mut self -> slot;
+    }
+}
+
+
 func main() -> i32 {
-    var cursor = Cursor{41, true};
+    var cursor = Cursor {41, true};
     for $mut value in @mut cursor {
         $value = $value + 1;
     }

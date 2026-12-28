@@ -23,6 +23,7 @@
 
 !/scripts/deploy.ps1
 !/scripts/copy_to.ps1
+!/scripts/fmt.ps1
 /.openidea/
 /experiments
 /assets/

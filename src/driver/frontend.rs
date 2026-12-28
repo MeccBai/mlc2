@@ -65,7 +65,9 @@ pub fn generate(plan: &BuildPlan, triplet: &str, kind: TargetKind) -> Result<Gen
         false,
         None,
         None,
+        false,
     )
+    .map(|output| output.unwrap())
     .map_err(|report| report.to_string())
 }
 
@@ -81,7 +83,8 @@ pub fn generate_with_module_configs(
     ctfe_out: bool,
     cache: Option<(&std::path::Path, &mlc_builder::publication::Batch)>,
     embedded_compiler: Option<&mlc_builder::llvm::IrCompiler>,
-) -> Result<Generated, Report> {
+    check_only: bool,
+) -> Result<Option<Generated>, Report> {
     let mut timing = mlc_builder::timing::Timer::new("frontend");
     let frontend_root = cache.map(|(root, _)| root);
     let inert = expansion::inert(plan);
@@ -107,7 +110,7 @@ pub fn generate_with_module_configs(
             session.replay(plan, id.0)?;
         }
         timing.mark("cache_hit");
-        return Ok(generated);
+        return Ok((!check_only).then_some(generated));
     }
     timing.mark("cache_check");
     let cache_root = cache_root.unwrap_or_else(|| {
@@ -339,17 +342,30 @@ pub fn generate_with_module_configs(
             frontier.complete(id);
         }
     }
-    let asts = plan
-        .order
-        .iter()
-        .map(|&id| (id, modules[id.0].take().unwrap()))
-        .collect();
     let instances = pipeline.finish(&mut package)?;
     timing.record("summary_extract", &summary_time);
     timing.record("declaration_publish", &publish_time);
     timing.mark("analysis");
     names::qualify(&mut package, plan, embedded_compiler.is_some())?;
     timing.mark("link_names");
+    if check_only {
+        if kind == TargetKind::Bin {
+            let id = plan.entry;
+            let entry = if session.analyze(id.0) {
+                let ast = modules[id.0].as_ref().unwrap();
+                output::Module::entry(id, &ast.body, &package)?
+            } else {
+                session.entry()
+            };
+            entry.ok_or("Executable entry file must define main")?;
+        }
+        return Ok(None);
+    }
+    let asts = plan
+        .order
+        .iter()
+        .map(|&id| (id, modules[id.0].take().unwrap()))
+        .collect();
     let output::Output {
         mut generated,
         entry,
@@ -374,7 +390,7 @@ pub fn generate_with_module_configs(
         cache.map(|(_, batch)| batch),
     )?;
     timing.mark("save");
-    Ok(generated)
+    Ok(Some(generated))
 }
 
 pub(super) fn host_services() -> mlc_ctfe::HostServices {

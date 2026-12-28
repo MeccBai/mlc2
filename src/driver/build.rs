@@ -97,6 +97,7 @@ pub(super) fn prepared(
     objects_only: bool,
 ) -> Result<Option<std::path::PathBuf>, Report> {
     let mut timing = mlc_builder::timing::Timer::new("build");
+    let check_only = matches!(cli.command, Commands::Check { .. });
     if cli.instant && (kind != TargetKind::Bin || objects_only) {
         return Err("--instant requires an executable target".into());
     }
@@ -109,9 +110,18 @@ pub(super) fn prepared(
         if !packages::driver_built(&library) {
             let mut plan = BuildPlan::discover_with_paths(entry, &paths)?;
             super::inject::prepare(&mut plan, &paths, kind, cli.ctfe_out)?;
-            super::inject::compile(plan, &paths, name, &library, cli.ctfe_out)?;
+            super::inject::compile(
+                plan,
+                &paths,
+                name,
+                (!check_only).then_some(library.as_path()),
+                cli.ctfe_out,
+            )?;
         }
         progress.clear();
+        if check_only {
+            return Ok(None);
+        }
         announce(cli, progress, &library);
         return Ok(Some(library));
     }
@@ -147,7 +157,7 @@ pub(super) fn prepared(
         return Err("Debug line tables currently require a Windows target".into());
     }
     let optimized = mode.optimized();
-    let linking = !objects_only && !matches!(cli.command, Commands::Ll { .. });
+    let linking = !check_only && !objects_only && !matches!(cli.command, Commands::Ll { .. });
     let stem = name
         .map(str::to_owned)
         .or_else(|| cli.package_identity.as_ref().map(|(_, name)| name.clone()))
@@ -226,10 +236,17 @@ pub(super) fn prepared(
             )
         })
         .collect();
-    progress.stage("Analyzing and generating IR", 0);
+    progress.stage(
+        if check_only {
+            "Checking"
+        } else {
+            "Analyzing and generating IR"
+        },
+        0,
+    );
     timing.mark("discovery");
     let plan = std::sync::Arc::new(plan);
-    let mut generated = frontend::generate_with_module_configs(
+    let generated = frontend::generate_with_module_configs(
         &plan,
         &paths.triplet,
         kind,
@@ -255,7 +272,13 @@ pub(super) fn prepared(
         (!grouped && !matches!(cli.command, Commands::Ll { .. }) && !cli.ctfe_out)
             .then_some((paths.output.as_path(), &syntax)),
         None,
+        check_only,
     )?;
+    let Some(mut generated) = generated else {
+        syntax.finish()?;
+        progress.clear();
+        return Ok(None);
+    };
     let mut plan =
         std::sync::Arc::try_unwrap(plan).unwrap_or_else(|_| panic!("frontend retained build plan"));
     if matches!(cli.command, Commands::Ll { .. }) {

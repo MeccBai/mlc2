@@ -15,9 +15,6 @@ func fibonacci(n: i32) -> i32 {
 
 
 func main() -> i32 {
-    println!(
-        "fibonacci(10)={}",
-        fibonacci(10)
-    );
+    println!("fibonacci(10)={}", fibonacci(10));
     return 0;
 }

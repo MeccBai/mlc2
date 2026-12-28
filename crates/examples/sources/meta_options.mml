@@ -4,11 +4,11 @@
 import std;
 import std::meta;
 
+
 enum Mode(i32) {
     Idle(2),
     Active(9)
 }
-
 union Choice = i32 | Mode;
 
 unit Settings {
@@ -18,7 +18,7 @@ unit Settings {
 macro<T> func last_mode!($self) -> Mode {
     const variants = std::meta::variants_of<Choice>();
     std::meta::assert(variants.count == 2);
-    var last = self->mode;
+    var last = self -> mode;
     static for field in std::meta::members_of<T>() {
         const options = std::meta::options_of(field.type);
         static for option in options {
@@ -34,8 +34,9 @@ impl Settings {
     pub func last_mode($self) -> Mode = last_mode!<Settings>();
 }
 
+
 func main() -> i32 {
-    val settings = Settings{Mode::Idle};
+    val settings = Settings {Mode::Idle};
     val mode = settings.last_mode();
     std::println!("last={}", mode.value());
     return 0;

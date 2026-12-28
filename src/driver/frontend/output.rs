@@ -14,7 +14,7 @@ pub(super) struct OutputPlan<'a> {
     pub safe: SafeConfig,
 }
 
-struct Module {
+pub(super) struct Module {
     id: TargetIndex,
     config: CodegenConfig,
     functions: Vec<Function>,
@@ -31,18 +31,22 @@ enum Prepared {
 }
 
 impl Module {
-    fn entry(&self, package: &PackageSymbolTable) -> Result<Option<(String, LlvmType)>, Report> {
+    pub(super) fn entry(
+        id: TargetIndex,
+        functions: &[Function],
+        package: &PackageSymbolTable,
+    ) -> Result<Option<(String, LlvmType)>, Report> {
         let mut entry = None;
         let main = package
-            .config(FileId::from_target(self.id.0))
+            .config(FileId::from_target(id.0))
             .unwrap()
             .symbol_name("main");
-        for function in &self.functions {
+        for function in functions {
             let Function::Func(body) = function else {
                 continue;
             };
             let symbol = package.get_function(body.symbol, false);
-            if symbol.name != "main" && symbol.name != main {
+            if symbol.constant || (symbol.name != "main" && symbol.name != main) {
                 continue;
             }
             let abi = symbol.llvm_func(package).map_err(|e| e.to_string())?;
@@ -132,7 +136,7 @@ impl OutputPlan<'_> {
                 if module.reused.is_some() {
                     entry = session.entry();
                 } else if kind == TargetKind::Bin {
-                    entry = module.entry(package)?;
+                    entry = Module::entry(id, &module.functions, package)?;
                 }
             }
             pending.push(module);

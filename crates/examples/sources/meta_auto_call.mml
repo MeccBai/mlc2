@@ -2,8 +2,9 @@
 // Run: mlc run meta_auto_call.mml
 // Expected output: reading=42
 import std;
-import std::meta;
 import std::fmt;
+import std::meta;
+
 
 unit Reading {
     pub value: $i32;
@@ -25,9 +26,10 @@ impl Reading {
     pub func text($self) -> std::String = text!<Reading>();
 }
 
+
 func main() -> i32 {
     val sample = 42;
-    val reading = Reading{@sample};
+    val reading = Reading {@sample};
     val text = reading.text();
     std::println!("reading={}", text.view());
     return 0;

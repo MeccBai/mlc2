@@ -22,6 +22,13 @@ pub fn write_modules(root: &Path, source: &str) {
     fs::write(root.join("main.mml"), main).unwrap();
 }
 
+/// Compiler processes in one test binary publish to the same package cache.
+pub fn run_with_library(command: &mut std::process::Command) -> std::process::Output {
+    static PUBLICATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = PUBLICATION.lock().unwrap();
+    command.env("MLC", library()).output().unwrap()
+}
+
 pub fn library() -> PathBuf {
     static INSTALLATION: OnceLock<tempfile::TempDir> = OnceLock::new();
     INSTALLATION

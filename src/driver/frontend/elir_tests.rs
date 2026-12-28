@@ -29,7 +29,9 @@ fn generate_outputs(source: &str, safe: SafeConfig, optimized: bool) -> Result<G
         false,
         None,
         None,
+        false,
     )
+    .map(Option::unwrap)
 }
 
 #[test]

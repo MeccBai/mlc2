@@ -26,12 +26,6 @@ func main() -> i32 {
     Base::swap(@mut a, @mut b);
     // The same method infers T=f64 from the second pair.
     Base::swap(@mut fa, @mut fb);
-    println!(
-        "a={} b={} fa={} fb={}",
-        a,
-        b,
-        fa,
-        fb
-    );
+    println!("a={} b={} fa={} fb={}", a, b, fa, fb);
     return 0;
 }

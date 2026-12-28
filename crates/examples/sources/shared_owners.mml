@@ -4,9 +4,11 @@
 import std;
 import std::thread;
 
+
 func read(value: std::Arc<i32>) -> i32 {
     return $value.get();
 }
+
 
 func main() -> i32 {
     val local = std::Rc::new(20);
@@ -17,14 +19,13 @@ func main() -> i32 {
         $writer += 1;
         // All clones see the active writer until this scope ends.
         match result = local.try_get() {
-            std::None => {},
+            std::None => { },
             std::RcRef<i32> => {
                 std::println!("Unexpected read during write: {}", $result);
                 return 1;
             }
         }
     }
-
     // Rc stays on this thread. Copy the integer into a new Arc.
     val shared = std::Arc::new($local.get());
     var worker = std::thread::spawn(function_get(read), shared.clone());

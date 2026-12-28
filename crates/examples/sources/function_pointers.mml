@@ -19,14 +19,12 @@ unit Offset {
 impl Offset {
     #[operator(Call)]#
     pub func add($self, value: i32) -> i32 {
-        return value + self->amount;
+        return value + self -> amount;
     }
 }
 
-func<F: Callable> apply(
-    callback: F,
-    value: i32
-) -> i32 {
+
+func<F: Callable> apply(callback: F, value: i32) -> i32 {
     return callback(value);
 }
 
@@ -34,7 +32,7 @@ func<F: Callable> apply(
 func main() -> i32 {
     // Obtain a function pointer using the builtin.
     val callback = function_get(twice);
-    val add_two = Offset { 2 };
+    val add_two = Offset {2};
     val result = apply(add_two, apply(callback, 20));
     println!("answer={}", result);
     return 0;

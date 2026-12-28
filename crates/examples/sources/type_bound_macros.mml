@@ -7,33 +7,41 @@ import std::meta;
 
 
 unit Point: DumpMethods {
-    x:i32;
-    y:i32;
+    x: i32;
+    y: i32;
 }
 
 unit Box<T> {
-    value:T;
+    value: T;
 }
 
 impl Point {
-    func new(x:i32, y:i32) -> Point {
-        return Point{x, y};
+    func new(x: i32, y: i32) -> Point {
+        return Point {x, y};
     }
 }
 
+
 impl Box<T> {
-    func new(value:'T) -> 'Box<T> {
-        return Box{value};
+    func new(value: 'T) -> 'Box<T> {
+        return Box {value};
     }
 }
+
 
 macro<T> func dump!($self) {
     const name = std::meta::type_name<T>();
     std::println!("{}", name);
     static for member in std::meta::members_of<T>() {
-        std::meta::assert(std::meta::require_check(member.type, std::fmt::Display));
+        std::meta::assert(
+            std::meta::require_check(member.type, std::fmt::Display)
+        );
         // Generated self access can read private fields.
-        std::println!("{}={}", std::meta::str(member.name), self->std::meta::replace(member.name));
+        std::println!(
+            "{}={}",
+            std::meta::str(member.name),
+            self -> std::meta::replace(member.name)
+        );
     }
 }
 
@@ -48,10 +56,10 @@ macro unit DumpMethods {
     pub func dump($self) = dump!();
 }
 
-generic DumpAble(T) = T:DumpMethods;
+generic DumpAble(T) = T: DumpMethods;
 
-func<T:DumpAble> show(value:$T) {
-    value->dump();
+func<T: DumpAble> show(value: $T) {
+    value -> dump();
 }
 
 

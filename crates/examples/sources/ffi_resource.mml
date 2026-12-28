@@ -4,6 +4,7 @@
 import std;
 import c_std::lib;
 
+
 resource Buffer: $mut i8 {
     null = null;
     ffi = only;
@@ -17,10 +18,12 @@ func release(p: $mut i8) {
     std::println!("freed");
 }
 
+
 func consume(owner: res<Buffer>) {
     std::println!("acquired");
     // The owner leaves scope here. A null handle skips release.
 }
+
 
 #[unsafe]#
 func main() -> i32 {

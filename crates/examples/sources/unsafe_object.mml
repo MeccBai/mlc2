@@ -4,14 +4,16 @@
 import std;
 import std::mem;
 
+
 resource Ticket: i32 {
-    null = -1;
+    null = - 1;
     deconstruct = release(self);
 }
 
 func release(id: i32) {
     std::println!("released={}", id);
 }
+
 
 unit Job {
     pub ticket: res<Ticket>;
@@ -22,10 +24,10 @@ unit Job {
 func main() -> i32 {
     val ticket: res<Ticket> = 7;
     // The allocation owns the ticket. The returned pointer has no automatic cleanup.
-    val job = std::mem::unsafe_create(Job{ticket, 40});
-    val slot = std::mem::address<i32>(std::mem::get_addr(@mut job->value));
+    val job = std::mem::unsafe_create(Job {ticket, 40});
+    val slot = std::mem::address<i32>(std::mem::get_addr(@mut job -> value));
     $slot += 2;
-    std::println!("value={}", job->value);
+    std::println!("value={}", job -> value);
     // Delete through the original pointer. Both job and slot are now invalid.
     std::mem::unsafe_delete(job);
     return 0;

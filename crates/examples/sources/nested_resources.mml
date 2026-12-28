@@ -4,8 +4,9 @@
 import std;
 import std::mem;
 
+
 resource Handle: i32 {
-    null = -1;
+    null = - 1;
     deconstruct = close(self);
 }
 
@@ -23,10 +24,10 @@ func exercise() {
     // All three slots start with the policy's null handle, -1.
     val slots: res = std::mem::null_alloc<Slot>(3);
     val first: res<Handle> = 0;
-    slots[1] = Slot{first};
+    slots[1] = Slot {first};
     val next: res<Handle> = 7;
     // Replacement releases 0. Leaving the function releases 7.
-    slots[1] = Slot{next};
+    slots[1] = Slot {next};
 }
 
 

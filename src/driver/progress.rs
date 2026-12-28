@@ -244,7 +244,7 @@ impl Progress {
             state.declarations
         ));
         */
-        } else {
+        } else if operation == "Format" {
             summary.push_str(&format!(
                 " {} changed, {} unchanged.",
                 state.changed, state.unchanged

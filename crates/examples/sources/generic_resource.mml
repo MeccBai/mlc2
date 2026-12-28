@@ -15,7 +15,9 @@ func<T> unregister(data: $T) {
 
 
 // Only a live registration calls unregister at the end of this scope.
-func release(token: res<Registration, $i32>) {}
+func release(token: res<Registration, $i32>) {
+}
+
 
 func main() -> i32 {
     val sample = 42;

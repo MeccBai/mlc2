@@ -3,7 +3,8 @@
 // Expected output: present=42 missing=-1
 import std;
 
-func read_or(item: std::Option<$i32>, fallback: i32) -> i32 {
+func read_or(item: std::Option<$i32>, fallback: i32)
+    -> i32 {
     return match p = @item {
         // p points to the stored reference. Dereference twice to read the integer.
         $i32 => $$p,
@@ -14,8 +15,8 @@ func read_or(item: std::Option<$i32>, fallback: i32) -> i32 {
 
 func main() -> i32 {
     val values = std::vec!(42);
-    val present = read_or(values.get(0), -1);
-    val missing = read_or(values.get(1), -1);
+    val present = read_or(values.get(0), - 1);
+    val missing = read_or(values.get(1), - 1);
     std::println!("present={} missing={}", present, missing);
     return 0;
 }

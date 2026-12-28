@@ -2,6 +2,14 @@
 use mlc_builder::project::{BuildMode, Project, ProjectFile, Target, TargetKind};
 use std::{fs, path::Path};
 
+const MAIN: &str = r#"import std;
+
+func main() -> i32 {
+    std::println!("Hello, world!");
+    return 0;
+}
+"#;
+
 pub(super) fn run(cwd: &Path, project: &Path) -> Result<i32, String> {
     let destination = cwd.join(project);
     let name = project
@@ -52,8 +60,8 @@ pub(super) fn run(cwd: &Path, project: &Path) -> Result<i32, String> {
     fs::create_dir(&source).map_err(|error| format!("{}: {error}", source.display()))?;
     fs::write(destination.join("Project.toml"), text)
         .map_err(|error| format!("{}: {error}", destination.join("Project.toml").display()))?;
-    fs::write(source.join(mlc_manifest::source_file!("main")), "import std;\n\nfunc main()->i32 {\n    std::println!(\"Hello, world!\");\n    return 0;\n}\n")
-        .map_err(|error| format!("{}: {error}", source.join(mlc_manifest::source_file!("main")).display()))?;
+    let main = source.join(mlc_manifest::source_file!("main"));
+    fs::write(&main, MAIN).map_err(|error| format!("{}: {error}", main.display()))?;
     crate::output::info(format!(
         "Created project {} at {}",
         name,

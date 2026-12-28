@@ -10,18 +10,10 @@ func main() -> i32 {
     text.append(", world!");
     // Pass a view when retaining the owned String.
     println!("{}", text.view());
-    println!(
-        "bytes={} empty={}",
-        text.len(),
-        text.is_empty()
-    );
+    println!("bytes={} empty={}", text.len(), text.is_empty());
     var copy = text.clone();
     text.append("?");
-    println!(
-        "copy={} original={}",
-        copy.view(),
-        text.view()
-    );
+    println!("copy={} original={}", copy.view(), text.view());
     // String subscripts borrow individual bytes. Replace the ASCII H with h.
     val lower = std::String::from("hello");
     $copy[0] = $lower[0];

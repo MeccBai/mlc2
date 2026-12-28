@@ -22,6 +22,7 @@ export const func sum_squares(count: i32) -> i32 {
     return sum(count);
 }
 
+
 func sum(count: i32) -> i32 {
     var index = 0;
     var total = 0;
@@ -36,6 +37,7 @@ func sum(count: i32) -> i32 {
 export const func factorial(value: i32) -> i32 {
     return product(value);
 }
+
 
 func product(value: i32) -> i32 {
     return if value <= 1 {
@@ -60,11 +62,7 @@ func main() -> i32 {
     // val accepts a runtime initializer and makes the binding immutable.
     val runtime = runtime_value();
     // const invalid = runtime_value(); // Error: a const initializer needs a compile-time value.
-    println!(
-        "sum_squares(5)={} factorial(5)={}",
-        squares,
-        fact
-    );
+    println!("sum_squares(5)={} factorial(5)={}", squares, fact);
     println!("runtime value={}", runtime);
     return 0;
 }

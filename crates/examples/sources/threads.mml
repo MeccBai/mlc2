@@ -5,17 +5,20 @@ import std;
 import std::atomic;
 import std::thread;
 
+
 using _ = std::atomic::Order;
 using Counter = std::atomic::AtomicNumeric;
+
 
 func count(counter: $Counter<i32>) -> i32 {
     var i = 0;
     while i < 1000 {
-        counter->fetch_add<Order::Relaxed>(1);
+        counter -> fetch_add<Order::Relaxed>(1);
         i += 1;
     }
     return i;
 }
+
 
 func main() -> i32 {
     val counter = Counter<i32>::new(0);

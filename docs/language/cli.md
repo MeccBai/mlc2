@@ -111,6 +111,9 @@ mlc run
 mlc build main.mml -o build  # 单文件入口，忽略项目配置
 mlc build          # 构建项目中全部 target
 mlc build main     # 构建项目中名为 main 的 target
+mlc check          # 检查项目全部 target
+mlc check main     # 检查指定 target
+mlc check main.mml # 检查单文件入口及其依赖
 mlc run main.mml    # 构建源码入口并运行
 mlc run main       # 构建项目 target 并运行
 mlc run            # 项目恰好只有一个 bin 时自动选择
@@ -132,6 +135,8 @@ mlc symbols c_api.toml -o declarations/c_api.sym
 mlc symbols native.h       # 固定宽度 C 声明 → native.sym
 mlc symbols native.h --module c_std::native --triplet x86_64-pc-windows-msvc
 ```
+
+`mlc check` 与 `build` 使用相同的目标选择、配置和前端检查，包括入口签名、泛型实例化和借用检查。检查通过后即停止，不生成目标 LLVM IR、对象文件或链接产物。检查可以复用已有构建缓存，不会把检查结果标为已构建。编译期执行、注入驱动及依赖包仍按需构建。
 
 Windows 下，`mlc build lib.mml --type shared` 向 DLL 导出当前项目显式声明 `export` 的函数，以及 `export global const` 声明的[动态分发表](virtual-dispatch.md)所需的数据。私有表不会导出。标准库和其他依赖可以直接从源码编译，依赖函数、内部泛型实例和初始化代码只参与链接。需要按 C 名称调用时使用 `#[c_abi]# export func`。
 

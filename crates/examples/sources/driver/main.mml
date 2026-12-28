@@ -2,22 +2,23 @@
 // Run: mlc run app
 // Expected output: Idle -> Running -> Done
 import std;
-import std::meta;
 import names;
+import std::meta;
+
 
 enum State(i32) {
     Idle(0),
     Running(10),
     Done(42)
 }
-
 // Add a variant above and call state_name on it. No manual match arm is needed.
-inject names::derive#(std::meta::code_of(State));
-
+inject names::derive #(std::meta::code_of(State));
 func main() -> i32 {
-    std::println!("{} -> {} -> {}",
+    std::println!(
+        "{} -> {} -> {}",
         state_name(State::Idle),
         state_name(State::Running),
-        state_name(State::Done));
+        state_name(State::Done)
+    );
     return 0;
 }

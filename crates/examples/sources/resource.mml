@@ -5,7 +5,7 @@ import std;
 
 // Zero is a valid handle. Only -1 means there is nothing to release.
 resource Handle: i32 {
-    null = -1;
+    null = - 1;
     deconstruct = close(self);
 }
 
@@ -16,12 +16,14 @@ func close(handle: i32) {
 
 
 // Taking ownership releases the handle when this function returns.
-func release(owner: res<Handle>) {}
+func release(owner: res<Handle>) {
+}
+
 
 func main() -> i32 {
     val original: res<Handle> = 0;
     val owner: res<Handle> = original;
-    val empty: res<Handle> = -1;
+    val empty: res<Handle> = - 1;
     release(owner);
     // The null handle skips close.
     release(empty);

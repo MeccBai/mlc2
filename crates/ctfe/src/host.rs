@@ -78,7 +78,7 @@ impl Executor {
                     #[cfg(windows)]
                     let _ = stacker::remaining_stack();
                     // Host analysis can re-enter the frontend deep inside target instantiation.
-                    let obj = stacker::grow(8 * 1024 * 1024, || self.compile(owner, instance))?;
+                    let obj = stacker::grow(8 * 1024 * 1024, || self.compile(owner, instance, false))?.expect("object generation requested");
                     artifacts::cache::write(&path, &obj)?;
                     obj
                 }
@@ -113,7 +113,12 @@ impl Executor {
     ) -> Result<String, String> {
         artifacts::semantic_hash(&(self.fingerprint(owner)?, instance, bridge::OUTPUT))
     }
-    fn compile(&self, owner: usize, instance: Option<&CtfeInstance>) -> Result<Object, String> {
+    fn compile(
+        &self,
+        owner: usize,
+        instance: Option<&CtfeInstance>,
+        check_only: bool,
+    ) -> Result<Option<Object>, String> {
         // LLVM target machines belong to the worker that created them.
         thread_local! {
             static COMPILER: std::cell::OnceCell<Result<mlc_builder::llvm::IrCompiler,String>> = const { std::cell::OnceCell::new() };
@@ -254,6 +259,17 @@ impl Executor {
                 functions.push(f);
             }
             (self.services.qualify)(&mut package, &self.plan)?;
+            let driver_wrapper = if let Some(entry) = driver {
+                if !accepted {
+                    return Err(format!("Missing Driver implementation {entry}"));
+                }
+                Some(wrapper.ok_or("Missing generated Driver bridge")?)
+            } else {
+                None
+            };
+            if check_only {
+                return Ok(None);
+            }
             let mut generator = IrGenerator::with_config(
                 HOST.into(),
                 mlc_codegen::CodegenConfig {
@@ -277,11 +293,7 @@ impl Executor {
             generator.generate_module_bodies(&package, functions, false);
             let mut ir = generator.finish().map_err(|e| format!("{e:?}"))?;
             ir.push_str(bridge::OUTPUT);
-            if let Some(entry) = driver {
-                if !accepted {
-                    return Err(format!("Missing Driver implementation {entry}"));
-                }
-                let wrapper = wrapper.ok_or("Missing generated Driver bridge")?;
+            if let Some(wrapper) = driver_wrapper {
                 driver_bridge::emit(wrapper, &package, &mut ir)?;
             }
             let mut bridges = BTreeMap::new();
@@ -294,14 +306,14 @@ impl Executor {
                 .map_err(|e| e.to_string())?
                 .into_temp_path();
             compiler.emit_o3(ir, &file).map_err(|e| e.to_string())?;
-            Ok(Object {
+            Ok(Some(Object {
                 key: self.key(owner, instance)?,
                 host: HOST.into(),
                 module: self.plan.targets[owner].module_name.clone(),
                 entries: bridges,
                 dependencies,
                 code: cache::read(&file)?,
-            })
+            }))
         })
     }
 
@@ -324,11 +336,15 @@ impl Executor {
         Ok(entry)
     }
 
-    pub fn build_driver(mut self, name: &str, output: &Path) -> Result<(), String> {
+    pub fn build_driver(mut self, name: &str, output: Option<&Path>) -> Result<(), String> {
         let owner = self.plan.entry.0;
         self.driver = Some(name.to_owned());
         let executor = Arc::new(self);
         let _guard = mlc_semantic::constant_eval::install(executor.clone());
+        let Some(output) = output else {
+            return stacker::grow(8 * 1024 * 1024, || executor.compile(owner, None, true))
+                .map(drop);
+        };
         let key = executor.key(owner, None)?;
         let library = executor.engine.library(&key)?;
         let module = executor.object(owner, None)?;
