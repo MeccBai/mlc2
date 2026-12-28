@@ -278,6 +278,23 @@ func main() {{}}
 }
 
 #[test]
+fn interface_binding_distinguishes_receivers_from_function_generics() {
+    for (signature, expected) in [
+        ("dump(self)", "expected `$self`, found `self`"),
+        ("dump($mut self)", "replace `$mut self` with `$self`"),
+        ("dump()", "add `$self` as the first interface parameter"),
+        ("<U> dump($self)", "expected 0 generic parameter(s), found 1"),
+    ] {
+        let (_, output) = compile(&format!(
+            "{DUMP}\nunit Point {{}}; pub Point::func {signature} = dump!<Point>(); func main() {{}}"
+        ));
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success());
+        assert!(error.contains("dump!") && error.contains(expected), "{error}");
+    }
+}
+
+#[test]
 fn type_bound_macro_requires_a_matching_interface_binding() {
     for (source, message) in [
         (

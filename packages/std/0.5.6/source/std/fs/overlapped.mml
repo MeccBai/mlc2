@@ -38,8 +38,8 @@ pub AsyncRead::func start(path: str) -> AsyncRead {
     }
     val size = cast<u32>(length);
     // Win64 OVERLAPPED is four aligned words. No event is needed on a private handle.
-    var request: res = std::mem::null_alloc<u64>(4);
-    var buffer: res = std::mem::alloc<i8>(cast<u64>(size) + 1);
+    val request: res = std::mem::null_alloc<u64>(4);
+    val buffer: res = std::mem::alloc<i8>(cast<u64>(size) + 1);
     if system::win_fs::ReadFile(file, @mut buffer[0], size, 0, @mut request[0]) == 0 {
         // ERROR_IO_PENDING is a successful submission.
         if system::win_fs::GetLastError() != 997 {

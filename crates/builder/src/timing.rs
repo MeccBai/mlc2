@@ -40,6 +40,10 @@ impl Accumulator {
 }
 
 impl<'a> Timer<'a> {
+    pub fn enabled(&self) -> bool {
+        self.start.is_some()
+    }
+
     pub fn record(&self, stage: &str, total: &Accumulator) {
         if self.start.is_some() {
             let ms = total.nanos.load(Ordering::Relaxed) as f64 / 1_000_000.0;

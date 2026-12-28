@@ -14,12 +14,15 @@ func<T> unregister(data: $T) {
 }
 
 
+// Only a live registration calls unregister at the end of this scope.
+func release(token: res<Registration, $i32>) {}
+
 func main() -> i32 {
     val sample = 42;
-    anonymous {
-        val token: res<Registration, $i32> = @sample;
-        var moved = token;
-        var empty: res<Registration, $i32> = null;
-    }
+    val token: res<Registration, $i32> = @sample;
+    val moved = token;
+    val empty: res<Registration, $i32> = null;
+    release(moved);
+    release(empty);
     return 0;
 }

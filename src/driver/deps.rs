@@ -1,4 +1,5 @@
 //! One dependency snapshot per target/profile. Only successful links publish it.
+mod measurements;
 mod storage;
 mod validation;
 use super::{Progress, cache};
@@ -126,8 +127,12 @@ fn hash(path: &Path) -> Result<Option<String>, String> {
 }
 
 fn hash_with(path: &Path, digest: fn(&[u8]) -> String) -> Result<Option<String>, String> {
+    Ok(read_bytes(path)?.map(|bytes| digest(&bytes)))
+}
+
+fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, String> {
     match fs::read(path) {
-        Ok(bytes) => Ok(Some(digest(&bytes))),
+        Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("{}: {e}", path.display())),
     }
@@ -420,7 +425,11 @@ impl Dependencies {
             declarations,
             warnings,
         };
-        Ok(Prepared { deps: self, snapshot, retained })
+        Ok(Prepared {
+            deps: self,
+            snapshot,
+            retained,
+        })
     }
 }
 
@@ -434,11 +443,19 @@ impl Prepared {
     // Link outputs can change during preparation. Read their records and sample
     // all new timestamps only after linking and artifact publication succeed.
     pub fn commit(self, outputs: &[PathBuf]) -> Result<(), String> {
-        let Self { deps, mut snapshot, retained } = self;
+        let mut timer = mlc_builder::timing::Timer::new("commit");
+        let mut io = measurements::Measurements::new(timer.enabled());
+        let Self {
+            deps,
+            mut snapshot,
+            retained,
+        } = self;
         for path in outputs {
             let sidecar = cache::sidecar(path);
-            let record =
-                fs::read_to_string(&sidecar).map_err(|e| format!("{}: {e}", sidecar.display()))?;
+            let record = io
+                .read
+                .measure(&sidecar, || fs::read_to_string(&sidecar))
+                .map_err(|e| format!("{}: {e}", sidecar.display()))?;
             let (key, digest) = record
                 .trim_end()
                 .split_once('\n')
@@ -446,12 +463,20 @@ impl Prepared {
             if key != snapshot.link {
                 return Err("Link cache changed during build".into());
             }
-            snapshot.products.insert(path.clone(), Some(digest.to_owned()));
-            snapshot.products.insert(sidecar, Some(content_hash(record.as_bytes())));
+            snapshot
+                .products
+                .insert(path.clone(), Some(digest.to_owned()));
+            snapshot
+                .products
+                .insert(sidecar, Some(content_hash(record.as_bytes())));
         }
+        timer.mark("sidecars");
         for (path, dir) in &mut snapshot.directories {
-            dir.modified = validation::modified(path)?;
+            dir.modified = io
+                .directories
+                .measure(path, || validation::modified(path))?;
         }
+        timer.mark("directories");
         let mut stamps = BTreeMap::new();
         for (file, expected) in snapshot.files() {
             if retained.contains(file) {
@@ -460,11 +485,11 @@ impl Prepared {
                 }
                 continue;
             }
-            match (Stamp::read(file)?, expected) {
+            match (io.metadata.measure(file, || Stamp::read(file))?, expected) {
                 (None, None) => (),
                 (Some(stamp), Some(digest)) => {
                     // Never pair a pre-edit hash with a timestamp observed after an edit.
-                    if stamp.modified >= deps.started && hash(file)?.as_deref() != Some(digest) {
+                    if stamp.modified >= deps.started && io.hash(file)?.as_deref() != Some(digest) {
                         return Err(format!("{} changed during build", file.display()));
                     }
                     stamps.insert(file.to_owned(), stamp);
@@ -473,9 +498,13 @@ impl Prepared {
             }
         }
         snapshot.stamps = stamps;
-        deps.update(|index| {
+        timer.mark("files");
+        let result = deps.update(|index| {
             index.targets.insert(deps.target.clone(), snapshot);
-        })
+        });
+        timer.mark("update");
+        io.report();
+        result
     }
 }
 

@@ -4,7 +4,9 @@
 
 ## Unit 和 Enum
 
-```mml
+这四个反射宏都声明了共享借用接收者 `$self`。绑定左侧也必须写 `$self`。调用时直接写 `task.format()`，传入对象的共享借用。
+
+```mml standalone
 import std;
 import std::reflect;
 
@@ -29,7 +31,7 @@ func main() -> i32 {
 
 ## 按引用展示容器
 
-```mml
+```mml standalone
 import std;
 import std::reflect;
 
@@ -49,4 +51,4 @@ func main() -> i32 {
 
 输出为 `[7, 42]` 和 `[5: 6]`。空容器显示 `[]`。哈希表和哈希集合不保证顺序。
 
-`std::reflect::ItemIter<T>` 是 `IterRef<T>` 的别名。自定义迭代器需要提供 `has_next($self)`、`get_ref($self)` 和 `to_next($mut self)`。元素 `T` 必须满足 `Display`。两个函数消耗传入的迭代器，按共享引用读取剩余元素，容器保留所有权。
+`std::reflect::ItemIter<T>` 是 `IterRef<T>` 的别名。自定义迭代器需要提供 `has_next($self)`、`get_ref('$self) -> '$T` 和 `to_next($mut self)`。元素 `T` 必须满足 `Display`。两个函数消耗传入的迭代器，按共享引用读取剩余元素，容器保留所有权。

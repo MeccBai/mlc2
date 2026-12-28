@@ -41,7 +41,7 @@ Entry = "src/main.mml"
 
 ## 复位后执行什么
 
-```mml
+```mml standalone
 #[c_abi]#
 func main() {
     while true {}

@@ -228,12 +228,29 @@ impl Expander<'_> {
             generics: &def.value.generics,
             receiver: Some((&receiver.type_parameter, &receiver_type.0)),
         };
-        if symbol.receiver != receiver.kind || !expected.same_generics(&actual)? {
+        if symbol.receiver != receiver.kind {
+            let describe = |kind: ReceiverKind| match kind {
+                ReceiverKind::None => "no receiver".to_owned(),
+                _ => format!("`{}`", kind.spelling()),
+            };
+            let required = describe(receiver.kind);
+            let found = describe(symbol.receiver);
+            let help = match (receiver.kind, symbol.receiver) {
+                (ReceiverKind::None, _) => format!("remove {found} from the interface parameters"),
+                (_, ReceiverKind::None) => format!("add {required} as the first interface parameter"),
+                _ => format!("replace {found} with {required} in the interface declaration"),
+            };
             return Err(format!(
-                "Interface {} must match the receiver and function generics of {name}!",
+                "Receiver mismatch for interface `{}` bound to `{name}!`: expected {required}, found {found}\n  help: {help}",
                 symbol.name
             ));
         }
+        expected.check_generics(&actual).map_err(|reason| {
+            format!(
+                "Function generic mismatch for interface `{}` bound to `{name}!`: {reason}",
+                symbol.name
+            )
+        })?;
         let (base, arguments) = owner_parts(&receiver_type.0)?;
         let unit_name = self.binding_name(base, owner)?;
         let module = self.plan.targets[owner].module_name;

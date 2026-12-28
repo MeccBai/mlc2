@@ -1,6 +1,6 @@
 # 格式化与控制台输出
 
-```mml
+```mml standalone
 import std;
 using _ = {std::format, std::print, std::println};
 

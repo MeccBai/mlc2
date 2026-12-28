@@ -8,6 +8,7 @@ use std::{fs, process::Command};
 fn all_examples_link_and_run_with_msvc_ucrt() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
+    let mut warnings = Vec::new();
     for example in mlc_examples::EXAMPLES {
         let input = format!("{}.mml", example.name);
         fs::write(root.path().join(&input), example.source).unwrap();
@@ -30,6 +31,10 @@ fn all_examples_link_and_run_with_msvc_ucrt() {
             example.name,
             String::from_utf8_lossy(&result.stderr)
         );
+        let diagnostics = String::from_utf8_lossy(&result.stderr);
+        if diagnostics.contains("warning:") {
+            warnings.push(format!("{}: {diagnostics}", example.name));
+        }
         let executed = Command::new(
             root.path()
                 .join("build/default")
@@ -47,4 +52,5 @@ fn all_examples_link_and_run_with_msvc_ucrt() {
             example.name
         );
     }
+    assert!(warnings.is_empty(), "{}", warnings.join("\n"));
 }

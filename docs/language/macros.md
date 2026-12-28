@@ -4,7 +4,7 @@
 
 `macro func` 在编译期展开。宏可以遍历异构参数包，展开后的函数体按普通语义规则检查。标准库的 `std::format!`、`std::print!` 和 `std::println!` 使用这套机制。
 
-```text
+```mml standalone
 import std;
 import std::fmt;
 import std::meta;
@@ -37,7 +37,7 @@ func main() {
 
 `std::meta::Args` 可以接收宏参数，也可以在普通函数和方法末尾接收任意数量的实参。要把这些值留到以后再用，可以用 `std::tuple!` 保存为一个 Tuple，或用花括号直接构造。字段从 `_0` 开始，按实参顺序排列。
 
-```mml
+```mml standalone
 import std;
 import std::meta;
 using _ = std::meta::Tuple;
@@ -121,15 +121,15 @@ macro func positive!(n:i32) -> i32
 
 `import std;` 后可以直接使用 `std::sum!` 和 `std::vec!`。前者从第一个实参开始依次相加，至少需要一个值。后者按元素个数预分配容量，按顺序追加元素。空向量需要显式指定元素类型。
 
-```text
+```mml standalone
 import std;
 
 func main() -> i32 {
     val total = std::sum!(1, 2, 3);
-    var values = std::vec!(1, 2, 3);
+    val values = std::vec!(1, 2, 3);
     var empty = std::vec!<i32>();
     empty.push(total);
-    return $empty[0] - 6;
+    return $empty[0] - ($values[0] + $values[1] + $values[2]);
 }
 ```
 
@@ -139,15 +139,15 @@ func main() -> i32 {
 
 `std::hash_map!` 按参数顺序插入 `std::Pair<K,V>`。重复的键保留最后一个值。空表需要显式指定键和值的类型。
 
-```mml
+```mml standalone
 import std;
 
 func main() -> i32 {
-    var labels = std::hash_map!({1,"first"}, {1,"last"});
-    var names = std::hash_map!<i64,str>({1,"one"}, {2,"two"});
+    val labels = std::hash_map!({1,"first"}, {1,"last"});
+    val names = std::hash_map!<i64,str>({1,"one"}, {2,"two"});
     var counts = std::hash_map!<i32,i32>();
     counts.insert(1, 3);
-    if (labels.contains_key(1)) {
+    if (labels.contains_key(1) && names.contains_key(2)) {
         return $counts.get(1).unwrap() - 3;
     }
     return 1;
@@ -164,17 +164,21 @@ func main() -> i32 {
 
 `macro func<T>` 声明调用时确定的泛型。可以从固定参数和包内实参推断，也可以在 `!` 后显式给出类型。约束写在类型参数上。包的 `.count` 是编译期元素数，使用 `static for` 按顺序展开。
 
-```text
+```mml standalone
 import std::meta;
 
 generic Integer(T) = std::meta::is_integer(T);
 
 macro func<T:Integer> sum!(values:std::meta::Pack<T>) -> T {
-    var total:T = 0;
-    static for value in values {
-        total += value;
+    static if values.count == 0 {
+        return 0;
+    } else {
+        var total:T = 0;
+        static for value in values {
+            total += value;
+        }
+        return total;
     }
-    return total;
 }
 
 func main() -> i32 {
@@ -190,7 +194,7 @@ func main() -> i32 {
 
 `macro<T> func<U>` 中的 `T` 由绑定目标确定，`U` 由生成的方法在调用时推断。绑定左侧要重复方法泛型及其约束。绑定时根据左侧签名展开参数包，生成的方法有固定参数个数。
 
-```text
+```mml standalone
 import std::meta;
 
 unit Counter { pub n:i32; };
@@ -204,7 +208,7 @@ macro<T> func<U> first!($self, args:std::meta::Pack<U>) -> U {
 pub Counter::func<U> first($self, a:U, b:U) -> U = first!<Counter>();
 
 func main() -> i32 {
-    var c = Counter{1};
+    val c = Counter{1};
     return c.first(1, 2) - 1;
 }
 ```
@@ -236,7 +240,7 @@ func main() -> i32 {
 
 `std::meta::return_of<F, A, B>` 取得用 `A`、`B` 两个实参类型调用 `F` 时的返回类型，`return_of<F>` 表示零实参调用，`std::meta::args_of<F>` 取得参数类型序列，可用在 Tuple 或函数指针参数列表里。签名来自函数指针或 Unit 的 `Call`、`CallMut` 或 `CallOnce` 方法，不包含接收者。两项查询只提取类型，不用于重建生命周期契约。
 
-```mml
+```mml standalone
 import std;
 import std::meta;
 
@@ -276,7 +280,7 @@ func main() -> i32 {
 
 ### 泛型匿名函数
 
-```mml
+```mml standalone
 import std;
 
 func main() -> i32 {
@@ -300,7 +304,7 @@ func main() -> i32 {
 
 嵌套时，直接把内层对象放进外层的 Tuple。`Lambda<F,C>` 中的 `F` 是绑定前的完整函数类型，`C` 是保存绑定值的 Tuple 类型。`function_get` 要求函数符号，不能把带有捕获值的对象转换为裸函数指针。
 
-```mml
+```mml standalone
 import std;
 import std::meta;
 func main() -> i32 {
@@ -323,7 +327,7 @@ func main() -> i32 {
 
 `CallOnce` 遵循普通的按值传参规则。绑定了资源时，调用会移走资源，再次使用原值会报错。整个对象可复制时，每次调用可以使用一份副本。
 
-```mml
+```mml standalone
 import std;
 
 func main() -> i32 {
@@ -343,7 +347,7 @@ func main() -> i32 {
 
 函数实参、数组和聚合初始化列表支持按字段展开。用 `static for field in std::meta::members_of<T>()` 遍历，花括号内写一个表达式，末尾不加分号。`std::meta::replace(field.name)` 在成员访问位置替换为当前字段名，成员访问遵守普通可见性规则。
 
-```mml
+```mml standalone
 import std::meta;
 using _ = std::meta::Tuple;
 
@@ -399,7 +403,7 @@ unit Point {
 pub Point::func dump($self) = dump!<Point>();
 ```
 
-绑定左侧声明生成方法的 owner、方法名、接收者和可见性。右侧的 `dump!<Point>()` 指定宏及其编译期类型实参。`self` 由左侧的接口签名提供，所以右侧参数列表为空。对于这个示例，类型实参必须与接收者的 owner 一致。接收者签名必须与宏兼容。`macro<T>` 只能通过绑定展开，绑定完成后使用 `point.dump()` 调用生成的方法。
+绑定左侧声明生成方法的 owner、方法名、接收者和可见性。右侧的 `dump!<Point>()` 指定宏及其编译期类型实参。`self` 由左侧的接口签名提供，所以右侧参数列表为空。对于这个示例，类型实参必须与接收者的 owner 一致。接收者必须与宏声明完全一致。例如，`dump!($self)` 要绑定到 `dump($self)`，写成 `dump(self)` 会变成按值接收。`macro<T>` 只能通过绑定展开，绑定完成后使用 `point.dump()` 调用生成的方法。
 
 `pub` 由绑定处决定。上例生成公开方法，省略 `pub` 则按普通接口的默认可见性处理。生成体可以通过自己的 `self` 访问私有字段，包括上例的 `x` 和 `y`。通过其他对象访问字段时，仍执行普通可见性检查。
 
@@ -422,13 +426,24 @@ unit Point: DumpAble {
 
 绑定时，宏声明和接口声明中的类型别名分别按各自模块的 `using` 解析。参数、返回值和嵌套泛型实参可以使用不同的别名，只要最终类型相同。引用的可变性和数组长度仍须一致。
 
-```mml
+```mml standalone
 import std;
 import std::reflect;
 using _ = std::String;
 
 export unit Point { pub x:i32; pub y:i32; }
+unit Line { pub start:Point; pub end:Point; }
+
+pub Point::func dump($self) = std::reflect::dump!<Point>();
 api Point::func format($self) -> String = std::reflect::format!<Point>();
+pub Line::func dump($self) = std::reflect::dump!<Line>();
+pub Line::func format($self) -> String = std::reflect::format!<Line>();
+
+
+func main() {
+    val line = Line{Point{10, 20}, Point{100, 200}};
+    std::println!("{}", line);
+}
 ```
 
 ### 展开与类型检查
@@ -474,16 +489,22 @@ OutputDir = "build"
 Name = "app"
 Type = "bin"
 Entry = "app.mml"
-
-[[Project.Targets.Requires]]
-Name = "logos"
-Version = "1.0.0"
-Type = "Driver"
+Requires = [
+    { Name = "std", Version = "Latest", Type = "Source" },
+    { Name = "c_std", Version = "Latest", Type = "Source" },
+    { Name = "system", Version = "Latest", Type = "Source" },
+    { Name = "logos", Version = "1.0.0", Type = "Driver" },
+]
 
 [[Project.Targets]]
 Name = "logos"
 Type = "driver"
 Entry = "generator.mml"
+Requires = [
+    { Name = "std", Version = "Latest", Type = "Source" },
+    { Name = "c_std", Version = "Latest", Type = "Source" },
+    { Name = "system", Version = "Latest", Type = "Source" },
+]
 ```
 
 `generator.mml` 必须导出唯一的非泛型 Driver 入口。用 `export attribute` 声明自定义属性，属性参数保留括号内的原始文本。

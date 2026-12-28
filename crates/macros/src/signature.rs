@@ -34,25 +34,43 @@ impl Signature<'_, '_> {
         Ok(short.clone())
     }
 
-    pub fn same_generics(&self, other: &Self) -> Result<bool, String> {
+    pub fn check_generics(&self, other: &Self) -> Result<(), String> {
         if self.generics.len() != other.generics.len() {
-            return Ok(false);
+            return Err(format!(
+                "expected {} generic parameter(s), found {}",
+                self.generics.len(),
+                other.generics.len()
+            ));
         }
-        for (a, b) in self.generics.iter().zip(other.generics) {
-            if a.name != b.name
-                || a.argument_owner.is_some() != b.argument_owner.is_some()
-                || !self.same_optional(a.const_type.as_ref(), other, b.const_type.as_ref())?
-                || a.constraint.as_ref().map(|p| self.name(&p.0)).transpose()?
-                    != b.constraint
-                        .as_ref()
-                        .map(|p| other.name(&p.0))
-                        .transpose()?
+        for (index, (a, b)) in self.generics.iter().zip(other.generics).enumerate() {
+            if a.name != b.name {
+                return Err(format!(
+                    "parameter {} expected `{}`, found `{}`",
+                    index + 1,
+                    a.name,
+                    b.name
+                ));
+            }
+            if a.argument_owner.is_some() != b.argument_owner.is_some() {
+                return Err(format!(
+                    "parameter `{}` has a different argument binding",
+                    a.name
+                ));
+            }
+            if !self.same_optional(a.const_type.as_ref(), other, b.const_type.as_ref())? {
+                return Err(format!("constant parameter type differs for `{}`", a.name));
+            }
+            if a.constraint.as_ref().map(|p| self.name(&p.0)).transpose()?
+                != b.constraint
+                    .as_ref()
+                    .map(|p| other.name(&p.0))
+                    .transpose()?
                 || !self.same_types(&a.constraint_args, other, &b.constraint_args)?
             {
-                return Ok(false);
+                return Err(format!("constraint differs for parameter `{}`", a.name));
             }
         }
-        Ok(true)
+        Ok(())
     }
 
     pub fn same_types(
@@ -131,15 +149,18 @@ impl Signature<'_, '_> {
                 Function {
                     params: a,
                     returns: x,
-                    variadic: v, writes: wa,
+                    variadic: v,
+                    writes: wa,
                 },
                 Function {
                     params: b,
                     returns: y,
-                    variadic: w, writes: wb,
+                    variadic: w,
+                    writes: wb,
                 },
             ) => {
-                wa == wb && v == w
+                wa == wb
+                    && v == w
                     && self.same_types(a, other, b)?
                     && self.same_optional(x.as_deref(), other, y.as_deref())?
             }

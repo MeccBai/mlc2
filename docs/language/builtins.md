@@ -12,11 +12,11 @@ Calling an authorized function does not grant its caller access to memory operat
 > safety checks. The caller is responsible for address validity, alignment, access
 > bounds and lifetimes. Allocation failure checks alone cannot guarantee safe access.
 
-```rust
+```mml standalone
 import std::mem;
 #[unsafe]#
 func main() -> i32 {
-    var p:res = std::mem::alloc<i32>(10);
+    val p:res = std::mem::alloc<i32>(10);
     p[0] = 42;
     // Consumes p. Do not use it after this call.
     std::mem::dealloc<i32>(p);

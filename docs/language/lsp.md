@@ -12,7 +12,7 @@
 
 ## 可变性提示
 
-```mml
+```mml standalone
 import std;
 
 func main() {

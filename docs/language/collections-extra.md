@@ -17,7 +17,7 @@
 
 这些集合的 `iter()` 返回只读迭代器。可以通过 `next()` 拉取下一个引用或接入[惰性管道](language.md#惰性管道)，也可以把迭代器传给[反射展示](reflect.md)。迭代器指向首项，使用 `has_next()` 判断当前项是否存在，使用 `get_ref()` 读取引用，并用 `to_next()` 前进。双端队列和链表按头到尾遍历。堆按内部层序遍历。哈希集合和哈希映射的迭代顺序没有保证。
 
-```mml
+```mml standalone
 import std::collection;
 
 func main() -> i32 {
@@ -45,7 +45,7 @@ func main() -> i32 {
 
 前两列借用容器，最后一列消费容器。按值迭代中途退出时，迭代器析构会清理未移出的元素。堆的迭代按内部层序进行，按优先级取值请反复调用 `pop()`。
 
-```mml
+```mml standalone
 import std;
 import std::pipe;
 
@@ -65,7 +65,7 @@ func main() -> i32 {
 
 `std::pipe::group!` 接收至少两个迭代器。每次调用 `next()` 从左向右各取一个元素，组成一行。第一个返回 `None` 的输入会结束分组，右边的输入在这一轮不会被读取，左边已经取出的元素不会回退。之后再调用 `next()` 也不会读取输入。
 
-```mml
+```mml standalone
 import std;
 import std::pipe;
 
@@ -86,7 +86,7 @@ func main() -> i32 {
 
 哈希表的可变迭代按值交出一对引用，循环绑定直接写 `for pair`。键保持只读，避免改变哈希值而破坏查找。先读出键，再通过第二个字段修改值。
 
-```mml
+```mml standalone
 import std;
 
 func main() -> i32 {

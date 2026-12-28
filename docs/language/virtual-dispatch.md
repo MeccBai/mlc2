@@ -2,7 +2,7 @@
 
 当调用方只关心一组方法时，可以用 `std::meta::VPtr<G>` 接收不同类型的借用。虚表方法只允许 `$self` 和 `$mut self`，不能通过虚指针按值取走对象。每个模块可以为自己的类型单独建表。调用方只需要知道约束 `G`。
 
-```mml
+```mml standalone
 import std::meta;
 
 generic Able(U, T) = interface U {
@@ -21,7 +21,7 @@ func read(p: std::meta::VPtr<Able<i32>>) -> i32 {
 
 func main() -> i32 {
     var a = A{5};
-    var p = std::meta::VMutPtr(Ables, @mut a);
+    val p = std::meta::VMutPtr(Ables, @mut a);
     p->set(42);
     return read(p) - 42;
 }
@@ -42,9 +42,9 @@ func main() -> i32 {
 global const Owners = std::meta::ResVTable(Mem, Able<i32>, A);
 
 #[unsafe]# func main() -> i32 {
-    var a: res = std::mem::alloc<A>(1);
+    val a: res = std::mem::alloc<A>(1);
     $a = A{5};
-    var p: res = std::meta::ResVPtr(Owners, a);
+    val p: res = std::meta::ResVPtr(Owners, a);
     p->set(42);
     return read(p) - 42;
 }

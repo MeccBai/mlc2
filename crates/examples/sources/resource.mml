@@ -15,12 +15,15 @@ func close(handle: i32) {
 }
 
 
+// Taking ownership releases the handle when this function returns.
+func release(owner: res<Handle>) {}
+
 func main() -> i32 {
-    anonymous {
-        val original: res<Handle> = 0;
-        var owner: res<Handle> = original;
-        var empty: res<Handle> = -1;
-        // Only owner still holds a live handle when this block ends.
-    }
+    val original: res<Handle> = 0;
+    val owner: res<Handle> = original;
+    val empty: res<Handle> = -1;
+    release(owner);
+    // The null handle skips close.
+    release(empty);
     return 0;
 }

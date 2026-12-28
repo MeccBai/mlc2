@@ -19,15 +19,15 @@ Modules follow their role in c_std rather than C header filenames: use c_std::io
 
 ## Example
 
-```text
+```mml standalone
 import c_std::lib;
 import c_std::string;
 import c_std::math;
 import std;
 
 #[unsafe]# func main()->i32 {
-    var n=c_std::lib::atoi(const_c_str("42"));
-    var length=c_std::string::strlen(const_c_str("hello"));
+    val n=c_std::lib::atoi(const_c_str("42"));
+    val length=c_std::string::strlen(const_c_str("hello"));
     std::println!("n={} length={} sqrt={}", n, length, c_std::math::sqrt(81.0));
     return 0;
 }

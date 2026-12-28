@@ -25,11 +25,15 @@ macro func show_each!(label:str, values:std::meta::Args<std::fmt::Display>) {
 generic Integer(T) = std::meta::is_integer(T);
 
 macro func<T:Integer> sum!(values:std::meta::Pack<T>) -> T {
-    var total:T = 0;
-    static for value in values {
-        total += value;
+    static if values.count == 0 {
+        return 0;
+    } else {
+        var total:T = 0;
+        static for value in values {
+            total += value;
+        }
+        return total;
     }
-    return total;
 }
 
 func main() -> i32 {

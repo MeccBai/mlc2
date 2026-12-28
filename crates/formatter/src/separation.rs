@@ -29,8 +29,7 @@ pub(super) fn gaps(lexed: &Lexed, module: &TempModule) -> Vec<usize> {
         let blank_lines = match previous {
             TempGlobalStmt::Func(_)
             | TempGlobalStmt::Interface(_)
-            | TempGlobalStmt::MacroFunc(_)
-            | TempGlobalStmt::MacroBinding(_) => 2,
+            | TempGlobalStmt::MacroFunc(_) => 2,
             TempGlobalStmt::Unit(_) | TempGlobalStmt::Generic(_) | TempGlobalStmt::MacroUnit(_) => {
                 1
             }
@@ -50,6 +49,7 @@ enum Directive {
     Import,
     Using,
     Global,
+    MacroBinding,
 }
 
 fn directive(item: &TempGlobalStmt) -> Option<Directive> {
@@ -57,6 +57,7 @@ fn directive(item: &TempGlobalStmt) -> Option<Directive> {
         TempGlobalStmt::Import(_) => Some(Directive::Import),
         TempGlobalStmt::Using(_) => Some(Directive::Using),
         TempGlobalStmt::Variable(_) => Some(Directive::Global),
+        TempGlobalStmt::MacroBinding(_) => Some(Directive::MacroBinding),
         _ => None,
     }
 }

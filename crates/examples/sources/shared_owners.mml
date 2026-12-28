@@ -18,7 +18,10 @@ func main() -> i32 {
         // All clones see the active writer until this scope ends.
         match result = local.try_get() {
             std::None => {},
-            _ => { return 1; }
+            std::RcRef<i32> => {
+                std::println!("Unexpected read during write: {}", $result);
+                return 1;
+            }
         }
     }
 

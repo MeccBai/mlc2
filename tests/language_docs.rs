@@ -1,5 +1,5 @@
 mod support;
-use std::{fs, process::Command};
+use std::{fs, path::Path, process::Command};
 
 #[test]
 fn compile_time_entry_example_uses_a_separate_provider() {
@@ -38,37 +38,42 @@ fn compile_time_entry_example_uses_a_separate_provider() {
 /// and LLVM text generation, including its imported declaration modules.
 #[test]
 fn standalone_language_documentation_examples_compile() {
-    let document = include_str!("../docs/language/language.md");
     let lib = support::library();
-    let mut example = None;
-    let mut examples = Vec::new();
-    for line in document.lines() {
-        if line == "```mml standalone" {
-            example = Some(String::new());
-        } else if line == "```" {
-            if let Some(source) = example.take() {
-                examples.push(source);
+    let mut examples = std::collections::HashSet::new();
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/language");
+    for entry in fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|ext| ext != "md") {
+            continue;
+        }
+        let document = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+        for (offset, _) in document.match_indices("```mml standalone\n") {
+            let line = document[..offset].lines().count() + 1;
+            let source = document[offset..]
+                .split_once('\n')
+                .unwrap()
+                .1
+                .split_once("\n```")
+                .expect("unclosed standalone example")
+                .0;
+            if !examples.insert(source.to_owned()) {
+                continue;
             }
-        } else if let Some(source) = &mut example {
-            source.push_str(line);
-            source.push('\n');
+            let root = tempfile::tempdir().unwrap();
+            fs::write(root.path().join("main.mml"), source).unwrap();
+            let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
+                .current_dir(root.path())
+                .args(["ll", "main.mml"])
+                .env("MLC", &lib)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}:{line}\n{source}\n{}",
+                path.display(),
+                String::from_utf8_lossy(&result.stderr)
+            );
         }
     }
-    assert!(examples.len() >= 20, "language reference lost its examples");
-    for (index, source) in examples.iter().enumerate() {
-        let root = tempfile::tempdir().unwrap();
-        fs::write(root.path().join("main.mml"), source).unwrap();
-        let result = Command::new(env!("CARGO_BIN_EXE_mlc"))
-            .current_dir(root.path())
-            .args(["ll", "main.mml"])
-            .env("MLC", &lib)
-            .output()
-            .unwrap();
-        assert!(
-            result.status.success(),
-            "Example {}:\n{source}\n{}",
-            index + 1,
-            String::from_utf8_lossy(&result.stderr)
-        );
-    }
+    assert!(examples.len() >= 60, "language reference lost its examples");
 }

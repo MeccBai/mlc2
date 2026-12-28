@@ -35,12 +35,13 @@ union、import、using、变量声明必须带分号。控制流及函数体不�
 // 注释必须独占一行。
 func main() -> i32 {
     // 默认 i32
-    var number = 123;
+    val number = 123;
     // 默认 f64
-    var fraction = 1.5;
-    var scientific = 1.0e3;
-    var enabled = true;
-    return number;
+    val fraction = 1.5;
+    val scientific = 1.0e3;
+    val enabled = true;
+    if enabled && fraction < scientific { return number; }
+    return 0;
 }
 ```
 
@@ -172,12 +173,13 @@ func main() -> i32 {
 
 ```mml standalone
 func main() -> i32 {
-    var positive:u32 = 10;
-    var exact:f32 = cast<f32>(1.5);
-    var small:i8 = 12;
-    var wider:i32 = small;
-    var deliberate:i8 = cast<i8>(300);
-    return wider;
+    val positive:u32 = 10;
+    val exact:f32 = cast<f32>(1.5);
+    val small:i8 = 12;
+    val wider:i32 = small;
+    val deliberate:i8 = cast<i8>(300);
+    if positive == 10 && exact == 1.5 && deliberate == 44 { return wider; }
+    return 0;
 }
 ```
 
@@ -214,13 +216,13 @@ cast<T>(value) 表示主动转换，不按目标数值范围拒绝输入；它�
 import std::bit;
 
 func main() -> i32 {
-    var a = 5;
-    var b = 3;
-    var arithmetic = a + b * 2;
-    var grouped = (a + b) * 2;
-    var remainder = arithmetic % 4;
-    var bits = std::bit::xor(std::bit::or(std::bit::shl(a, 1), b), 1);
-    var condition = a > b && b != 0;
+    val a = 5;
+    val b = 3;
+    val arithmetic = a + b * 2;
+    val grouped = (a + b) * 2;
+    val remainder = arithmetic % 4;
+    val bits = std::bit::xor(std::bit::or(std::bit::shl(a, 1), b), 1);
+    val condition = a > b && b != 0;
     if (condition) { return grouped + remainder; }
     return cast<i32>(bits);
 }
@@ -246,10 +248,10 @@ func main() -> i32 {
 func main() -> i32 {
     var inferred = [1,2,3];
     // warning，后面三个元素补 0
-    var padded:[i32:5] = [1,2];
+    val padded:[i32:5] = [1,2];
     // warning，全部补 0
-    var empty:[i32:4] = [];
-    var nested:[[i32:2]:2] = [[1,2],[3,4]];
+    val empty:[i32:4] = [];
+    val nested:[[i32:2]:2] = [[1,2],[3,4]];
     var text:[i8:20] = "hello world";
     text[19] = 0;
     inferred[1] = nested[0][1];
@@ -268,13 +270,13 @@ func main() -> i32 {
 ```mml standalone
 func main() -> i32 {
     var value = 10;
-    var readonly:$i32 = @value;
+    val readonly:$i32 = @value;
     val original = $readonly;
-    var writable:$mut i32 = @mut value;
+    val writable:$mut i32 = @mut value;
     $writable = 20;
 
     var array = [1,2,3];
-    var array_ref:$mut [i32:3] = @mut array;
+    val array_ref:$mut [i32:3] = @mut array;
     ($array_ref)[1] = 9;
     return original;
 }
@@ -345,7 +347,7 @@ pub Holder<T>::func write($mut self) -> $mut T { return @mut self->item; }
 
 ### 下标
 
-`Index` 接收 `$self`，`IndexMut` 接收 `$mut self`。两者都要求一个整数下标，之后可声明任意个 `env` 参数。可写接收者优先使用 `IndexMut`，缺少该重载时使用 `Index`。只读接收者只使用 `Index`。选中的标签有多个候选时必须显式调用方法。方法必须返回值，类型自定。下面的 `t[2]` 等价于 `t.at(2)`，结果遵循普通方法调用的赋值规则。`Vec<T>` 和 `String` 的下标返回引用，读写元素需要显式解引用，例如 `$v[0] = 42;`。两者支持 `==` 和 `+`，向量比较要求元素支持 `==`，拼接要求元素提供 `clone(self)`。
+`Index` 接收 `$self`，`IndexMut` 接收 `$mut self`。两者都要求一个整数下标，之后可声明任意个 `env` 参数。可写接收者优先使用 `IndexMut`，缺少该重载时使用 `Index`。只读接收者只使用 `Index`。选中的标签有多个候选时必须显式调用方法。方法必须返回值，类型自定。下面的 `t[2]` 等价于 `t.at(2)`，结果遵循普通方法调用的赋值规则。`Vec<T>` 和 `String` 的下标返回引用，读写元素需要显式解引用，例如 `$v[0] = 42;`。两者支持 `==` 和 `+`，向量比较要求元素支持 `==`，拼接要求元素提供 `clone($self)`。
 
 ```mml standalone
 unit Table { pub x:i32; };
@@ -422,9 +424,9 @@ unit Point {
 
 func main() -> i32 {
     var point = Point{1,2};
-    var inferred:Point = {3,4};
+    val inferred:Point = {3,4};
     point.x = inferred.y;
-    var reference = @point;
+    val reference = @point;
     return reference->x;
 }
 ```
@@ -434,7 +436,7 @@ func main() -> i32 {
 这里的 {} 是聚合初始化列表，不是数组字面量、tuple 或匿名作用域。
 无显式类型的 {...} 需要预期类型，或作为管道参数组使用。
 点号用于本体字段访问，箭头用于引用字段访问。
-self 的访问必须使用 ->，不能使用 .；self 可访问私有字段，其余访问检查字段 pub。
+按值接收的 `self` 和 `mut self` 用 `self.field`，借用接收的 `$self` 和 `$mut self` 用 `self->field`。两种方式都能通过 `self` 访问私有字段，访问其他对象的字段要求 `pub`。
 不提供按字段名初始化或字段默认值语法。
 
 ## 9. 普通函数、返回与可变参数
@@ -469,18 +471,20 @@ unit Counter { value:i32; }
 pub Counter::func read($self) -> i32 {
     return self->value;
 }
-pub Counter::func inspect_mut($mut self) -> i32 { return self->value; }
+pub Counter::func increment($mut self) { self->value += 1; }
+pub Counter::func into_value(self) -> i32 { return self.value; }
 pub Counter::func create(value:i32) -> Counter {
     return Counter{value};
 }
 func main() -> i32 {
     var counter = Counter::create(1);
-    var inspected = counter.inspect_mut();
-    return counter.read();
+    counter.increment();
+    val observed = counter.read();
+    return counter.into_value() - observed;
 }
 ```
 
-接收者只能出现在第一个参数位置。旧代码中的借用方法需要把 `self` 改成 `$self`，把 `mut self` 改成 `$mut self`。
+接收者只能出现在第一个参数位置。读取原对象用 `$self`，修改原对象用 `$mut self`。按值接收时，`mut self` 只允许修改传入的本地值。
 
 | 接收者 | 传递方式 | 字段访问 |
 | --- | --- | --- |
@@ -490,7 +494,7 @@ func main() -> i32 {
 | `$mut self` | 独占借用，需要可写对象 | `self->field` |
 
 按值方法通过 `a.method()` 调用，遵循普通参数的复制和移动规则。通过 `->` 只能调用借用方法。泛型约束要求接收者形式完全相同，虚表不接受按值接收者。
-Interface 可以带普通参数、泛型和返回类型；没有继承或虚方法分派。
+Interface 可以带普通参数、泛型和返回类型。需要动态分派时，使用[虚表和虚指针](virtual-dispatch.md)。
 成员调用不允许作为管道目标，function_get 也不支持取得 Interface 的地址。
 
 ## 11. 可见性
@@ -515,7 +519,7 @@ Device::func new(value:i32) -> Device { return Device{value}; }
 api Device::func read($self) -> i32 { return self->value; }
 export func answer() -> i32 { return 42; }
 func main() -> i32 {
-    var device = Device::new(answer());
+    val device = Device::new(answer());
     return device.read();
 }
 ```
@@ -530,9 +534,9 @@ func main() -> i32 {
 func add(a:i32,b:i32) -> i32 { return a + b; }
 func twice(value:i32) -> i32 { return value * 2; }
 func main() -> i32 {
-    var a = 3 | twice;
-    var b = 3 | add(4);
-    var c = {2,5} | add | twice;
+    val a = 3 | twice;
+    val b = 3 | add(4);
+    val c = {2,5} | add | twice;
     return a + b + c;
 }
 ```
@@ -545,7 +549,7 @@ func main() -> i32 {
 
 导入 `std::pipe` 后，可以通过 `using` 直接使用各个操作。构造管道只保存输入和回调，调用 `next()`、执行终端操作或交给容器的 `from_iter` 时开始取值。
 
-```mml
+```mml standalone
 import std;
 import std::pipe;
 using _ = {std::pipe::map, std::pipe::filter, std::pipe::first};
@@ -671,7 +675,7 @@ func<T> select(x:T, flag:bool) -> T {
 
 方法可以声明常量泛型参数。调用时把编译期常量放在方法名后的尖括号中，普通参数仍放在圆括号中。`.` 和 `->` 都支持这种写法。
 
-```mml
+```mml standalone
 enum Mode { First, Second };
 unit Example {};
 
@@ -790,7 +794,7 @@ Unit 和 Union 构造可以省略由上下文唯一确定的泛型实参。信�
 
 导入 `std::meta` 后，用 `T: std::meta::Types` 接收零个或多个类型。一个泛型声明最多有一个类型包，必须放在最后。实例化时，包按原顺序展开到泛型实参列表或函数指针参数列表中。展开后仍需满足目标的参数数量和类型约束。
 
-```mml
+```mml standalone
 import std::meta;
 using _ = std::meta::Tuple;
 
@@ -849,12 +853,12 @@ func main() -> i32 {
 ```mml standalone
 enum State(i32) { Waiting(0),Running(1),Stopped(2) };
 func main() -> i32 {
-    var state:State = State::Running;
+    val state:State = State::Running;
     // i32: 1
-    var raw = state.value();
+    val raw = state.value();
     match (state) {
         State::Waiting => { return 0; },
-        State::Running => { return 1; },
+        State::Running => { return raw; },
         _ => { return 2; }
     }
 }
@@ -941,7 +945,7 @@ func take(result: std::Result<std::String, i32>) -> std::String {
 借用匹配要求单层、非拥有型引用，分支引用继承右侧的可变性。
 如果整个 Union 中只有一个候选来自某个泛型模板，分支可以省略该模板的泛型实参。例如上面的 `Success` 表示 `Success<i32>`。若候选同时包含 `Box<i32>` 和 `Box<bool>`，必须显式区分，分支顺序不会消除歧义。
 可以穷举所有候选类型，也可以用 `_` 处理其余候选。`_` 分支没有载荷绑定。禁止重复类型、非候选类型和按值绑定。
-可以直接传已有 Ref，例如 match (y = reference) 或接口中的 match (y = self)；也可用 @object / @mut object 借用已有对象。
+可以直接传已有 Ref，例如 `match (y = reference)` 或借用接收者方法中的 `match (y = self)`；也可用 @object / @mut object 借用已有对象。
 借用分支的绑定仅在本分支可用，不获得资源所有权；不能移出资源、逃逸引用或在借用期间替换整个 Union。
 Union 支持 Interface，但不支持 C ABI。
 任一候选含资源时，Union 成为 move-only，析构只处理活跃 tag。
@@ -957,9 +961,10 @@ func max(a:i32,b:i32) -> i32 {
 func<T> identity(value:T) -> T { return value; }
 func apply(f:func(i32,i32)->i32) -> i32 { return function_call(f,4,7); }
 func main() -> i32 {
-    var pointer:func(i32,i32)->i32 = function_get(max);
-    var specialized = function_get<u32>(identity);
-    var result = function_call(specialized,cast<u32>(42));
+    val pointer:func(i32,i32)->i32 = function_get(max);
+    val specialized = function_get<u32>(identity);
+    val result = function_call(specialized,cast<u32>(42));
+    if result != 42 { return 1; }
     return apply(pointer);
 }
 ```
@@ -1068,9 +1073,9 @@ func main() -> i32 {
 
 | 写法 | 对应约束 | 取值方法 | 循环变量 |
 | --- | --- | --- | --- |
-| `for e in iter` | `IterValue<T>` | `get_value($mut self) -> T` | 值 |
-| `for $e in iter` | `IterRef<T>` | `get_ref($self) -> $T` | 只读引用 |
-| `for $mut e in iter` | `IterMut<T>` | `get_mut($mut self) -> $mut T` | 可写引用 |
+| `for e in iter` | `IterValue<T>` | `get_value('$mut self) -> 'T` | 值 |
+| `for $e in iter` | `IterRef<T>` | `get_ref('$self) -> '$T` | 只读引用 |
+| `for $mut e in iter` | `IterMut<T>` | `get_mut('$mut self) -> '$mut T` | 可写引用 |
 
 标量区间按值迭代。`Vec.iter()` 提供共享引用，`Vec.iter_mut()` 支持只读和可写引用，`Vec.iter_val()` 消费容器并逐项移出值。按值循环不会自动克隆元素。自定义迭代器要支持可写循环，必须单独实现 `get_mut($mut self)`。即使 `get_ref()` 返回可写引用，`for $e` 中的 `e` 也只能读取。
 
@@ -1118,9 +1123,12 @@ func close(fd: i32) {
     std::println!("closed={}", fd);
 }
 
+func consume(owner: res<File>) {}
+
 func main() {
-    var a: res<File> = 0;
-    var b: res<File> = a;
+    val a: res<File> = 0;
+    val b: res<File> = a;
+    consume(b);
 }
 ```
 
@@ -1138,9 +1146,12 @@ func<T> release(ptr: $T) {
     // 此处调用外部资源的释放接口
 }
 
+func consume(owner: res<Handle, $i32>) {}
+
 func main() {
-    var sample = 42;
-    var handle: res<Handle, $i32> = @sample;
+    val sample = 42;
+    val handle: res<Handle, $i32> = @sample;
+    consume(handle);
 }
 ```
 
@@ -1162,8 +1173,11 @@ pub Buffer<T>::func new(count: u64) -> Buffer<T> {
     return Buffer<T>{std::mem::null_alloc<T>(count)};
 }
 
-func main() {
-    var buffer = Buffer<i32>::new(4);
+pub Buffer<T>::func first($self) -> T { return self->data[0]; }
+
+func main() -> i32 {
+    val buffer = Buffer<i32>::new(4);
+    return buffer.first();
 }
 ```
 
@@ -1180,25 +1194,26 @@ func consume(memory:res $mut i32) -> i32 {
 }
 #[unsafe]#
 func main() -> i32 {
-    var first:res = std::mem::alloc<i32>(4);
+    val first:res = std::mem::alloc<i32>(4);
     first[0] = 1;
     // 普通只读 Ref，不转移资源
-    var borrowed = first;
-    var observed = borrowed[0];
+    val borrowed = first;
+    val observed = borrowed[0];
 
-    var second:res = std::mem::alloc<i32>(1);
+    val second:res = std::mem::alloc<i32>(1);
     // 所有权转移；second 失效
-    var moved:res = second;
+    val moved:res = second;
     // 传参继续转移；moved 失效
-    var result = consume(moved);
+    val result = consume(moved);
 
-    var third:res = std::mem::alloc<i32>(1);
+    val third:res = std::mem::alloc<i32>(1);
     // 资源成员令 Buffer 为 move-only
-    var buffer = Buffer{third};
+    val buffer = Buffer{third};
     // 裸 res 也可承接资源聚合类型
-    var owner:res = buffer;
+    val owner:res = buffer;
+    owner.memory[0] = observed;
     // 剩余资源按作用域逆序自动清理
-    return result + observed;
+    return result + owner.memory[0];
 }
 ```
 
@@ -1233,7 +1248,7 @@ $p = 2;
 v.push(3);
 ```
 
-```mml
+```mml standalone
 func identity(p: $i32) -> $i32 { return p; }
 
 func main() -> i32 {
@@ -1321,7 +1336,7 @@ func put_two(a:$mut Out*1, b:$mut Out*2, x:$i32'1, y:$i32'2) {
 
 `import std;` 后，单线程共享用 `std::Rc<T>`，跨线程共享用 `std::Arc<T>`。两者都从一个强引用开始。`clone()` 增加一个持有者，不要求 `T` 实现克隆。赋值和按值传参转移所有权，不增加计数。最后一个持有者释放时，值会自动析构。
 
-```mml
+```mml standalone
 import std;
 
 func main() -> i32 {
@@ -1383,7 +1398,7 @@ resource LocalHandle: i32 {
 
 三种策略都允许空值初始化和同类型资源移动。整数句柄不受该选项影响。只有在外部函数确实转移所有权时，才应由资源接管返回值。
 
-```mml
+```mml standalone
 import c_std::io;
 
 resource File: $mut i8 {
@@ -1394,8 +1409,11 @@ resource File: $mut i8 {
 
 #[unsafe]# func close(p:$mut i8) { c_std::io::fclose(p); }
 
+func consume(file:res<File>) {}
+
 #[unsafe]# func main() {
-    var file:res<File> = c_std::io::fopen(const_c_str("data.txt"), const_c_str("rb"));
+    val file:res<File> = c_std::io::fopen(const_c_str("data.txt"), const_c_str("rb"));
+    consume(file);
 }
 ```
 
@@ -1418,14 +1436,14 @@ resource File: $mut i8 {
 
 `cast` 不支持引用之间、引用与整数之间或函数指针与整数之间的转换。使用地址时，调用者负责保证对齐、访问权限和生命周期。
 
-```mml
+```mml standalone
 import std::mem;
 
 unit Body { pub value:i32; };
 
 #[unsafe]#
 func main() -> i32 {
-    var p = std::mem::unsafe_create(Body{42});
+    val p = std::mem::unsafe_create(Body{42});
     val n = p->value;
     std::mem::unsafe_delete(p);
     return n - 42;
@@ -1445,7 +1463,7 @@ import std;
 
 #[unsafe]#
 func main() -> i32 {
-    var memory:res = std::mem::alloc<i32>(1);
+    val memory:res = std::mem::alloc<i32>(1);
     memory[0] = 42;
     std::println!("value={}", memory[0]);
     std::mem::dealloc<i32>(memory);
@@ -1464,8 +1482,8 @@ import c_std::io;
 import std;
 #[unsafe]# func main() -> i32 {
     var number = 0;
-    var scanned = c_std::io::scanf(const_c_str("%d"),@mut number);
-    var character = c_std::io::getchar();
+    val scanned = c_std::io::scanf(const_c_str("%d"),@mut number);
+    val character = c_std::io::getchar();
     std::println!("read={} number={} char={}", scanned, number, character);
     return 0;
 }
@@ -1503,7 +1521,7 @@ using 为类型或符号指定别名。也可以用枚举类型的别名访问�
 using Number = i32;
 func identity(value:Number) -> Number { return value; }
 func main() -> i32 {
-    var callback:func(i32)->i32 = function_get(identity);
+    val callback:func(i32)->i32 = function_get(identity);
     return function_call(callback,42);
 }
 ```
@@ -1584,7 +1602,7 @@ func platform_code() -> i32 { return 2; }
 
 `std::Mutex<T>::new(value)` 接管初值。`get()` 会等待独占访问权，返回 `std::MutexRef<T>`。用 `get_mut()` 修改值，用 `get_ref()` 读取值。
 
-```mml
+```mml standalone
 import std;
 
 func main() -> i32 {
@@ -1649,7 +1667,7 @@ std::println!("{} {}", answer, text.view());
 
 `std::thread::spawn` 接收一个 `func(T) -> R` 函数指针和一个输入值。多个输入可以装入一个 unit。运行 `mlc example threads` 可以查看下面的示例，两个线程各自累加 1000 次，输出 2000。
 
-```cpp
+```mml standalone
 import std;
 import std::atomic;
 import std::thread;
@@ -1822,8 +1840,8 @@ if (1) {}
 global var shared = 0;
 // pub 只用于 Interface 或 Unit 字段
 pub func ordinary() {}
-// Unit 字段通过 self->value；基础类型 self 可用 $self
-self.value
+// 借用接收者用 self->value，按值接收者才用 self.value
+Point::func bad($self) -> i32 { return self.value; }
 // 不允许成员管道
 value | value.method()
 // 使用 function_get(ordinary)

@@ -1,6 +1,18 @@
 use super::stable;
 
 #[test]
+fn macro_bindings_group_like_single_line_declarations() {
+    let first = "pub Point::func dump($self) = dump!<Point>();";
+    let second = "pub Line::func dump($self) = dump!<Line>();";
+    let single = stable(&format!("{first}func main(){{}}"));
+    assert!(single.contains(";\n\nfunc main"), "{single}");
+    let group = stable(&format!("global val x=1;{first}\n\n\n{second}func main(){{}}"));
+    assert!(group.contains("1;\n\npub Point"), "{group}");
+    assert!(group.contains(";\npub Line"), "{group}");
+    assert!(group.contains(";\n\n\nfunc main"), "{group}");
+}
+
+#[test]
 fn declarations_have_exact_blank_line_counts_without_eof_padding() {
     let output = stable("unit A{};union B = i32 | bool;generic C{};func f(){}func g(){}");
     assert!(output.contains("};\n\nunion B"), "{output}");

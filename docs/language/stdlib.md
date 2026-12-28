@@ -19,7 +19,7 @@
 
 下面把两个范围串起来，对每个值求平方，再取前三项。只有调用 `Vec::from_iter` 时才开始拉取元素。最后一行借用容器，打印 `[1, 4, 9]`。
 
-```mml
+```mml standalone
 import std;
 import std::pipe;
 import std::reflect;

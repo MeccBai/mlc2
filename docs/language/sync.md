@@ -13,7 +13,7 @@
 
 ## 守卫的作用域
 
-```mml
+```mml standalone
 import std::sync;
 
 func main() -> i32 {
@@ -32,7 +32,7 @@ func main() -> i32 {
 
 ## 通道关闭与等待
 
-```mml
+```mml standalone
 import std::sync;
 import std::utils;
 
