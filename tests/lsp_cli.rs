@@ -1515,6 +1515,35 @@ func main(){var p=Point::new();val ptr=@p; HERE }"#;
 }
 
 #[test]
+fn completion_replaces_entry_and_invalidates_changed_imports() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("main.mml");
+    for (module, field) in [("left", "first"), ("right", "second")] {
+        fs::write(
+            dir.path().join(format!("{module}.mml")),
+            format!("export unit Point {{ pub {field}:i32; }}"),
+        )
+        .unwrap();
+    }
+    let disk = "import left; func main(){var p=left::Point{1};}";
+    fs::write(&path, disk).unwrap();
+    let mut client = Client::new();
+    client.notify(
+        "textDocument/didOpen",
+        json!({"textDocument":{"uri":uri(&path),"text":disk}}),
+    );
+    let mut labels = |text: &str| completions(&mut client, &path, text);
+    let left = "import left; func main(){var p=left::Point{1};p.|}";
+    assert_eq!(labels(left), ["first"]);
+    assert_eq!(
+        labels("import left; unit Local {pub edited:i32;} func main(){var p=Local{1};p.|}"),
+        ["edited"]
+    );
+    assert_eq!(labels(&left.replace("left", "right")), ["second"]);
+    assert_eq!(labels(left), ["first"]);
+}
+
+#[test]
 fn completion_modules_enums_and_generic_returns() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("main.mml");

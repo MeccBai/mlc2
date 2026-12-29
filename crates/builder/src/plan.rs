@@ -1,6 +1,7 @@
 //! File identity, import discovery and cycle-free build dependencies.
 mod paths;
 mod scan;
+pub use scan::parse_editor_module;
 mod using;
 
 use crate::artifacts::Artifact;

@@ -40,7 +40,7 @@ impl<M: TableModel> Default for TargetSymbols<M> {
 impl<M: TableModel> TargetSymbols<M> {
     /// Resolution needs imported signatures, bindings and cached instance
     /// identities. Previously generated bodies remain with the coordinator.
-    fn worker_view(&self) -> Self {
+    pub fn worker_view(&self) -> Self {
         let mut arenas = ArenaStore::new();
         for (id, file) in self.arenas.iter() {
             let view = file.worker_view();

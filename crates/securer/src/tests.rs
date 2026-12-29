@@ -573,6 +573,28 @@ fn if_variant_consumes_owned_union_even_on_the_fallback_path() {
 }
 
 #[test]
+fn nested_variant_reads_preserve_outer_loans_for_later_arms() {
+    let run = |write: &str| {
+        analyze(&format!(
+            "union U = i32 | bool;
+             func main()->i32{{
+                var outer:U=1;
+                var inner:U=2;
+                match(x=@outer){{
+                    i32=>{{ if val y:i32=@inner {{return $x+$y;}} }},
+                    bool=>{{ {write} if($x){{return 1;}} }}
+                }}
+                return 0;
+             }}"
+        ))
+        .map(drop)
+        .map_err(|e| e.kind)
+    };
+    assert_eq!(run("inner=3;"), Ok(()));
+    assert_eq!(run("outer=3;"), Err(SafetyErrorKind::BorrowConflict));
+}
+
+#[test]
 fn scope_exit_expires_only_borrows_of_departing_locals() {
     let run = |body: &str| {
         analyze(&format!(

@@ -495,6 +495,16 @@ impl BuildPlan {
     }
 }
 
+/// Parse an editor replacement with the same target filtering as discovery.
+/// Its caller decides whether the existing import graph can be reused.
+pub fn parse_editor_module(
+    file: &Path,
+    text: &str,
+    triplet: &str,
+) -> Result<TempModule, mlc_diagnostic::Report> {
+    parse_source(file, text, None, triplet).map(|(module, _)| module)
+}
+
 fn parse_source(
     file: &Path,
     text: &str,

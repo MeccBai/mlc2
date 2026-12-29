@@ -218,8 +218,10 @@ impl Request {
 
 impl Snapshot {
     fn candidates(&self, request: &Request) -> Option<Vec<Item>> {
+        self.catalog_candidates(request, &self.completion)
+    }
+    fn catalog_candidates(&self, request: &Request, catalog: &Catalog) -> Option<Vec<Item>> {
         let file = &self.files[&self.file];
-        let catalog = &self.completion;
         let mut results = Vec::new();
         if request.operator == "::" {
             let name = &request.owner;
@@ -270,17 +272,33 @@ fn lookup(path: &Path, text: &str, request: &Request, saved: Option<&Snapshot>) 
     {
         return items.clone();
     }
-    let items = match std::panic::catch_unwind(|| {
-        analyze_source(
+    let mut timing = mlc_builder::timing::Timer::new("lsp.probe");
+    let items = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let Some(snapshot) = saved
+            && let Some(cache) = &snapshot.dependencies
+            && let Some(catalog) = cache.probe(&probe)
+        {
+            timing.mark("reuse");
+            return Ok(snapshot
+                .catalog_candidates(request, &catalog)
+                .unwrap_or_default());
+        }
+        let snapshot = analyze_source(
             path,
             |_| {},
             Some(&HashMap::from([(
                 path.canonicalize().map_err(|e| e.to_string())?,
                 probe.as_str(),
             )])),
-        )
-    }) {
-        Ok(Ok(snapshot)) => snapshot.candidates(request).unwrap_or_default(),
+        )?;
+        timing.mark("analysis");
+        let items = snapshot.candidates(request).unwrap_or_default();
+        timing.mark("candidates");
+        drop(snapshot);
+        timing.mark("drop");
+        Ok::<_, Report>(items)
+    })) {
+        Ok(Ok(items)) => items,
         Ok(Err(_)) => return Vec::new(),
         Err(_) => {
             eprintln!("mlc-lsp: semantic analysis failed during completion");

@@ -1,4 +1,5 @@
 mod completion;
+mod dependencies;
 mod highlight;
 pub(super) mod rename;
 use super::{
@@ -49,6 +50,7 @@ struct File {
 }
 pub struct Snapshot {
     completion: completion::Catalog,
+    dependencies: Option<dependencies::Cache>,
     pub(super) declares_main: bool,
     file: usize,
     files: HashMap<usize, File>,
@@ -98,6 +100,11 @@ fn analyze_target(
     editor: Option<&HashMap<PathBuf, &str>>,
     library: Option<&str>,
 ) -> Result<Snapshot, Report> {
+    let mut timing = mlc_builder::timing::Timer::new(if editor.is_some() {
+        "lsp.overlay"
+    } else {
+        "lsp.saved"
+    });
     let _recovery = mlc_diagnostic::ice::recoverable();
     let entry = entry.canonicalize().map_err(|e| e.to_string())?;
     let root = entry
@@ -155,7 +162,7 @@ fn analyze_target(
             if owner.resolve_index_packages().is_err() {
                 continue;
             }
-            if let Ok(graph) = BuildPlan::discover_with_paths(&source, &owner)
+            if let Ok(graph) = dependencies::discover(&source, &owner, None)
                 && graph.targets.iter().any(|module| module.file == entry)
             {
                 paths = owner;
@@ -163,10 +170,9 @@ fn analyze_target(
             }
         }
     }
-    let mut plan = match editor {
-        Some(text) => BuildPlan::discover_editor(&entry, &paths, text)?,
-        None => BuildPlan::discover_with_paths(&entry, &paths)?,
-    };
+    timing.mark("resolve");
+    let mut plan = dependencies::discover(&entry, &paths, editor)?;
+    timing.mark("discovery");
     for target in &plan.targets {
         if !matches!(target.input, TargetInput::Builtin(_)) {
             watch(&target.file);
@@ -175,12 +181,15 @@ fn analyze_target(
     watch(&root.join("Project.toml"));
     watch(&root.join("project.toml"));
     mlc_builder::driver::index::restore(&mut plan, &paths, watch)?;
+    timing.mark("driver");
     let layout = mlc_builder::llvm::IrCompiler::init(&paths.triplet)
         .map_err(|e| e.to_string())?
         .target_layout();
+    timing.mark("layout");
     let mut files = HashMap::new();
     use mlc_builder::frontend::{Mode, Pipeline};
     let mut parsed_modules = Pipeline::load(&plan, &paths.triplet)?;
+    timing.mark("load");
     let mut declarations = HashMap::new();
     let mut documentation = HashMap::new();
     let mut declares_main = false;
@@ -438,7 +447,9 @@ fn analyze_target(
             },
         );
     }
+    timing.mark("declarations");
     let expanded = Pipeline::expand(&plan, &mut parsed_modules, Mode::Index)?;
+    timing.mark("expand");
     let mut completion = completion::Catalog::new(&plan, &parsed_modules);
     let macro_calls = expanded.calls;
     let mut diagnostics: Vec<_> = expanded
@@ -453,35 +464,62 @@ fn analyze_target(
             )
         })
         .collect();
+    timing.mark("catalog");
+    let cacheable = editor.is_none()
+        && entry.is_file()
+        && !paths.driver
+        && matches!(
+            &plan.targets[plan.entry.0].input,
+            TargetInput::Source { generated: 0, .. }
+        );
     let mut package = PackageSymbolTable::new();
-    let mut asts = vec![];
     let mut indexes = HashMap::new();
     let mut pipeline = Pipeline::new(&plan, layout, Mode::Index);
-    for id in &plan.order {
-        let file = &files[&id.0];
-        let index = SemanticIndex::default();
-        let ast = pipeline.export(
-            &mut package,
-            *id,
-            parsed_modules.remove(&id.0).unwrap(),
-            file.path.to_string_lossy().into_owned(),
-            paths.mode.optimized(),
-            |config| {
-                config.set_source_lines(file.lexed.lines.clone());
-                config.set_semantic_index(Some(index.clone()));
-            },
-        );
-        indexes.insert(id.0, index);
-        asts.push((id.0, ast));
-    }
-    // There is deliberately no constant executor, optimizer or IR generation here.
     let mut can_finish = true;
-    for (id, ast) in &mut asts {
-        if !ast.config.is_poisoned() {
+    let mut published = None;
+    let mut changed_modules = HashMap::new();
+    let layers = dependencies::layers(&plan);
+    for layer in layers {
+        if cacheable && layer.as_slice() == [plan.entry] && can_finish {
+            published = Some(package.worker_view());
+        }
+        let mut asts = Vec::with_capacity(layer.len());
+        for id in layer {
+            let file = &files[&id.0];
+            let index = SemanticIndex::default();
+            let module = parsed_modules.remove(&id.0).unwrap();
+            if cacheable
+                && id != plan.entry
+                && !matches!(&plan.targets[id.0].input,
+                TargetInput::Source {module:raw,..} if raw==&module)
+            {
+                changed_modules.insert(id.0, module.clone());
+            }
+            let ast = pipeline.export(
+                &mut package,
+                id,
+                module,
+                file.path.to_string_lossy().into_owned(),
+                paths.mode.optimized(),
+                |config| {
+                    config.set_source_lines(file.lexed.lines.clone());
+                    config.set_semantic_index(Some(index.clone()));
+                },
+            );
+            indexes.insert(id.0, index);
+            asts.push((id.0, ast));
+        }
+        timing.mark("export");
+        let mut ready: Vec<_> = asts
+            .iter_mut()
+            .filter_map(|(_, ast)| (!ast.config.is_poisoned()).then_some(ast))
+            .collect();
+        // Do not run CTFE, the optimizer or IR generation during indexing.
+        if !ready.is_empty() {
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                pipeline.analyze(&mut package, ast)
+                pipeline.analyze_modules(&mut package, &mut ready)
             })) {
-                Ok(Ok(_)) => {}
+                Ok(Ok(())) => {}
                 Ok(Err(report)) => diagnostics.extend(report.diagnostics),
                 Err(panic) => {
                     can_finish = false;
@@ -491,33 +529,37 @@ fn analyze_target(
                         .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
                         .unwrap_or_else(|| "Semantic analysis failed".into());
                     diagnostics.push(Diagnostic::error(message).at(
-                        files[id].path.to_string_lossy(),
-                        std::sync::Arc::<str>::from(files[id].text.as_str()),
+                        entry.to_string_lossy(),
+                        std::sync::Arc::<str>::from(files[&plan.entry.0].text.as_str()),
                         0..0,
                     ));
                 }
             }
         }
-        can_finish &= !ast.config.is_poisoned();
-        let source: std::sync::Arc<str> = files[id].text.as_str().into();
-        diagnostics.extend(ast.config.error_handle().diagnostics(source.clone()));
-        diagnostics.extend(ast.config.warning_handle().warnings.iter().map(|w| {
-            let message = w.warning.to_string();
-            let diagnostic = if plan.strict_for(*id) {
-                Diagnostic::error(message)
-            } else {
-                Diagnostic::warning(message)
-            };
-            diagnostic.at(
-                files[id].path.to_string_lossy(),
-                source.clone(),
-                w.span.start..w.span.end,
-            )
-        }));
+        for (id, ast) in &asts {
+            can_finish &= !ast.config.is_poisoned();
+            let source: std::sync::Arc<str> = files[id].text.as_str().into();
+            diagnostics.extend(ast.config.error_handle().diagnostics(source.clone()));
+            diagnostics.extend(ast.config.warning_handle().warnings.iter().map(|w| {
+                let message = w.warning.to_string();
+                let diagnostic = if plan.strict_for(*id) {
+                    Diagnostic::error(message)
+                } else {
+                    Diagnostic::warning(message)
+                };
+                diagnostic.at(
+                    files[id].path.to_string_lossy(),
+                    source.clone(),
+                    w.span.start..w.span.end,
+                )
+            }));
+        }
+        timing.mark("analyze");
     }
     if can_finish && let Err(report) = pipeline.finish(&mut package) {
         diagnostics.extend(report.diagnostics);
     }
+    timing.mark("finish");
     completion.receivers = indexes[&plan.entry.0].receivers();
     let mut occurrences: HashMap<usize, Vec<Occurrence>> = indexes
         .into_iter()
@@ -574,6 +616,7 @@ fn analyze_target(
             }
         }
     }
+    timing.mark("occurrences");
     let entry = &plan.targets[plan.entry.0];
     let mut module_paths: HashMap<_, _> = plan
         .visible_imports(plan.entry)
@@ -598,6 +641,12 @@ fn analyze_target(
             .collect(),
         _ => Vec::new(),
     };
+    timing.mark("imports");
+    let usings = plan
+        .targets
+        .iter()
+        .map(|target| target.usings.clone())
+        .collect();
     Ok(Snapshot {
         completion,
         declares_main,
@@ -610,11 +659,15 @@ fn analyze_target(
         module_paths,
         import_paths,
         diagnostics,
-        usings: plan
-            .targets
-            .into_iter()
-            .map(|target| target.usings)
-            .collect(),
+        usings,
+        dependencies: published.map(|package| dependencies::Cache {
+            plan,
+            package,
+            layout,
+            triplet: paths.triplet.clone(),
+            release: paths.mode.optimized(),
+            changed_modules,
+        }),
     })
 }
 impl Snapshot {
