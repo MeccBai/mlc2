@@ -1404,3 +1404,53 @@ func main() -> i32 {
     client.notify("textDocument/didSave", json!({"textDocument":{"uri":uri}}));
     assert_eq!(diagnostics(&mut client)["items"], json!([]));
 }
+
+#[test]
+fn standalone_check_uses_the_open_files_own_main_declaration() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("helper.mml");
+    let text = "export func helper() -> i32 { return 1; }";
+    fs::write(&path, text).unwrap();
+    let uri = uri(&path);
+    let mut client = Client::with_refresh(true);
+    client.notify(
+        "textDocument/didOpen",
+        json!({"textDocument":{"uri":uri,"text":text,"version":1}}),
+    );
+    let diagnostics = |c: &mut Client| {
+        c.request(
+            "textDocument/diagnostic",
+            json!({"textDocument":{"uri":uri}}),
+        )
+    };
+    // Wait for the actual check to finish by introducing a check-only
+    // diagnostic in the same module before switching its target kind.
+    let wait_for = |c: &mut Client, expected: &str| {
+        let start = std::time::Instant::now();
+        loop {
+            let report = diagnostics(c);
+            let items = report["items"].as_array().unwrap();
+            if !items.is_empty() {
+                assert_eq!(items.len(), 1, "{report}");
+                assert!(
+                    items[0]["message"].as_str().unwrap().contains(expected),
+                    "{report}"
+                );
+                return;
+            }
+            assert!(start.elapsed().as_secs() < 60, "{report}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    fs::write(&path, "func main(n:i32) -> i32 { return n; }").unwrap();
+    client.notify("textDocument/didSave", json!({"textDocument":{"uri":uri}}));
+    wait_for(&mut client, "must have no parameters");
+    fs::write(
+        &path,
+        r#"import std;
+export func helper() { std::println!("hello", 1); }"#,
+    )
+    .unwrap();
+    client.notify("textDocument/didSave", json!({"textDocument":{"uri":uri}}));
+    wait_for(&mut client, "Format argument count mismatch");
+}

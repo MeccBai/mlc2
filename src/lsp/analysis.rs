@@ -42,6 +42,7 @@ struct File {
     reflected: Vec<(Span, Spanned<String>)>,
 }
 pub struct Snapshot {
+    pub(super) declares_main: bool,
     file: usize,
     files: HashMap<usize, File>,
     occurrences: HashMap<usize, Vec<Occurrence>>,
@@ -153,6 +154,7 @@ pub fn analyze(entry: &Path, mut watch: impl FnMut(&Path)) -> Result<Snapshot, R
     let mut parsed_modules = Pipeline::load(&plan, &paths.triplet)?;
     let mut declarations = HashMap::new();
     let mut documentation = HashMap::new();
+    let mut declares_main = false;
     for id in &plan.order {
         let target = &plan.targets[id.0];
         let module = &parsed_modules[&id.0];
@@ -238,6 +240,7 @@ pub fn analyze(entry: &Path, mut watch: impl FnMut(&Path)) -> Result<Snapshot, R
                     }
                 }
                 TempGlobalStmt::Func(f) => {
+                    declares_main |= *id == plan.entry && f.symbol.name == "main";
                     generics.extend(f.symbol.generics.iter().cloned().map(|g| (*span, g)));
                     declaration(
                         &mut declarations,
@@ -561,6 +564,7 @@ pub fn analyze(entry: &Path, mut watch: impl FnMut(&Path)) -> Result<Snapshot, R
         _ => Vec::new(),
     };
     Ok(Snapshot {
+        declares_main,
         file: plan.entry.0,
         files,
         occurrences,

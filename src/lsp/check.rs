@@ -35,7 +35,7 @@ struct Span {
 
 type Items = HashMap<PathBuf, Vec<Value>>;
 
-fn check(key: &Path) -> Result<Items, String> {
+fn check(key: &Path, standalone_library: bool) -> Result<Items, String> {
     let path = std::env::current_exe()
         .map_err(|e| e.to_string())?
         .with_file_name(format!("mlc-build{}", mlc_manifest::EXE_SUFFIX));
@@ -45,6 +45,9 @@ fn check(key: &Path) -> Result<Items, String> {
         cmd.current_dir(key);
     } else {
         cmd.current_dir(key.parent().unwrap()).arg(key);
+        if standalone_library {
+            cmd.args(["--type", "static"]);
+        }
     }
     #[cfg(windows)]
     {
@@ -93,6 +96,7 @@ fn check(key: &Path) -> Result<Items, String> {
 }
 
 struct Job {
+    standalone_library: bool,
     documents: HashMap<String, PathBuf>,
     manifest: Option<(PathBuf, Stamp)>,
     interval: Duration,
@@ -109,6 +113,7 @@ impl Job {
             .map(|name| key.join(name))
             .find(|p| p.is_file());
         Self {
+            standalone_library: false,
             documents: HashMap::new(),
             manifest: manifest.map(|path| (path, None)),
             interval: Duration::from_secs(DEFAULT_INTERVAL.into()),
@@ -181,7 +186,8 @@ impl Job {
         if self.due(Instant::now()) && !self.documents.is_empty() {
             self.pending = None;
             let key = key.to_owned();
-            self.worker = Some(std::thread::spawn(move || check(&key)));
+            let standalone_library = self.standalone_library;
+            self.worker = Some(std::thread::spawn(move || check(&key, standalone_library)));
         }
         refresh
     }
@@ -191,7 +197,7 @@ impl Job {
 pub(super) struct Checks(HashMap<PathBuf, Job>);
 
 impl Checks {
-    pub fn saved(&mut self, uri: &str, path: &Path) {
+    pub fn saved(&mut self, uri: &str, path: &Path, saved: &super::Saved) {
         let Ok(path) = path.canonicalize() else {
             return;
         };
@@ -206,6 +212,9 @@ impl Checks {
             .0
             .entry(key.to_owned())
             .or_insert_with(|| Job::new(key));
+        // Project targets define their own kind. An isolated module has no
+        // executable contract unless it actually declares a top-level main.
+        job.standalone_library = key == path && !saved.as_ref().is_ok_and(|s| s.declares_main);
         job.documents.insert(uri.to_owned(), path);
         job.schedule();
     }

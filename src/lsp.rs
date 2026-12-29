@@ -256,7 +256,7 @@ pub fn run() -> Result<(), String> {
                         if path.is_file()
                             && let Some(saved) = analyze_saved(uri, &mut watched)
                         {
-                            checks.saved(uri, &path);
+                            checks.saved(uri, &path, &saved);
                             buffers.insert(uri.into(), Buffer::open(uri));
                             snapshots.insert(uri.into(), saved);
                         }
@@ -283,7 +283,7 @@ pub fn run() -> Result<(), String> {
                     if path.is_file()
                         && let Some(saved) = analyze_saved(uri, &mut watched)
                     {
-                        checks.saved(uri, &path);
+                        checks.saved(uri, &path, &saved);
                         snapshots.insert(uri.into(), saved);
                     }
                 }
