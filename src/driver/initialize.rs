@@ -35,9 +35,9 @@ pub(super) fn run(cwd: &Path, project: &Path) -> Result<i32, String> {
             name: name.into(),
             version: "0.1.0".into(),
             output_dir: "build".into(),
+            packages: vec![],
             targets: vec![Target {
                 strict: false,
-                public: vec![],
                 requires: mlc_builder::packages::default_requirements(),
                 mode: None,
                 lib_dirs: None,

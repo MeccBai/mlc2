@@ -20,24 +20,18 @@ fn invoke(root: &Path, installation: &Path, args: &[&str]) -> Output {
 fn success(output: Output) {
     assert!(output.status.success(), "{output:?}");
 }
+fn package(root: &Path, name: &str, version: &str, kind: &str, public: &str) {
+    let contents = if kind == "source" {
+        "Source='.'".to_owned()
+    } else {
+        format!("Targets=['{name}']\n[[Project.Targets]]\nName='{name}'\nType='{kind}'")
+    };
+    fs::write(root.join("Project.toml"),format!("[Project]\nName='test'\nVersion='{version}'\n[[Project.Packages]]\nName='{name}'\nPublic={public}\n{contents}\n")).unwrap();
+}
 #[test]
 fn exported_dispatch_rows_link_from_static_and_shared_packages() {
-    let installation = tempfile::tempdir().unwrap();
     let library = tempfile::tempdir().unwrap();
     let consumer = tempfile::tempdir().unwrap();
-    fs::write(
-        library.path().join("Project.toml"),
-        r#"[Project]
-Name='test'
-Version='1.5.1'
-OutputDir='build'
-[[Project.Targets]]
-Name='vdpkg'
-Type='lib'
-Public=['vdpkg::values']
-"#,
-    )
-    .unwrap();
     fs::create_dir(library.path().join("vdpkg")).unwrap();
     fs::write(
         library.path().join("vdpkg/values.mml"),
@@ -74,10 +68,12 @@ func main()->i32{
     .unwrap();
 
     for kind in ["shared", "static"] {
+        let installation = tempfile::tempdir().unwrap();
+        package(library.path(), "vdpkg", "1.5.1", kind, "['vdpkg::values']");
         success(invoke(
             library.path(),
             installation.path(),
-            &["install", "vdpkg", "--release", "--package-type", kind],
+            &["install", "vdpkg", "--release"],
         ));
         fs::write(
             consumer.path().join("Project.toml"),
@@ -109,10 +105,8 @@ Type='{kind}'
 
 #[test]
 fn install_and_consume_all_representations() {
-    let installation = tempfile::tempdir().unwrap();
     let library = tempfile::tempdir().unwrap();
     let consumer = tempfile::tempdir().unwrap();
-    fs::write(library.path().join("Project.toml"),"[Project]\nName='test'\nVersion='1.5.1'\nOutputDir='build'\n[[Project.Targets]]\nName='test_lib'\nType='lib'\nPublic=['test_lib::values','test_lib::extra']\n").unwrap();
     fs::create_dir_all(library.path().join("test_lib")).unwrap();
     fs::write(library.path().join("test_lib/values.mml"),"import test_lib::helper; export func value()->i32 { return test_lib::helper::number(); } export func<T> identity(value:T)->T { return value; }").unwrap();
     fs::write(
@@ -125,76 +119,60 @@ fn install_and_consume_all_representations() {
         "export func number()->i32 { return 37; }",
     )
     .unwrap();
-    let installed = invoke(
-        library.path(),
-        installation.path(),
-        &["install", "test_lib", "--json"],
-    );
-    assert!(installed.status.success(), "{installed:?}");
-    let json: serde_json::Value = serde_json::from_slice(&installed.stdout).unwrap();
-    assert_eq!(json["command"], "install");
-    assert_eq!(json["artifacts"].as_array().unwrap().len(), 1);
-    assert_eq!(json["artifacts"][0]["kind"], "package");
-    assert!(
-        installation
-            .path()
-            .join("packages/test_lib/1.5.1/source/test_lib/values.mml")
-            .is_file()
-    );
-    assert!(installation.path().join("packages/packages.toml").is_file());
     fs::write(
         consumer.path().join("main.mml"),
         "import test_lib::values; import test_lib::extra; func main()->i32 { return test_lib::values::identity(test_lib::values::value()) + test_lib::extra::extra(); }",
     )
     .unwrap();
     for kind in ["Source", "Static", "Shared"] {
-        if kind != "Source" {
-            success(invoke(
-                library.path(),
-                installation.path(),
-                &[
-                    "install",
-                    "test_lib",
-                    "--package-type",
-                    &kind.to_lowercase(),
-                ],
-            ));
-        }
-        for shared in [false, true] {
-            if kind != "Source" && shared {
-                continue;
-            }
-            let linkage = if kind == "Source" {
-                format!("LinkType='{}'\n", if shared { "Shared" } else { "Static" })
-            } else {
-                String::new()
-            };
-            fs::write(consumer.path().join("Project.toml"),format!("[Project]\nName='consumer'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='app'\nEntry='main.mml'\nType='bin'\n[[Project.Targets.Requires]]\nName='test_lib'\nVersion='1.5.1'\nType='{kind}'\n{linkage}")).unwrap();
-            let main = consumer.path().join("main.mml");
-            let valid = fs::read_to_string(&main).unwrap();
-            fs::write(&main, "import test_lib::helper; func main(){}").unwrap();
-            let rejected = invoke(consumer.path(), installation.path(), &["build", "app"]);
-            assert!(!rejected.status.success());
+        let installation = tempfile::tempdir().unwrap();
+        package(
+            library.path(),
+            "test_lib",
+            "1.5.1",
+            &kind.to_lowercase(),
+            "['test_lib::values','test_lib::extra']",
+        );
+        let installed = invoke(
+            library.path(),
+            installation.path(),
+            &["install", "test_lib", "--json"],
+        );
+        assert!(installed.status.success(), "{installed:?}");
+        let json: serde_json::Value = serde_json::from_slice(&installed.stdout).unwrap();
+        assert_eq!(json["command"], "install");
+        assert_eq!(json["artifacts"].as_array().unwrap().len(), 1);
+        assert_eq!(json["artifacts"][0]["kind"], "package");
+        if kind == "Source" {
             assert!(
-                String::from_utf8_lossy(&rejected.stderr)
-                    .contains("Cannot import non-public library module: test_lib::helper"),
-                "{rejected:?}"
-            );
-            fs::write(&main, valid).unwrap();
-            let result = invoke(consumer.path(), installation.path(), &["run", "app"]);
-            assert_eq!(
-                result.status.code(),
-                Some(38),
-                "{kind} shared={shared}: {result:?}"
+                installation
+                    .path()
+                    .join("packages/test_lib/1.5.1/source/test_lib/values.mml")
+                    .is_file()
             );
         }
+        assert!(installation.path().join("packages/packages.toml").is_file());
+        fs::write(consumer.path().join("Project.toml"),format!("[Project]\nName='consumer'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='app'\nEntry='main.mml'\nType='bin'\n[[Project.Targets.Requires]]\nName='test_lib'\nVersion='1.5.1'\nType='{kind}'\n")).unwrap();
+        let main = consumer.path().join("main.mml");
+        let valid = fs::read_to_string(&main).unwrap();
+        fs::write(&main, "import test_lib::helper; func main(){}").unwrap();
+        let rejected = invoke(consumer.path(), installation.path(), &["build", "app"]);
+        assert!(!rejected.status.success());
+        assert!(
+            String::from_utf8_lossy(&rejected.stderr)
+                .contains("Cannot import non-public library module: test_lib::helper"),
+            "{rejected:?}"
+        );
+        fs::write(&main, valid).unwrap();
+        let result = invoke(consumer.path(), installation.path(), &["run", "app"]);
+        assert_eq!(result.status.code(), Some(38), "{kind}: {result:?}");
     }
 }
 #[test]
 fn failed_build_does_not_publish() {
     let installation = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("Project.toml"),"[Project]\nName='bad'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='bad'\nType='lib'\n").unwrap();
+    fs::write(root.path().join("Project.toml"),"[Project]\nName='bad'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='bad'\nType='lib'\n[[Project.Packages]]\nName='bad'\nTargets=['bad']\n").unwrap();
     fs::write(root.path().join("bad.mml"), "pub func broken( {").unwrap();
     assert!(
         !invoke(root.path(), installation.path(), &["install", "bad"])
@@ -217,15 +195,23 @@ fn transitive_dependencies_and_profiles() {
     let wrapper = tempfile::tempdir().unwrap();
     let consumer = tempfile::tempdir().unwrap();
     fn project(root: &Path, name: &str, kind: &str, requires: &str) {
-        let settings = if kind == "bin" {
-            "Entry='main.mml'\n"
-        } else {
-            "Public=['*']\n"
+        let entry = match kind {
+            "bin" => format!("[[Project.Targets]]\nName='{name}'\nType='bin'\nEntry='main.mml'"),
+            "source" => format!("[[Project.Packages]]\nName='{name}'\nSource='.'"),
+            _ => format!(
+                "[[Project.Targets]]\nName='{name}'\nType='{kind}'\n[[Project.Packages]]\nName='{name}'\nTargets=['{name}']"
+            ),
         };
-        fs::write(root.join("Project.toml"),format!("[Project]\nName='{name}'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='{name}'\nType='{kind}'\n{settings}{requires}")).unwrap();
+        fs::write(
+            root.join("Project.toml"),
+            format!(
+                "[Project]\nName='{name}'\nVersion='1.0.0'\nOutputDir='build'\n{entry}\n{requires}"
+            ),
+        )
+        .unwrap();
     }
     fn requirement(name: &str, kind: &str) -> String {
-        format!("[[Project.Targets.Requires]]\nName='{name}'\nVersion='1.0.0'\nType='{kind}'\n")
+        format!("Requires=[{{Name='{name}',Version='1.0.0',Type='{kind}'}}]\n")
     }
     project(base.path(), "base_lib", "lib", "");
     fs::write(
@@ -236,7 +222,7 @@ fn transitive_dependencies_and_profiles() {
     project(
         wrapper.path(),
         "wrapper",
-        "lib",
+        "source",
         &requirement("base_lib", "Static"),
     );
     fs::write(
@@ -259,7 +245,7 @@ fn transitive_dependencies_and_profiles() {
         success(invoke(
             base.path(),
             installation.path(),
-            &["install", "base_lib", "--package-type", "static", mode],
+            &["install", "base_lib", mode],
         ));
         if !installation
             .path()
@@ -359,22 +345,8 @@ fn declaration_only_source_never_creates_an_archive_or_requires_an_archiver() {
 
 #[test]
 fn specialization_survives_package_declarations() {
-    let installation = tempfile::tempdir().unwrap();
     let library = tempfile::tempdir().unwrap();
     let consumer = tempfile::tempdir().unwrap();
-    fs::write(
-        library.path().join("Project.toml"),
-        r#"[Project]
-Name='sorting'
-Version='1.0.0'
-OutputDir='build'
-[[Project.Targets]]
-Name='sorting'
-Type='lib'
-Public=['sorting::base','sorting::fast']
-"#,
-    )
-    .unwrap();
     fs::create_dir(library.path().join("sorting")).unwrap();
     fs::write(
         library.path().join("sorting/base.mml"),
@@ -412,10 +384,18 @@ func main()->i32{
     )
     .unwrap();
     for kind in ["static", "shared"] {
+        let installation = tempfile::tempdir().unwrap();
+        package(
+            library.path(),
+            "sorting",
+            "1.0.0",
+            kind,
+            "['sorting::base','sorting::fast']",
+        );
         success(invoke(
             library.path(),
             installation.path(),
-            &["install", "sorting", "--release", "--package-type", kind],
+            &["install", "sorting", "--release"],
         ));
         fs::write(
             consumer.path().join("Project.toml"),

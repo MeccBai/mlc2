@@ -495,15 +495,13 @@ fn run_static_ctfe(provider: &str, call: &str, templates: bool) {
     let source = root.path().join("math.mml");
     fs::write(&source, provider).unwrap();
     fs::write(root.path().join("config.toml"), "").unwrap();
-    fs::write(root.path().join("Project.toml"),"[Project]\nName='math'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='math'\nType='lib'\nPublic=['math']\n").unwrap();
+    fs::write(root.path().join("Project.toml"),"[Project]\nName='math'\nVersion='1.0.0'\nOutputDir='build'\n[[Project.Targets]]\nName='math'\nType='lib'\n[[Project.Packages]]\nName='math'\nTargets=['math']\nPublic=['math']\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mlc"))
         .current_dir(root.path())
         .env("MLC", root.path())
         .args([
             "install",
             "math",
-            "--package-type",
-            "static",
             "--archiver",
             "llvm-ar",
             "--config",
@@ -512,7 +510,7 @@ fn run_static_ctfe(provider: &str, call: &str, templates: bool) {
         .output()
         .unwrap();
     success(&output);
-    let modules = root.path().join("packages/math/1.0.0/debug/static/modules");
+    let modules = root.path().join("packages/math/1.0.0/debug/math/modules");
     assert_eq!(modules.join("math.mg").is_file(), templates);
     assert!(modules.join("math.ctfe").is_file());
     fs::remove_file(source).unwrap();

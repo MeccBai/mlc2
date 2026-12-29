@@ -156,6 +156,8 @@ impl Dependencies {
             .map(|p| {
                 (
                     &p.root,
+                    &p.target,
+                    p.requirement.kind,
                     &p.symbols,
                     &p.library,
                     &p.runtime,

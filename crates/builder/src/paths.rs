@@ -9,6 +9,7 @@ use mlc_diagnostic as diagnostic;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 mod discovery;
+mod modules;
 pub(crate) use discovery::DiscoveryPaths;
 #[cfg(test)]
 mod tests;
@@ -20,13 +21,14 @@ pub const HOST_TRIPLET: &str = mlc_manifest::Target::host().triplet();
 pub struct PathResolver {
     pub project_root: PathBuf,
     pub driver: bool,
-    /// Direct host dependencies only. Never searched as target modules.
+    /// Host dependencies, including those required by imported source packages.
     pub drivers: BTreeMap<String, PathBuf>,
     pub local_drivers: BTreeMap<String, PathBuf>,
     pub package_root: PathBuf,
     pub requirements: Vec<packages::Requirement>,
     pub packages: Vec<packages::Resolved>,
     pub toolchain_packages: Vec<packages::Resolved>,
+    installed_roots: Vec<(PathBuf, String)>,
     pub package_identity: Option<(PathBuf, String)>,
     pub ctfe_max_time: std::time::Duration,
     safe: crate::project::SafeProfiles,
@@ -151,6 +153,7 @@ impl PathResolver {
             },
             packages: vec![],
             toolchain_packages: vec![],
+            installed_roots: vec![],
             package_identity: None,
             ctfe_max_time: project
                 .as_ref()
@@ -275,8 +278,9 @@ impl PathResolver {
             .join(format!("{name}.{}", std::env::consts::DLL_EXTENSION))
     }
 
-    pub fn is_driver_import(&self, name: &str) -> bool {
-        self.requirements
+    pub fn is_driver_import(&self, file: &Path, name: &str) -> bool {
+        self.owner(file)
+            .map_or(&self.requirements, |p| &p.package.requires)
             .iter()
             .any(|r| r.kind == packages::PackageType::Driver && r.name == name)
     }
@@ -313,13 +317,24 @@ impl PathResolver {
                 external.push(req.clone());
             }
         }
+        self.installed_roots.clear();
         self.packages.clear();
         self.toolchain_packages.clear();
         for package in registry.resolve(&self.package_root, &external, self.mode, &self.triplet)? {
             if package.requirement.kind == packages::PackageType::Driver {
-                self.drivers
-                    .insert(package.requirement.name, package.library.unwrap());
-            } else if package.requirement.kind == packages::PackageType::Source
+                if host_drivers {
+                    self.drivers
+                        .insert(package.requirement.name, package.library.unwrap());
+                }
+                continue;
+            }
+            let canonical = package
+                .root
+                .canonicalize()
+                .map_err(|e| format!("{}: {e}", package.root.display()))?;
+            self.installed_roots
+                .push((canonical, package.requirement.name.clone()));
+            if package.requirement.kind == packages::PackageType::Source
                 && packages::TOOLCHAIN.contains(&package.requirement.name.as_str())
             {
                 self.toolchain_packages.push(package);
@@ -328,188 +343,5 @@ impl PathResolver {
             }
         }
         Ok(())
-    }
-    fn package_source(
-        &self,
-        root: &Path,
-        relative: &Path,
-        targeted: bool,
-    ) -> Result<PathBuf, String> {
-        let directory = if targeted {
-            root.join("targets").join(&self.triplet)
-        } else {
-            root.to_owned()
-        };
-        let source = directory
-            .join(relative)
-            .with_extension(mlc_manifest::SOURCE_EXTENSION);
-        let declaration = [
-            mlc_manifest::C_HEADER_EXTENSION,
-            mlc_manifest::TOML_EXTENSION,
-        ]
-        .into_iter()
-        .any(|ext| source.with_extension(ext).is_file());
-        if source.is_file() {
-            return Ok(source);
-        }
-        if declaration {
-            let symbol = root
-                .join(".compiled/declarations")
-                .join(&self.triplet)
-                .join(relative)
-                .with_extension(mlc_manifest::SYMBOL_EXTENSION);
-            if !symbol.is_file() {
-                return Err(format!(
-                    "Package declaration is not prepared. Run mlc setup.\nExpected path: {}",
-                    symbol.display()
-                ));
-            }
-            return Ok(symbol);
-        }
-        Ok(source)
-    }
-    pub(crate) fn package_import_roots(&self, import: &mlc_syntax::ImportModule) -> Vec<PathBuf> {
-        let Some(name) = import.path().first() else {
-            return vec![];
-        };
-        let source_roots = |root: &Path| {
-            vec![
-                root.to_owned(),
-                root.join("targets").join(&self.triplet),
-                root.join(".compiled/declarations").join(&self.triplet),
-            ]
-        };
-        if let Some((root, own_name)) = &self.package_identity
-            && own_name == name
-        {
-            return source_roots(root);
-        }
-        self.packages
-            .iter()
-            .chain(&self.toolchain_packages)
-            .find(|package| &package.requirement.name == name)
-            .map(|package| {
-                if package.library.is_some() {
-                    vec![package.symbols.clone()]
-                } else {
-                    source_roots(&package.root)
-                }
-            })
-            .unwrap_or_default()
-    }
-
-    pub(crate) fn is_package_declaration(&self, file: &Path) -> bool {
-        if self
-            .package_root
-            .join("packages")
-            .canonicalize()
-            .is_ok_and(|packages| file.starts_with(packages))
-        {
-            return true;
-        }
-        self.packages
-            .iter()
-            .chain(&self.toolchain_packages)
-            .any(|package| {
-                [&package.root, &package.symbols]
-                    .into_iter()
-                    .any(|root| root.canonicalize().is_ok_and(|root| file.starts_with(root)))
-            })
-    }
-
-    pub fn package_import(
-        &self,
-        importer: &Path,
-        import: &mlc_syntax::ImportModule,
-    ) -> Result<Option<PathBuf>, String> {
-        match self.package_import_at(importer, import, true)? {
-            Some(path) => Ok(Some(path)),
-            None => self.package_import_at(importer, import, false),
-        }
-    }
-
-    pub(crate) fn package_import_at(
-        &self,
-        importer: &Path,
-        import: &mlc_syntax::ImportModule,
-        targeted: bool,
-    ) -> Result<Option<PathBuf>, String> {
-        let segments = import.path();
-        let Some(first) = segments.first() else {
-            return Ok(None);
-        };
-        if let Some((root, name)) = &self.package_identity
-            && first == name
-        {
-            let relative = segments.iter().collect::<PathBuf>();
-            let candidate = self.package_source(root, &relative, targeted)?;
-            if candidate.is_file() {
-                return candidate
-                    .canonicalize()
-                    .map(Some)
-                    .map_err(|e| e.to_string());
-            }
-            return Ok(None);
-        }
-        let package = self
-            .packages
-            .iter()
-            .chain(&self.toolchain_packages)
-            .find(|p| p.requirement.name == *first);
-        if let Some(package) = package {
-            let contains = |root: &Path| root.canonicalize().is_ok_and(|r| importer.starts_with(r));
-            let owner = self
-                .packages
-                .iter()
-                .chain(&self.toolchain_packages)
-                .find(|p| contains(&p.root) || contains(&p.symbols));
-            let permitted = owner
-                .map(|owner| {
-                    owner.requirement.name == *first
-                        || owner.package.requires.iter().any(|r| r.name == *first)
-                })
-                .unwrap_or_else(|| self.requirements.iter().any(|r| r.name == *first));
-            if !permitted {
-                return Err(format!(
-                    "Package {first} is not a direct dependency of this module"
-                ));
-            }
-            let module = segments.join("::");
-            let relative = segments.iter().collect::<PathBuf>();
-            let builtin =
-                mlc_semantic::ast::builtins::BuiltinModule::for_import(segments).is_some();
-            if !owner.is_some_and(|owner| owner.requirement.name == *first)
-                && !crate::packages::is_public(&package.package.public, &module)
-            {
-                return Err(format!("Cannot import non-public library module: {module}"));
-            }
-            let candidate = if package.library.is_some() {
-                package
-                    .symbols
-                    .join(relative)
-                    .with_extension(mlc_manifest::SYMBOL_EXTENSION)
-            } else {
-                self.package_source(&package.root, &relative, targeted)?
-            };
-            if !candidate.is_file() {
-                if builtin || (targeted && package.library.is_none()) {
-                    return Ok(None);
-                }
-                let repair = if package.library.is_some() {
-                    "\nRun mlc setup."
-                } else {
-                    ""
-                };
-                return Err(format!(
-                    "Package module not found\nExpected path: {}{repair}",
-                    candidate.display()
-                ));
-            }
-            return candidate
-                .canonicalize()
-                .map(Some)
-                .map_err(|e| e.to_string());
-        }
-        Ok(None)
     }
 }

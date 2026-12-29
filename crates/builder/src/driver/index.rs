@@ -83,10 +83,11 @@ pub fn append(
     generated: &mut usize,
     items: TempModule,
     paths: &PathResolver,
+    file: &Path,
 ) {
     module.retain(|(i, _)| match i {
         Item::Inject(_) => false,
-        Item::Import(d) => !matches!(d.path(),[name] if paths.is_driver_import(name)),
+        Item::Import(d) => !matches!(d.path(),[name] if paths.is_driver_import(file, name)),
         _ => true,
     });
     *generated = items.len();
@@ -128,7 +129,7 @@ pub fn restore(
             .flatten()
             .filter(|r| wanted.as_ref().is_ok_and(|hash| *hash == r.input));
         if let Some(record) = record {
-            append(module, generated, record.generated, paths);
+            append(module, generated, record.generated, paths, &target.file);
             changed = true;
         } else {
             for (call, span) in calls {

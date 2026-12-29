@@ -130,10 +130,7 @@ fn symbols_convert(
 fn run_inner(cli: Cli, progress: &Progress) -> Result<i32, Report> {
     let root = std::env::current_dir().map_err(|e| e.to_string())?;
     match &cli.command {
-        Commands::Install {
-            target,
-            package_type,
-        } => packages::install(&cli, &root, target, *package_type, progress),
+        Commands::Install { package } => packages::install(&cli, &root, package, progress),
         Commands::Clean { all } => {
             clean::run(&root, cli.output.as_deref(), *all).map_err(Into::into)
         }

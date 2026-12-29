@@ -197,6 +197,7 @@ struct Invocation<'a> {
     imports: BTreeSet<String>,
     module: &'a TempModule,
     source: &'a str,
+    file: &'a Path,
     owner: &'a str,
     usings: &'a mlc_semantic::ast::symbols::UsingTable,
     paths: &'a PathResolver,
@@ -208,6 +209,7 @@ impl Invocation<'_> {
         }
         self.providers
             .get(name)
+            .filter(|_| self.paths.is_driver_import(self.file, name))
             .ok_or_else(|| format!("Missing Driver requirement {name}"))
     }
     fn attributes(&self, item: &Item) -> Result<(), String> {
@@ -371,6 +373,7 @@ pub(super) fn prepare(
             imports,
             module,
             source: text,
+            file: &target.file,
             owner: &target.module_name,
             usings: visible.as_ref().unwrap_or(&target.usings),
             paths,
@@ -401,7 +404,7 @@ pub(super) fn prepare(
         if !calls.is_empty() {
             driver::index::publish(paths, &target.file, text, module, &items)?;
         }
-        driver::index::append(module, generated, items, paths);
+        driver::index::append(module, generated, items, paths, &target.file);
     }
     plan.expand_usings()
 }

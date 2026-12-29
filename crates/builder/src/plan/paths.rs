@@ -1,7 +1,7 @@
 //! Module search policy shared by discovery and incremental validation.
 use crate::paths::PathResolver;
-use mlc_semantic::ast::builtins::BuiltinModule;
 use mlc_manifest::{SOURCE_EXTENSION, SYMBOL_EXTENSION};
+use mlc_semantic::ast::builtins::BuiltinModule;
 use mlc_syntax::ImportModule;
 use std::path::{Component, Path, PathBuf};
 pub(super) enum ImportSearch {
@@ -147,6 +147,7 @@ impl ImportResolver {
     }
 }
 
+#[derive(Default)]
 struct ImportRoots {
     targeted: Vec<PathBuf>,
     common: Vec<PathBuf>,
@@ -161,6 +162,10 @@ impl ImportRoots {
         file: &Path,
         import: &ImportModule,
     ) -> Self {
+        // An installed package resolves its own imports against its dependencies only.
+        if paths.is_some_and(|p| p.owner(file).is_some()) {
+            return Self::default();
+        }
         let own_package = paths
             .and_then(|p| p.package_identity.as_ref())
             .is_some_and(|(_, name)| import.path().first() == Some(name));

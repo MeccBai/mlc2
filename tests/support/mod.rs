@@ -76,7 +76,6 @@ pub fn library() -> PathBuf {
                             name: name.into(),
                             version: env!("CARGO_PKG_VERSION").into(),
                             kind: mlc_builder::packages::PackageType::Source,
-                            link_type: None,
                         };
                         for package in registry
                             .resolve(installation.path(), &[requirement], mode, triplet)

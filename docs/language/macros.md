@@ -507,6 +507,10 @@ Name = "demo"
 Version = "1.0.0"
 OutputDir = "build"
 
+[[Project.Packages]]
+Name = "logos"
+Targets = ["logos"]
+
 [[Project.Targets]]
 Name = "app"
 Type = "bin"

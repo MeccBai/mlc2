@@ -161,7 +161,7 @@ impl Scanner<'_> {
         let mut resolve = |import: &mlc_syntax::ImportModule| {
             self.metrics.resolve.measure(|| {
                 if let [name] = import.path()
-                    && self.paths.is_some_and(|p| p.is_driver_import(name))
+                    && self.paths.is_some_and(|p| p.is_driver_import(file, name))
                 {
                     return None;
                 }
@@ -210,7 +210,7 @@ impl Scanner<'_> {
                 })?;
             artifact.shared = self.paths.is_some_and(|paths| {
                 paths.packages.iter().any(|p| {
-                    p.requirement.linkage() == Some(crate::packages::LinkType::Shared)
+                    p.requirement.kind == crate::packages::PackageType::Shared
                         && p.symbols
                             .canonicalize()
                             .is_ok_and(|root| file.starts_with(root))
@@ -383,7 +383,8 @@ impl Scanner<'_> {
                         .as_ref()
                         .and_then(|roots| roots.project_root.as_ref())
                         .is_some_and(|root| file.starts_with(root)))
-                && !self.library_roots.iter().any(|root| file.starts_with(root)),
+                && !self.library_roots.iter().any(|root| file.starts_with(root))
+                && !self.paths.is_some_and(|p| p.owner(&file).is_some()),
             artifact_stems: self
                 .roots
                 .as_ref()

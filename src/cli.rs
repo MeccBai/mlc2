@@ -86,12 +86,8 @@ pub struct Cli {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum Commands {
-    /// Compile and install a library target into the MLC package catalogue.
-    Install {
-        target: String,
-        #[arg(long, value_enum, default_value = "source")]
-        package_type: InstallType,
-    },
+    /// Install a declared package, including its sources and library targets.
+    Install { package: String },
     /// Remove build products for every profile, keeping compiler caches.
     Clean {
         /// Delete the entire output directory, including all caches.
@@ -219,11 +215,4 @@ mod tests {
             }
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum InstallType {
-    Source,
-    Static,
-    Shared,
 }

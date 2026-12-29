@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 pub(crate) struct DiscoveryPaths<'a> {
     pub(crate) project_root: Option<PathBuf>,
     pub(crate) library_roots: Vec<PathBuf>,
+    staging_root: Option<PathBuf>,
     package_roots: Vec<PathBuf>,
     toolchains: Vec<(PathBuf, PathBuf)>,
     target_prefix: PathBuf,
@@ -16,12 +17,15 @@ pub(crate) struct DiscoveryPaths<'a> {
 
 impl PathResolver {
     pub(crate) fn discovery_paths(&self) -> DiscoveryPaths<'_> {
-        let package_roots = self
+        let staging_root = self
             .package_identity
+            .as_ref()
+            .and_then(|(root, _)| root.canonicalize().ok());
+        let package_roots = self
+            .packages
             .iter()
-            .map(|(root, _)| root)
-            .chain(self.packages.iter().map(|package| &package.root))
-            .filter_map(|root| root.canonicalize().ok())
+            .filter(|package| package.target.is_none())
+            .filter_map(|package| package.root.canonicalize().ok())
             .collect();
         let toolchains = self
             .toolchain_packages
@@ -49,6 +53,7 @@ impl PathResolver {
                 .into_iter()
                 .filter_map(|root| root.canonicalize().ok())
                 .collect(),
+            staging_root,
             package_roots,
             toolchains,
             target_prefix: Path::new("targets").join(&self.triplet),
@@ -69,8 +74,9 @@ impl PathResolver {
 impl DiscoveryPaths<'_> {
     pub(crate) fn package_module_name(&self, file: &Path) -> Option<String> {
         let relative = self
-            .package_roots
+            .staging_root
             .iter()
+            .chain(&self.package_roots)
             .chain(self.toolchains.iter().map(|(root, _)| root))
             .find_map(|root| file.strip_prefix(root).ok())?;
         Some(packages::module_path(
@@ -91,6 +97,9 @@ impl DiscoveryPaths<'_> {
                 output.join(&relative),
                 self.output.join("packages").join(relative),
             ]);
+        }
+        if self.package_roots.iter().any(|root| file.starts_with(root)) {
+            return Ok(vec![self.output.join("packages").join(relative)]);
         }
         if self.library_roots.iter().any(|root| file.starts_with(root)) {
             return Ok(vec![

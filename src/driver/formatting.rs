@@ -155,6 +155,19 @@ fn library_roots(root: &Path, project: &ProjectFile) -> Vec<PathBuf> {
         .chain(
             project
                 .project
+                .packages
+                .iter()
+                .filter_map(|p| Some(root.join(p.source.as_ref()?).join(&p.name)))
+                .flat_map(|module| {
+                    [
+                        module.with_extension(mlc_manifest::SOURCE_EXTENSION),
+                        module,
+                    ]
+                }),
+        )
+        .chain(
+            project
+                .project
                 .lib_dirs
                 .iter()
                 .flatten()
@@ -197,7 +210,7 @@ fn library_source(path: &Path) -> bool {
 }
 
 fn library_project(project: &ProjectFile) -> bool {
-    !project.project.targets.is_empty()
+    (!project.project.targets.is_empty() || !project.project.packages.is_empty())
         && project
             .project
             .targets

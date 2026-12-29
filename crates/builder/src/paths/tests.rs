@@ -4,6 +4,7 @@ use crate::{
     schedule::{self, BuildOptions, CompileOutput},
 };
 use std::fs;
+mod packages_mixed;
 mod universal;
 
 #[test]
@@ -43,7 +44,7 @@ Type="driver"
         paths.package_root = root.to_owned();
         paths.resolve_packages().map(|_| paths)
     };
-    let dir = root.join("packages/gen/1.0.0/release/driver");
+    let dir = root.join("packages/gen/1.0.0/release/gen");
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         root.join("packages/packages.toml"),
@@ -52,7 +53,9 @@ Type="driver"
 [[Packages]]
 Name="gen"
 Version="1.0.0"
-[Packages.Release.Driver]
+[[Packages.Release.Targets]]
+Name="gen"
+Type="Driver"
 Library="gen.dll"
 Symbols="gen.sym"
 Triplet="{HOST_TRIPLET}"
@@ -100,8 +103,8 @@ fn standard_package_mode_follows_source_origin() {
             name: "std".into(),
             version: package.version.clone(),
             kind: packages::PackageType::Source,
-            link_type: None,
         },
+        target: None,
         package,
         root: library.clone(),
         symbols: library.clone(),

@@ -69,7 +69,6 @@ pub(super) fn run(cli: &Cli, selected: &[String], progress: &Progress) -> Result
                 name: package.name.clone(),
                 version: package.version.clone(),
                 kind: PackageType::Source,
-                link_type: None,
             };
             for triplet in targets {
                 let resolved = registry.resolve(&root, &[requirement.clone()], *mode, &triplet)?;

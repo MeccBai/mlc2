@@ -82,7 +82,7 @@ pub(super) fn prepare(
     }
     paths.package_identity = cli.package_identity.clone();
     paths.resolve_packages()?;
-    packages::prepare(cli, global, &mut paths, progress)?;
+    packages::prepare(cli, global, &paths, progress)?;
     timing.mark("config_packages");
     Ok(paths)
 }

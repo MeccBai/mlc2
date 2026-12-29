@@ -109,7 +109,6 @@ mod tests {
         assert_eq!(paths.triplet, HOST_TRIPLET);
         assert_eq!(paths.safe(), SafeConfig::default());
         assert_eq!(paths.requirements[0].kind, PackageType::Driver);
-        assert_eq!(paths.requirements[0].linkage(), None);
     }
 
     #[test]

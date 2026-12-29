@@ -275,57 +275,48 @@ MaxTime = 3.0
 
 ## 安装本地包
 
-库目标省略 `Entry`，类型可以是 `static`、`shared` 或静态库别名 `lib`。编译器优先使用 `src/`，没有该目录时使用项目目录。
+一个项目可以声明多个包。`mlc build <target>` 按目标构建，`mlc install <package>` 按包安装。包继承项目版本，`Source` 和 `Targets` 至少填写一项。
 
-~~~toml
-[[Project.Targets]]
-Name = "my_library"
-Type = "lib"
-Public = ["my_library::values"]
-~~~
-
-这里的 `import my_library::values` 对应 `src/my_library/values.mml`，无需创建 `src/my_library.mml`。`Public` 控制包外可直接导入的模块。省略或留空表示全部私有，`["*"]` 表示全部公开。模块内的符号仍遵守 `export` 规则。
-
-在项目目录运行 `mlc install <target>`。构建成功才会安装，默认发布源码包。
-
-~~~powershell
-mlc install my_library
-mlc install my_library --release
-mlc install my_library --package-type static
-mlc install my_library --package-type shared
-~~~
-
-安装根目录由 `MLC` 指定，未设置时使用编译器目录。包位于 `packages/<target>/<Project.Version>/`。版本必须是完整的 `主版本.次版本.修订号`。同版本的同一发布形式不能覆盖，修改后请升级版本。
-
-- 源码位于 `source/`，包含 `.compiled/` 构建产物。所有模式共享源码，按使用方的 triplet 和链接方式分别缓存。
-- 二进制包位于 `<debug|release>/<static|shared>/`。default 和 debug 使用 debug 包，release 和 rel-with-info 使用 release 包。
-- `packages/packages.toml` 记录可用形式、公开模块、目标平台和传递依赖。源码只注册一次，每个二进制模式可同时提供静态库和共享库。
-
-~~~toml
+```toml
 [Project]
-Name = "application"
+Name = "libraries"
 Version = "1.0.0"
-OutputDir = "build"
+
+[[Project.Packages]]
+Name = "math"
+Source = "src"
+
+[[Project.Packages]]
+Name = "network"
+Source = "api"
+Targets = ["http", "tcp"]
 
 [[Project.Targets]]
-Name = "app"
-Entry = "src/main.mml"
+Name = "http"
+Type = "static"
+
+[[Project.Targets]]
+Name = "tcp"
+Type = "shared"
+```
+
+- `mlc install math` 只发布 `src/math.mml` 和 `src/math/` 下的模块。纯源码包可以省略整个 `Project.Targets`，安装时无需编译。消费方写 `import math::values;` 时才编译 `math/values.mml` 及其依赖。
+- `mlc install network --release` 发布 `api/network` 下的源码模块，并构建 `src/http.mml` 和 `src/tcp.mml` 对应的两个库。目标全部成功后一起发布。去掉 `Source` 即为纯二进制包。
+- 目标与包同名时使用包名导入，异名时用 `import network::http;` 或 `import network::tcp;`。包的 `Public` 默认是 `["*"]`，空数组表示没有对外模块。包级 `Requires` 与各目标的依赖共同写入安装清单。
+
+消费方在目标中声明依赖，版本从本机目录解析。
+
+```toml
+[[Project.Targets]]
+Name = "client"
 Type = "bin"
-Profile = "default"
+Entry = "main.mml"
+Requires = [
+    { Name = "network", Version = "1.0.0" },
+    { Name = "math", Version = "1.0.0", Type = "Source" },
+]
+```
 
-[[Project.Targets.Requires]]
-Name = "my_library"
-Version = "1.5.1"
-Type = "Source"
-LinkType = "Shared"
-~~~
+省略 `Type` 使用整个运行时包。指定 `Source`、`Static` 或 `Shared` 可只选择相应类别。二进制目标必须匹配构建配置和目标平台，上例的消费方也应使用 `--release`。共享库运行时会复制到可执行文件旁。项目模块只能直接导入显式声明的依赖。
 
-Import packages by their target name. Source defaults to Static linkage when LinkType
-is omitted; it also accepts Shared. Type = "Static" and Type = "Shared" select their
-fixed representation and reject LinkType. Binary packages must match the target triplet.
-Shared runtimes are copied beside the resulting executable. Missing versions/profiles,
-conflicting requirements and dependency cycles are errors. Only direct dependencies
-can be imported by a project module. Versions resolve from the local catalogue; there
-is no network package download or version-range resolution.
-
-`std`, `c_std` and `system` use the same package layout. The old installation lib/ and objects/ directories are not searched.
+Driver 单独打包，包名与唯一的 Driver 目标同名，消费时显式指定 `Type = "Driver"`。见[宏与 Driver](macros.md)。

@@ -113,8 +113,91 @@ pub struct Project {
     pub triplet: Option<String>,
     pub name: String,
     pub version: String,
+    #[serde(default = "default_output")]
     pub output_dir: PathBuf,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub packages: Vec<ProjectPackage>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub targets: Vec<Target>,
+}
+
+fn default_output() -> PathBuf {
+    "build".into()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", deny_unknown_fields)]
+pub struct ProjectPackage {
+    pub name: String,
+    pub source: Option<PathBuf>,
+    #[serde(default)]
+    pub targets: Vec<String>,
+    #[serde(default = "all_modules")]
+    pub public: Vec<String>,
+    #[serde(default)]
+    pub requires: Vec<crate::packages::Requirement>,
+}
+
+fn all_modules() -> Vec<String> {
+    vec!["*".into()]
+}
+
+impl Project {
+    fn validate_packages(&self) -> Result<(), String> {
+        use std::collections::HashSet;
+        let mut names = HashSet::new();
+        for package in &self.packages {
+            crate::packages::component(&package.name)?;
+            if !names.insert(package.name.to_ascii_lowercase()) {
+                return Err(format!("Duplicate package: {}", package.name));
+            }
+            if package.source.is_none() && package.targets.is_empty() {
+                return Err(format!(
+                    "Package {} requires Source or Targets",
+                    package.name
+                ));
+            }
+            if package.source.as_deref().is_some_and(path_is_empty) {
+                return Err(format!("Package {} has an empty Source", package.name));
+            }
+            let mut selected = HashSet::new();
+            for name in &package.targets {
+                crate::packages::component(name)?;
+                if !selected.insert(name.to_ascii_lowercase()) {
+                    return Err(format!(
+                        "Duplicate target {name} in package {}",
+                        package.name
+                    ));
+                }
+                let mut matches = self.targets.iter().filter(|t| t.name == *name);
+                let Some(target) = matches.next() else {
+                    return Err(format!("Unknown target {name} in package {}", package.name));
+                };
+                if matches.next().is_some() {
+                    return Err(format!("Duplicate project target name: {name}"));
+                }
+                match target.kind {
+                    TargetKind::Bin => {
+                        return Err(format!(
+                            "Package {} cannot contain executable target {name}",
+                            package.name
+                        ));
+                    }
+                    TargetKind::Driver
+                        if name != &package.name
+                            || package.source.is_some()
+                            || package.targets.len() != 1 =>
+                    {
+                        return Err(format!(
+                            "Driver {name} requires a standalone package of the same name"
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,8 +205,6 @@ pub struct Project {
 pub struct Target {
     #[serde(default)]
     pub strict: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub public: Vec<String>,
     #[serde(default)]
     pub requires: Vec<crate::packages::Requirement>,
     #[serde(default)]
@@ -200,6 +281,10 @@ impl ProjectFile {
                                     _ => (),
                                 }
                             }
+                            project
+                                .project
+                                .validate_packages()
+                                .map_err(serde::de::Error::custom)?;
                             Ok(Some(project))
                         })
                         .map_err(|e: toml::de::Error| {
@@ -223,6 +308,40 @@ impl ProjectFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_packages_need_no_build_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Project.toml");
+        let header = "[Project]\nName='demo'\nVersion='1.0.0'\n[[Project.Packages]]\nName='kit'\n";
+        std::fs::write(&file, format!("{header}Source='src'")).unwrap();
+        let project = ProjectFile::load(dir.path()).unwrap().unwrap().project;
+        assert!(project.targets.is_empty());
+        assert_eq!(project.packages[0].public, ["*"]);
+        for (config, expected) in [
+            ("", "requires Source or Targets"),
+            ("Targets=['missing']", "Unknown target"),
+            (
+                "Source='src'\n[[Project.Packages]]\nName='kit'\nSource='other'",
+                "Duplicate package",
+            ),
+            (
+                "Targets=['app']\n[[Project.Targets]]\nName='app'\nType='bin'\nEntry='app.mml'",
+                "executable target",
+            ),
+            (
+                "Targets=['a','a']\n[[Project.Targets]]\nName='a'\nType='static'",
+                "Duplicate target",
+            ),
+        ] {
+            std::fs::write(&file, format!("{header}{config}")).unwrap();
+            let report = ProjectFile::load(dir.path()).unwrap_err();
+            assert!(
+                report.diagnostics[0].message.contains(expected),
+                "{report:?}"
+            );
+        }
+    }
 
     #[test]
     fn project_accepts_target_kinds_and_lib_alias() {

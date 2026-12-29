@@ -1,12 +1,19 @@
 //! Installed package catalogue and target requirements.
+mod resolve;
+#[cfg(test)]
+mod tests;
+
 use crate::project::BuildMode;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Path, PathBuf},
 };
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PackageType {
+    /// The complete package, selected by omitting Type on a dependency.
+    #[default]
+    Package,
     #[serde(alias = "source")]
     Source,
     #[serde(alias = "static")]
@@ -17,31 +24,17 @@ pub enum PackageType {
     Driver,
 }
 impl PackageType {
-    pub fn directory(self) -> &'static str {
-        match self {
-            Self::Source => "source",
-            Self::Static => "static",
-            Self::Shared => "shared",
-            Self::Driver => "driver",
-        }
+    fn is_package(&self) -> bool {
+        *self == Self::Package
     }
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum LinkType {
-    #[serde(alias = "static")]
-    Static,
-    #[serde(alias = "shared", alias = "Dynamic", alias = "dynamic")]
-    Shared,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct Requirement {
     pub name: String,
     pub version: String,
-    #[serde(rename = "Type")]
+    #[serde(rename = "Type", skip_serializing_if = "PackageType::is_package")]
     pub kind: PackageType,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub link_type: Option<LinkType>,
 }
 pub(crate) const TOOLCHAIN: [&str; 3] = ["std", "c_std", "system"];
 
@@ -51,7 +44,6 @@ pub fn default_requirements() -> Vec<Requirement> {
             name: name.into(),
             version: "Latest".into(),
             kind: PackageType::Source,
-            link_type: None,
         })
         .into()
 }
@@ -63,36 +55,18 @@ impl<'de> Deserialize<'de> for Requirement {
         struct Raw {
             name: String,
             version: String,
-            #[serde(rename = "Type")]
+            #[serde(default, rename = "Type")]
             kind: PackageType,
-            #[serde(default)]
-            link_type: Option<LinkType>,
         }
         let raw = Raw::deserialize(d)?;
         component(&raw.name).map_err(serde::de::Error::custom)?;
         if raw.version != "Latest" {
             version(&raw.version).map_err(serde::de::Error::custom)?;
         }
-        if raw.kind != PackageType::Source && raw.link_type.is_some() {
-            return Err(serde::de::Error::custom(
-                "LinkType is only valid for Type = Source; Static and Shared have fixed linkage",
-            ));
-        }
         Ok(Self {
             name: raw.name,
             version: raw.version,
             kind: raw.kind,
-            link_type: raw.link_type,
-        })
-    }
-}
-impl Requirement {
-    pub fn linkage(&self) -> Option<LinkType> {
-        Some(match self.kind {
-            PackageType::Driver => return None,
-            PackageType::Static => LinkType::Static,
-            PackageType::Shared => LinkType::Shared,
-            PackageType::Source => self.link_type.unwrap_or(LinkType::Static),
         })
     }
 }
@@ -121,12 +95,17 @@ pub struct Package {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
 pub struct Variants {
-    #[serde(default, rename = "Static", skip_serializing_if = "Option::is_none")]
-    pub static_lib: Option<Binary>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shared: Option<Binary>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<Binary>,
+    #[serde(default)]
+    pub targets: Vec<InstalledTarget>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", deny_unknown_fields)]
+pub struct InstalledTarget {
+    pub name: String,
+    #[serde(rename = "Type")]
+    pub kind: PackageType,
+    #[serde(flatten)]
+    pub binary: Binary,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
@@ -151,6 +130,8 @@ fn symbols_directory() -> PathBuf {
 }
 #[derive(Debug, Clone)]
 pub struct Resolved {
+    /// Binaries live under a named target. Source modules use the package root.
+    pub target: Option<String>,
     pub requirement: Requirement,
     pub package: Package,
     pub root: PathBuf,
@@ -202,12 +183,7 @@ pub fn component(value: &str) -> Result<(), String> {
     }
 }
 pub fn version(value: &str) -> Result<(), String> {
-    let parts = value.split('.').collect::<Vec<_>>();
-    if parts.len() != 3
-        || parts
-            .iter()
-            .any(|p| p.is_empty() || !p.bytes().all(|c| c.is_ascii_digit()))
-    {
+    if !semver::Version::parse(value).is_ok_and(|v| v.pre.is_empty() && v.build.is_empty()) {
         Err(format!(
             "Package Version must be an exact major.minor.patch version: {value}"
         ))
@@ -216,7 +192,8 @@ pub fn version(value: &str) -> Result<(), String> {
     }
 }
 pub fn relative(root: &Path, path: &Path) -> Result<PathBuf, String> {
-    if path.is_absolute()
+    if path.as_os_str().is_empty()
+        || path.is_absolute()
         || path
             .components()
             .any(|c| !matches!(c, std::path::Component::Normal(_)))
@@ -247,12 +224,12 @@ impl Registry {
         for p in &self.packages {
             component(&p.name)?;
             version(&p.version)?;
-            if !names.insert((&p.name, &p.version)) {
+            if !names.insert((p.name.to_ascii_lowercase(), &p.version)) {
                 return Err(format!("Duplicate package {} {}", p.name, p.version));
             }
             if p.source.is_none() && p.debug.is_none() && p.release.is_none() {
                 return Err(format!(
-                    "Package {} has no Source, Static or Shared representation",
+                    "Package {} needs Source or at least one target",
                     p.name
                 ));
             }
@@ -269,202 +246,75 @@ impl Registry {
                     ));
                 }
             }
+            let mut target_set = None;
             for v in [&p.debug, &p.release].into_iter().flatten() {
-                if v.static_lib.is_none() && v.shared.is_none() && v.driver.is_none() {
+                if v.targets.is_empty() {
+                    return Err(format!("Package {} profile has no targets", p.name));
+                }
+                let mut targets = std::collections::HashMap::new();
+                for target in &v.targets {
+                    component(&target.name)?;
+                    if targets
+                        .insert(
+                            target.name.to_ascii_lowercase(),
+                            (&target.name, target.kind),
+                        )
+                        .is_some()
+                    {
+                        return Err(format!(
+                            "Duplicate target {} in package {}",
+                            target.name, p.name
+                        ));
+                    }
+                    match target.kind {
+                        PackageType::Static | PackageType::Shared => {}
+                        PackageType::Driver
+                            if target.name == p.name
+                                && p.source.is_none()
+                                && v.targets.len() == 1
+                                && p.debug.is_none() => {}
+                        PackageType::Driver => {
+                            return Err(format!(
+                                "Driver target {} must be the only target of the same-name release package {}",
+                                target.name, p.name
+                            ));
+                        }
+                        _ => {
+                            return Err(format!(
+                                "Invalid binary type {:?} for target {}",
+                                target.kind, target.name
+                            ));
+                        }
+                    }
+                    let binary = &target.binary;
+                    if binary.triplet.is_empty() {
+                        return Err(format!("Missing triplet for target {}", target.name));
+                    }
+                    if (target.kind == PackageType::Shared) != binary.runtime.is_some() {
+                        return Err(format!(
+                            "Only Shared targets require a Runtime: {}",
+                            target.name
+                        ));
+                    }
+                    for path in [&binary.library, &binary.symbols]
+                        .into_iter()
+                        .chain(&binary.runtime)
+                    {
+                        relative(Path::new(""), path)?;
+                    }
+                }
+                if target_set
+                    .as_ref()
+                    .is_some_and(|previous| previous != &targets)
+                {
                     return Err(format!(
-                        "Package {} profile needs Static, Shared or Driver",
+                        "Package {} must publish the same targets in each profile",
                         p.name
                     ));
                 }
+                target_set = Some(targets);
             }
         }
-        Ok(())
-    }
-    pub fn resolve(
-        &self,
-        root: &Path,
-        requirements: &[Requirement],
-        mode: BuildMode,
-        triplet: &str,
-    ) -> Result<Vec<Resolved>, String> {
-        let mut result = vec![];
-        let mut versions = std::collections::HashMap::new();
-        let mut stack = vec![];
-        for r in requirements {
-            self.visit(
-                root,
-                r,
-                profile(mode),
-                triplet,
-                &mut versions,
-                &mut stack,
-                &mut result,
-            )?;
-        }
-        Ok(result)
-    }
-    fn visit(
-        &self,
-        root: &Path,
-        r: &Requirement,
-        mode: BuildMode,
-        triplet: &str,
-        versions: &mut std::collections::HashMap<String, (String, PackageType, Option<LinkType>)>,
-        stack: &mut Vec<String>,
-        result: &mut Vec<Resolved>,
-    ) -> Result<(), String> {
-        if stack.contains(&r.name) {
-            return Err(format!(
-                "Package dependency cycle: {} -> {}",
-                stack.join(" -> "),
-                r.name
-            ));
-        }
-        let (mode, triplet) = if r.kind == PackageType::Driver {
-            (BuildMode::Release, crate::paths::HOST_TRIPLET)
-        } else {
-            (mode, triplet)
-        };
-        let mut exact;
-        let r = if r.version == "Latest" {
-            let latest = self
-                .packages
-                .iter()
-                .filter(|p| p.name == r.name)
-                .filter_map(|p| semver::Version::parse(&p.version).ok())
-                .filter(|v| v.pre.is_empty())
-                .max()
-                .ok_or_else(|| format!("No stable version installed for package {}", r.name))?;
-            exact = r.clone();
-            exact.version = latest.to_string();
-            &exact
-        } else {
-            r
-        };
-        let identity = (r.version.clone(), r.kind, r.linkage());
-        if let Some(previous) = versions.get(&r.name) {
-            if previous != &identity {
-                return Err(format!("Conflicting requirements for package {}", r.name));
-            }
-            return Ok(());
-        }
-        let p = self
-            .packages
-            .iter()
-            .find(|p| p.name == r.name && p.version == r.version)
-            .ok_or_else(|| {
-                format!(
-                    "Package {} {} is not installed\nExpected registry: {}",
-                    r.name,
-                    r.version,
-                    root.join("packages/packages.toml").display()
-                )
-            })?;
-        let base = root.join("packages").join(&r.name).join(&r.version);
-        let directory = if r.kind == PackageType::Source {
-            base.join("source")
-        } else {
-            base.join(mode.directory()).join(r.kind.directory())
-        };
-        let mut resolved = Resolved {
-            requirement: r.clone(),
-            package: p.clone(),
-            root: directory.clone(),
-            symbols: directory.clone(),
-            library: None,
-            runtime: None,
-            profile: mode,
-        };
-        match r.kind {
-            PackageType::Source => {
-                let source = p
-                    .source
-                    .as_ref()
-                    .ok_or_else(|| format!("Package {} has no Source representation", r.name))?;
-                if source.triplet.as_deref().is_some_and(|t| t != triplet) {
-                    return Err(format!(
-                        "Package {} Source is compiled for a different triplet",
-                        r.name
-                    ));
-                }
-                if !directory.is_dir() {
-                    return Err(format!(
-                        "Package source directory not found\nExpected path: {}",
-                        directory.display()
-                    ));
-                }
-            }
-            PackageType::Driver | PackageType::Static | PackageType::Shared => {
-                let variants = if mode == BuildMode::Release {
-                    p.release.as_ref()
-                } else {
-                    p.debug.as_ref()
-                }
-                .ok_or_else(|| {
-                    format!(
-                        "Package {} {} has no {} profile",
-                        r.name,
-                        r.version,
-                        mode.directory()
-                    )
-                })?;
-                let binary = match r.kind {
-                    PackageType::Static => variants.static_lib.as_ref(),
-                    PackageType::Shared => variants.shared.as_ref(),
-                    PackageType::Driver => variants.driver.as_ref(),
-                    PackageType::Source => unreachable!(),
-                }
-                .ok_or_else(|| format!("Package {} has no {:?} representation", r.name, r.kind))?;
-                if binary.triplet != triplet {
-                    return Err(format!(
-                        "Package {} binary target {} does not match {triplet}",
-                        r.name, binary.triplet
-                    ));
-                }
-                let library = relative(&directory, &binary.library)?;
-                if !library.is_file() {
-                    return Err(format!(
-                        "Package library not found\nExpected path: {}",
-                        library.display()
-                    ));
-                }
-                resolved.symbols = relative(&directory, &binary.symbols)?;
-                if r.kind == PackageType::Driver
-                    && (!resolved.symbols.is_file()
-                        || resolved.symbols
-                            != library.with_extension(mlc_manifest::SYMBOL_EXTENSION))
-                {
-                    return Err(format!(
-                        "Missing or mismatched Driver contract: {}",
-                        resolved.symbols.display()
-                    ));
-                }
-                resolved.library = Some(library);
-                if let Some(runtime) = &binary.runtime {
-                    let runtime = relative(&directory, runtime)?;
-                    if !runtime.is_file() {
-                        return Err(format!(
-                            "Package runtime not found\nExpected path: {}",
-                            runtime.display()
-                        ));
-                    }
-                    resolved.runtime = Some(runtime);
-                }
-            }
-        }
-        versions.insert(r.name.clone(), identity);
-        stack.push(r.name.clone());
-        // Host drivers are self-contained. A source package binds its own
-        // build-time drivers when compiled in its separate package context.
-        if r.kind != PackageType::Driver {
-            for dependency in &p.requires {
-                if dependency.kind != PackageType::Driver {
-                    self.visit(root, dependency, mode, triplet, versions, stack, result)?;
-                }
-            }
-        }
-        stack.pop();
-        result.push(resolved);
         Ok(())
     }
     pub fn save(&self, root: &Path) -> Result<(), String> {
@@ -482,103 +332,6 @@ impl Registry {
         file.persist(root.join("packages/packages.toml"))
             .map_err(|e| e.to_string())?;
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn catalogue_lives_inside_packages_and_never_reads_the_old_root_file() {
-        let root = tempfile::tempdir().unwrap();
-        fs::write(root.path().join("packages.toml"), "obsolete root catalogue").unwrap();
-        assert!(Registry::load(root.path()).unwrap().packages.is_empty());
-        Registry::default().save(root.path()).unwrap();
-        assert!(root.path().join("packages/packages.toml").is_file());
-        assert_eq!(
-            fs::read_to_string(root.path().join("packages.toml")).unwrap(),
-            "obsolete root catalogue"
-        );
-    }
-    #[test]
-    fn latest_uses_numeric_order_and_resolves_to_an_exact_version() {
-        let root = tempfile::tempdir().unwrap();
-        let mut registry = Registry { packages: vec![] };
-        let req: Requirement =
-            toml::from_str("Name='lib'\nVersion='Latest'\nType='Source'").unwrap();
-        let resolve = |registry: &Registry| {
-            registry.resolve(
-                root.path(),
-                std::slice::from_ref(&req),
-                BuildMode::Debug,
-                "host",
-            )
-        };
-        assert!(resolve(&registry).is_err());
-        for version in ["1.10.0", "1.9.9"] {
-            registry.packages.push(
-                toml::from_str(&format!("Name='lib'\nVersion='{version}'\n[Source]")).unwrap(),
-            );
-            fs::create_dir_all(
-                root.path()
-                    .join("packages/lib")
-                    .join(version)
-                    .join("source"),
-            )
-            .unwrap();
-        }
-        assert_eq!(resolve(&registry).unwrap()[0].requirement.version, "1.10.0");
-    }
-
-    #[test]
-    fn validates_requirement_linkage() {
-        let source: Requirement =
-            toml::from_str("Name='demo'\nVersion='1.5.1'\nType='Source'\nLinkType='Shared'")
-                .unwrap();
-        assert_eq!(source.linkage(), Some(LinkType::Shared));
-        for kind in ["Static", "Shared", "Driver"] {
-            let error = toml::from_str::<Requirement>(&format!(
-                "Name='demo'\nVersion='1.5.1'\nType='{kind}'\nLinkType='Shared'"
-            ))
-            .unwrap_err();
-            assert!(error.to_string().contains("only valid"));
-        }
-        assert!(version("1.0").is_err());
-        assert!(component("../escape").is_err());
-        assert!(relative(Path::new("root"), Path::new("../outside")).is_err());
-    }
-    #[test]
-    fn rejects_empty_profiles_and_dependency_cycles() {
-        let mut registry: Registry =
-            toml::from_str("[[Packages]]\nName='a'\nVersion='1.0.0'\n[Packages.Debug]").unwrap();
-        assert!(registry.validate().is_err());
-        let root = tempfile::tempdir().unwrap();
-        let directory = root.path().join("packages/a/1.0.0/source");
-        fs::create_dir_all(&directory).unwrap();
-        fs::write(directory.join("main.mml"), "").unwrap();
-        let requirement = Requirement {
-            name: "a".into(),
-            version: "1.0.0".into(),
-            kind: PackageType::Source,
-            link_type: None,
-        };
-        registry.packages[0].debug = None;
-        registry.packages[0].source = Some(Source {
-            triplet: None,
-            declaration_only: false,
-        });
-        registry.packages[0].requires.push(requirement.clone());
-        assert!(
-            registry
-                .resolve(
-                    root.path(),
-                    &[requirement],
-                    BuildMode::Default,
-                    "x86_64-pc-windows-msvc"
-                )
-                .unwrap_err()
-                .contains("cycle")
-        );
     }
 }
 
