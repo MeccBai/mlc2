@@ -375,6 +375,15 @@ impl bool {
 
 impl str {
     doc {
+        summary: "Copy this string view into an owned String.",
+        returns: "An independent copy of all bytes, including embedded zeros.",
+    }
+    api func to_string($self) -> String {
+        return String::from($self);
+    }
+
+
+    doc {
         summary: "Copy the string view."
     }
     api func clone($self) -> str {

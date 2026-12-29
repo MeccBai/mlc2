@@ -206,6 +206,35 @@ fn is_receiver(value: &ResolvedOperand, context: Option<&dyn StatementView>) -> 
     matches!(&value.source, Some(OperandSource::Result { value: ExprResult::Variable { id, .. }, .. }) if id.name == "self" && context.is_some_and(|context| context.lookup("self").is_some()))
 }
 
+fn record_receiver(
+    config: &Config,
+    base: &ResolvedOperand,
+    span: Span,
+    indirect: bool,
+    on_self: bool,
+    symbols: &mut dyn Resolution,
+) {
+    let Some(index) = config.semantic_index() else {
+        return;
+    };
+    if base.ty.is_empty() {
+        return;
+    }
+    if indirect {
+        let crate::ast::types::CompileType::Ref(reference) =
+            symbols.get_type(base.ty).unqualified(symbols)
+        else {
+            return;
+        };
+        let writable = reference.mut_base;
+        if let Some(owner) = base.ty.deref(symbols) {
+            index.receiver(owner, symbols, span, on_self, writable);
+        }
+    } else {
+        index.receiver(base.ty, symbols, span, on_self, base.writable);
+    }
+}
+
 fn project_member(
     config: &mut Config,
     base: ResolvedOperand,
@@ -218,6 +247,7 @@ fn project_member(
     context: Option<&dyn StatementView>,
 ) -> Result<ResolvedOperand, ElirError> {
     let receiver = is_receiver(&base, context);
+    record_receiver(config, &base, base_span, indirect, receiver, symbols);
     let (field, projection) =
         member_projection(base.ty, base.writable, name, indirect, receiver, symbols).map_err(
             |error| {

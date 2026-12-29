@@ -1375,6 +1375,24 @@ func main() -> i32 {
 }
 
 #[test]
+fn str_to_string_copies_the_entire_view() {
+    let (_, result) = compile(
+        r#"import std;
+func main() -> i32 {
+    val view: str = "中\0x";
+    var owned = view.to_string();
+    owned.append("!");
+    if owned.len() != cast<u64>(6) { return 1; }
+    if str::len(view) != cast<u64>(5) { return 2; }
+    if !"".to_string().is_empty() { return 3; }
+    return 0;
+}"#,
+        true,
+    );
+    success(&result);
+}
+
+#[test]
 fn string_concat_accepts_formatted_temporary() {
     let (_, result) = compile(
         r#"import std; func main(){var a=std::String::from("left");a.concat(std::format!(" {}", 42));std::println!("{}",a.view());}"#,

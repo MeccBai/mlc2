@@ -28,6 +28,6 @@ func main() {
 
 `const_c_str(text)` 用于把以 NUL 结尾的字符串传给 C。字面量和 `String.view()` 提供结尾 NUL。从原始字节创建视图时，需要由调用者保证结尾 NUL 存在，或者向 C API 显式传入长度。
 
-`String.view()` 返回 `str`，`String::from(text)` 和 `String.append(text)` 接收 `str`。格式化宏的参数声明为 `pattern: str`，格式模板应在编译期确定。
+导入 `std` 后，`text.to_string()` 与 `std::String::from(text)` 等价。两者都会将 `str` 的全部字节复制到独立的 `String`，保留内嵌的零字节。反向转换使用 `String.view()`，它返回借用原缓冲区的 `str`。`String.append(text)` 接收 `str`。格式化宏的参数声明为 `pattern: str`，格式模板应在编译期确定。
 
 显式声明的字节数组，例如 `var bytes: [i8: 5] = "hello";`，仍然按数组复制和修改。

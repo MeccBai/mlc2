@@ -155,14 +155,23 @@ impl BuildPlan {
         entry: &Path,
         resolver: &ImportResolver,
     ) -> Result<Self, mlc_diagnostic::Report> {
-        scan::discover(entry, resolver, None, None, None)
+        scan::discover(entry, resolver, None, None, None, None)
     }
 
     pub fn discover_with_paths(
         entry: &Path,
         paths: &crate::paths::PathResolver,
     ) -> Result<Self, mlc_diagnostic::Report> {
-        scan::discover(entry, &paths.imports, Some(paths), None, None)
+        scan::discover(entry, &paths.imports, Some(paths), None, None, None)
+    }
+
+    /// Read only the editor entry from memory. Unsaved syntax never enters the build cache.
+    pub fn discover_editor(
+        entry: &Path,
+        paths: &crate::paths::PathResolver,
+        text: &str,
+    ) -> Result<Self, mlc_diagnostic::Report> {
+        scan::discover(entry, &paths.imports, Some(paths), None, None, Some(text))
     }
 
     pub fn discover_cached(
@@ -202,6 +211,13 @@ impl BuildPlan {
         // All syntax entries in this scan share the same publication directory.
         std::fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
         let cache = scan::SyntaxCache { root: &root, batch };
-        scan::discover(entry, &paths.imports, Some(paths), Some(cache), resolved)
+        scan::discover(
+            entry,
+            &paths.imports,
+            Some(paths),
+            Some(cache),
+            resolved,
+            None,
+        )
     }
 }

@@ -213,7 +213,7 @@ pub fn run() -> Result<(), String> {
             if let Some(id) = id {
                 send(
                     &mut writer,
-                    json!({"jsonrpc":"2.0","id":id,"result":{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":2,"save":true},"hoverProvider":true,"diagnosticProvider":{"identifier":"mlc","interFileDependencies":true,"workspaceDiagnostics":false},"definitionProvider":true,"documentFormattingProvider":true,"inlayHintProvider":true,"semanticTokensProvider":{"legend":{"tokenTypes":LEGEND,"tokenModifiers":[]},"full":true}},"serverInfo":{"name":"mlc-lsp","version":env!("CARGO_PKG_VERSION")}}}),
+                    json!({"jsonrpc":"2.0","id":id,"result":{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":2,"save":true},"completionProvider":{"triggerCharacters":[":",">","."]},"hoverProvider":true,"diagnosticProvider":{"identifier":"mlc","interFileDependencies":true,"workspaceDiagnostics":false},"definitionProvider":true,"documentFormattingProvider":true,"inlayHintProvider":true,"semanticTokensProvider":{"legend":{"tokenTypes":LEGEND,"tokenModifiers":[]},"full":true}},"serverInfo":{"name":"mlc-lsp","version":env!("CARGO_PKG_VERSION")}}}),
                 )?;
             }
             continue;
@@ -303,6 +303,7 @@ pub fn run() -> Result<(), String> {
         if !matches!(
             method,
             "textDocument/diagnostic"
+                | "textDocument/completion"
                 | "textDocument/hover"
                 | "textDocument/definition"
                 | "textDocument/formatting"
@@ -316,7 +317,10 @@ pub fn run() -> Result<(), String> {
             continue;
         }
         let uri = params["textDocument"]["uri"].as_str().unwrap_or("");
-        if method == "textDocument/formatting" {
+        if matches!(
+            method,
+            "textDocument/formatting" | "textDocument/completion"
+        ) {
             let disk;
             let source = match buffers.get(uri) {
                 Some(buffer) => Some(buffer.text.as_str()),
@@ -326,6 +330,15 @@ pub fn run() -> Result<(), String> {
                 }
             };
             let result = match source {
+                Some(text) if method == "textDocument/completion" => {
+                    let snapshot = snapshots.get(uri).and_then(|s| s.as_ref().ok());
+                    match positions::path(uri) {
+                        Some(path) => {
+                            analysis::complete(&path, text, &params["position"], snapshot)
+                        }
+                        None => json!([]),
+                    }
+                }
                 Some(text) => match mlc_formatter::format(text) {
                     Ok(output) if output != text => {
                         json!([{"range":positions::range(text,0,text.len()),"newText":output}])
@@ -348,12 +361,31 @@ pub fn run() -> Result<(), String> {
         {
             snapshots.insert(uri.into(), saved);
         }
+        if method == "textDocument/semanticTokens/full" {
+            let snapshot = snapshots.get(uri).and_then(|s| s.as_ref().ok());
+            let disk;
+            let text = if let Some(buffer) = buffer {
+                &buffer.text
+            } else if let Some(snapshot) = snapshot {
+                snapshot.source()
+            } else {
+                disk = positions::path(uri)
+                    .and_then(|p| std::fs::read_to_string(p).ok())
+                    .unwrap_or_default();
+                &disk
+            };
+            let result = analysis::tokens(text, snapshot, buffer);
+            send(
+                &mut writer,
+                json!({"jsonrpc":"2.0","id":id,"result":result}),
+            )?;
+            continue;
+        }
         let mut result = match snapshots.get(uri) {
             Some(Ok(snapshot)) => snapshot.query(method, params, buffer),
             Some(Err(report)) if method == "textDocument/diagnostic" => report.clone(),
             _ => match method {
                 "textDocument/diagnostic" => json!({"kind":"full","items":[]}),
-                "textDocument/semanticTokens/full" => json!({"data":[]}),
                 "textDocument/inlayHint" => json!([]),
                 _ => Value::Null,
             },

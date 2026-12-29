@@ -1454,3 +1454,136 @@ export func helper() { std::println!("hello", 1); }"#,
     client.notify("textDocument/didSave", json!({"textDocument":{"uri":uri}}));
     wait_for(&mut client, "Format argument count mismatch");
 }
+
+fn completions(client: &mut Client, path: &std::path::Path, source: &str) -> Vec<String> {
+    let uri = uri(path);
+    let (before, after) = source.split_once('|').unwrap();
+    let text = format!("{before}{after}");
+    client.notify(
+        "textDocument/didChange",
+        json!({"textDocument":{"uri":uri},"contentChanges":[{"text":text}]}),
+    );
+    let result=client.request("textDocument/completion",json!({"textDocument":{"uri":uri},"position":{
+        "line":before.matches('\n').count(),"character":before.rsplit('\n').next().unwrap().encode_utf16().count()
+    }}));
+    result
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["label"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn completion_resolves_live_receivers_and_chains() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("main.mml");
+    let source = r#"unit Point { pub x:i32; secret:i32; }
+impl Point {
+    func hidden($self) {}
+    pub func read($self)->i32 {return self->x;}
+    func new()->Point {return Point{1,2};}
+    pub func next($self)->Point {return Point{1,2};}
+}
+func main(){var p=Point::new();val ptr=@p; HERE }"#;
+    let disk = source.replace("HERE", "");
+    fs::write(&path, &disk).unwrap();
+    let mut client = Client::new();
+    client.notify(
+        "textDocument/didOpen",
+        json!({"textDocument":{"uri":uri(&path),"text":disk}}),
+    );
+    for expr in ["p.|", "ptr->|", "Point::new().|", "p.next().next().|"] {
+        assert_eq!(
+            completions(&mut client, &path, &source.replace("HERE", expr)),
+            ["next", "read", "x"],
+            "{expr}"
+        );
+    }
+    assert_eq!(
+        completions(&mut client, &path, &source.replace("HERE", "Point::|")),
+        ["new"]
+    );
+    assert_eq!(
+        completions(&mut client, &path, &source.replace("HERE", "p.re|")),
+        ["read"]
+    );
+    assert!(completions(&mut client, &path, &source.replace("HERE", "ptr.|")).is_empty());
+    let private = completions(&mut client, &path, &disk.replace("self->x", "self->|"));
+    assert_eq!(private, ["hidden", "next", "read", "secret", "x"]);
+    assert_eq!(fs::read_to_string(path).unwrap(), disk);
+}
+
+#[test]
+fn completion_modules_enums_and_generic_returns() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("main.mml");
+    fs::write(dir.path().join("lib.mml"),"export unit Point {pub x:i32; hidden:i32;} impl Point { api func read($self) {} pub func local($self) {} export func hidden_method($self) {} api func write($mut self) {} } func private() {} export func helper() {}").unwrap();
+    let source = "import lib; import std; enum Color { Red, Blue } func main(){var v=std::Vec<lib::Point>::new(); HERE }";
+    let disk = source.replace("HERE", "");
+    fs::write(&path, &disk).unwrap();
+    let mut client = Client::new();
+    client.notify(
+        "textDocument/didOpen",
+        json!({"textDocument":{"uri":uri(&path),"text":disk}}),
+    );
+    let mut labels = |expr: &str| completions(&mut client, &path, &source.replace("HERE", expr));
+    assert_eq!(labels("lib::|"), ["Point", "helper"]);
+    assert_eq!(labels("Color::|"), ["Blue", "Red"]);
+    let std = labels("std::|");
+    assert!(std.iter().any(|n| n == "println!"), "{std:?}");
+    assert!(std.iter().all(|n| !n.starts_with("__mlc_")));
+    assert_eq!(labels("v.at(0)->|"), ["read", "x"]);
+    assert_eq!(labels("v.at_mut(0)->|"), ["read", "write", "x"]);
+    let factory = labels("std::Vec<lib::Point>::|");
+    assert!(factory.iter().any(|c| c == "new"), "{factory:?}");
+    assert!(labels("v.at(0).|").is_empty());
+    let numeric = labels("var count=1; count.|");
+    assert!(numeric.iter().any(|n| n == "clone"), "{numeric:?}");
+    assert!(labels(" // std::|").is_empty());
+    assert!(labels(r#"val t="std::|";"#).is_empty());
+}
+
+#[test]
+fn live_highlights_survive_invalid_tokens_and_incomplete_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("main.mml");
+    let uri = uri(&path);
+    let mut client = Client::new();
+    let doc = json!({"uri":uri});
+    client.notify(
+        "textDocument/didOpen",
+        json!({"textDocument":{"uri":uri,"text":"","version":1}}),
+    );
+    let live = "// 😀\r\nfunc run() {\r\n  val s = \"中😀\";\r\n  ^ var n = 42;\r\n  s.to_string(";
+    client.notify(
+        "textDocument/didChange",
+        json!({"textDocument":doc,"contentChanges":[{"text":live}]}),
+    );
+    let result = client.request(
+        "textDocument/semanticTokens/full",
+        json!({"textDocument":doc}),
+    );
+    let mut tokens = Vec::new();
+    let (mut line, mut col) = (0, 0);
+    for t in result["data"].as_array().unwrap().chunks_exact(5) {
+        let dy = t[0].as_u64().unwrap();
+        line += dy;
+        if dy > 0 {
+            col = 0;
+        }
+        col += t[1].as_u64().unwrap();
+        tokens.push((line, col, t[2].as_u64().unwrap(), t[3].as_u64().unwrap()));
+    }
+    for expected in [
+        (0, 0, 5, 13),
+        (1, 5, 3, 5),
+        (2, 2, 3, 10),
+        (2, 10, 5, 11),
+        (3, 12, 2, 12),
+        (4, 4, 9, 6),
+    ] {
+        assert!(tokens.contains(&expected), "{expected:?}: {tokens:?}");
+    }
+    assert!(!path.exists());
+}

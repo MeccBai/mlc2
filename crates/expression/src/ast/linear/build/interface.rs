@@ -389,6 +389,14 @@ pub(super) fn member(
         }
         rules::Member::Method => {}
     }
+    record_receiver(
+        config,
+        &base,
+        base_span,
+        indirect,
+        is_receiver(&base, context),
+        symbols,
+    );
     let ((index, generic), _) = lookup(
         config,
         symbols,

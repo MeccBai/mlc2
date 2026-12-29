@@ -1,7 +1,11 @@
+mod completion;
+mod highlight;
 use super::{
     edits::{Buffer, View},
     positions,
 };
+pub(super) use completion::complete;
+pub(super) use highlight::tokens;
 use mlc_builder::{
     config::GlobalConfig,
     paths::PathResolver,
@@ -42,6 +46,7 @@ struct File {
     reflected: Vec<(Span, Spanned<String>)>,
 }
 pub struct Snapshot {
+    completion: completion::Catalog,
     pub(super) declares_main: bool,
     file: usize,
     files: HashMap<usize, File>,
@@ -72,7 +77,15 @@ fn declaration(
         },
     );
 }
-pub fn analyze(entry: &Path, mut watch: impl FnMut(&Path)) -> Result<Snapshot, Report> {
+pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Report> {
+    analyze_source(entry, watch, None)
+}
+
+fn analyze_source(
+    entry: &Path,
+    mut watch: impl FnMut(&Path),
+    editor: Option<&str>,
+) -> Result<Snapshot, Report> {
     let _recovery = mlc_diagnostic::ice::recoverable();
     let entry = entry.canonicalize().map_err(|e| e.to_string())?;
     let root = entry
@@ -137,7 +150,10 @@ pub fn analyze(entry: &Path, mut watch: impl FnMut(&Path)) -> Result<Snapshot, R
             }
         }
     }
-    let mut plan = BuildPlan::discover_with_paths(&entry, &paths)?;
+    let mut plan = match editor {
+        Some(text) => BuildPlan::discover_editor(&entry, &paths, text)?,
+        None => BuildPlan::discover_with_paths(&entry, &paths)?,
+    };
     for target in &plan.targets {
         if !matches!(target.input, TargetInput::Builtin(_)) {
             watch(&target.file);
@@ -406,6 +422,7 @@ pub fn analyze(entry: &Path, mut watch: impl FnMut(&Path)) -> Result<Snapshot, R
         );
     }
     let expanded = Pipeline::expand(&plan, &mut parsed_modules, Mode::Index)?;
+    let mut completion = completion::Catalog::new(&plan, &parsed_modules);
     let macro_calls = expanded.calls;
     let mut diagnostics: Vec<_> = expanded
         .issues
@@ -484,6 +501,7 @@ pub fn analyze(entry: &Path, mut watch: impl FnMut(&Path)) -> Result<Snapshot, R
     if can_finish && let Err(report) = pipeline.finish(&mut package) {
         diagnostics.extend(report.diagnostics);
     }
+    completion.receivers = indexes[&plan.entry.0].receivers();
     let mut occurrences: HashMap<usize, Vec<Occurrence>> = indexes
         .into_iter()
         .map(|(id, index)| (id, index.snapshot()))
@@ -564,6 +582,7 @@ pub fn analyze(entry: &Path, mut watch: impl FnMut(&Path)) -> Result<Snapshot, R
         _ => Vec::new(),
     };
     Ok(Snapshot {
+        completion,
         declares_main,
         file: plan.entry.0,
         files,
@@ -765,9 +784,6 @@ impl Snapshot {
             });
             return json!(hints);
         }
-        if method == "textDocument/semanticTokens/full" {
-            return self.tokens(&view);
-        }
         let Some(offset) = view.cursor(&params["position"]) else {
             return Value::Null;
         };
@@ -939,20 +955,7 @@ impl Snapshot {
         {
             return "method";
         }
-        if matches!(
-            name.as_str(),
-            "i8" | "i16"
-                | "i32"
-                | "i64"
-                | "u8"
-                | "u16"
-                | "u32"
-                | "u64"
-                | "f32"
-                | "f64"
-                | "bool"
-                | "str"
-        ) {
+        if highlight::primitive(&name) {
             return "type";
         }
         if file
@@ -994,62 +997,6 @@ impl Snapshot {
             return "namespace";
         }
         "variable"
-    }
-    fn tokens(&self, view: &View<'_>) -> Value {
-        let file = &self.files[&self.file];
-        let mut tokens = vec![];
-        for (index, (token, span)) in file.lexed.tokens.iter().enumerate() {
-            let kind = match token {
-                TokenPack::KeyWord(_) => "keyword",
-                TokenPack::Operator(_) => "operator",
-                TokenPack::Data { kind, .. } => {
-                    if kind.to_string().contains("String")
-                        || file.text[span.start..span.end].starts_with('"')
-                    {
-                        "string"
-                    } else {
-                        "number"
-                    }
-                }
-                TokenPack::Ident(_) => self.identifier_kind(index),
-            };
-            tokens.push((*span, kind));
-        }
-        for c in &file.lexed.comments {
-            tokens.push((c.span, "comment"));
-        }
-        tokens.sort_by_key(|t| t.0.start);
-        let mut data = vec![];
-        let (mut last_line, mut last_column) = (0, 0);
-        for (span, kind) in tokens {
-            let Some(live) = view.project(span.start..span.end) else {
-                continue;
-            };
-            let mut offset = live.start;
-            for line in file.text[span.start..span.end].split_inclusive('\n') {
-                let text = line.trim_end_matches(['\r', '\n']);
-                if !text.is_empty() {
-                    let pos = positions::position(view.text, offset);
-                    let row = pos["line"].as_u64().unwrap();
-                    let column = pos["character"].as_u64().unwrap();
-                    data.extend([
-                        row - last_line,
-                        if row == last_line {
-                            column - last_column
-                        } else {
-                            column
-                        },
-                        text.encode_utf16().count() as u64,
-                        super::LEGEND.iter().position(|k| *k == kind).unwrap_or(7) as u64,
-                        0,
-                    ]);
-                    last_line = row;
-                    last_column = column;
-                }
-                offset += line.len();
-            }
-        }
-        json!({"data":data})
     }
 }
 

@@ -10,25 +10,68 @@ use crate::parser::out::Span;
 use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, Default)]
-pub struct SemanticIndex(Arc<Mutex<Vec<Occurrence>>>);
+pub struct SemanticIndex(Arc<Mutex<IndexData>>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Receiver {
+    pub span: Span,
+    pub owner: String,
+    pub on_self: bool,
+    pub writable: bool,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct IndexData {
+    occurrences: Vec<Occurrence>,
+    receivers: Vec<Receiver>,
+}
 
 impl PartialEq for SemanticIndex {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0) || self.snapshot() == other.snapshot()
+        if Arc::ptr_eq(&self.0, &other.0) {
+            return true;
+        }
+        let data = self.0.lock().unwrap().clone();
+        data == *other.0.lock().unwrap()
     }
 }
 impl Eq for SemanticIndex {}
 
 impl SemanticIndex {
     pub fn snapshot(&self) -> Vec<Occurrence> {
-        self.0.lock().unwrap().clone()
+        self.0.lock().unwrap().occurrences.clone()
+    }
+    pub fn receivers(&self) -> Vec<Receiver> {
+        self.0.lock().unwrap().receivers.clone()
+    }
+    pub fn receiver(
+        &self,
+        owner: TypeIndex,
+        symbols: &dyn SymbolLookup,
+        span: Span,
+        on_self: bool,
+        writable: bool,
+    ) {
+        if owner.is_empty() {
+            return;
+        }
+        let ty = symbols.get_type(owner).unqualified(symbols);
+        let owner = ty.format(symbols);
+        self.0.lock().unwrap().receivers.push(Receiver {
+            span,
+            owner,
+            on_self,
+            writable,
+        });
     }
     pub fn push(&self, occurrence: Occurrence) {
-        self.0.lock().unwrap().push(occurrence);
+        self.0.lock().unwrap().occurrences.push(occurrence);
     }
     pub fn append(&self, body: Self) {
         let mut entries = std::mem::take(&mut *body.0.lock().unwrap());
-        self.0.lock().unwrap().append(&mut entries);
+        let mut data = self.0.lock().unwrap();
+        data.occurrences.append(&mut entries.occurrences);
+        data.receivers.append(&mut entries.receivers);
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
