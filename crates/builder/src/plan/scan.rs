@@ -26,7 +26,7 @@ pub(super) struct SyntaxCache<'a> {
 }
 
 struct Scanner<'a> {
-    editor: Option<(&'a Path, &'a str)>,
+    editor: Option<&'a HashMap<PathBuf, &'a str>>,
     metrics: metrics::Metrics,
     resolved: Option<&'a ResolvedImports>,
     cache: Option<SyntaxCache<'a>>,
@@ -50,7 +50,7 @@ pub(super) fn discover(
     paths: Option<&PathResolver>,
     cache: Option<SyntaxCache<'_>>,
     resolved: Option<&ResolvedImports>,
-    editor: Option<&str>,
+    editor: Option<&HashMap<PathBuf, &str>>,
 ) -> Result<BuildPlan, mlc_diagnostic::Report> {
     let entry = entry.canonicalize().map_err(|e| {
         format!(
@@ -72,9 +72,8 @@ pub(super) fn discover(
         },
         |roots| roots.library_roots.clone(),
     );
-    let editor = editor.map(|text| (entry.clone(), text));
     let mut scan = Scanner {
-        editor: editor.as_ref().map(|(p, t)| (p.as_path(), *t)),
+        editor,
         metrics: metrics::Metrics::default(),
         library_roots,
         roots,
@@ -224,8 +223,8 @@ impl Scanner<'_> {
                 Some(name),
             )
         } else {
-            let text = match self.editor {
-                Some((entry, text)) if entry == file => text.to_owned(),
+            let text = match self.editor.and_then(|sources| sources.get(file)) {
+                Some(&text) => text.to_owned(),
                 _ => self
                     .metrics
                     .read

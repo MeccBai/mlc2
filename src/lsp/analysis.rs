@@ -1,5 +1,6 @@
 mod completion;
 mod highlight;
+pub(super) mod rename;
 use super::{
     edits::{Buffer, View},
     positions,
@@ -41,6 +42,7 @@ struct File {
     text: String,
     lexed: Lexed,
     module: String,
+    functions: Vec<Span>,
     params: Vec<(Span, TempParam)>,
     generics: Vec<(Span, TempGenericParam)>,
     reflected: Vec<(Span, Spanned<String>)>,
@@ -52,6 +54,7 @@ pub struct Snapshot {
     files: HashMap<usize, File>,
     occurrences: HashMap<usize, Vec<Occurrence>>,
     declarations: HashMap<String, Declaration>,
+    declaration_names: std::cell::OnceCell<HashMap<(usize, usize), String>>,
     documentation: HashMap<(usize, usize), Rc<str>>,
     module_paths: HashMap<String, usize>,
     import_paths: Vec<(Span, usize)>,
@@ -83,14 +86,21 @@ pub fn analyze(entry: &Path, watch: impl FnMut(&Path)) -> Result<Snapshot, Repor
 
 fn analyze_source(
     entry: &Path,
+    watch: impl FnMut(&Path),
+    editor: Option<&HashMap<PathBuf, &str>>,
+) -> Result<Snapshot, Report> {
+    analyze_target(entry, watch, editor, None)
+}
+
+fn analyze_target(
+    entry: &Path,
     mut watch: impl FnMut(&Path),
-    editor: Option<&str>,
+    editor: Option<&HashMap<PathBuf, &str>>,
+    library: Option<&str>,
 ) -> Result<Snapshot, Report> {
     let _recovery = mlc_diagnostic::ice::recoverable();
     let entry = entry.canonicalize().map_err(|e| e.to_string())?;
     let root = entry
-        .parent()
-        .unwrap()
         .ancestors()
         .find(|p| p.join("Project.toml").is_file() || p.join("project.toml").is_file())
         .unwrap_or(entry.parent().unwrap());
@@ -98,6 +108,9 @@ fn analyze_source(
     let project = mlc_builder::project::ProjectFile::load(root)?;
     let target = project.as_ref().and_then(|p| {
         p.project.targets.iter().find(|target| {
+            if let Some(name) = library {
+                return target.name == name;
+            }
             let Ok(source) = target.source_path(root).canonicalize() else {
                 return false;
             };
@@ -194,6 +207,7 @@ fn analyze_source(
                 )
             }
         };
+        let mut functions = vec![];
         let mut params = vec![];
         let mut generics = vec![];
         let mut reflected = Vec::new();
@@ -256,6 +270,7 @@ fn analyze_source(
                     }
                 }
                 TempGlobalStmt::Func(f) => {
+                    functions.push(*span);
                     declares_main |= *id == plan.entry && f.symbol.name == "main";
                     generics.extend(f.symbol.generics.iter().cloned().map(|g| (*span, g)));
                     declaration(
@@ -278,6 +293,7 @@ fn analyze_source(
                     params.extend(f.symbol.params.iter().cloned().map(|p| (*span, p)));
                 }
                 TempGlobalStmt::Interface(f) => {
+                    functions.push(*span);
                     if f.symbol.receiver.present() {
                         receivers.push((*span, f.symbol.name_span));
                     }
@@ -415,6 +431,7 @@ fn analyze_source(
                 text,
                 lexed,
                 module: target.module_name.clone(),
+                functions,
                 params,
                 generics,
                 reflected,
@@ -588,6 +605,7 @@ fn analyze_source(
         files,
         occurrences,
         declarations,
+        declaration_names: Default::default(),
         documentation,
         module_paths,
         import_paths,
@@ -600,9 +618,20 @@ fn analyze_source(
     })
 }
 impl Snapshot {
-    fn occurrence(&self, start: usize, end: usize) -> Option<&Occurrence> {
+    fn declared_at(&self, id: usize, start: usize) -> Option<&str> {
+        self.declaration_names
+            .get_or_init(|| {
+                self.declarations
+                    .iter()
+                    .map(|(name, d)| ((d.file, d.span.start), name.clone()))
+                    .collect()
+            })
+            .get(&(id, start))
+            .map(String::as_str)
+    }
+    fn occurrence(&self, id: usize, start: usize, end: usize) -> Option<&Occurrence> {
         self.occurrences
-            .get(&self.file)?
+            .get(&id)?
             .iter()
             .filter(|o| o.span.start <= start && o.span.end >= end)
             .min_by_key(|o| {
@@ -612,8 +641,8 @@ impl Snapshot {
                 )
             })
     }
-    fn path_prefix(&self, index: usize) -> String {
-        let file = &self.files[&self.file];
+    fn path_prefix(&self, id: usize, index: usize) -> String {
+        let file = &self.files[&id];
         let tokens = &file.lexed.tokens;
         let mut start = index;
         while start >= 2
@@ -628,10 +657,10 @@ impl Snapshot {
             .collect()
     }
 
-    fn named(&self, index: usize) -> Option<&Declaration> {
-        let file = &self.files[&self.file];
+    fn named(&self, id: usize, index: usize) -> Option<&Declaration> {
+        let file = &self.files[&id];
         let tokens = &file.lexed.tokens;
-        let mut name = self.path_prefix(index);
+        let mut name = self.path_prefix(id, index);
         if tokens
             .get(index + 1)
             .is_some_and(|t| t.0.to_string() == "!")
@@ -650,7 +679,7 @@ impl Snapshot {
             .get(index + 1)
             .is_some_and(|next| next.0 == separator)
         {
-            let mut path = self.path_prefix(index);
+            let mut path = self.path_prefix(self.file, index);
             let mut end = index;
             loop {
                 if let Some(target) = self
@@ -690,7 +719,7 @@ impl Snapshot {
                 json!({"uri":positions::uri(&target.path),"range":positions::range(&target.text,0,0)}),
             );
         }
-        if let Some(d) = self.named(index).or_else(|| {
+        if let Some(d) = self.named(self.file, index).or_else(|| {
             o.and_then(|o| o.symbol.as_ref())
                 .and_then(|name| self.declarations.get(name))
         }) {
@@ -799,7 +828,7 @@ impl Snapshot {
         let Some(live) = view.project(token.1.start..token.1.end) else {
             return Value::Null;
         };
-        let occurrence = self.occurrence(token.1.start, token.1.end);
+        let occurrence = self.occurrence(self.file, token.1.start, token.1.end);
         if method == "textDocument/definition" {
             return self.definition(index, occurrence).unwrap_or(Value::Null);
         }
@@ -841,7 +870,7 @@ impl Snapshot {
                                 )
                             })
                     })
-                    .or_else(|| self.named(index).map(|d| d.ty.clone()))
+                    .or_else(|| self.named(self.file, index).map(|d| d.ty.clone()))
             });
         let Some(ty) = ty else {
             return Value::Null;
@@ -855,14 +884,14 @@ impl Snapshot {
         } else if occurrence.is_some_and(|o| matches!(o.kind, "variable" | "parameter")) {
             None
         } else {
-            self.named(index)
+            self.named(self.file, index)
                 .and_then(|d| self.documentation.get(&(d.file, d.span.start)))
         };
         let doc = doc.or_else(|| {
             occurrence
                 .and_then(|o| o.symbol.as_ref())
                 .and_then(|name| self.declarations.get(name))
-                .or_else(|| self.named(index))
+                .or_else(|| self.named(self.file, index))
                 .and_then(|d| d.builtin_doc.as_ref())
         });
         let ty = compact_generics(&ty);
@@ -927,7 +956,7 @@ impl Snapshot {
         {
             return "parameter";
         }
-        if let Some(d) = self.named(index) {
+        if let Some(d) = self.named(self.file, index) {
             if let Some((name, _)) = self
                 .declarations
                 .iter()
@@ -966,7 +995,7 @@ impl Snapshot {
         {
             return "namespace";
         }
-        if let Some(o) = self.occurrence(span.start, span.end) {
+        if let Some(o) = self.occurrence(self.file, span.start, span.end) {
             if let Some(symbol) = &o.symbol {
                 if let Some(kind) = self.alias_kind(symbol) {
                     return kind;

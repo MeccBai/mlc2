@@ -1,5 +1,5 @@
 //! Test executables use exactly the production MSVC linker argument table.
-use mlc_linker::{targets, OutputKind};
+use mlc_linker::{OutputKind, targets};
 use mlc_manifest::Target;
 use std::{
     path::{Path, PathBuf},

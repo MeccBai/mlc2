@@ -165,13 +165,20 @@ impl BuildPlan {
         scan::discover(entry, &paths.imports, Some(paths), None, None, None)
     }
 
-    /// Read only the editor entry from memory. Unsaved syntax never enters the build cache.
+    /// Read open documents by canonical path. Unsaved syntax never enters the build cache.
     pub fn discover_editor(
         entry: &Path,
         paths: &crate::paths::PathResolver,
-        text: &str,
+        sources: &std::collections::HashMap<PathBuf, &str>,
     ) -> Result<Self, mlc_diagnostic::Report> {
-        scan::discover(entry, &paths.imports, Some(paths), None, None, Some(text))
+        scan::discover(
+            entry,
+            &paths.imports,
+            Some(paths),
+            None,
+            None,
+            Some(sources),
+        )
     }
 
     pub fn discover_cached(

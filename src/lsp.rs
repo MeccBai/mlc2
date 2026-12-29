@@ -2,12 +2,14 @@ mod analysis;
 mod check;
 mod edits;
 mod positions;
+mod watch;
 use edits::Buffer;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     io::{self, BufRead, Write},
 };
+use watch::Watches;
 pub const LEGEND: &[&str] = &[
     "namespace",
     "type",
@@ -90,7 +92,6 @@ fn stamp(path: &std::path::Path) -> Stamp {
 }
 
 type Saved = Result<analysis::Snapshot, Value>;
-type Watches = HashMap<String, HashMap<std::path::PathBuf, Stamp>>;
 
 fn analyze_saved(uri: &str, watched: &mut Watches) -> Option<Saved> {
     let path = positions::path(uri)?;
@@ -134,7 +135,8 @@ pub fn run() -> Result<(), String> {
             }
         }
     });
-    let mut watched = HashMap::<String, HashMap<std::path::PathBuf, Stamp>>::new();
+    let mut watched = Watches::new();
+    let mut renames = analysis::rename::Cache::default();
     let stdout = io::stdout();
     let mut writer = stdout.lock();
     let mut snapshots = HashMap::<String, Saved>::new();
@@ -147,26 +149,19 @@ pub fn run() -> Result<(), String> {
     let mut refresh_diagnostics = false;
     let mut refresh_id = 0u64;
     loop {
-        let incoming = if watched.is_empty() || shutdown {
+        let active = !shutdown && (!buffers.is_empty() || !watched.is_empty());
+        let incoming = if !active {
             input.recv().map_err(|_| RecvTimeoutError::Disconnected)
         } else {
             input.recv_timeout(std::time::Duration::from_millis(300))
         };
-        if !shutdown && !watched.is_empty() {
+        if active {
             let mut changed = false;
-            for (uri, files) in &mut watched {
-                if buffers.get(uri).is_some_and(Buffer::dirty) {
-                    continue;
-                }
-                for (path, previous) in files {
-                    let current = stamp(path);
-                    if current != *previous {
-                        *previous = current;
-                        checks.changed(uri);
-                        snapshots.remove(uri);
-                        changed = true;
-                    }
-                }
+            for uri in watched.changes() {
+                renames.invalidate(&watched);
+                checks.changed(&uri);
+                snapshots.remove(&uri);
+                changed = true;
             }
             let checked = checks.poll();
             if changed || checked {
@@ -213,7 +208,7 @@ pub fn run() -> Result<(), String> {
             if let Some(id) = id {
                 send(
                     &mut writer,
-                    json!({"jsonrpc":"2.0","id":id,"result":{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":2,"save":true},"completionProvider":{"triggerCharacters":[":",">","."]},"hoverProvider":true,"diagnosticProvider":{"identifier":"mlc","interFileDependencies":true,"workspaceDiagnostics":false},"definitionProvider":true,"documentFormattingProvider":true,"inlayHintProvider":true,"semanticTokensProvider":{"legend":{"tokenTypes":LEGEND,"tokenModifiers":[]},"full":true}},"serverInfo":{"name":"mlc-lsp","version":env!("CARGO_PKG_VERSION")}}}),
+                    json!({"jsonrpc":"2.0","id":id,"result":{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":2,"save":true},"completionProvider":{"triggerCharacters":[":",">","."]},"hoverProvider":true,"diagnosticProvider":{"identifier":"mlc","interFileDependencies":true,"workspaceDiagnostics":false},"renameProvider":{"prepareProvider":true},"definitionProvider":true,"documentFormattingProvider":true,"inlayHintProvider":true,"semanticTokensProvider":{"legend":{"tokenTypes":LEGEND,"tokenModifiers":[]},"full":true}},"serverInfo":{"name":"mlc-lsp","version":env!("CARGO_PKG_VERSION")}}}),
                 )?;
             }
             continue;
@@ -224,6 +219,15 @@ pub fn run() -> Result<(), String> {
                 send(&mut writer, json!({"jsonrpc":"2.0","id":id,"result":null}))?;
             }
             continue;
+        }
+        if matches!(
+            method,
+            "textDocument/didOpen"
+                | "textDocument/didChange"
+                | "textDocument/didSave"
+                | "textDocument/didClose"
+        ) {
+            renames.invalidate(&watched);
         }
         if method == "textDocument/didChange" {
             if let Some(uri) = params["textDocument"]["uri"].as_str() {
@@ -247,11 +251,10 @@ pub fn run() -> Result<(), String> {
                 if method == "textDocument/didSave" {
                     // Imports are read from disk. Invalidate only consumers of this file.
                     if let Some(path) = positions::path(uri) {
+                        let canonical = path.canonicalize().ok();
                         snapshots.retain(|key, _| {
-                            buffers.get(key).is_some_and(Buffer::dirty)
-                                || !watched
-                                    .get(key)
-                                    .is_some_and(|files| files.contains_key(&path))
+                            !watched.depends(key, &path)
+                                && !canonical.as_ref().is_some_and(|p| watched.depends(key, p))
                         });
                         if path.is_file()
                             && let Some(saved) = analyze_saved(uri, &mut watched)
@@ -305,6 +308,8 @@ pub fn run() -> Result<(), String> {
             "textDocument/diagnostic"
                 | "textDocument/completion"
                 | "textDocument/hover"
+                | "textDocument/rename"
+                | "textDocument/prepareRename"
                 | "textDocument/definition"
                 | "textDocument/formatting"
                 | "textDocument/inlayHint"
@@ -317,6 +322,36 @@ pub fn run() -> Result<(), String> {
             continue;
         }
         let uri = params["textDocument"]["uri"].as_str().unwrap_or("");
+        if !buffers.contains_key(uri) && watched.disk_changed(uri) {
+            watched.remove(uri);
+            snapshots.remove(uri);
+            renames.invalidate(&watched);
+            checks.changed(uri);
+            refresh(
+                &mut writer,
+                &mut refresh_id,
+                refresh_tokens,
+                refresh_hints,
+                refresh_diagnostics,
+            )?;
+        }
+        if matches!(method, "textDocument/prepareRename" | "textDocument/rename") {
+            let response = match renames.request(
+                uri,
+                &params,
+                method == "textDocument/prepareRename",
+                &buffers,
+                &snapshots,
+                &watched,
+            ) {
+                Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
+                Err(message) => {
+                    json!({"jsonrpc":"2.0","id":id,"error":{"code":-32803,"message":message}})
+                }
+            };
+            send(&mut writer, response)?;
+            continue;
+        }
         if matches!(
             method,
             "textDocument/formatting" | "textDocument/completion"

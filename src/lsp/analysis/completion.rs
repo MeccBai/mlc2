@@ -270,7 +270,16 @@ fn lookup(path: &Path, text: &str, request: &Request, saved: Option<&Snapshot>) 
     {
         return items.clone();
     }
-    let items = match std::panic::catch_unwind(|| analyze_source(path, |_| {}, Some(&probe))) {
+    let items = match std::panic::catch_unwind(|| {
+        analyze_source(
+            path,
+            |_| {},
+            Some(&HashMap::from([(
+                path.canonicalize().map_err(|e| e.to_string())?,
+                probe.as_str(),
+            )])),
+        )
+    }) {
         Ok(Ok(snapshot)) => snapshot.candidates(request).unwrap_or_default(),
         Ok(Err(_)) => return Vec::new(),
         Err(_) => {

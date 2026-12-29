@@ -1587,3 +1587,136 @@ fn live_highlights_survive_invalid_tokens_and_incomplete_source() {
     }
     assert!(!path.exists());
 }
+
+#[test]
+fn rename_tracks_local_bindings_and_unsaved_utf16_positions() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    fs::write(&path, "func main()->i32{return 0;}").unwrap();
+    let uri = uri(&path);
+    let text = "func other(x:i32)->i32{return x;}
+func main()->i32{val note=\"😀 x\";var x=1;return x+x;}";
+    let mut client = Client::new();
+    client.notify(
+        "textDocument/didOpen",
+        json!({"textDocument":{"uri":uri,"text":text,"version":1}}),
+    );
+    let params =
+        json!({"textDocument":{"uri":uri},"position":position(text,"x+x"),"newName":"total"});
+    let prep = client.request("textDocument/prepareRename", params.clone());
+    assert_eq!(prep["placeholder"], "x");
+    let result = client.request("textDocument/rename", params);
+    let edits = result["changes"][&uri].as_array().unwrap();
+    assert_eq!(edits.len(), 3, "{result}");
+    assert_eq!(edits[0]["range"]["start"], position(text, "x=1"));
+    let params =
+        json!({"textDocument":{"uri":uri},"position":position(text,"x:i32"),"newName":"input"});
+    let result = client.request("textDocument/rename", params);
+    assert_eq!(result["changes"][&uri].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn rename_from_definition_includes_closed_project_callers() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("math.mml");
+    let entry = root.path().join("main.mml");
+    fs::write(
+        root.path().join("Project.toml"),
+        "[Project]
+Name='demo'
+Version='1.0.0'
+[[Project.Targets]]
+Name='demo'
+Type='bin'
+Entry='main.mml'",
+    )
+    .unwrap();
+    let text = "export func value()->i32{return 1;}";
+    fs::write(&path, text).unwrap();
+    fs::write(
+        &entry,
+        "import math;func main()->i32{var value=3;return math::value()+value;}",
+    )
+    .unwrap();
+    let mut client = Client::new();
+    let result=client.request("textDocument/rename",json!({"textDocument":{"uri":uri(&path)},"position":position(text,"value"),"newName":"answer"}));
+    assert_eq!(result["changes"].as_object().unwrap().len(), 2, "{result}");
+    for edits in result["changes"].as_object().unwrap().values() {
+        assert_eq!(edits.as_array().unwrap().len(), 1, "{result}");
+        assert_eq!(edits[0]["newText"], "answer");
+    }
+}
+
+#[test]
+fn rename_distinguishes_same_named_fields_and_methods() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let text = "unit Point{pub x:i32;}unit Other{pub x:i32;}impl Point {pub func get($self)->i32{return self->x;}}func main()->i32{var p=Point{1};var o=Other{2};return p.get()+p.x+o.x;}";
+    fs::write(&path, text).unwrap();
+    let mut client = Client::new();
+    for (name, count) in [("x:i32", 3), ("get()", 2), ("Point{pub", 3)] {
+        let result=client.request("textDocument/rename",json!({"textDocument":{"uri":uri(&path)},"position":position(text,name),"newName":"replacement"}));
+        assert_eq!(
+            result["changes"]
+                .as_object()
+                .unwrap()
+                .values()
+                .next()
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            count,
+            "{name} {result}"
+        );
+    }
+}
+
+#[test]
+fn open_document_reindexes_after_external_dependency_change() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let lib = root.path().join("math.mml");
+    let text = "import math;func main(){val n=math::answer();}";
+    fs::write(&lib, "export func answer()->i32{return 1;}").unwrap();
+    fs::write(&path, text).unwrap();
+    let uri = uri(&path);
+    let mut client = Client::new();
+    client.notify(
+        "textDocument/didOpen",
+        json!({"textDocument":{"uri":uri,"text":text,"version":1}}),
+    );
+    assert!(hover_value(&mut client, &uri, text, "answer()").contains("i32"));
+    fs::write(&lib, "export func answer()->bool{return true;}").unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !hover_value(&mut client, &uri, text, "answer()").contains("bool") {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "stale imported signature"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn rename_invalidates_prepared_overlay_after_edit() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    fs::write(&path, "func main(){}").unwrap();
+    let uri = uri(&path);
+    let mut client = Client::new();
+    let text = "func main()->i32{var a=1;return a;}";
+    client.notify(
+        "textDocument/didOpen",
+        json!({"textDocument":{"uri":uri,"text":text,"version":1}}),
+    );
+    let args =
+        json!({"textDocument":{"uri":uri},"position":position(text,"a=1"),"newName":"total"});
+    assert_eq!(
+        client.request("textDocument/prepareRename", args.clone())["placeholder"],
+        "a"
+    );
+    client.notify("textDocument/didChange",json!({"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":text.replace("return a;", "return a+a;")}]}));
+    let changes = client.request("textDocument/rename", args);
+    assert_eq!(changes["changes"][&uri].as_array().unwrap().len(), 3);
+}
