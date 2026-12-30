@@ -1,5 +1,6 @@
 import std::mem;
 import std::utils;
+import std::meta;
 import std::atomic;
 import std::builtin;
 #[os(windows)]#
@@ -131,56 +132,57 @@ func get_flag() -> u64 {
 }
 
 
-export unit State<T, R> {
+export unit State<F, T, R> {
     pub cancel: Atomic<u32>;
-    pub worker: func(T) -> R;
+    pub worker: F;
     pub input: T;
     pub result: R;
 }
 
 doc {
     summary: "A running worker. Call join or abort exactly once before leaving scope.",
-    generics @1: "Worker argument type.",
-    generics @2: "Worker result type.",
+    generics @1: "Worker function pointer.",
+    generics @2: "Captured argument tuple.",
+    generics @3: "Worker result type.",
 }
 #[async]#
-export unit<T, R> AsyncResult {
+export unit<F, T, R> AsyncResult {
     handle: u64;
-    state: res $mut State<T, R>;
+    state: res $mut State<F, T, R>;
 }
 
 #[unsafe]#
-func<T, R> execute(state: $mut State<T, R>) {
+func<F: std::utils::Callable<R, T::Types>, T, R> execute(state: $mut State<F, T, R>) {
     set_flag(std::mem::get_addr(@state -> cancel));
-    state -> result = function_call(state -> worker, state -> input);
+    state -> result = (state -> worker)(std::meta::Args(state -> input));
     set_flag(0);
 }
 
 
 #[os(windows)]#
-func<T, R> run_worker(state: $mut State<T, R>) -> u32 {
+func<F: std::utils::Callable<R, T::Types>, T, R> run_worker(state: $mut State<F, T, R>) -> u32 {
     execute(state);
     return 0;
 }
 
 
 #[os(linux, macos)]#
-func<T, R> run_worker(state: $mut State<T, R>) -> u64 {
+func<F: std::utils::Callable<R, T::Types>, T, R> run_worker(state: $mut State<F, T, R>) -> u64 {
     execute(state);
     return 0;
 }
 
 
-impl AsyncResult<T, R> {
+impl AsyncResult<F, T, R> {
     #[unsafe]#
-    pub func start(worker: func(T) -> R, input: T)
-        -> AsyncResult<T, R> {
-        var state: res = std::mem::null_alloc<State<T, R>>(1);
+    pub func start(worker: F, input: T)
+        -> AsyncResult<F, T, R> {
+        var state: res = std::mem::null_alloc<State<F, T, R>>(1);
         state[0].cancel = Atomic::new(0);
         state[0].worker = worker;
         state[0].input = input;
         val handle = native_start(
-            std::mem::get_addr(function_get<T, R>(run_worker)),
+            std::mem::get_addr(function_get<F, T, R>(run_worker)),
             std::mem::get_addr(@mut state[0])
         );
         return AsyncResult {handle, state};
@@ -188,19 +190,21 @@ impl AsyncResult<T, R> {
 }
 
 
+generic Inputs(T: std::meta::Types) = all(T, std::utils::Send);
+
 doc {
-    summary: "Start a worker with one argument. The argument can be a unit containing several inputs.",
+    summary: "Start a worker with zero or more arguments captured in a tuple.",
     param @1: "Worker function pointer.",
-    param @2: "Input passed to the worker.",
+    param @2: "Arguments in worker parameter order. Each argument must satisfy Send.",
     returns: "A locked task that keeps input borrows live.",
 }
-export func<T: std::utils::Send, R: std::utils::Send> spawn(worker: func(T) -> R, input: T)
-    -> AsyncResult<T, R> {
-    return AsyncResult::start(worker, input);
+export func<R: std::utils::Send, T: Inputs> spawn(worker: func(T) -> R, args: T)
+    -> AsyncResult<func(T) -> R, std::meta::Tuple<T>, R> {
+    return AsyncResult<func(T) -> R, std::meta::Tuple<T>, R>::start(worker, std::meta::Tuple<T>{args});
 }
 
 
-impl AsyncResult<T, R> {
+impl AsyncResult<F, T, R> {
     doc {
         summary: "Wait for the worker and take its result.",
     }

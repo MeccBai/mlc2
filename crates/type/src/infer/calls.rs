@@ -80,7 +80,11 @@ impl<M: Model<GenericIndex: Hash>, C: GenericContext<M> + ?Sized> Inference<'_, 
             if tail.iter().any(|&t| M::is_empty(t)) {
                 return Err(Error::CannotInfer);
             }
-            bindings.insert(id, self.context.intern_pack(tail));
+            // A preceding function pointer fixes the formal types. The concrete
+            // call checker validates the tail against them after specialization.
+            bindings
+                .entry(id)
+                .or_insert_with(|| self.context.intern_pack(tail));
         }
         for (key, ty) in hints {
             bindings.entry(key).or_insert(ty);

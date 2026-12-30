@@ -671,3 +671,38 @@ func main()->i32{
         Some("outlives this function"),
     );
 }
+
+#[test]
+fn variadic_worker_inputs() {
+    let source = r#"import std::thread;
+func add(a:i32,b:bool,out:$mut i32)->i32{if b {$out+=a;} return $out;}
+func main()->i32{
+    var n=2;
+    var s=std::thread::spawn(function_get(add),40,true,@mut n);
+    return s.join()-42;
+}"#;
+    check(source, None);
+    check(
+        &source.replace("return s.join()", "n=0; return s.join()"),
+        Some("live borrow"),
+    );
+}
+
+#[test]
+fn worker_arity_and_capture_order() {
+    let source = r#"import std::thread;
+func empty()->i32{return 20;}
+func while_loop(start:i32,end:i32)->i32{return end-start;}
+func main()->i32{
+    var a=std::thread::spawn(function_get(empty));
+    var b=std::thread::spawn(function_get(while_loop),10,30);
+    return a.join()-b.join();
+}"#;
+    check(source, None);
+    check(&source.replace(",10,30", ",10"), Some("Argument count"));
+    check(
+        &source.replace(",10,30", ",10,30,40"),
+        Some("Argument count"),
+    );
+    check(&source.replace(",10,30", ",10,true"), Some("Type mismatch"));
+}

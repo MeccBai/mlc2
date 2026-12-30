@@ -181,7 +181,8 @@ pub fn signature(
 ) -> (Vec<(TypeIndex, String)>, Option<TypeIndex>) {
     let mut seen: HashSet<String> = types.keys().cloned().collect();
     let mut params = Vec::new();
-    for parameter in parameters {
+    let count = parameters.len();
+    for (position, parameter) in parameters.into_iter().enumerate() {
         if config.is_poisoned() {
             break;
         }
@@ -195,6 +196,15 @@ pub fn signature(
             break;
         }
         if let Some(&pack) = types.get(&format!("$args:{}", parameter.name)) {
+            params.push((pack, parameter.name));
+            continue;
+        }
+        if position + 1 == count
+            && let Some((TempType::Path(path), _)) = &parameter.ty
+            && let [name] = path.segments.as_slice()
+            && let Some(&pack) = types.get(name)
+            && crate::ast::types::pack::parameter(pack, symbols).is_some()
+        {
             params.push((pack, parameter.name));
             continue;
         }

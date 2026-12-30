@@ -79,6 +79,21 @@ fn build_body(
     (body, tail)
 }
 
+fn parameter_bindings(
+    map: &HashMap<String, GenericIndex>,
+    params: &[(TypeIndex, String)],
+    symbols: &dyn Resolution,
+) -> HashMap<String, GenericIndex> {
+    let mut map = map.clone();
+    if let Some((ty, name)) = params.last()
+        && !ty.is_empty()
+        && let Some(id) = crate::ast::types::pack::parameter(*ty, symbols)
+    {
+        map.insert(format!("$args:{name}"), id);
+    }
+    map
+}
+
 pub(super) fn instantiate_function(
     config: &mut Config,
     symbol: FuncIndex,
@@ -91,7 +106,8 @@ pub(super) fn instantiate_function(
     let concrete = symbols.get_function_regular(symbol).clone();
     let parameters =
         bindings::source_parameters(&concrete.params, &concrete.parameter_bindings, symbols);
-    let generic_map = symbols.get_function(template, true).generic_map.clone();
+    let prototype = symbols.get_function(template, true);
+    let generic_map = parameter_bindings(&prototype.generic_map, &prototype.params, symbols);
     let scope = symbols
         .symbols_in(template.file_id())
         .function_template(&template)
@@ -120,7 +136,8 @@ pub(super) fn instantiate_interface(
     span: Span,
 ) -> Interface {
     let concrete = symbols.get_interface_regular(symbol).clone();
-    let generic_map = symbols.get_interface(template, true).generic_map.clone();
+    let prototype = symbols.get_interface(template, true);
+    let generic_map = parameter_bindings(&prototype.generic_map, &prototype.params, symbols);
     let scope = symbols
         .symbols_in(template.file_id())
         .interface_template(&template)

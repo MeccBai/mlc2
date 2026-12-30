@@ -96,6 +96,17 @@ pub(super) fn initializer(
     context: Option<&dyn StatementView>,
 ) -> Result<ResolvedOperand, ElirError> {
     let values = expand::list(config, values, symbols, context)?;
+    let values = match values.as_slice() {
+        [arg] if matches!(&target, Some((TempType::Generic {base, ..} | TempType::Path(base), _)) if tuple::is_tuple(config, base, symbols)) => {
+            match crate::call::pack_inputs(arg, &|name| {
+                super::call::pack_len(name, context, symbols)
+            }) {
+                Some(pack) => pack.collect(),
+                None => values,
+            }
+        }
+        _ => values,
+    };
     let application = expected.and_then(|ty| crate::infer::application(ty, symbols));
     use crate::ast::types::unit_type::tuple;
     let template = match &target {

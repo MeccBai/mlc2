@@ -35,6 +35,22 @@ pub(super) fn specialize_params(
     })
 }
 
+pub(super) fn pack_len(
+    name: &str,
+    context: Option<&dyn StatementView>,
+    symbols: &dyn SymbolLookup,
+) -> Option<usize> {
+    let cx = context?;
+    if cx.lookup(name).is_some() {
+        return None;
+    }
+    let id = cx.type_bindings().get(&format!("$args:{name}"))?;
+    let CompileType::TypePack(pack) = symbols.get_type(*id) else {
+        return None;
+    };
+    Some(pack.len())
+}
+
 struct ArgumentHost<'a> {
     config: &'a mut Config,
     symbols: &'a mut dyn Resolution,
@@ -43,15 +59,7 @@ struct ArgumentHost<'a> {
 
 impl calls::ArgumentHost<TypeIndex, ResolvedOperand, OperandInput> for ArgumentHost<'_> {
     fn pack_len(&self, name: &str) -> Option<usize> {
-        let cx = self.context?;
-        if cx.lookup(name).is_some() {
-            return None;
-        }
-        let id = cx.type_bindings().get(&format!("$args:{name}"))?;
-        let CompileType::TypePack(pack) = self.symbols.get_type(*id) else {
-            return None;
-        };
-        Some(pack.len())
+        pack_len(name, self.context, self.symbols)
     }
 
     fn resolve(

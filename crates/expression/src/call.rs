@@ -134,6 +134,26 @@ pub trait ArgumentHost<T, V, E> {
     fn invalid_count(&mut self, span: Span) -> ElirError;
 }
 
+pub(crate) fn pack_inputs<'a>(
+    arg: &Input<'a>,
+    len: &dyn Fn(&str) -> Option<usize>,
+) -> Option<impl Iterator<Item = Input<'a>> + use<'a>> {
+    let [name] = arg.0.path()?.segments.as_slice() else {
+        return None;
+    };
+    let count = len(name)?;
+    let prefix = format!("$args:{name}:");
+    let span = arg.1;
+    Some((0..count).map(move |i| {
+        (
+            Node::from_kind(Kind::Path(TempPath {
+                segments: vec![format!("{prefix}{i}")],
+            })),
+            span,
+        )
+    }))
+}
+
 pub fn arguments<'a, T: Copy, V, E>(
     host: &mut dyn ArgumentHost<T, V, E>,
     args: impl IntoIterator<Item = Input<'a>>,
@@ -142,15 +162,9 @@ pub fn arguments<'a, T: Copy, V, E>(
     let mut out = (Vec::new(), EmptySpreads::default());
     for arg in args {
         let span = arg.1;
-        if let Some(path) = arg.0.path()
-            && let [name] = path.segments.as_slice()
-            && let Some(count) = host.pack_len(name)
-        {
-            for i in 0..count {
-                let expr = Node::from_kind(Kind::Path(TempPath {
-                    segments: vec![format!("$args:{name}:{i}")],
-                }));
-                out.0.push((span, host.resolve((expr, span), None)?));
+        if let Some(inputs) = pack_inputs(&arg, &|name| host.pack_len(name)) {
+            for input in inputs {
+                out.0.push((span, host.resolve(input, None)?));
             }
             continue;
         }

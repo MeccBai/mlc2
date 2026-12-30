@@ -10,9 +10,9 @@ using _ = std::atomic::Order;
 using Counter = std::atomic::AtomicNumeric;
 
 
-func count(counter: $Counter<i32>) -> i32 {
+func count(counter: $Counter<i32>, limit: i32) -> i32 {
     var i = 0;
-    while i < 1000 {
+    while i < limit {
         counter -> fetch_add<Order::Relaxed>(1);
         i += 1;
     }
@@ -22,8 +22,8 @@ func count(counter: $Counter<i32>) -> i32 {
 
 func main() -> i32 {
     val counter = Counter<i32>::new(0);
-    var first = std::thread::spawn(function_get(count), @counter);
-    var second = std::thread::spawn(function_get(count), @counter);
+    var first = std::thread::spawn(function_get(count), @counter, 750);
+    var second = std::thread::spawn(function_get(count), @counter, 1250);
     val expected = first.join() + second.join();
     val actual = counter.load<Order::Acquire>();
     std::println!("{}", actual);

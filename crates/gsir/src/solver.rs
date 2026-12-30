@@ -271,7 +271,10 @@ fn collect<Id: Identity>(
             let (guaranteed, _) = describe(s, id, inputs, active)?.facts()?;
             let mut proofs = vec![requirement];
             for fact in guaranteed {
-                if fact.target == element && fact.key.starts_with("using ") {
+                // A pack is transferable precisely when every element is.
+                if fact.target == element
+                    && (fact.key.starts_with("using ") || fact.key == "send_able")
+                {
                     proofs.push(Proof::Atom(Fact::new(owner.clone(), fact.key, "")));
                 }
             }

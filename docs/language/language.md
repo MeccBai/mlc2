@@ -838,7 +838,7 @@ func main() -> i32 {
 
 这里 `T` 为 `i32, bool`，回调类型为 `func(i32, bool) -> i32`，`b.args._0` 和 `b.args._1` 分别是保存的两个值。若写 `Bind<i32>`，回调类型就是 `func() -> i32`，参数存储类型为 `Tuple<>`。
 
-类型包本身不占用运行时存储，不能直接声明 `args: T`。需要保存这些值时用 `Tuple<T>`，传参时用 [`std::meta::Args` 展开字段](macros.md#保存和展开异构参数)。
+类型包本身不占用运行时存储。函数最后一个形参可以写成 `args: T`，其中 `T` 是类型包。调用方直接传入各个值，函数内可用 `Tuple<T> {args}` 一次性捕获它们。已保存的元组可以用 [`std::meta::Args` 展开字段](macros.md#保存和展开异构参数)。
 
 ### 枚举特化
 
@@ -1689,29 +1689,34 @@ std::println!("{} {}", answer, text.view());
 
 每个请求持有独立的文件句柄和缓冲区。调用方必须恰好调用一次 `join()`，它等待完成、关闭句柄并返回 `Result<String, std::fs::Error>`。路径无效和打开失败也通过这个结果报告。一次读取整个普通文件，最大长度为 4,294,967,295 字节，超限或短读返回 `Error::Read`。
 
-`std::thread::spawn` 接收一个 `func(T) -> R` 函数指针和一个输入值。多个输入可以装入一个 unit。运行 `mlc example threads` 可以查看下面的示例，两个线程各自累加 1000 次，输出 2000。
+`std::thread::spawn` 的第一个参数是工作函数指针，后面按函数声明顺序直接传入零个或多个实参。线程库将实参捕获到元组中，在线程入口展开调用。每个实参和返回值都必须满足 `Send`，输入借用保持到任务解锁。
+
+运行 `mlc example threads` 查看示例。两个线程分别累加 750 和 1250 次，输出 2000。
 
 ```mml standalone
 import std;
 import std::atomic;
 import std::thread;
 
-using Order = std::atomic::Order;
+
+using _ = std::atomic::Order;
 using Counter = std::atomic::AtomicNumeric;
 
-func count(counter: $Counter<i32>) -> i32 {
+
+func count(counter: $Counter<i32>, limit: i32) -> i32 {
     var i = 0;
-    while (i < 1000) {
-        counter->fetch_add<Order::Relaxed>(1);
+    while i < limit {
+        counter -> fetch_add<Order::Relaxed>(1);
         i += 1;
     }
     return i;
 }
 
+
 func main() -> i32 {
     val counter = Counter<i32>::new(0);
-    var first = std::thread::spawn(function_get(count), @counter);
-    var second = std::thread::spawn(function_get(count), @counter);
+    var first = std::thread::spawn(function_get(count), @counter, 750);
+    var second = std::thread::spawn(function_get(count), @counter, 1250);
     val expected = first.join() + second.join();
     val actual = counter.load<Order::Acquire>();
     std::println!("{}", actual);
