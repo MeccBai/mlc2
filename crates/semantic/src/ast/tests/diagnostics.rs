@@ -2,6 +2,21 @@ use super::*;
 use crate::diagnostic::error::{IllegalUseError, ResolveError};
 
 #[test]
+fn serial_bodies_report_independent_errors() {
+    let source = "func first() -> i32 { return missing_one; }
+                  func second() -> i32 { return missing_two; }
+                  func main() -> i32 { return 0; }";
+    let ast = build(source);
+    let report = ast.config.error_handle().diagnostics(source);
+    assert_eq!(report.len(), 2);
+    assert!(
+        report
+            .iter()
+            .all(|error| error.message == "Unknown variable")
+    );
+}
+
+#[test]
 fn unknown_type_reports_original_source_location() {
     assert_error(
         "func main() { var a:Missing = 1; }",

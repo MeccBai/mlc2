@@ -54,7 +54,7 @@ impl Frontier {
             cursor: 0,
             costs,
             pending: 0,
-            target: workers * TARGET_PER_WORKER,
+            target: workers * TARGET_PER_WORKER + plan.order.len() * MIN_COST,
         }
     }
 
