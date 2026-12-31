@@ -8,7 +8,7 @@ use super::{
 use rayon::prelude::*;
 use std::collections::HashSet;
 
-fn name<'a>(func: &Function, package: &'a PackageSymbolTable) -> &'a str {
+pub(super) fn name<'a>(func: &Function, package: &'a PackageSymbolTable) -> &'a str {
     match func {
         Function::Func(f) => &package.get_function(f.symbol, false).name,
         Function::Interface(f) => &package.get_interface(f.symbol, false).name,

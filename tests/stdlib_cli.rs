@@ -2155,6 +2155,10 @@ fn async_file_read() {
     let (_, result) = compile(include_str!("../crates/examples/sources/async_read.mml"), true);
     success(&result);
     assert!(String::from_utf8_lossy(&result.stdout).contains("42 ready"));
+    let diagnostics = String::from_utf8_lossy(&result.stderr);
+    for call in ["c_std::runtime::fwrite(", "c_std::io::fclose("] {
+        assert!(!diagnostics.contains(call), "{diagnostics}");
+    }
 }
 
 #[test]

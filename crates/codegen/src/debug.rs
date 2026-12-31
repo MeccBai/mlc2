@@ -154,13 +154,18 @@ impl DebugInfoBuilder {
         } else {
             String::new()
         };
-        let name = quoted(name);
+        let linkage = quoted(name);
+        let name = if instance {
+            quoted(super::batch::name(function, package))
+        } else {
+            linkage.clone()
+        };
         let flags = if self.optimized {
             "DISPFlagDefinition | DISPFlagOptimized"
         } else {
             "DISPFlagDefinition"
         };
-        let scope = self.node(format!("distinct !DISubprogram(name: \"{name}\", linkageName: \"{name}\", scope: !{file}, file: !{file}, line: {line}, type: !{signature}, scopeLine: {line}, spFlags: {flags}, unit: !{unit}{declaration})"));
+        let scope = self.node(format!("distinct !DISubprogram(name: \"{name}\", linkageName: \"{linkage}\", scope: !{file}, file: !{file}, line: {line}, type: !{signature}, scopeLine: {line}, spFlags: {flags}, unit: !{unit}{declaration})"));
         let positions: HashMap<_, _> = locations
             .iter()
             .map(|(line, span, step)| (*line, (*span, *step)))

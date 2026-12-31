@@ -35,7 +35,7 @@ impl AsyncRead {
     }
 
 
-    #[unsafe]#
+    #[unsafe,no_warning]#
     pub func start(path: str) -> AsyncRead {
         if !std::fs::path::valid(path) {
             return AsyncRead::failed(Error::InvalidPath);

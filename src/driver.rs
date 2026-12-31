@@ -8,7 +8,7 @@ mod frontend;
 mod inject;
 
 // Invalidate successful checks without changing the package symbol format.
-const SEMANTIC_REVISION: &str = "inline-macro-places-v1";
+const SEMANTIC_REVISION: &str = "generic-linkage-v1";
 mod initialize;
 mod ir_dump;
 mod link;

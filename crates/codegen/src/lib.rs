@@ -23,6 +23,7 @@ use mlc_semantic::ast::types;
 pub use value::LlvmValue;
 mod batch;
 mod debug;
+mod linkage;
 mod deconstruct;
 
 pub use debug::CodegenConfig;

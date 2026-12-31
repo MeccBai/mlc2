@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+blake3.workspace = true
 mlc_instance.workspace = true
 rayon.workspace = true
 mlc_type.workspace = true

@@ -149,7 +149,7 @@ impl LlvmFunc {
             name: if c_abi {
                 name.rsplit("::").next().unwrap_or(name).into()
             } else {
-                name.into()
+                crate::linkage::name(name).into_owned()
             },
             result: ReturnMapping {
                 source: returns,

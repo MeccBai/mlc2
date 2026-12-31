@@ -658,7 +658,7 @@ fn lldb_displays_only_the_active_union_variant() {
         "{log}"
     );
     assert!(
-        displays[1].contains("Pair")
+        displays[1].contains("value = main::Pair {")
             && displays[1].contains("x = 99")
             && displays[1].contains("y = 7"),
         "{log}"
@@ -668,4 +668,56 @@ fn lldb_displays_only_the_active_union_variant() {
         "{log}"
     );
     assert!(!log.contains("__mlc_payload"), "{log}");
+}
+
+#[test]
+fn long_generic_linkage_preserves_debug_names_and_links() {
+    let root = fixture();
+    let ty = "Payload".repeat(20);
+    let source = format!(
+        r#"
+unit {ty} {{ pub n: i32; }}
+unit<T> Holder {{ pub item: T; }}
+func<T> id(x: T) -> T {{ return x; }}
+func main() -> i32 {{
+    val h = Holder<{ty}> {{ id<{ty}>({ty} {{42}}) }};
+    return h.item.n - 42;
+}}
+"#
+    );
+    fs::write(root.path().join("main.mml"), source).unwrap();
+    invoke(
+        root.path(),
+        &[
+            "ll",
+            "main.mml",
+            "--debug",
+            "--config",
+            "config.toml",
+            "-o",
+            "ir",
+        ],
+    );
+    let dir = root
+        .path()
+        .join("ir/ll/debug")
+        .join(mlc_manifest::Target::default().triplet());
+    let main = fs::read_to_string(dir.join("main.ll")).unwrap();
+    let instances = fs::read_to_string(dir.join("__mlc_instances.ll")).unwrap();
+    let full = format!("main::id<main::{ty}>");
+    let short = main
+        .lines()
+        .find(|line| line.contains("call ") && line.contains("main::id<$"))
+        .unwrap()
+        .split('"')
+        .find(|token| token.starts_with("main::id<"))
+        .unwrap();
+    assert!(main.contains("struct.main::Holder<$"));
+    assert!(main.contains(&format!("struct.main::{ty}")));
+    assert!(instances.contains(&format!("name: \"{full}\"")));
+    assert!(instances.contains(&format!("linkageName: \"{short}\"")));
+    invoke(
+        root.path(),
+        &["run", "main.mml", "--debug", "--config", "config.toml"],
+    );
 }

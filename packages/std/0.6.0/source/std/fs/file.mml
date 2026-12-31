@@ -14,6 +14,7 @@ using _ = {
 }
 
 #[unsafe]#
+#[no_warning]#
 func close_stream(stream: u64) {
     c_std::io::fclose(std::mem::address<i8>(stream));
 }

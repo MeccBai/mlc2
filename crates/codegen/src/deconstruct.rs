@@ -87,7 +87,7 @@ impl IrGenerator {
                 if let Some(body) = &unit.deconstruct {
                     code.push(Instruction::Call {
                         target: None,
-                        func: IrValue::Global(body.name.clone()),
+                        func: IrValue::Global(crate::linkage::name(&body.name).into_owned()),
                         return_type: LlvmType::Void,
                         args: vec![TypedValue {
                             ty: LlvmType::Ptr,
@@ -206,7 +206,7 @@ impl IrGenerator {
         code.push(Instruction::Return { value: None });
         self.add_resources(&[], &["free".into()], package);
         // pub 不等于 export；合并同一具体类型在不同 OBJ 中的内部生成实现。
-        let name = IrValue::Global(body.name.clone()).to_string();
+        let name = IrValue::Global(crate::linkage::name(&body.name).into_owned()).to_string();
         let comdat = if self.coff {
             // COFF requires an explicit COMDAT group to merge ODR definitions.
             let group = format!("${}", &name[1..]);

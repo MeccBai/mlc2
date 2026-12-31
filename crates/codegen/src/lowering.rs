@@ -40,7 +40,7 @@ impl IrGenerator {
     }
 
     pub fn unit_lowering(unit: &UnitType, symbols: &PackageSymbolTable) -> LlvmType {
-        LlvmType::Named(format!("struct.{}", unit.name))
+        LlvmType::Named(format!("struct.{}", crate::linkage::name(&unit.name)))
     }
 
     /// Enum identity is semantic; its runtime representation is its underlying type.

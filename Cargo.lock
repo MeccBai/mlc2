@@ -741,6 +741,7 @@ dependencies = [
 name = "mlc_codegen"
 version = "0.6.0"
 dependencies = [
+ "blake3",
  "mlc_builder",
  "mlc_diagnostic",
  "mlc_instance",

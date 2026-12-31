@@ -235,6 +235,7 @@ export union Option<T> = T ? None;
 
 #[os(windows), arch(x86_64)]#
 #[unsafe]#
+#[no_warning]#
 func report_unwrap_failure(location: str) {
     val stream = c_std::runtime::__acrt_iob_func(2);
     val prefix = "Unwrap failed in ";

@@ -1,4 +1,4 @@
-"""LLDB display for MLC tagged unions."""
+"""LLDB display for MLC units and tagged unions."""
 
 
 import lldb
@@ -10,6 +10,21 @@ def is_mlc_union(value_type, _):
     return "__mlc_tag" in fields and payload is not None and bool(
         payload.GetTypeClass() & lldb.eTypeClassUnion
     )
+
+
+def is_mlc_unit(value_type, _):
+    if not value_type.GetTypeClass() & lldb.eTypeClassStruct:
+        return False
+    name = value_type.GetName() or ""
+    return (
+        "::" in name
+        and not name.startswith(("res ", "res<"))
+        and not is_mlc_union(value_type, _)
+    )
+
+
+def unit_summary(value, _):
+    return value.GetNonSyntheticValue().GetType().GetDisplayTypeName()
 
 
 def _active(value):
@@ -54,6 +69,10 @@ class UnionChildren:
 
 
 def __lldb_init_module(debugger, _):
+    debugger.HandleCommand(
+        f"type summary add -e -p -w mlc --recognizer-function -F {__name__}.unit_summary "
+        f"{__name__}.is_mlc_unit"
+    )
     debugger.HandleCommand(
         f"type summary add -e -w mlc --recognizer-function -F {__name__}.union_summary "
         f"{__name__}.is_mlc_union"
