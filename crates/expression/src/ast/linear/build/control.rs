@@ -59,13 +59,22 @@ pub(super) fn new_binding(
     ty: TypeIndex,
     span: Span,
 ) -> Arc<Binding> {
+    fresh_binding(config, ty, span, "$result.")
+}
+
+pub(super) fn fresh_binding(
+    config: &mut dyn crate::ast::config::ResultSlots,
+    ty: TypeIndex,
+    span: Span,
+    prefix: &str,
+) -> Arc<Binding> {
     let slot = config.next_result();
     Arc::new(Binding {
         constant: Default::default(),
         usage: 1.into(),
         var_type: ty,
         declaration_span: span,
-        name: format!("$result.{slot}"),
+        name: format!("{prefix}{slot}"),
     })
 }
 

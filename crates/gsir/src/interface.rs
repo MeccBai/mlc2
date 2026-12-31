@@ -199,6 +199,14 @@ fn compare<M: Model, H: Host<M>>(
                 let t = actual.next().ok_or("too few arguments")?;
                 if !host.same_argument(*item, t) && !(invocation && host.accepts(t, *item)) {
                     let arena = host.arena();
+                    if invocation {
+                        return Err(format!(
+                            "Callable argument {} type mismatch: expected {}, found {}",
+                            sig.params.len() - actual.len(),
+                            arena.get_type(t).format(arena),
+                            arena.get_type(*item).format(arena)
+                        ));
+                    }
                     return Err(format!(
                         "type pack argument mismatch at {i}: expected {}, found {}",
                         arena.get_type(*item).format(arena),

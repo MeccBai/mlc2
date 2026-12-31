@@ -1,3 +1,6 @@
+import std::base;
+import std::fmt::display;
+import std::fmt::items;
 import std::utils;
 import std::collection::hash_map;
 
@@ -134,5 +137,15 @@ impl HashSetIterVal<T> {
     api func next($mut self) -> std::utils::Option<T> {
         val item = self -> source.next()?;
         return item.key;
+    }
+}
+
+
+impl HashSet<T> {
+    doc {
+        summary: "Format borrowed elements in iteration order.",
+    }
+    api func<T: std::fmt::display::Display> format($self) -> std::base::String {
+        return std::fmt::items::render<HashSetIter<T>, T>(self -> iter(), "{", "}");
     }
 }

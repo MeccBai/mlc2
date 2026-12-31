@@ -200,6 +200,15 @@ pub enum IllegalUseError {
     },
     DuplicateDefaultBranch,
     ArgumentCountMismatch,
+    CallableArity {
+        expected: usize,
+        found: usize,
+    },
+    CallableArgument {
+        position: usize,
+        expected: String,
+        found: String,
+    },
     TypeMismatched {
         expected: String,
         found: String,

@@ -8,6 +8,7 @@ use crate::ast::{
     function::InstantiationActives, generic::GenericParameter, symbol_name::SymbolName,
     symbols::Resolution,
 };
+use crate::diagnostic::error::{CompileError, IllegalUseError};
 use crate::parser::out::{Span, Spanned, TempType};
 use std::collections::HashMap;
 
@@ -380,18 +381,30 @@ impl ResolveProjection for Projection {
             (params, ret)
         };
         let params = pack::expand(params, s);
-        if !self.args
-            && (params.len() != extra.len()
-                || params.iter().zip(extra).any(|(&target, &actual)| {
-                    !crate::infer::numeric::accepts_argument(actual, target, false, s)
-                }))
-        {
-            invalid(
-                c,
-                "Call argument types do not match the callable signature",
-                span,
-            );
-            return None;
+        if !self.args {
+            if params.len() != extra.len() {
+                c.submit_error(
+                    CompileError::IllegalUse(IllegalUseError::CallableArity {
+                        expected: params.len(),
+                        found: extra.len(),
+                    }),
+                    span,
+                );
+                return None;
+            }
+            for (i, (&target, &actual)) in params.iter().zip(extra).enumerate() {
+                if !crate::infer::numeric::accepts_argument(actual, target, false, s) {
+                    c.submit_error(
+                        CompileError::IllegalUse(IllegalUseError::CallableArgument {
+                            position: i + 1,
+                            expected: target.format(s),
+                            found: actual.format(s),
+                        }),
+                        span,
+                    );
+                    return None;
+                }
+            }
         }
         if self.args {
             Some(pack::intern(params, s))

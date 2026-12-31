@@ -1,3 +1,6 @@
+import std::base;
+import std::fmt::display;
+import std::fmt::items;
 import std::utils;
 import std::collection::iter;
 import std::collection::vec_deque;
@@ -86,5 +89,15 @@ impl BinaryHeap<T> {
     api func iter_val('self)
         -> 'std::collection::iter::Drain<Deque<T>, T> {
         return self.items.iter_val();
+    }
+}
+
+
+impl BinaryHeap<T> {
+    doc {
+        summary: "Format borrowed elements in iteration order.",
+    }
+    api func<T: std::fmt::display::Display> format($self) -> std::base::String {
+        return std::fmt::items::format_items<std::collection::vec_deque::VecDequeIter<T>, T>(self -> iter());
     }
 }

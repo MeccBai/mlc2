@@ -1,6 +1,6 @@
 // lazy-pipes: Pull only the first three matching values and pair them with keys.
 // Run: mlc run lazy_pipes.mml
-// Expected output: first=14 last=18 count=3
+// Expected output: items=[14, 16, 18] last=18 count=3
 import std;
 import std::pipe;
 
@@ -26,8 +26,8 @@ func main() -> i32 {
         | std::HashMap::from_iter;
     val last = $$table.get(cast<u64>(2)).unwrap();
     std::println!(
-        "first={} last={} count={}",
-        $items.at(0),
+        "items={} last={} count={}",
+        items,
         last,
         table.len()
     );

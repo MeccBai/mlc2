@@ -822,7 +822,7 @@ impl Snapshot {
             for o in self.occurrences.get(&self.file).into_iter().flatten() {
                 if o.symbol
                     .as_deref()
-                    .is_some_and(|name| name.contains("__mlc_macro_"))
+                    .is_some_and(mlc_syntax::language::is_macro_internal)
                 {
                     continue;
                 }

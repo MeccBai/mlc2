@@ -29,6 +29,7 @@ pub mod call;
 pub mod control;
 mod dispatch;
 pub mod environment;
+mod inline_macro;
 mod interface;
 mod overload;
 mod route;
@@ -43,7 +44,29 @@ pub fn evaluate<'i>(
     context: Option<&dyn StatementView>,
 ) -> Result<OperandInput, ElirError> {
     let expr = expr.into_input();
-    build(config, expr, symbols, context, false).map(|(input, _)| input)
+    let span = expr.1;
+    // Macro calls become control scopes and const calls may fold to literals.
+    let call = expr.0.is_call();
+    let operand = resolve(config, expr, symbols, context)?;
+    if !operand.ty.is_empty()
+        && (call
+            || matches!(
+                operand.source,
+                Some(
+                    OperandSource::Call { .. }
+                        | OperandSource::IndirectCall { .. }
+                        | OperandSource::BoundCall { .. }
+                )
+            ))
+    {
+        config.submit_warning(
+            crate::diagnostic::warning::Warning::IgnoredReturnValue {
+                ty: operand.ty.format(symbols),
+            },
+            span,
+        );
+    }
+    operand.into_input(span)
 }
 
 pub fn condition<'i>(
@@ -53,7 +76,9 @@ pub fn condition<'i>(
     context: Option<&dyn StatementView>,
 ) -> Result<(OperandInput, crate::ast::statement::BranchRecipe), ElirError> {
     let expr = expr.into_input();
-    build(config, expr, symbols, context, true)
+    let span = expr.1;
+    let operand = resolve(config, expr, symbols, context)?;
+    condition_input(config, operand, span, symbols)
 }
 
 use super::CompilerModel;
@@ -84,27 +109,13 @@ impl OperandModel for CompilerModel {
     }
 }
 
-fn build<'i>(
-    config: &mut Config,
-    expr: impl crate::IntoInput<'i>,
-    symbols: &mut dyn Resolution,
-    context: Option<&dyn StatementView>,
-    require_bool: bool,
-) -> Result<(OperandInput, crate::ast::statement::BranchRecipe), ElirError> {
-    let expr = expr.into_input();
-    let span = expr.1;
-    let operand = resolve(config, expr, symbols, context)?;
-    condition_input(config, operand, span, symbols, require_bool)
-}
-
 pub fn condition_input(
     config: &mut Config,
     mut operand: ResolvedOperand,
     span: Span,
     symbols: &dyn SymbolLookup,
-    require_bool: bool,
 ) -> Result<(OperandInput, crate::ast::statement::BranchRecipe), ElirError> {
-    if require_bool && !matches!(operand.source, Some(OperandSource::Todo { .. })) {
+    if !matches!(operand.source, Some(OperandSource::Todo { .. })) {
         let boolean = symbols.get_base(crate::ast::types::base_type::DataType::Boolean, 1, false);
         if operand.ty.is_empty() || !operand.ty.type_check(false, &boolean, symbols) {
             return Err(illegal(

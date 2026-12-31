@@ -18,7 +18,7 @@ pub enum TempCallee {
         owner: Spanned<TempType>,
         name: String,
     },
-    /// Generated macro helper. The trailing heterogeneous argument types are inferred.
+    /// Macro template. The trailing heterogeneous argument types are inferred.
     PartialPath {
         path: TempPath,
         args: Vec<Spanned<TempType>>,

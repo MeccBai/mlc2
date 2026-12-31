@@ -103,6 +103,7 @@ fn finish(config: &mut Config, package: &mut PackageSymbolTable, body: &mut Vec<
     let mut functions = symbols
         .current_symbols()
         .function_instances()
+        .filter(|body| body.expansion.is_none())
         .cloned()
         .collect::<Vec<_>>();
     functions.sort_by_key(|body| symbols.get_function_regular(body.symbol).name.clone());

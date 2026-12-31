@@ -305,7 +305,7 @@ fn lazy_pipe_example() {
     for flags in [&[][..], &["--release"][..]] {
         let (_, output) = compile_with_flags(source, true, flags);
         success(&output);
-        assert_eq!(String::from_utf8_lossy(&output.stdout).lines().last(), Some("first=14 last=18 count=3"));
+        assert_eq!(String::from_utf8_lossy(&output.stdout).lines().last(), Some("items=[14, 16, 18] last=18 count=3"));
     }
 }
 
@@ -2201,4 +2201,117 @@ func main() -> i32 {
         true,
     );
     success(&result);
+}
+
+#[test]
+fn container_format() {
+    let (_, output) = compile(include_str!("std_cases/container_format.mml"), true);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.lines().collect::<Vec<_>>().ends_with(&[
+            "[5] [6] {7} None Failure(8) [[9, 10]]",
+            "1 [[9, 10]]",
+            "[1, 2] [] {1: 2} Some(3) Success(4)",
+        ]),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn macro_inline_preserves_places_and_evaluates_calls_once() {
+    let (_, output) = compile(
+        r#"
+import std;
+import std::meta;
+macro func length!(xs: std::Vec<i32>) -> u64 {
+    val __macro_arg_0 = xs.len();
+    val output = __macro_arg_0;
+    if output > 0 { return output; }
+    return 99;
+}
+func make(n: $mut i32) -> std::Vec<i32> {
+    $n = $n + 1;
+    return std::vec!(1, 2);
+}
+macro func twice!(xs: std::Vec<i32>) -> u64 {
+    return xs.len() + xs.len();
+}
+func main() {
+    var n = 0;
+    val output = std::vec!(1, 2, 3);
+    val __mlc__macro = length!(output);
+    val size = length!(output) + __mlc__macro;
+    val x = twice!(make(@mut n));
+    std::println!("{} {} {} {} {}", output, output, size, x, n);
+}
+"#,
+        true,
+    );
+    success(&output);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).lines().last(),
+        Some("[1, 2, 3] [1, 2, 3] 6 4 1")
+    );
+}
+
+#[test]
+fn macro_inline_consumption_moves_the_original_place() {
+    let (_, output) = compile(
+        r#"
+import std;
+import std::meta;
+macro func take!(xs: std::Vec<i32>) -> std::Vec<i32> { return xs; }
+func main() {
+    val xs = std::vec!(1, 2);
+    val ys = take!(xs);
+    std::println!("{} {}", ys, xs);
+}
+"#,
+        false,
+    );
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && err.contains("moved value"),
+        "{err}"
+    );
+}
+
+#[test]
+fn macro_inline_projects_owned_elements_and_exits_inner_loops() {
+    let (_, output) = compile(
+        r#"
+import std;
+import std::meta;
+unit Holder { pub xs: std::Vec<i32>; }
+func next(i: $mut i32) -> i32 {
+    $i = $i + 1;
+    return 0;
+}
+macro func size!(xs: std::Vec<i32>) -> u64 {
+    var i = 1;
+    while i > 0 {
+        if xs.len() > 0 { return xs.len(); }
+        i = i - 1;
+    }
+    return 0;
+}
+func main() {
+    var n = 0;
+    val data: [Holder:1] = [Holder {std::vec!(7, 8)}];
+    val size = size!(data[next(@mut n)].xs);
+    std::println!("{} {} {}", data[0].xs, size, n);
+}
+"#,
+        true,
+    );
+    success(&output);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).lines().last(),
+        Some("[7, 8] 2 1")
+    );
 }

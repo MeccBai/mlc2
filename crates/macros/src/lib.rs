@@ -83,6 +83,12 @@ fn path(name: &str) -> TempPath {
 fn ty(name: &str, span: Span) -> Spanned<TempType> {
     (TempType::Path(path(name)), span)
 }
+// A source identifier cannot contain '$', including names declared inside
+// the macro itself before its checked body gets a per-expansion namespace.
+fn argument_name(index: usize) -> String {
+    format!("__mlc__macro$arg${index}")
+}
+
 fn expr(name: &str, span: Span) -> Spanned<TempExpr> {
     (TempExpr::Path(path(name)), span)
 }

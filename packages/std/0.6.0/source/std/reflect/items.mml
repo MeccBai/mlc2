@@ -1,30 +1,14 @@
-import std::fmt;
 import std::base;
+import std::fmt;
+import std::fmt::items;
 import std::collection::iter;
 
 
 export using ItemIter = std::collection::iter::IterRef;
-using _ = {
-    std::base::String,
-    std::fmt::Display
-}
+using _ = std::fmt::Display;
 
 
-export func<I: ItemIter<T>, T: Display> format_items(var items: I) -> String {
-    var output = String::from("[");
-    var first = true;
-    while items.has_next() {
-        if !first {
-            output.append(", ");
-        }
-        first = false;
-        output.concat(items.get_ref() -> format());
-        items.to_next();
-    }
-    output.append("]");
-    return output;
-}
-
+export using _ = std::fmt::items::format_items;
 
 export func<I: ItemIter<T>, T: Display> dump_items(items: I) {
     val text = format_items(items);

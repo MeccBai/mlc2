@@ -784,7 +784,7 @@ func main()->i32 {
     check(source, None);
     check(
         &source.replace("return 0;", "return f();"),
-        Some("Call argument types"),
+        Some("Callable argument 1 type mismatch: expected i32, found bool"),
     );
 }
 
@@ -809,7 +809,7 @@ func main()->i32 {
     val x:std::meta::return_of<func(i32)->i32,bool> = 1;
     return x;
 }"#,
-        Some("Call argument types"),
+        Some("Callable argument 1 type mismatch: expected i32, found bool"),
     );
 }
 
@@ -830,4 +830,41 @@ macro func probe!()->i32{
 func main()->i32{return probe!();}"#,
         None,
     );
+}
+
+#[test]
+fn callable_diagnostics_distinguish_arity_and_parameter_position() {
+    let source =
+        "import std::meta; func main(){val n:std::meta::return_of<func(i32,bool)->i32,i32> = 0;}";
+    check(
+        source,
+        Some("Callable argument count mismatch: expected 2, found 1"),
+    );
+    check(
+        &source.replace("i32> =", "i32,i32> ="),
+        Some("Callable argument 2 type mismatch: expected bool, found i32"),
+    );
+}
+
+#[test]
+fn pipeline_reports_the_callback_parameter_and_supplied_item() {
+    let source = r#"import std;
+import std::pipe;
+using _ = {std::pipe::map, std::pipe::filter}
+func main() {
+    val twice = (n:u32)->u64 { return n*2; };
+    val large = (n:$u32)->bool { return $n>10; };
+    val list = std::vec!(1,2,3);
+    val result = list.iter_val() | map(twice) | filter(large) | std::Vec::from_iter;
+}"#;
+    check(
+        source,
+        Some("Callable argument 1 type mismatch: expected u32, found i32"),
+    );
+    let typed = source.replace("vec!", "vec!<u32>");
+    check(
+        &typed,
+        Some("Callable argument 1 type mismatch: expected $u32, found $u64"),
+    );
+    check(&typed.replace("$u32", "$u64"), None);
 }

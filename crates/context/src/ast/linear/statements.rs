@@ -40,6 +40,11 @@ impl mlc_elir::LowerStatements for CompilerModel {
                     target_type,
                 }
             }
+            // A void macro expands to a scope without a value slot.
+            Statement::Evaluate(OperandInput {
+                source: OperandSource::Control { binding, body, .. },
+                ..
+            }) if binding.ty.is_empty() => Self::lower_statement(builder, *body)?,
             Statement::Evaluate(input) => Stmt::Evaluate(builder.append_operand(input)),
             Statement::ReturnBlock(stmt) => {
                 let value = stmt.value.map(|value| builder.append_operand(value));

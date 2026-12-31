@@ -1,6 +1,5 @@
 //! Callable bodies shared by symbol storage, expression checking and statement lowering.
 use crate::ast::linear::LinearBody;
-#[cfg(feature = "test-bodies")]
 use crate::ast::statement::Statement;
 use mlc_core::{FuncIndex, InterfaceIndex, ir::ElirError};
 use mlc_syntax::parser::out::Span;
@@ -20,6 +19,7 @@ pub type Interface = CheckedBody<InterfaceIndex>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckedBody<I> {
+    pub expansion: Option<Arc<[Statement]>>,
     pub span: Span,
     pub symbol: I,
     pub elir: Result<Arc<LinearBody>, ElirError>,
@@ -30,6 +30,7 @@ pub struct CheckedBody<I> {
 impl<I> CheckedBody<I> {
     pub fn new(span: Span, symbol: I, elir: Result<Arc<LinearBody>, ElirError>) -> Self {
         Self {
+            expansion: None,
             span,
             symbol,
             elir,

@@ -342,7 +342,7 @@ impl Expander<'_> {
             let mut arguments = Vec::new();
             for (i, actual) in symbol.params.iter().enumerate().skip(first) {
                 let mut expanded = parameter.clone();
-                expanded.name = format!("__macro_arg_{i}");
+                expanded.name = argument_name(i);
 
                 macro_params.push(expanded);
                 arguments.push(actual.name.clone());

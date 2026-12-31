@@ -98,7 +98,7 @@ impl<'a> FunctionGenerator<'a> {
             }
         };
         let abi = abi.unwrap_or_else(|error| error.abort_generation());
-        let debug = debug && super::debug::has_source_body(function, abi.name(), package);
+        let debug = debug && super::debug::has_source_body(function, package);
         Self::generate_parts(abi, params, elir, package, debug, strings)
     }
 

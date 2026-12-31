@@ -202,6 +202,8 @@ fn checked_function(
     let span = symbol.span;
     #[cfg(test)]
     let syntax_body = body.clone();
+    let expansion = mlc_syntax::language::is_macro_body(&symbol.name)
+        .then(|| Arc::from(body.clone()));
     let elir = plan_checked_body(
         config,
         symbols,
@@ -218,7 +220,8 @@ fn checked_function(
         }
         Ok(elir)
     });
-    let result = FuncBody::new(span, index, elir);
+    let mut result = FuncBody::new(span, index, elir);
+    result.expansion = expansion;
     #[cfg(test)]
     let result = result.with_test_body(syntax_body);
     result

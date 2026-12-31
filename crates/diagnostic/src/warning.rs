@@ -4,6 +4,7 @@ use mlc_syntax::lexer::Span;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Warning {
+    IgnoredReturnValue { ty: String },
     UnusedVariable { name: String },
     UnnecessaryVarParameter { name: String },
     UnnecessaryVar { name: String },
@@ -16,6 +17,7 @@ pub enum Warning {
 impl std::fmt::Display for Warning {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::IgnoredReturnValue { ty } => write!(f, "Return value of type `{ty}` is ignored"),
             Self::UnusedVariable { name } => write!(f, "Variable `{name}` is never used"),
             Self::UnnecessaryVarParameter { name } => write!(
                 f,

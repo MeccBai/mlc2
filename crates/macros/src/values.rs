@@ -325,16 +325,27 @@ impl Evaluator<'_> {
             TempType::Function {
                 params,
                 returns,
-                variadic: false, ..
+                variadic: false,
+                ..
             } if !inputs || extra.is_empty() => {
-                if !inputs
-                    && (extra.len() != params.len()
-                        || params
-                            .iter()
-                            .zip(extra)
-                            .any(|(x, y)| x.0.dump() != y.0.dump()))
-                {
-                    return Err("Call argument types do not match the function pointer".into());
+                if !inputs {
+                    if extra.len() != params.len() {
+                        return Err(format!(
+                            "Callable argument count mismatch: expected {}, found {}",
+                            params.len(),
+                            extra.len()
+                        ));
+                    }
+                    for (i, (param, arg)) in params.iter().zip(extra).enumerate() {
+                        let expected = param.0.dump();
+                        let found = arg.0.dump();
+                        if expected != found {
+                            return Err(format!(
+                                "Callable argument {} type mismatch: expected {expected}, found {found}",
+                                i + 1
+                            ));
+                        }
+                    }
                 }
                 (params.clone(), returns.as_deref().cloned())
             }

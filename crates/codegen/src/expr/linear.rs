@@ -270,7 +270,6 @@ impl Expander<'_> {
                         direct_mlc = !symbol
                             .attributes
                             .contains(&crate::ast::attribute::FuncAttribute::Ffi);
-                        step_into &= !symbol.name.contains("__mlc_macro_");
                         symbol.llvm_func(self.symbols)
                     }
                     Callee::Interface(index) => {

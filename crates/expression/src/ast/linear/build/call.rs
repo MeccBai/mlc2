@@ -540,6 +540,11 @@ pub(super) fn finish(
             parameters: parameter_spans,
         });
     }
+    if pointer.is_none() && mlc_syntax::language::is_macro_body(&symbol.name) {
+        let mut values = values;
+        effects.insert(&mut values, 0);
+        return super::inline_macro::expand(config, symbols, index, values, result_type, span);
+    }
     let has_effects = !effects.is_empty();
     let source = calls::source(index, pointer, values, effects, pipeline, result_type, span);
     let mut value = ResolvedOperand::value(source, result_type.unwrap_or_else(TypeIndex::empty));

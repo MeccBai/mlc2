@@ -23,11 +23,7 @@ pub(super) struct Module {
 
 enum Prepared {
     External(TargetIndex, Option<String>),
-    Source {
-        module: Module,
-        initializer: String,
-        helpers: Vec<Function>,
-    },
+    Source { module: Module, initializer: String },
 }
 
 impl Module {
@@ -101,16 +97,15 @@ impl OutputPlan<'_> {
         let package = &*package;
         timing.mark("globals");
         let prepared = self.prepare(package, asts, session);
-        // Indexed collection preserves plan order for startup, helpers and
+        // Indexed collection preserves plan order for startup and
         // diagnostics. Only one module can contribute the executable entry.
         let mut init_names = vec![None; plan.targets.len()];
         let mut pending = Vec::with_capacity(prepared.len());
         let mut global_inits = Vec::with_capacity(prepared.len());
         let mut initializers = Vec::new();
-        let mut helpers = Vec::new();
         let mut entry = None;
         for item in prepared {
-            let (module, initializer, generated) = match item {
+            let (module, initializer) = match item {
                 Prepared::External(id, init) => {
                     init_names[id.0] = init;
                     continue;
@@ -118,8 +113,7 @@ impl OutputPlan<'_> {
                 Prepared::Source {
                     module,
                     initializer,
-                    helpers,
-                } => (module, initializer, helpers),
+                } => (module, initializer),
             };
             let id = module.id;
             global_inits.push((id.0, initializer.clone()));
@@ -127,7 +121,6 @@ impl OutputPlan<'_> {
                 initializers.push(initializer.clone());
             }
             init_names[id.0] = Some(initializer);
-            helpers.extend(generated);
             #[cfg(test)]
             if module.reused.is_none() {
                 incremental::LOWERED.with_borrow_mut(|ids| ids.push(id.0));
@@ -149,9 +142,8 @@ impl OutputPlan<'_> {
             Callable::Function(id) => package.get_function(*id, false).name.clone(),
             Callable::Interface(id) => package.get_interface(*id, false).name.clone(),
         });
-        let any_instances = !instances.is_empty() || !helpers.is_empty();
-        let (ir, has_instances) =
-            self.lower_instances(package, &mut pending, instances, helpers)?;
+        let any_instances = !instances.is_empty();
+        let (ir, has_instances) = self.lower_instances(package, &mut pending, instances)?;
         timing.mark("finalize_elir");
         // Each generator and its string/debug state stay on one worker. The
         // initializer names are already known, even for modules still in flight.
@@ -240,8 +232,8 @@ impl OutputPlan<'_> {
             module_configs,
             ..
         } = self;
-        // Cache mutations stay on the caller. Workers only consult immutable
-        // helper names and own the AST and cached IR for one target each.
+        // Cache mutations stay on the caller. Each worker owns the AST
+        // and cached IR for one target.
         let reused: Vec<_> = asts
             .iter()
             .map(|(id, ast)| {
@@ -282,14 +274,6 @@ impl OutputPlan<'_> {
                 !mlc_builder::elir::is_instance(package, f)
                     && !matches!(f, Function::Func(body) if package.get_function(body.symbol, false).constant)
             });
-            let helpers = functions
-                .extract_if(.., |f| match f {
-                    Function::Func(body) => {
-                        session.is_helper(id.0, &package.get_function(body.symbol, false).name)
-                    }
-                    Function::Interface(_) => false,
-                })
-                .collect();
             let module = Module {
                 id,
                 config: module_configs.get(&id.0).copied().unwrap_or(codegen),
@@ -299,7 +283,6 @@ impl OutputPlan<'_> {
             Prepared::Source {
                 module,
                 initializer,
-                helpers,
             }
         };
         if mlc_instance::parallelism(asts.len()) > 1 {
@@ -314,7 +297,6 @@ impl OutputPlan<'_> {
         package: &PackageSymbolTable,
         pending: &mut [Module],
         keys: Vec<Callable>,
-        helpers: Vec<Function>,
     ) -> Result<(String, bool), Report> {
         let Self {
             plan,
@@ -328,10 +310,9 @@ impl OutputPlan<'_> {
         let mut instances: Vec<_> = keys
             .into_iter()
             .map(|key| key.instance(package.file(key.file()).unwrap()).unwrap())
-            .chain(helpers)
             .collect();
         // Cached modules retain pre-optimization edges for reachability. All
-        // other bodies, including helpers and instances, can prepare together.
+        // other bodies, including instances, can prepare together.
         let prepare = |(functions, optimized): (&mut [Function], bool)| {
             mlc_builder::elir::prepare_functions(functions, package, safe, optimized);
         };

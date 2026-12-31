@@ -34,11 +34,29 @@ impl ImportModule {
 
 pub const MACRO_DIAGNOSTIC_PREFIX: &str = "__mlc_macro_diagnostic_";
 
-pub fn is_macro_diagnostic(symbol: &str) -> bool {
+// '$' cannot occur in a user identifier.
+pub const MACRO_BODY_PREFIX: &str = "__mlc_macro_$";
+
+fn identifier(symbol: &str) -> &str {
     // Generic arguments can themselves contain qualified names.
-    let base = symbol.split('<').next().unwrap();
-    base.rsplit("::")
+    symbol
+        .split('<')
         .next()
         .unwrap()
-        .starts_with(MACRO_DIAGNOSTIC_PREFIX)
+        .rsplit("::")
+        .next()
+        .unwrap()
+}
+
+pub fn is_macro_diagnostic(symbol: &str) -> bool {
+    identifier(symbol).starts_with(MACRO_DIAGNOSTIC_PREFIX)
+}
+
+pub fn is_macro_body(symbol: &str) -> bool {
+    identifier(symbol).starts_with(MACRO_BODY_PREFIX)
+}
+
+pub fn is_macro_internal(symbol: &str) -> bool {
+    let name = identifier(symbol);
+    name.starts_with(MACRO_BODY_PREFIX) || name.starts_with(MACRO_DIAGNOSTIC_PREFIX)
 }

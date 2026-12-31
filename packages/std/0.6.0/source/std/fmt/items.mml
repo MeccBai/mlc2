@@ -1,0 +1,38 @@
+import std::base;
+import std::fmt::display;
+import std::collection::iter;
+
+
+using _ = {
+    std::base::String,
+    std::fmt::display::Display,
+    std::collection::iter::IterRef
+}
+
+
+export func<I: IterRef<T>, T: Display> format_items(items: I) -> String {
+    return render<I, T>(items, "[", "]");
+}
+
+
+doc {
+    summary: "Format a read-only iterator between the given delimiters.",
+}
+export func<I: IterRef<T>, T: Display> render(
+    var items: I,
+    open: str,
+    close: str
+) -> String {
+    var output = String::from(open);
+    var first = true;
+    while items.has_next() {
+        if !first {
+            output.append(", ");
+        }
+        first = false;
+        output.concat(items.get_ref() -> format());
+        items.to_next();
+    }
+    output.append(close);
+    return output;
+}

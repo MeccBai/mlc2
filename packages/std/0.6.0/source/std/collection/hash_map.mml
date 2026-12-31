@@ -1,3 +1,4 @@
+import std::fmt::items;
 import std::mem;
 import std::base;
 import std::meta;
@@ -478,5 +479,18 @@ impl HashMapIterMut<K, V> {
             @self -> entries[index].key,
             @mut self -> entries[index].value
         };
+    }
+}
+
+
+impl HashMap<K, V> {
+    doc {
+        summary: "Format borrowed elements in iteration order.",
+    }
+    api func<
+        K: std::fmt::display::Display,
+        V: std::fmt::display::Display
+    > format($self) -> std::base::String {
+        return std::fmt::items::render<HashMapIter<K, V>, Pair<K, V>>(self -> iter(), "{", "}");
     }
 }

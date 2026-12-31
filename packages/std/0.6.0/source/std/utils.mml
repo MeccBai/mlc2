@@ -1,3 +1,5 @@
+import std::base;
+import std::fmt::display;
 import std::mem;
 import std::meta;
 import std::builtin;
@@ -286,6 +288,38 @@ impl Option<T> {
                 report_unwrap_failure(std::builtin::source_location());
                 std::builtin::abort();
             }
+        }
+    }
+}
+
+
+func<T: std::fmt::display::Display> format_variant(prefix: str, value: $T)
+    -> std::base::String {
+    var text = std::base::String::from(prefix);
+    text.concat(value -> format());
+    text.append(")");
+    return text;
+}
+
+
+impl Option<T> {
+    api func<T: std::fmt::display::Display> format($self) -> std::base::String {
+        match value = self {
+            T => { return format_variant("Some(", value); },
+            None => { return std::base::String::from("None"); }
+        }
+    }
+}
+
+
+impl Result<T, E> {
+    api func<
+        T: std::fmt::display::Display,
+        E: std::fmt::display::Display
+    > format($self) -> std::base::String {
+        match value = self {
+            T => { return format_variant("Success(", value); },
+            Failure<E> => { return format_variant("Failure(", @value -> error); }
         }
     }
 }

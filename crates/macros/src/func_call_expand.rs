@@ -1,4 +1,4 @@
-//! Expand a function-like macro call into calls to generated helpers.
+//! Generate type-checking templates. Their checked bodies expand into the caller.
 use super::*;
 
 impl Expander<'_> {
@@ -297,12 +297,12 @@ impl Expander<'_> {
             }
         }
         self.serial += 1;
-        let helper = format!("__mlc_macro_{}", self.serial);
+        let helper = format!("{}{}", mlc_syntax::language::MACRO_BODY_PREFIX, self.serial);
         let mut substitutions = HashMap::new();
         let mut parameters = vec![];
         let mut generics = def.value.generics.clone();
         for (i, parameter) in def.value.params.iter().take(fixed).enumerate() {
-            let ident = format!("__macro_arg_{i}");
+            let ident = argument_name(i);
             substitutions.insert(parameter.name.clone(), ident.clone());
             parameters.push(TempParam {
                 attributes: Vec::new(),
@@ -315,7 +315,7 @@ impl Expander<'_> {
         }
 
         for i in fixed..args.len() {
-            let ident = format!("__macro_arg_{i}");
+            let ident = argument_name(i);
             let element = pack
                 .as_ref()
                 .unwrap()
@@ -367,7 +367,7 @@ impl Expander<'_> {
             .filter_map(|(i, p)| {
                 if self.is_str_type(p.ty.as_ref(), def.owner) {
                     constant_string(&args[i], constants)
-                        .map(|value| (format!("__macro_arg_{i}"), value))
+                        .map(|value| (argument_name(i), value))
                 } else {
                     None
                 }
@@ -432,6 +432,21 @@ impl Expander<'_> {
                 generics.clone(),
                 no_warning,
             );
+        }
+        // Even a monomorphic macro must be checked on demand in its definition
+        // module before the caller can splice its body. The key has no runtime value.
+        if generics.is_empty() {
+            generics.push(TempGenericParam {
+                name: "__mlc__macro$site".into(),
+                name_span: span,
+                constraint: None,
+                receiver_slot: None,
+                specialization: None,
+                const_type: None,
+                argument_owner: None,
+                constraint_args: vec![],
+            });
+            explicit.push(ty("bool", span));
         }
         let function = TempFunc {
             symbol: TempFuncSymbol {

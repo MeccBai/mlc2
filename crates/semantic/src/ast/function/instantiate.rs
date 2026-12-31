@@ -326,7 +326,10 @@ impl FunctionInstantiation for FuncIndex {
             }
             return index;
         }
-        if let Some(owner) = &lease {
+        // Macro consumers need the checked body. Publishing just the signature
+        // would let another worker observe a partially constructed expansion.
+        let expansion = mlc_syntax::language::is_macro_body(&name);
+        if !expansion && let Some(owner) = &lease {
             owner.publish(InstanceIndex::Function(index));
         }
         actives.insert(key.clone(), InstanceIndex::Function(index));
@@ -346,7 +349,9 @@ impl FunctionInstantiation for FuncIndex {
             .edit_symbols()
             .register_instance(key, InstanceIndex::Function(index));
         symbols.edit_symbols().store_function(index, body);
-        symbols.instance_ready(crate::ast::linear::Callable::Function(index));
+        if !expansion {
+            symbols.instance_ready(crate::ast::linear::Callable::Function(index));
+        }
         if let Some(owner) = lease {
             owner.complete(InstanceIndex::Function(index));
         }

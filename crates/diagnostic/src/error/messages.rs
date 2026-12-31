@@ -182,6 +182,8 @@ impl fmt::Display for IllegalUseError {
                 return write!(f, "for requires {requirement}: {reason}");
             }
             DuplicateDefaultBranch => "match can have only one default branch",
+            CallableArity { expected, found } => return write!(f, "Callable argument count mismatch: expected {expected}, found {found}"),
+            CallableArgument { position, expected, found } => return write!(f, "Callable argument {position} type mismatch: expected {expected}, found {found}"),
             ArgumentCountMismatch => "Argument count does not match the parameter list",
         })
     }

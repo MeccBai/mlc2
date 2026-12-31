@@ -1,3 +1,5 @@
+import std::fmt::display;
+import std::fmt::items;
 import std::mem;
 import std::base;
 import std::meta;
@@ -437,4 +439,14 @@ impl VecIterVal<T> {
 
 func<T> take_value(source: $mut T) -> T {
     return $source;
+}
+
+
+impl Vec<T> {
+    doc {
+        summary: "Format borrowed elements in iteration order.",
+    }
+    api func<T: std::fmt::display::Display> format($self) -> std::base::String {
+        return std::fmt::items::format_items<VecIter<T>, T>(self -> iter());
+    }
 }

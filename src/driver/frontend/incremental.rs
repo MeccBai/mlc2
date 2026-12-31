@@ -14,7 +14,6 @@ use std::{
 
 #[derive(Default, Serialize, Deserialize)]
 struct Module {
-    helpers: BTreeSet<String>,
     summary: artifacts::InterfaceSummary,
     input: String,
     interface: DependencyHash,
@@ -148,7 +147,7 @@ impl Session {
             })
             .collect::<Vec<_>>();
         let key = semantic_hash(&(
-            "project-macro-helpers-v5-macro-warnings",
+            "project-inline-macros-v7",
             super::super::SEMANTIC_REVISION,
             mlc_ctfe::HOST_ABI,
             artifacts::FORMAT_VERSION,
@@ -213,21 +212,17 @@ impl Session {
             .files
             .iter()
             .map(|file| {
-                // Helpers are visible to expanded calls within this compilation only.
+                // Only declarations visible outside this compilation are published.
                 let mut summary = file.summary.clone();
-                for name in &file.helpers {
-                    summary.purity.remove(name);
-                    summary.ctfe_eligibility.remove(name);
-                }
+                summary
+                    .purity
+                    .retain(|name, _| !mlc_syntax::language::is_macro_internal(name));
+                summary
+                    .ctfe_eligibility
+                    .retain(|name, _| !mlc_syntax::language::is_macro_internal(name));
                 summary
             })
             .collect()
-    }
-
-    pub fn is_helper(&self, id: usize, name: &str) -> bool {
-        self.state.files[id]
-            .helpers
-            .contains(name.rsplit("::").next().unwrap())
     }
 
     pub fn restore_summary(
@@ -319,23 +314,10 @@ impl Session {
         id: usize,
         module: &mlc_syntax::parser::out::TempModule,
     ) -> Result<(), String> {
-        self.state.files[id].helpers = module
-            .iter()
-            .filter_map(|(item, span)| match item {
-                mlc_syntax::parser::out::TempGlobalStmt::Func(f)
-                    if span.start == 0
-                        && span.end == 0
-                        && f.symbol.name.starts_with("__mlc_macro_") =>
-                {
-                    Some(f.symbol.name.clone())
-                }
-                _ => None,
-            })
-            .collect();
         if self.path.is_none() {
             return Ok(());
         }
-        // A macro in another module can inject helpers into an unchanged module.
+        // A macro in another module can inject templates into an unchanged module.
         let hash = content_hash(&artifacts::to_binary(module)?);
         let file = &mut self.state.files[id];
         self.dirty[id] |= file.expanded != hash;
@@ -501,7 +483,13 @@ mod tests {
         let (id, provider) = &before.modules[0];
         assert_eq!(provider, &after.modules[0].1);
         assert_eq!(before.summaries[*id], after.summaries[*id]);
-        assert!(after.supplement.as_ref().unwrap().contains("__mlc_macro_"));
+        assert!(
+            after
+                .supplement
+                .as_ref()
+                .is_none_or(|ir| !ir.contains("__mlc_macro_"))
+        );
+        assert!(!after.modules[1].1.contains("__mlc_macro_"));
         let cached = build(root, &[]);
         assert_eq!(after.supplement, cached.supplement);
         assert_eq!(after.summaries, cached.summaries);

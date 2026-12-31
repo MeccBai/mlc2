@@ -1,0 +1,24 @@
+import std;
+
+
+func main() {
+    val a = std::vec!(1, 2);
+    val b = std::VecDeque<i32>::new();
+    var m = std::HashMap<i32, i32>::new();
+    m.insert(1, 2);
+    val x: std::Option<i32> = 3;
+    val y: std::Result<i32, i32> = 4;
+    var l = std::LinkedList<i32>::new();
+    l.push_back(5);
+    var h = std::BinaryHeap<i32>::new();
+    h.push(6);
+    var s = std::HashSet<i32>::new();
+    s.insert(7);
+    val empty: std::Option<i32> = std::None {};
+    val err: std::Result<i32, i32> = std::Failure<i32> {8};
+    var nested = std::Vec<std::Vec<i32>>::new();
+    nested.push(std::vec!(9, 10));
+    std::println!("{} {} {} {} {} {}", l, h, s, empty, err, nested);
+    std::println!("{} {}", nested.len(), nested);
+    std::println!("{} {} {} {} {}", a, b, m, x, y);
+}

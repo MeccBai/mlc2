@@ -41,13 +41,9 @@ fn quoted(text: &str) -> String {
     }
     result
 }
-pub(super) fn has_source_body(
-    function: &Function,
-    name: &str,
-    package: &PackageSymbolTable,
-) -> bool {
+pub(super) fn has_source_body(function: &Function, package: &PackageSymbolTable) -> bool {
     match function {
-        Function::Func(_) => !name.contains("__mlc_macro_"),
+        Function::Func(_) => true,
         Function::Interface(body) => !package.get_interface(body.symbol, false).macro_generated,
     }
 }

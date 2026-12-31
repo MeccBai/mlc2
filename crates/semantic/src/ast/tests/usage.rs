@@ -233,3 +233,41 @@ fn parameter_var_warning_only_for_redundant_binding_mutability() {
     names.sort_unstable();
     assert_eq!(names, ["p", "y"]);
 }
+
+#[test]
+fn ignored_returns_warn_only_at_discarded_calls() {
+    let source = r#"
+unit Cell { pub x:i32; }
+impl Cell { pub func read($self)->i32 { return self->x; } }
+func answer()->i32 { return 42; }
+func consume(x:i32) -> i32 { return x; }
+func<T> run() { consume(answer()); }
+#[no_warning]# func quiet() { answer(); }
+func main()->i32 {
+    val cell = Cell{1};
+    cell.read();
+    answer();
+    run<i32>();
+    quiet();
+    val n = answer();
+    return consume(n);
+}
+"#;
+    let ast = super::valid(source);
+    let mut sites = ast
+        .config
+        .warning_handle()
+        .warnings
+        .iter()
+        .filter_map(|info| {
+            if let Warning::IgnoredReturnValue { ty } = &info.warning {
+                assert_eq!(ty, "i32");
+                Some(&source[info.span.start..info.span.end])
+            } else {
+                None
+            }
+        })
+        .collect::<Vec<_>>();
+    sites.sort_unstable();
+    assert_eq!(sites, ["answer()", "cell.read()", "consume(answer())"]);
+}

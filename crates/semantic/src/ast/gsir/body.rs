@@ -100,7 +100,13 @@ impl Frame<'_> {
                 Some(stmt)
             }
             Operation::Evaluate(operand) | Operation::Tail(operand) => {
-                let input = self.resolve(operand, None)?.into_input(operand.1).ok()?;
+                let input = build::evaluate(
+                    self.config,
+                    self.bound.input(operand),
+                    self.symbols,
+                    Some(self.context),
+                )
+                .ok()?;
                 Some(Statement::Evaluate(input))
             }
             Operation::Return(Some(operand)) if self.bound.returns.is_some() => {
@@ -247,7 +253,7 @@ impl mlc_gsir::Target for Frame<'_> {
 
     fn condition(&mut self, operand: &Operand) -> Option<Self::Condition> {
         let input = self.resolve(operand, None).and_then(|value| {
-            build::condition_input(self.config, value, operand.1, self.symbols, true).ok()
+            build::condition_input(self.config, value, operand.1, self.symbols).ok()
         });
         if self.config.take_poison() {
             None

@@ -213,9 +213,22 @@ impl<M: OperandModel> ResolvedOperand<M> {
                     ConstantValue::Index(Box::new(base), Box::new(index), index_span)
                 })
         };
+        // An expanded macro can project this place more than once. Retain the
+        // type needed to bind a dynamic subscript once at the call site.
+        let index_ty = index.ty;
+        let mut subscript = index.into_input(index_span)?;
+        if !matches!(
+            subscript.source,
+            OperandSource::Result {
+                value: ExprResult::Const { .. },
+                ..
+            }
+        ) {
+            subscript.target = Some(index_ty);
+        }
         let source = OperandSource::Index {
             base: Box::new(self.into_input(base_span)?.source),
-            index: Box::new(index.into_input(index_span)?),
+            index: Box::new(subscript),
             owner: projection.owner,
             element_type: projection.ty,
             through_ref: projection.through_ref,
