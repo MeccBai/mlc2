@@ -29,7 +29,11 @@ pub fn initialize(json: bool) {
 }
 pub fn parse() -> crate::cli::Cli {
     use clap::Parser;
-    initialize(std::env::args_os().any(|arg| arg == "--json"));
+    initialize(
+        std::env::args_os()
+            .take_while(|arg| arg != "--")
+            .any(|arg| arg == "--json"),
+    );
     match crate::cli::Cli::try_parse() {
         Ok(cli) => cli,
         Err(error) => {

@@ -185,6 +185,11 @@ pub(super) fn parse(
                 .filter(|span| span.start < span.end)
                 .unwrap_or(name_span);
             let ident = get_ident(&symbol.name);
+            // The entry wrapper publishes immutable arguments before global
+            // initializers run. This does not make them available to CTFE.
+            if config.builtin_module() == Some(crate::ast::builtins::BuiltinModule::Env) {
+                symbols.edit_symbols().set_purity(symbol.name.clone(), true);
+            }
             let index = if symbol.has_generics() {
                 let template = body.as_ref().map(|scope| {
                     if let Some((params, _)) = &symbol.const_signature {

@@ -226,6 +226,14 @@ pub(crate) fn tokenize_stream(
                 };
                 TokenPack::Data { kind: token, text }
             }
+            Token::Environment
+                if matches!(
+                    tokens.last(),
+                    Some((TokenPack::Operator(Token::ColonColon), _))
+                ) =>
+            {
+                TokenPack::Ident("env".into())
+            }
             Token::Ident => TokenPack::Ident(source[range.clone()].to_owned()),
             token if token.is_operator() => TokenPack::Operator(token),
             token if token.is_data() => TokenPack::Data {

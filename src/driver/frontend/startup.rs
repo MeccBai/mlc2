@@ -48,11 +48,18 @@ pub(super) fn finish_supplement(
     entry: Option<(String, LlvmType)>,
     initializers: &[String],
     has_instances: bool,
+    env_target: Option<&str>,
 ) -> Result<(Option<String>, Option<LlvmType>), String> {
     let mut extra = has_instances;
     let mut entry_return = None;
     if kind == TargetKind::Bin {
         let (name, result) = entry.ok_or("Executable entry file must define main")?;
+        if env_target.is_some() && name == "main" {
+            return Err(
+                "std::env requires an MML main so the runtime can initialize process arguments"
+                    .into(),
+            );
+        }
         entry_return = Some(if name == "main" {
             result.clone()
         } else {
@@ -65,10 +72,28 @@ pub(super) fn finish_supplement(
                     IrValue::Global(init.clone())
                 ));
             }
+            let parameters = if let Some(target) = env_target {
+                ir.push_str(include_str!("args.ll"));
+                if target.contains("windows") {
+                    ir.push_str(include_str!("args_windows.ll"));
+                }
+                "i32 %argc, ptr %argv"
+            } else {
+                ""
+            };
             ir.push_str(&format!(
-                "declare {result} {}()\ndefine i32 @main() {{\nentry:\n",
+                "declare {result} {}()\ndefine i32 @main({parameters}) {{\nentry:\n",
                 IrValue::Global(name.clone())
             ));
+            if let Some(target) = env_target {
+                if target.contains("windows") {
+                    ir.push_str("  call void @__mlc_windows_args()\n");
+                } else {
+                    ir.push_str(
+                        "  store i32 %argc, ptr @__mlc_argc\n  store ptr %argv, ptr @__mlc_argv\n",
+                    );
+                }
+            }
             for init in initializers {
                 ir.push_str(&format!(
                     "  call void {}()\n",

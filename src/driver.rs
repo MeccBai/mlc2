@@ -183,7 +183,9 @@ fn run_inner(cli: Cli, progress: &Progress) -> Result<i32, Report> {
             )?;
             Ok(0)
         }
-        Commands::Run { target } => run_target(&cli, &root, target.as_deref(), progress),
+        Commands::Run { target, args } => {
+            run_target(&cli, &root, target.as_deref(), args, progress)
+        }
     }
 }
 
@@ -206,6 +208,7 @@ fn run_target(
     cli: &Cli,
     root: &Path,
     requested: Option<&str>,
+    args: &[std::ffi::OsString],
     progress: &Progress,
 ) -> Result<i32, Report> {
     let (entry, name, kind) = match targets::source(root, requested) {
@@ -234,6 +237,7 @@ fn run_target(
     )?
     .ok_or("Build did not produce an executable")?;
     let mut command = std::process::Command::new(&artifact);
+    command.args(args);
     let run_error = |error| format!("Cannot run {}: {error}", artifact.display());
     let status = if crate::output::enabled() {
         let output = command.output().map_err(run_error)?;

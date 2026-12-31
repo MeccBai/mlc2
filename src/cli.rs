@@ -125,7 +125,12 @@ pub enum Commands {
     /// Check the same targets as build without generating target code or linking.
     Check { target: Option<String> },
     /// Build and run a source file, a named bin, or the project's only bin.
-    Run { target: Option<String> },
+    Run {
+        target: Option<String>,
+        /// Program arguments following --.
+        #[arg(last = true)]
+        args: Vec<std::ffi::OsString>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]

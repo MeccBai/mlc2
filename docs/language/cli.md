@@ -114,6 +114,8 @@ mlc build main     # 构建项目中名为 main 的 target
 mlc check          # 检查项目全部 target
 mlc check main     # 检查指定 target
 mlc check main.mml # 检查单文件入口及其依赖
+mlc run main.mml -- "hello world" --verbose  # 将 -- 后的参数原样传入程序
+mlc run -- 10 30   # 项目只有一个 bin 时可省略目标名
 mlc run main.mml    # 构建源码入口并运行
 mlc run main       # 构建项目 target 并运行
 mlc run            # 项目恰好只有一个 bin 时自动选择

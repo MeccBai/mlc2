@@ -24,6 +24,30 @@ func main() -> i32 {
 
 四种构建模式见 [CLI 文档](cli.md)。
 
+### 进程参数与环境
+
+`mlc run main.mml -- "hello world" --verbose` 将分隔符后的两个实参传给程序。入口签名仍为 `func main() -> i32`。
+
+```mml standalone
+import std;
+import std::env;
+
+func main() -> i32 {
+    var i: u64 = 0;
+    while i < std::env::argc() {
+        std::println!("{}", std::env::arg(i));
+        i += 1;
+    }
+    return 0;
+}
+```
+
+- `argc() -> u64` 包含程序自身，`arg(0)` 为启动时的程序名。
+- `arg(index: u64) -> str` 借用进程参数，越界终止程序。Windows 启动时将宽字符参数转为 UTF-8。
+- `args() -> Vec<String>` 按顺序复制全部参数。
+- `get(name: str) -> Option<String>` 返回环境变量的副本，缺失时返回 `None`，空值仍为字符串。
+- `current_dir()` 和 `current_exe()` 分别返回当前工作目录和可执行文件路径，类型均为 `String`，系统查询失败时终止程序。
+
 ## 2. 词法与标点
 
 标识符匹配 `[a-zA-Z_][a-zA-Z0-9_]*`，区分大小写。

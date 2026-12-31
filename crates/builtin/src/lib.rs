@@ -26,6 +26,7 @@ pub fn module_builtin(module: &str, name: &str) -> Option<Builtin> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuiltinModule {
     Atomic,
+    Env,
     Builtin,
     Ctfe,
     Meta,
@@ -38,6 +39,7 @@ pub const UNSAFE_MARKER: [&str; 3] = ["std", "meta", "Unsafe"];
 impl BuiltinModule {
     const MODULES: &[(Self, &str)] = &[
         (Self::Builtin, "std::builtin"),
+        (Self::Env, "std::env::intrinsics"),
         (Self::Atomic, "std::atomic::intrinsics"),
         (Self::Bit, "std::bit"),
         (Self::Mem, "std::mem"),
@@ -61,6 +63,16 @@ impl BuiltinModule {
     }
 
     pub fn documentation(self, name: &str) -> Option<String> {
+        if self == Self::Env {
+            return Some(
+                match name {
+                    "argc" => "Count process arguments, including the executable at index zero.",
+                    "arg" => "Borrow a process argument. The index must be less than argc().",
+                    _ => return None,
+                }
+                .into(),
+            );
+        }
         if self == Self::Builtin {
             return Some(match name {
                 "abort" => "Terminate the program immediately.",
@@ -132,6 +144,44 @@ impl BuiltinModule {
                 span,
             )
         };
+        // Process entry supplies the definitions using the ordinary MML ABI.
+        if self == Self::Env {
+            return ["argc", "arg"]
+                .into_iter()
+                .map(|name| {
+                    let indexed = name == "arg";
+                    (
+                        TempGlobalStmt::Func(TempFunc {
+                            symbol: TempFuncSymbol {
+                                writes: vec![],
+                                primary: false,
+                                constant: false,
+                                visibility: TempVisibility::Export,
+                                name: name.into(),
+                                name_span: span,
+                                generics: vec![],
+                                attributes: vec![],
+                                params: if indexed {
+                                    vec![TempParam {
+                                        attributes: vec![],
+                                        environment: false,
+                                        binding: out::ParamBinding::Val,
+                                        name: "index".into(),
+                                        name_span: span,
+                                        ty: Some(ty("u64")),
+                                    }]
+                                } else {
+                                    vec![]
+                                },
+                                return_type: Some(ty(if indexed { "str" } else { "u64" })),
+                            },
+                            body: None,
+                        }),
+                        span,
+                    )
+                })
+                .collect();
+        }
         let mut declarations = Vec::new();
         let enumeration: Option<(&str, &[&str])> = match self {
             Self::Atomic => Some((

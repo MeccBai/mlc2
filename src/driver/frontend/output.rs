@@ -195,8 +195,22 @@ impl OutputPlan<'_> {
         };
         timing.mark("module_ir");
 
-        let (supplement, entry_return) =
-            startup::finish_supplement(ir, kind, entry.clone(), &initializers, has_instances)?;
+        let (supplement, entry_return) = startup::finish_supplement(
+            ir,
+            kind,
+            entry.clone(),
+            &initializers,
+            has_instances,
+            plan.targets
+                .iter()
+                .any(|t| {
+                    matches!(
+                        t.input,
+                        TargetInput::Builtin(mlc_semantic::ast::builtins::BuiltinModule::Env)
+                    )
+                })
+                .then_some(triplet),
+        )?;
         timing.mark("instance_ir");
         let generated = Generated {
             ir_ready: mlc_builder::timing::Timer::new("build"),
