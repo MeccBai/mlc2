@@ -830,12 +830,19 @@ pub(super) fn resolve_constants(
         exported,
         span,
         |config, symbols| {
-            declared
-                .iter()
-                .map(|param| {
-                    crate::ast::types::resolve_type(config, param.ty.clone(), symbols, Some(&types))
-                })
-                .collect::<Option<Vec<_>>>()
+            config.with_definition_spans(|config| {
+                declared
+                    .iter()
+                    .map(|param| {
+                        crate::ast::types::resolve_type(
+                            config,
+                            param.ty.clone(),
+                            symbols,
+                            Some(&types),
+                        )
+                    })
+                    .collect::<Option<Vec<_>>>()
+            })
         },
     )
     .flatten()

@@ -84,7 +84,11 @@ impl<M: Model<GenericIndex: Hash>, C: GenericContext<M> + ?Sized> Inference<'_, 
             // call checker validates the tail against them after specialization.
             bindings
                 .entry(id)
-                .or_insert_with(|| self.context.intern_pack(tail));
+                .or_insert_with(|| {
+                    // Infer each value parameter like a standalone generic argument.
+                    let types = tail.into_iter().map(|ty| self.context.mutable_type(ty)).collect();
+                    self.context.intern_pack(types)
+                });
         }
         for (key, ty) in hints {
             bindings.entry(key).or_insert(ty);

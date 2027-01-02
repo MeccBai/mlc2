@@ -487,8 +487,9 @@ impl UnitInternals for UnitType {
             self.const_members
                 .iter()
                 .map(|member| {
-                    let member_type =
-                        resolve_type(config, member.ty.clone(), symbols, Some(&types))?;
+                    let member_type = config.with_definition_spans(|config| {
+                        resolve_type(config, member.ty.clone(), symbols, Some(&types))
+                    })?;
                     Some(UnitMember {
                         name: member.name.clone(),
                         member_type,

@@ -1271,10 +1271,10 @@ fn hover_generic_anonymous_parameter() {
     let path = root.path().join("main.mml");
     let text = r#"import std;
 func main() -> i32 {
-    val inner = std::lambda((base:i32,x:i32)->i32{return base+x;},std::tuple!(10));
+    val inner = std::lambda((base:i32,x:i32)->i32{return base+x;},10);
     val outer = std::lambda(
         func<F: std::Callable<i32, i32>>(f: F, x: i32) -> i32 {return f(x)*2;},
-        std::tuple!(inner)
+        inner
     );
     return outer(5);
 }"#;

@@ -46,7 +46,7 @@ import std;
 func main() -> i32 {
     val plus_two = std::lambda(
         (a: i32, b: i32) -> i32 { return a + b; },
-        std::tuple!(2)
+        2
     );
     std::println!("2 + 40 = {}", plus_two(40));
     return 0;

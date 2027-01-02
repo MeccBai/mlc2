@@ -217,7 +217,7 @@ import std;
 import std::pipe;
 using _ = {std::pipe::map, std::pipe::filter, std::pipe::first}
 func main()->i32 {
-    val f=std::lambda((n:u64,x:u64)->u64{return x*n;},std::tuple!(cast<u64>(2)));
+    val f=std::lambda((n:u64,x:u64)->u64{return x*n;},cast<u64>(2));
     val result=std::range(1,20) | map(f) | filter((x:$u64)->bool{return $x>6;}) | first(3) | std::Vec::from_iter;
     if result.len()!=3 {return 1;}
     return cast<i32>($result.at(2))-12;

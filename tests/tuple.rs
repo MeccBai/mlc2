@@ -173,7 +173,7 @@ func main() -> i32 {
             }
             return 2;
         },
-        std::tuple!(tok)
+        tok
     );
     return tl(true) - 1;
 }"#;
@@ -207,13 +207,13 @@ import std::meta;
 func main() -> i32 {
     val inner = std::lambda(
         (base:i32, x:i32) -> i32 {return base+x;},
-        std::tuple!(10)
+        10
     );
     val outer = std::lambda(
         (f:std::Lambda<func(i32,i32)->i32, std::meta::Tuple<i32>>, x:i32) -> i32 {
             return f(x)*2;
         },
-        std::tuple!(inner)
+        inner
     );
     return outer(5) - 30;
 }"#,
@@ -228,7 +228,7 @@ resource Token:i32 {null=-1;deconstruct=close(self);}
 func close(n:i32){}
 func main()->i32{
     val t:res<Token> = 7;
-    val f=std::lambda((x:res<Token>,flag:bool)->i32{return 1;},std::tuple!(t));
+    val f=std::lambda((x:res<Token>,flag:bool)->i32{return 1;},t);
     return f(true) + f(false);
 }"#;
     let root = tempfile::tempdir().unwrap();
@@ -267,4 +267,50 @@ func main()->i32{
         notes[1]["file"].as_str().unwrap().ends_with("utils.mml"),
         "{doc}"
     );
+}
+
+#[test]
+fn lambda_signature_errors_keep_the_callers_source() {
+    for (args, message) in [
+        ("3,5", "Callable argument count mismatch"),
+        ("true", "Callable argument 2 type mismatch"),
+    ] {
+        let source = format!(
+            r#"import std;
+func main()->i32 {{
+    val x=std::lambda((a:i32,b:i32)->i32{{return a+b;}},10);
+    return x({args});
+}}"#
+        );
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("main.mml"), &source).unwrap();
+        fs::write(root.path().join("config.toml"), "").unwrap();
+        let out = support::run_with_library(
+            Command::new(env!("CARGO_BIN_EXE_mlc"))
+                .current_dir(root.path())
+                .args(["check", "main.mml", "--config", "config.toml", "--json"]),
+        );
+        let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let error = &report["diagnostics"][0];
+        assert!(
+            error["message"].as_str().unwrap().contains(message),
+            "{report}"
+        );
+        assert!(
+            error["file"].as_str().unwrap().ends_with("main.mml"),
+            "{report}"
+        );
+        let span = &error["span"];
+        assert_eq!(
+            &source
+                [span["start"].as_u64().unwrap() as usize..span["end"].as_u64().unwrap() as usize],
+            format!("x({args})")
+        );
+        assert!(
+            error["relatedInformation"]
+                .as_array()
+                .is_none_or(Vec::is_empty),
+            "{report}"
+        );
+    }
 }

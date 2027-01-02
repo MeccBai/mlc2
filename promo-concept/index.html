@@ -699,7 +699,7 @@
                 [
                     "Lambda · Explicit captures",
                     "The tuple supplies the first argument. The caller supplies the discount.",
-                    'import std;\n\nfunc main() -> i32 {\n    val price = 200;\n    val after = std::lambda(\n        (base: i32, saving: i32) -> i32 {\n            return base - saving;\n        },\n        std::tuple!(price)\n    );\n    std::println!("{}", after(25));\n    return 0;\n}',
+                    'import std;\n\nfunc main() -> i32 {\n    val price = 200;\n    val after = std::lambda(\n        (base: i32, saving: i32) -> i32 {\n            return base - saving;\n        },\n        price\n    );\n    std::println!("{}", after(25));\n    return 0;\n}',
                     "175",
                 ],
             ],

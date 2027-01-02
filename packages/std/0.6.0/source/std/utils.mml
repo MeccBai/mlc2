@@ -28,9 +28,9 @@ export unit<F, C> Lambda {
     cap: C;
 }
 
-export func<F, T: std::meta::Types> lambda(f: 'F, cap: 'std::meta::Tuple<T>)
-    -> 'Lambda<F, std::meta::Tuple<T>> {
-    return Lambda::new(f, cap);
+export func<F, T: std::meta::Types> lambda(f: F, args: T)
+    -> Lambda<F, std::meta::Tuple<T>> {
+    return Lambda::new(f, std::meta::Tuple<T>{args});
 }
 
 
@@ -64,9 +64,9 @@ export unit<F, C> LambdaMut {
     cap: C;
 }
 
-export func<F, T: std::meta::Types> lambda_mut(f: 'F, cap: 'std::meta::Tuple<T>)
-    -> 'LambdaMut<F, std::meta::Tuple<T>> {
-    return LambdaMut::new(f, cap);
+export func<F, T: std::meta::Types> lambda_mut(f: F, args: T)
+    -> LambdaMut<F, std::meta::Tuple<T>> {
+    return LambdaMut::new(f, std::meta::Tuple<T>{args});
 }
 
 
@@ -100,9 +100,9 @@ export unit<F, C> LambdaOnce {
     cap: C;
 }
 
-export func<F, T: std::meta::Types> lambda_once(f: 'F, cap: 'std::meta::Tuple<T>)
-    -> 'LambdaOnce<F, std::meta::Tuple<T>> {
-    return LambdaOnce::new(f, cap);
+export func<F, T: std::meta::Types> lambda_once(f: F, args: T)
+    -> LambdaOnce<F, std::meta::Tuple<T>> {
+    return LambdaOnce::new(f, std::meta::Tuple<T>{args});
 }
 
 

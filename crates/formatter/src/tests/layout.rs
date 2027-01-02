@@ -268,11 +268,11 @@ fn operator_constraint_tags_stay_tight() {
 fn anonymous_functions_keep_their_blocks_inside_calls() {
     let output = stable(
         r#"func main(){
-val inner=std::lambda((base:i32,x:i32)->i32{return base+x;},std::tuple!(10));
+val inner=std::lambda((base:i32,x:i32)->i32{return base+x;},10);
 val outer=std::lambda(
 
 
-func<F:std::Callable<i32,i32>>(f:F,x:i32)->i32{return f(x)*2;},std::tuple!(inner));
+func<F:std::Callable<i32,i32>>(f:F,x:i32)->i32{return f(x)*2;},inner);
 }
 func after(){}"#,
     );
@@ -282,12 +282,12 @@ func after(){}"#,
     );
     assert!(
         output.contains(
-            "-> i32 {\n            return f(x) * 2;\n        },\n        std::tuple!(inner)"
+            "-> i32 {\n            return f(x) * 2;\n        },\n        inner"
         ),
         "{output}"
     );
     assert!(
-        output.contains("-> i32 {\n            return base + x;"),
+        output.contains("-> i32 {\n        return base + x;"),
         "{output}"
     );
     assert!(output.contains("}\n\n\nfunc after"), "{output}");

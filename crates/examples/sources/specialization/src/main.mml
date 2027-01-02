@@ -22,7 +22,7 @@ func main() -> i32 {
         (base: i32, saving: i32) -> i32 {
             return base - saving;
         },
-        std::tuple!(price)
+        price
     );
     val fixed_price = after(coupon.saving());
     val sale_price = after(sale.saving(price, 100));

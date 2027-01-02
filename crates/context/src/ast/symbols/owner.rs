@@ -64,12 +64,14 @@ pub fn in_owner<R>(
         );
         return None;
     };
+    let site = config.request_site(span);
+    definition.set_request_site(site.clone());
     let result = work(&mut definition, symbols);
     symbols.restore_scope(previous);
     // The template spans refer to another source. Report at the instantiation
     // site rather than handing a foreign span to the caller's diagnostic printer.
     if let Some((error, trace)) = definition.error_handle().first_trace() {
-        config.submit_instance_error(error, span, trace);
+        config.submit_instance_error(error, site, trace);
         None
     } else {
         Some(result)

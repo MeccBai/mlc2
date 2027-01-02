@@ -268,8 +268,9 @@ impl FunctionInstantiation for FuncIndex {
                 .iter()
                 .map(|(name, id)| (name.clone(), params[id]))
                 .collect();
-            (symbol.params, symbol.ret_type) =
-                super::bindings::signature(config, raw_params, raw_return, &types, symbols);
+            (symbol.params, symbol.ret_type) = config.with_definition_spans(|config| {
+                super::bindings::signature(config, raw_params, raw_return, &types, symbols)
+            });
             if symbol.exported {
                 crate::ast::types::visibility::check_exported_types(
                     config,
@@ -338,7 +339,9 @@ impl FunctionInstantiation for FuncIndex {
             .attributes
             .contains(&crate::ast::attribute::FuncAttribute::NoWarning);
         let body = config.with_warning_scope(suppressed, |config| {
-            body::instantiate_function(config, index, self, params, symbols, actives, span)
+            config.with_definition_spans(|config| {
+                body::instantiate_function(config, index, self, params, symbols, actives, span)
+            })
         });
         actives.remove(&key);
         if config.is_poisoned() {
@@ -506,7 +509,9 @@ impl InterfaceInstantiation for InterfaceIndex {
             .attributes
             .contains(&crate::ast::attribute::FuncAttribute::NoWarning);
         let body = config.with_warning_scope(suppressed, |config| {
-            body::instantiate_interface(config, index, self, params, symbols, actives, span)
+            config.with_definition_spans(|config| {
+                body::instantiate_interface(config, index, self, params, symbols, actives, span)
+            })
         });
         actives.remove(&key);
         if config.is_poisoned() {

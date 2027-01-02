@@ -510,7 +510,7 @@ func consume(x:res $mut i32)->i32{return $x;}
 func main()->i32{
     val owner:res=std::mem::alloc<i32>(1);
     $owner=42;
-    val take=std::lambda_once(function_get(consume),std::tuple!(owner));
+    val take=std::lambda_once(function_get(consume),owner);
     return take()-42;
 }"#;
     check(source, None);
@@ -534,7 +534,7 @@ func main()->i32{
     };
     val linear=std::lambda(
         (a:i32,b:i32,x:i32)->i32{return a*x+b;},
-        std::tuple!(2,3)
+        2,3
     );
     if twice(4)!=8 {return 1;}
     if nested(3)!=9 {return 2;}
@@ -622,14 +622,14 @@ fn nested_callable_bindings() {
         r#"import std;
 import std::meta;
 func main()->i32{
-    val inner=std::lambda((a:i32,b:i32,c:i32)->i32{return a+b+c;},std::tuple!(10));
-    val middle=std::lambda(inner,std::tuple!(12));
-    val outer=std::lambda(middle,std::tuple!(20));
+    val inner=std::lambda((a:i32,b:i32,c:i32)->i32{return a+b+c;},10);
+    val middle=std::lambda(inner,12);
+    val outer=std::lambda(middle,20);
     if outer()!=42{return 1;}
-    val add=std::lambda((a:i32,b:i32)->i32{return a+b;},std::tuple!(10));
+    val add=std::lambda((a:i32,b:i32)->i32{return a+b;},10);
     val apply=std::lambda(
         (f:std::Lambda<func(i32,i32)->i32,std::meta::Tuple<i32>>,x:i32)->i32{return f(x);},
-        std::tuple!(add)
+        add
     );
     return apply(32)-42;
 }"#,
@@ -649,7 +649,7 @@ impl Answer {
 "#;
     check(
         &format!(
-            "{source}func main()->i32{{val f=std::lambda(Answer{{}},std::tuple!(1));return f(true)-42;}}"
+            "{source}func main()->i32{{val f=std::lambda(Answer{{}},1);return f(true)-42;}}"
         ),
         None,
     );
@@ -673,12 +673,14 @@ impl Offset {
 func bump(x:$mut i32){$x+=1;}
 func add(a:i32,b:i32)->i32{return a+b;}
 func main()->i32{
-    val x=std::lambda(function_get(add),std::tuple!(40));
-    val y=std::lambda(function_get(add),std::tuple!(21,21));
-    val z=std::lambda(Offset{40},std::tuple!());
-    val inc=std::lambda(function_get(bump),std::tuple!());
+    val x=std::lambda(function_get(add),40);
+    val y=std::lambda(function_get(add),21,21);
+    val z=std::lambda(Offset{40});
+    val inc=std::lambda(function_get(bump));
     var n=1;
     inc(@mut n);
+    val read=std::lambda((v:$i32,flag:bool)->i32{if flag{return $v;}return 0;},@n,true);
+    if read()!=2{return 2;}
     if z(n)!=42{return 1;}
     return x(n)-y();
 }"#,
@@ -701,18 +703,18 @@ impl Finish {
     api func finish(self,x:i32)->i32{return self.n+x;}
 }
 func main()->i32{
-    val add=std::lambda((x:i32,y:i32)->i32{return x+y;},std::tuple!(10));
+    val add=std::lambda((x:i32,y:i32)->i32{return x+y;},10);
     if add(2)!=12{return 1;}
-    var a=std::lambda_mut(add,std::tuple!(2));
+    var a=std::lambda_mut(add,2);
     if a()!=12{return 2;}
-    var c=std::lambda_mut(Counter{5},std::tuple!(2));
+    var c=std::lambda_mut(Counter{5},2);
     if c()!=7{return 3;}
     if c()!=9{return 4;}
-    val last=std::lambda_once(c,std::tuple!());
+    val last=std::lambda_once(c);
     if last()!=11{return 5;}
-    val finish=std::lambda_once(Finish{40},std::tuple!(2));
+    val finish=std::lambda_once(Finish{40},2);
     if finish()!=42{return 6;}
-    val once=std::lambda_once((n:i32)->i32{return n;},std::tuple!(42));
+    val once=std::lambda_once((n:i32)->i32{return n;},42);
     return once()-42;
 }"#,
         None,
@@ -728,14 +730,14 @@ func main()->i32 {
     val id = func<T>(x:T)->T {return x;};
     if !id(true) {return 1;}
     if id(42)!=42 {return 2;}
-    val inner = std::lambda((base:i32,x:i32)->i32{return base+x;}, std::tuple!(10));
+    val inner = std::lambda((base:i32,x:i32)->i32{return base+x;}, 10);
     val outer = std::lambda(
         func<F:std::Callable<i32,i32>>(f:F,x:i32)->i32{return f(x)*2;},
-        std::tuple!(inner)
+        inner
     );
-    val shared = std::lambda(id, std::tuple!());
-    var exclusive = std::lambda_mut(id, std::tuple!());
-    val once = std::lambda_once(id, std::tuple!(42));
+    val shared = std::lambda(id);
+    var exclusive = std::lambda_mut(id);
+    val once = std::lambda_once(id, 42);
     if !shared(true) || shared(42)!=42 || exclusive(42)!=42 || once()!=42 {return 3;}
     return outer(5)-30;
 }"#,
@@ -778,7 +780,7 @@ func main()->i32{val t:res<Token> = 7;duplicate(42);return 0;}"#;
 fn lambda_checks_arguments_when_called() {
     let source = r#"import std;
 func main()->i32 {
-    val f=std::lambda((n:i32)->i32{return n;},std::tuple!(true));
+    val f=std::lambda((n:i32)->i32{return n;},true);
     return 0;
 }"#;
     check(source, None);
@@ -867,4 +869,18 @@ func main() {
         Some("Callable argument 1 type mismatch: expected $u32, found $u64"),
     );
     check(&typed.replace("$u32", "$u64"), None);
+}
+
+#[test]
+fn lambda_keeps_captured_reference_live() {
+    check(
+        r#"import std;
+func main()->i32 {
+    var n=1;
+    val read=std::lambda((v:$i32)->i32{return $v;},@n);
+    n=2;
+    return read();
+}"#,
+        Some("live borrow"),
+    );
 }

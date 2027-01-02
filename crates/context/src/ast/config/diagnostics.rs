@@ -1,8 +1,16 @@
 use super::{
-    Config, Span,
+    Config, FileId, Span,
     error::{self, ErrorHandle},
     warning::{self, WarningHandle},
 };
+
+/// A semantic request keeps its source even when lookup switches to another module.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Site {
+    file: FileId,
+    path: String,
+    span: Span,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct DiagnosticContext {
@@ -13,7 +21,8 @@ pub(super) struct DiagnosticContext {
     suppress_warnings: bool,
     diagnostic_file: Option<String>,
     macro_site: Option<(String, Span)>,
-    instance_sites: Vec<Span>,
+    request: Option<Site>,
+    instance_sites: Vec<Site>,
 }
 
 impl DiagnosticContext {
@@ -26,6 +35,7 @@ impl DiagnosticContext {
             suppress_warnings: false,
             diagnostic_file: None,
             macro_site: None,
+            request: None,
             instance_sites: Vec::new(),
         }
     }
@@ -38,6 +48,7 @@ impl DiagnosticContext {
             suppress_warnings: self.suppress_warnings,
             diagnostic_file: self.diagnostic_file.clone(),
             macro_site: self.macro_site.clone(),
+            request: self.request.clone(),
             instance_sites: self.instance_sites.clone(),
         }
     }
@@ -46,28 +57,35 @@ impl DiagnosticContext {
         self.errors.merge(other.errors);
         self.warnings.warnings.extend(other.warnings.warnings);
     }
-    fn error(&mut self, error: error::CompileError, span: Span, mut trace: Vec<(String, Span)>) {
+    fn site(&self, file: FileId, span: Span) -> Site {
+        if let Some(request) = &self.request {
+            return request.clone();
+        }
+        let (path, span) = self.macro_site.clone().unwrap_or_else(|| {
+            (
+                self.diagnostic_file
+                    .clone()
+                    .unwrap_or_else(|| self.errors.file.clone()),
+                span,
+            )
+        });
+        Site { file, path, span }
+    }
+
+    fn error(&mut self, error: error::CompileError, site: Site, trace: Vec<(String, Span)>) {
         if self.poisoned {
             return;
         }
-        let (file, span) = match &self.macro_site {
-            Some((file, call)) => (Some(file.clone()), *call),
-            None => (self.diagnostic_file.clone(), span),
-        };
-        if let Some((&root, rest)) = self.instance_sites.split_first() {
-            let mut sites = rest
-                .iter()
-                .copied()
-                .map(|s| (self.errors.file.clone(), s))
-                .collect::<Vec<_>>();
-            sites.push((file.unwrap_or_else(|| self.errors.file.clone()), span));
-            sites.append(&mut trace);
-            sites.dedup();
-            sites.retain(|(path, s)| *path != self.errors.file || *s != root);
-            self.errors.submit_traced(error, root, None, sites);
-        } else {
-            self.errors.submit_traced(error, span, file, trace);
-        }
+        let mut sites = self.instance_sites.iter().chain(std::iter::once(&site));
+        let root = sites.next().unwrap();
+        let mut related: Vec<_> = sites
+            .map(|s| (s.path.clone(), s.span))
+            .chain(trace)
+            .filter(|(path, span)| path != &root.path || *span != root.span)
+            .collect();
+        related.dedup();
+        let file = (root.path != self.errors.file).then(|| root.path.clone());
+        self.errors.submit_traced(error, root.span, file, related);
         self.poisoned = true;
     }
 }
@@ -95,18 +113,33 @@ impl Config {
         self.diagnostics.suppress_pointer_warning = value;
     }
     pub fn submit_error(&mut self, error: error::CompileError, span: Span) {
-        self.diagnostics.error(error, span, Vec::new());
+        let site = self.request_site(span);
+        self.diagnostics.error(error, site, Vec::new());
     }
     pub(crate) fn submit_instance_error(
         &mut self,
         error: error::CompileError,
-        span: Span,
+        site: Site,
         trace: Vec<(String, Span)>,
     ) {
-        self.diagnostics.error(error, span, trace);
+        self.diagnostics.error(error, site, trace);
+    }
+    pub(crate) fn request_site(&self, span: Span) -> Site {
+        self.diagnostics.site(self.file_id(), span)
+    }
+    pub(crate) fn set_request_site(&mut self, site: Site) {
+        self.diagnostics.request = Some(site);
+    }
+    /// Parsed template nodes have spans local to this definition.
+    pub fn with_definition_spans<T>(&mut self, work: impl FnOnce(&mut Self) -> T) -> T {
+        let request = self.diagnostics.request.take();
+        let result = work(self);
+        self.diagnostics.request = request;
+        result
     }
     pub fn with_instance_site<T>(&mut self, span: Span, work: impl FnOnce(&mut Self) -> T) -> T {
-        self.diagnostics.instance_sites.push(span);
+        let site = self.request_site(span);
+        self.diagnostics.instance_sites.push(site);
         let result = work(self);
         self.diagnostics.instance_sites.pop();
         result

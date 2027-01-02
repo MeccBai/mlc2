@@ -280,7 +280,7 @@ func main() -> i32 {
 
 ### 手动绑定参数
 
-`std::lambda(f, tuple)` 将回调和前置参数保存在 `std::Lambda` 中。每次调用先传入 Tuple 的字段，再传入现场实参。绑定字段遵循普通移动和借用规则。
+`std::lambda(f, args...)` 将回调和前置参数保存在 `std::Lambda` 中。三个构造函数都将零个或多个绑定实参自动打包为 Tuple。显式传入的 Tuple 算作一个参数。每次调用先传入 Tuple 的字段，再传入现场实参。绑定字段遵循普通移动和借用规则。
 
 | 构造函数 | 返回类型 | 回调约束 | 调用方式 |
 |---|---|---|---|
@@ -301,13 +301,13 @@ func main() -> i32 {
     val identity = func<T>(x: T) -> T { return x; };
     val inner = std::lambda(
         (base: i32, x: i32) -> i32 { return base + x; },
-        std::tuple!(10)
+        10
     );
     val outer = std::lambda(
         func<F: std::Callable<i32, i32>>(f: F, x: i32) -> i32 {
             return f(x) * 2;
         },
-        std::tuple!(inner)
+        inner
     );
     if !identity(true) { return 1; }
     return identity(outer(5)) - 30;
@@ -316,7 +316,7 @@ func main() -> i32 {
 
 同一个 `identity` 在两处调用分别推断为 `bool` 和 `i32`。构造三种 Lambda 时只保存回调和前置参数。调用时，`C::Types` 取得捕获 Tuple 的字段类型，`args.types` 取得现场实参类型，`return_of<F, C::Types, args.types>` 按这个顺序推断结果。函数体中对 `f` 的调用由显式 `Callable` 约束保证。
 
-嵌套时，直接把内层对象放进外层的 Tuple。`Lambda<F,C>` 中的 `F` 是绑定前的完整函数类型，`C` 是保存绑定值的 Tuple 类型。`function_get` 要求函数符号，不能把带有捕获值的对象转换为裸函数指针。
+嵌套时，直接把内层对象作为外层构造函数的绑定实参。`Lambda<F,C>` 中的 `F` 是绑定前的完整函数类型，`C` 是保存绑定值的 Tuple 类型。`function_get` 要求函数符号，不能把带有捕获值的对象转换为裸函数指针。
 
 ```mml standalone
 import std;
@@ -324,13 +324,13 @@ import std::meta;
 func main() -> i32 {
     val inner = std::lambda(
         (base:i32, x:i32) -> i32 {return base+x;},
-        std::tuple!(10)
+        10
     );
     val outer = std::lambda(
         (f:std::Lambda<func(i32,i32)->i32, std::meta::Tuple<i32>>, x:i32) -> i32 {
             return f(x)*2;
         },
-        std::tuple!(inner)
+        inner
     );
     std::println!("{}",outer(5));
     return 0;
@@ -347,7 +347,7 @@ import std;
 func main() -> i32 {
     val plus_two = std::lambda(
         (a: i32, b: i32) -> i32 { return a + b; },
-        std::tuple!(2)
+        2
     );
     return plus_two(40) - 42;
 }
