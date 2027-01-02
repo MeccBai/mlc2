@@ -151,7 +151,10 @@ fn unchanged_build_reuses_all_artifacts() {
 #[test]
 fn documentation_is_published_recovered_and_removed_independently() {
     let project = Project::new();
-    let source = "doc {summary: \"One\",param @1: \"Input\",returns: \"Result\"} export func f(x:i32)->i32{return x;}";
+    let source = r#"doc {
+        summary: "One", param @1: "Input", returns: "Result",
+        since: "1", deprecated: "old", replacement: "g", unstable: "preview", safety: "guard"
+    } export func f(x:i32)->i32{return x;}"#;
     project.write("main.mml", source);
     let calls = count();
     let initial = project.build(calls.clone());
@@ -161,6 +164,10 @@ fn documentation_is_published_recovered_and_removed_independently() {
     assert_eq!(docs["declarations"][0]["name"], "f");
     assert_eq!(docs["declarations"][0]["entries"][1]["index"], 1);
     assert_eq!(docs["declarations"][0]["entries"][1]["text"], "Input");
+    let entries = docs["declarations"][0]["entries"].as_array().unwrap();
+    for key in ["since", "deprecated", "replacement", "unstable", "safety"] {
+        assert!(entries.iter().any(|entry| entry["key"] == key));
+    }
     fs::remove_file(&path).unwrap();
     assert_eq!(built(&project.build(calls.clone())), 0);
     assert!(path.exists());

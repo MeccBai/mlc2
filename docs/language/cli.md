@@ -188,7 +188,15 @@ Entry = "src/main.mml"
 Type = "bin"
 Profile = "release"
 Strict = true
+
+[Project.Targets.CheckConfig]
+Deprecated = false
+Unstable = true
 ```
+
+`CheckConfig` 只影响当前目标的 `mlc check` 和 LSP 文档诊断。两个开关默认均为
+`true`，可单独省略。上例关闭弃用警告及其替代建议，保留不稳定 API 警告。
+关闭警告不隐藏悬停文档。普通 `mlc build` 不执行文档检查。
 
 `Strict` 是可选的目标配置，默认为 `false`。开启后，构建和 LSP 都把该目标项目源码中的警告视为错误。标准库和依赖包的警告不升级。切换此项不会使缓存失效，已有的警告也按当前配置处理。函数级 [`#[no_warning]#`](language.md#内建属性速查) 在升级前生效，不能用它跳过编译错误。
 

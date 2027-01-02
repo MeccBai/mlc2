@@ -82,6 +82,7 @@ pub struct Target {
 
 #[derive(Debug, Clone)]
 pub struct BuildPlan {
+    pub check_config: crate::project::CheckConfig,
     pub strict: bool,
     pub triplet: Option<String>,
     pub entry: TargetIndex,

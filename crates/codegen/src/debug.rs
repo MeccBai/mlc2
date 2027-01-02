@@ -102,6 +102,7 @@ impl DebugInfoBuilder {
         self.locations.insert(key, id);
         id
     }
+    
     pub(super) fn function(
         &mut self,
         function: &Function,
@@ -235,6 +236,7 @@ impl DebugInfoBuilder {
         }
         result
     }
+    
     pub(super) fn finish(mut self) -> String {
         if self.units.is_empty() {
             return String::new();

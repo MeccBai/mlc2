@@ -200,9 +200,33 @@ impl Project {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase", deny_unknown_fields)]
+pub struct CheckConfig {
+    pub deprecated: bool,
+    pub unstable: bool,
+}
+
+impl CheckConfig {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Default for CheckConfig {
+    fn default() -> Self {
+        Self {
+            deprecated: true,
+            unstable: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
 pub struct Target {
+    #[serde(default, skip_serializing_if = "CheckConfig::is_default")]
+    pub check_config: CheckConfig,
     #[serde(default)]
     pub strict: bool,
     #[serde(default)]

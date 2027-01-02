@@ -1,7 +1,7 @@
 //! Dependency-driven execution and incremental build decisions.
 mod batch;
 mod directories;
-mod documentation;
+pub mod documentation;
 mod executor;
 mod storage;
 #[cfg(test)]

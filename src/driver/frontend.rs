@@ -86,7 +86,14 @@ pub fn generate_with_module_configs(
     check_only: bool,
 ) -> Result<Option<Generated>, Report> {
     let mut timing = mlc_builder::timing::Timer::new("frontend");
-    let frontend_root = cache.map(|(root, _)| root);
+    let lint = if check_only {
+        mlc_builder::schedule::documentation::DocLint::collect(plan)?
+    } else {
+        Default::default()
+    };
+    // Cached IR does not retain reference sites. Keep the CTFE cache independent.
+    let frontend_root = cache.filter(|_| lint.is_empty()).map(|(root, _)| root);
+    let mut macro_calls = Vec::new();
     let inert = expansion::inert(plan);
     let mut session = incremental::Session::open(
         plan,
@@ -141,7 +148,13 @@ pub fn generate_with_module_configs(
     let macro_error = if inert {
         None
     } else {
-        expansion::expand(plan, &mut parsed_modules, frontend_root, session.dirty()).err()
+        if lint.is_empty() {
+            expansion::expand(plan, &mut parsed_modules, frontend_root, session.dirty()).err()
+        } else {
+            Pipeline::expand(plan, &mut parsed_modules, Mode::Compile)
+                .map(|expanded| macro_calls = expanded.calls)
+                .err()
+        }
     };
     timing.mark("macros");
     let executor = std::sync::Arc::new(mlc_ctfe::LazyExecutor::new(
@@ -177,6 +190,9 @@ pub fn generate_with_module_configs(
             _ => target.file.to_string_lossy().into_owned(),
         };
         publisher.prepare_declaration(id, module, file, codegen.optimized, ctfe_worker, |config| {
+            if !lint.is_empty() {
+                config.set_semantic_index(Some(Default::default()));
+            }
             config.set_statement_locations(codegen.debug_info);
             if codegen.debug_info && !matches!(target.input, TargetInput::Source { .. }) {
                 if let TargetInput::Declaration(artifact) = &target.input
@@ -349,6 +365,37 @@ pub fn generate_with_module_configs(
     names::qualify(&mut package, plan, embedded_compiler.is_some())?;
     timing.mark("link_names");
     if check_only {
+        if !lint.is_empty() {
+            let mut sites = HashMap::new();
+            for ast in modules.iter().flatten() {
+                let id = ast.config.file_id().target_index();
+                if let Some(index) = ast.config.semantic_index() {
+                    sites.insert(id, index.snapshot());
+                }
+            }
+            for call in macro_calls {
+                sites.entry(call.owner).or_default().push(
+                    mlc_semantic::ast::semantic::Occurrence {
+                        symbol: None,
+                        span: call.span,
+                        ty: call.signature,
+                        kind: "macro",
+                        definition: Some((
+                            FileId::from_target(call.definition.0),
+                            call.definition.1,
+                        )),
+                        parameters: call.parameters,
+                    },
+                );
+            }
+            for id in &plan.order {
+                if let Some(uses) = sites.get(&id.0) {
+                    for warning in lint.check(&plan.targets[id.0], uses) {
+                        crate::output::diagnostic(warning);
+                    }
+                }
+            }
+        }
         if kind == TargetKind::Bin {
             let id = plan.entry;
             let entry = if session.analyze(id.0) {

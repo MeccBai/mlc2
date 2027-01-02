@@ -450,6 +450,32 @@ func main() -> i32 {
 文档保存为独立的紧凑 JSON `.mdoc` 文件，与生成的 `.sym` 同目录。没有文档的
 模块省略 `.mdoc`。
 
+以下五个字符串字段适用于所有可写文档的声明，每个字段最多出现一次，不带序号。
+
+| 字段 | 用途 |
+| --- | --- |
+| `since` | 首次提供该 API 的版本 |
+| `deprecated` | 弃用原因，使用时产生警告 |
+| `replacement` | 自由文本，仅在弃用警告下以 `help:` 原文显示，不解析或校验符号 |
+| `unstable` | 尚未稳定的原因，使用时产生警告 |
+| `safety` | 调用者需要满足的安全条件，仅用于说明 |
+
+文档字符串用双引号包围，内部可直接使用英文单引号 `'` 或中文弯引号 `‘’`，无需转义。
+LSP 悬停展示这些字段。LSP 和 `mlc check` 在使用位置给出警告。
+普通构建不执行文档检查。预编译依赖缺少 `.mdoc` 时无法提供这些警告。
+
+```mml
+doc {
+    since: "0.5.0",
+    deprecated: "Use the checked reader.",
+    replacement: "Use 'read_checked()' or ‘read_async()’.",
+    safety: "The caller must keep the buffer alive.",
+}
+func read_byte(buffer:$i8) -> i8 {
+    return $buffer;
+}
+```
+
 ```mml standalone
 unit Point {
     pub x:i32;

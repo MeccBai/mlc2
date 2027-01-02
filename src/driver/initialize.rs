@@ -37,6 +37,7 @@ pub(super) fn run(cwd: &Path, project: &Path) -> Result<i32, String> {
             output_dir: "build".into(),
             packages: vec![],
             targets: vec![Target {
+                check_config: Default::default(),
                 strict: false,
                 requires: mlc_builder::packages::default_requirements(),
                 mode: None,

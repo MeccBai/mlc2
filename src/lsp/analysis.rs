@@ -224,7 +224,7 @@ fn analyze_target(
         for (item, span) in module {
             if let TargetInput::Source { docs, .. } = &target.input
                 && let Some(doc) = docs.id(*span)
-                && let Some(name) = documented_name(item)
+                && let Some(name) = mlc_builder::schedule::documentation::documented_name(item)
             {
                 let markdown: Rc<str> = render_documentation(docs.get(doc), &text).into();
                 documentation.insert((id.0, span.start), Rc::clone(&markdown));
@@ -615,6 +615,10 @@ fn analyze_target(
                 });
             }
         }
+    }
+    let lint = mlc_builder::schedule::documentation::DocLint::collect(&plan)?;
+    for (&id, uses) in &occurrences {
+        diagnostics.extend(lint.check(&plan.targets[id], uses));
     }
     timing.mark("occurrences");
     let entry = &plan.targets[plan.entry.0];
@@ -1170,19 +1174,6 @@ fn source_signature(symbol: &TempFuncSymbol, text: &str) -> String {
             .join(", ")
     )
 }
-fn documented_name(item: &TempGlobalStmt) -> Option<Span> {
-    Some(match item {
-        TempGlobalStmt::Func(f) => f.symbol.name_span,
-        TempGlobalStmt::Interface(f) => f.symbol.name_span,
-        TempGlobalStmt::MacroBinding(f) => f.symbol.name_span,
-        TempGlobalStmt::MacroFunc(f) => f.name_span,
-        TempGlobalStmt::Unit(u) => u.name_span,
-        TempGlobalStmt::Enum(e) => e.name_span,
-        TempGlobalStmt::Generic(g) => g.name_span,
-        _ => return None,
-    })
-}
-
 fn render_documentation(block: &DocBlock, text: &str) -> String {
     block
         .entries
@@ -1191,6 +1182,11 @@ fn render_documentation(block: &DocBlock, text: &str) -> String {
             let body = mlc_syntax::string_literal::decode(text.get(entry.text.into_range())?)?;
             let label = match entry.key {
                 DocKey::Summary => return Some(body),
+                DocKey::Since => "Since",
+                DocKey::Deprecated => "Deprecated",
+                DocKey::Replacement => "Replacement",
+                DocKey::Unstable => "Unstable",
+                DocKey::Safety => "Safety",
                 DocKey::Param => "Parameter",
                 DocKey::Generics => "Generic parameter",
                 DocKey::Returns => "Returns",

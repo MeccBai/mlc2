@@ -138,3 +138,76 @@ func main() -> i32 {
         "{report}"
     );
 }
+
+#[test]
+fn doc_lint_cross_module() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("config.toml"), "").unwrap();
+    fs::write(
+        root.join("main.mml"),
+        "import lib; func main() { lib::old(); }",
+    )
+    .unwrap();
+    fs::write(
+        root.join("lib.mml"),
+        r#"doc {unstable:"preview",deprecated:"obsolete",replacement:"Use 'read()' or ‘read_async()’."} export func old() {}"#,
+    )
+    .unwrap();
+    for _ in 0..2 {
+        let report = check(root, &["main.mml"], true);
+        let messages: Vec<_> = report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["message"].as_str().unwrap())
+            .collect();
+        assert!(
+            messages.contains(&"Deprecated API: obsolete\n  help: Use 'read()' or ‘read_async()’."),
+            "{report}"
+        );
+        assert!(messages.contains(&"Unstable API: preview"), "{report}");
+    }
+}
+
+#[test]
+fn doc_lint_target_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("config.toml"), "").unwrap();
+    fs::write(
+        root.join("main.mml"),
+        r#"doc { deprecated:"old", unstable:"preview" } func f() {} func main(){ f(); }"#,
+    )
+    .unwrap();
+    for (flags, expected) in [
+        ("Deprecated = false", Some("Unstable API: preview")),
+        ("Unstable = false", Some("Deprecated API: old")),
+        ("Deprecated = false\nUnstable = false", None),
+    ] {
+        fs::write(
+            root.join("Project.toml"),
+            format!(
+                r#"
+[Project]
+Name = "test"
+Version = "1.0.0"
+OutputDir = "build"
+[[Project.Targets]]
+Name = "app"
+Type = "bin"
+Entry = "main.mml"
+[Project.Targets.CheckConfig]
+{flags}
+"#
+            ),
+        )
+        .unwrap();
+        let report = check(root, &["app"], true);
+        let items = report["diagnostics"].as_array().unwrap();
+        assert_eq!(items.len(), usize::from(expected.is_some()), "{report}");
+        if let Some(message) = expected {
+            assert_eq!(items[0]["message"], message);
+        }
+    }
+}

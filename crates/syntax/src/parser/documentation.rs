@@ -15,6 +15,11 @@ pub enum DocKey {
     Returns,
     Variant,
     Member,
+    Since,
+    Deprecated,
+    Replacement,
+    Unstable,
+    Safety,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -88,7 +93,7 @@ impl DocPool {
                 return Err((entry.text, "Duplicate documentation entry".into()));
             }
             let valid = match entry.key {
-                Summary => true,
+                Summary | Since | Deprecated | Replacement | Unstable | Safety => true,
                 Param => (receiver && entry.index == Some(0)) || numbered(entry, params),
                 Generics => numbered(entry, generics),
                 Returns => returns,
@@ -156,6 +161,11 @@ where
         .then(text)
         .try_map(|((key, index), text), span| {
             let key = match (key.as_str(), index) {
+                ("since", None) => DocKey::Since,
+                ("deprecated", None) => DocKey::Deprecated,
+                ("replacement", None) => DocKey::Replacement,
+                ("unstable", None) => DocKey::Unstable,
+                ("safety", None) => DocKey::Safety,
                 ("summary", None) => DocKey::Summary,
                 ("param", Some(_)) => DocKey::Param,
                 ("generics", Some(_)) => DocKey::Generics,

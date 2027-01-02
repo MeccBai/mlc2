@@ -224,7 +224,10 @@ fn preserves_a_leading_utf8_bom_when_sorting_imports() {
 #[test]
 fn write_suffixes_are_tight_without_changing_multiplication() {
     let stored = stable("impl A { func next($mut 'self)->'$i32; func read($'self)->'$i32; }");
-    assert!(stored.contains("$mut 'self") && stored.contains("$'self"), "{stored}");
+    assert!(
+        stored.contains("$mut 'self") && stored.contains("$'self"),
+        "{stored}"
+    );
     let out = stable("impl A { func put($mut self * 1,v:$i32 ' 1){var x=1*2;} }");
     for term in ["$mut self*1", "$i32'1", "1 * 2"] {
         assert!(out.contains(term), "{out}");
@@ -235,4 +238,15 @@ fn write_suffixes_are_tight_without_changing_multiplication() {
 fn macro_unit_capability_keeps_qualified_paths() {
     let output = stable("generic Both(T)=T:provider::Ops&&T:Other;");
     assert!(output.contains("provider::Ops &&"), "{output}");
+}
+
+#[test]
+fn api_status_fields_stay_with_the_declaration() {
+    let output = stable(
+        r#"doc{since:"1",deprecated:"old",replacement:"Use 'read()' or ‘read_async()’.",unstable:"preview",safety:"valid pointer"}func f(){}"#,
+    );
+    assert!(output.contains("Use 'read()' or ‘read_async()’."));
+    for key in ["since", "deprecated", "replacement", "unstable", "safety"] {
+        assert!(output.contains(&format!("\n    {key}: \"")), "{output}");
+    }
 }

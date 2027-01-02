@@ -1749,3 +1749,27 @@ fn rename_invalidates_prepared_overlay_after_edit() {
     let changes = client.request("textDocument/rename", args);
     assert_eq!(changes["changes"][&uri].as_array().unwrap().len(), 3);
 }
+
+#[test]
+fn doc_lint_cross_module() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.mml");
+    let code = "import lib; func main() { lib::old(); }";
+    fs::write(&path, code).unwrap();
+    fs::write(root.path().join("lib.mml"), r#"doc { since:"1", deprecated:"obsolete", replacement:"Use 'read()' or ‘read_async()’.", safety:"read only" } export func old() {}"#).unwrap();
+    let mut client = Client::new();
+    let report = client.request(
+        "textDocument/diagnostic",
+        json!({"textDocument":{"uri":uri(&path)}}),
+    );
+    assert_eq!(report["items"][0]["severity"], 2, "{report}");
+    assert_eq!(
+        report["items"][0]["message"],
+        "Deprecated API: obsolete\n  help: Use 'read()' or ‘read_async()’."
+    );
+    let hover = client.request(
+        "textDocument/hover",
+        json!({"textDocument":{"uri":uri(&path)},"position":position(code,"old")}),
+    );
+    assert!(hover.to_string().contains("read only"), "{hover}");
+}

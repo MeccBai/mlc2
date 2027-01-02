@@ -138,6 +138,7 @@ pub(super) fn discover(
     scan.metrics.report();
     let entry = scan.known[&roots[0]].0;
     let mut plan = BuildPlan {
+        check_config: paths.map(|p| p.check_config).unwrap_or_default(),
         strict: paths.is_some_and(|p| p.strict),
         triplet: paths.map(|paths| paths.triplet.clone()),
         entry,
